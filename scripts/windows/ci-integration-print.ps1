@@ -40,7 +40,13 @@ if (Test-Path $marker) {
     Get-Content $marker -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
 }
 
-foreach ($trxName in @("kiosk-windows-server.trx", "kiosk-windows-guard.trx")) {
+$fwConsole = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-console.log"
+if (Test-Path $fwConsole) {
+    Write-Host "--- kiosk-windows-pc-internet-firewall-console.log (full) ---"
+    Get-Content $fwConsole -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+}
+
+foreach ($trxName in @("kiosk-windows-server.trx", "kiosk-windows-guard.trx", "kiosk-windows-pc-internet-firewall.trx")) {
     $trxPath = Join-Path $artifactDir $trxName
     if (Test-Path $trxPath) {
         Write-Host "--- TRX summary: $trxName ---"
@@ -48,6 +54,9 @@ foreach ($trxName in @("kiosk-windows-server.trx", "kiosk-windows-guard.trx")) {
             [xml]$trx = Get-Content $trxPath
             foreach ($unit in $trx.TestRun.Results.UnitTestResult) {
                 Write-Host ("{0}  {1}" -f $unit.outcome, $unit.testName)
+                if ($unit.outcome -eq "Failed" -and $unit.Output.ErrorInfo.Message) {
+                    Write-Host ("    Message: {0}" -f $unit.Output.ErrorInfo.Message)
+                }
             }
         } catch { }
     }

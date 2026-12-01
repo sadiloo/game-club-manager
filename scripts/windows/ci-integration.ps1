@@ -907,6 +907,12 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     }
     finally {
         Write-FirewallPartialTrxFromConsole -ConsoleLogPath $fwConsoleLog -TrxPath $fwTrxPath
+        $watchdogFw = Join-Path $env:ProgramData "Checkpoint\guard\watchdog.log"
+        if (Test-Path $watchdogFw) {
+            try {
+                Copy-Item $watchdogFw (Join-Path $artifactDir "watchdog.log") -Force -ErrorAction SilentlyContinue
+            } catch { }
+        }
         if ($fwTestExit -eq 124) {
             $watchdogRestoreLog = Join-Path $logDir "ci-firewall-watchdog-restore.log"
             try {

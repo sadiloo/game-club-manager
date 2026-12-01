@@ -75,6 +75,7 @@ public sealed class Pr51R14oMutantBehaviorTests
         Assert.Equal(0, alloc.RoundingToman);
         Assert.All(alloc.Tenders, t => Assert.NotEqual(20_000, t.AmountToman));
         Assert.All(alloc.Tenders, t => Assert.NotEqual(19_500, t.AmountToman));
+        Assert.Equal(2, alloc.Errors.Count);
         Assert.All(alloc.Errors, e =>
         {
             Assert.Equal(PaymentErrors.SumMismatch, e.Code);

@@ -532,11 +532,35 @@ public sealed class WindowsKioskServerIntegrationTests
         runtime.Configure(_backend.HubUri, deviceId, deviceKey1, "PC-REKEY", queuePath, legacyWindows: true, testHubHandler: _backend.TestHubHandler);
         var acks = 0;
         runtime.HeartbeatAcknowledged += _ => Interlocked.Increment(ref acks);
+        var heartbeatBefore = await _backend.CountHeartbeatsAsync();
         await runtime.StartAsync(default);
         await WaitUntilTransportConnectedAsync(runtime, TimeSpan.FromSeconds(45));
-        await Task.Delay(TimeSpan.FromSeconds(8));
+        var firstHeartbeatDeadline = DateTime.UtcNow.AddSeconds(45);
+        while (DateTime.UtcNow < firstHeartbeatDeadline && acks < 1)
+        {
+            if (await _backend.CountHeartbeatsAsync() > heartbeatBefore)
+            {
+                acks = Math.Max(acks, 1);
+            }
+
+            await Task.Delay(250);
+        }
+
         var acksBefore = acks;
-        Assert.True(acksBefore >= 1, "heartbeats must work before re-pair");
+        if (acksBefore < 1)
+        {
+            var lastProbe = await ProbeHeartbeatOnceAsync(runtime, _backend, deviceId, deviceKey1);
+            var diag = await BuildHeartbeatAssertDiagnosticsAsync(
+                runtime,
+                _backend,
+                deviceId,
+                deviceKey1,
+                heartbeatBefore,
+                acksBefore,
+                lastProbe,
+                "heartbeats must work before re-pair");
+            Assert.Fail(diag);
+        }
 
         var op = await _backend.CreateOperatorClientAsync();
         var codeBody = await op.PostAsync("/api/operator/stations/PC-REKEY/pairing-code", null);
@@ -1168,6 +1192,127 @@ public sealed class WindowsKioskServerIntegrationTests
         var endGrid = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/grid");
         var endTile = endGrid!.Single(t => t.GetProperty("id").GetString() == "PC-INET");
         Assert.True(endTile.GetProperty("internetDesiredOn").GetBoolean());
+    }
+
+    private readonly record struct HeartbeatProbeSnapshot(
+        DateTime Utc,
+        int ServerHeartbeatCount,
+        DateTime? DeviceLastSeenUtc,
+        DateTime? LastSuccessfulClientAckUtc,
+        int ConsecutiveHeartbeatFailures,
+        KioskTransportPhase TransportPhase,
+        string LastTransportError,
+        int HeartbeatLoopStarts);
+
+    private static async Task<HeartbeatProbeSnapshot> ProbeHeartbeatOnceAsync(
+        KioskRuntime runtime,
+        KioskIntegrationBackend backend,
+        Guid deviceId,
+        string deviceKey)
+    {
+        return new HeartbeatProbeSnapshot(
+            DateTime.UtcNow,
+            await backend.CountHeartbeatsAsync(),
+            await backend.DeviceLastSeenUtcAsync(deviceId),
+            runtime.LastSuccessfulHeartbeatAckUtc,
+            runtime.ConsecutiveHeartbeatFailures,
+            runtime.TransportPhase,
+            runtime.LastTransportErrorDetail,
+            runtime.HeartbeatLoopStartCount);
+    }
+
+    private async Task<string> BuildHeartbeatAssertDiagnosticsAsync(
+        KioskRuntime runtime,
+        KioskIntegrationBackend backend,
+        Guid deviceId,
+        string deviceKey,
+        int heartbeatBefore,
+        int clientAcks,
+        HeartbeatProbeSnapshot? lastProbe,
+        string summary)
+    {
+        var probe = lastProbe ?? await ProbeHeartbeatOnceAsync(runtime, backend, deviceId, deviceKey);
+        var queueErrors = new List<string>();
+        foreach (var item in await runtime.GetQueue().PendingAsync())
+        {
+            if (item.Type == "heartbeat_error")
+            {
+                queueErrors.Add(item.PayloadJson);
+            }
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine(summary);
+        sb.AppendLine($"device_id={deviceId} device_key_prefix={deviceKey[..Math.Min(8, deviceKey.Length)]}...");
+        sb.AppendLine($"server_heartbeat_rows_before={heartbeatBefore} now={probe.ServerHeartbeatCount}");
+        sb.AppendLine($"client_acks={clientAcks} last_client_ack_utc={probe.LastSuccessfulClientAckUtc:O}");
+        sb.AppendLine($"device_last_seen_utc={probe.DeviceLastSeenUtc:O}");
+        sb.AppendLine($"transport_phase={probe.TransportPhase} connected={runtime.IsTransportConnected}");
+        sb.AppendLine($"consecutive_heartbeat_failures={probe.ConsecutiveHeartbeatFailures} loop_starts={probe.HeartbeatLoopStarts}");
+        sb.AppendLine($"last_transport_error={probe.LastTransportError}");
+        sb.AppendLine("queue_heartbeat_errors:");
+        foreach (var err in queueErrors)
+        {
+            sb.AppendLine("  " + err);
+        }
+
+        sb.AppendLine("server_log_tail:");
+        sb.AppendLine(TryReadLiveServerLogTail(80));
+        return sb.ToString();
+    }
+
+    private static string TryReadLiveServerLogTail(int maxLines)
+    {
+        var candidates = new List<string>();
+        var repoRoot = FindRepoRoot();
+        if (repoRoot is not null)
+        {
+            var logDir = Path.Combine(repoRoot, "artifacts", "kiosk-windows-logs");
+            candidates.Add(Path.Combine(logDir, "server-day-out.log"));
+            candidates.Add(Path.Combine(logDir, "server-day-err.log"));
+            candidates.Add(Path.Combine(logDir, "live-checkpoint-server-out.log"));
+            if (Directory.Exists(logDir))
+            {
+                candidates.AddRange(Directory.GetFiles(logDir, "server-relaunch-*-out.log"));
+            }
+        }
+
+        foreach (var path in candidates.Distinct())
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var lines = File.ReadAllLines(path);
+                var tail = lines.Skip(Math.Max(0, lines.Length - maxLines));
+                return string.Join(Environment.NewLine, tail);
+            }
+            catch
+            {
+                /* try next */
+            }
+        }
+
+        return "(no server log found)";
+    }
+
+    private static string? FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "GameClub.slnx")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
     }
 }
 

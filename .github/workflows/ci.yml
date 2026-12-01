@@ -185,6 +185,16 @@ jobs:
         timeout-minutes: 22
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1 -PcInternetFirewallOnly
+      - name: upload firewall phase trx and watchdog log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiosk-windows-firewall-phase-evidence
+          if-no-files-found: warn
+          path: |
+            artifacts/kiosk-windows-pc-internet-firewall.trx
+            artifacts/kiosk-windows-pc-internet-firewall-console.log
+            artifacts/watchdog.log
       - name: reset kiosk ci firewall and probe egress
         if: always()
         timeout-minutes: 3

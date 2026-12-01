@@ -1,6 +1,7 @@
 #if NET48
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -21,6 +22,7 @@ using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.OpenSsl;
 using Org.BouncyCastle.Security;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 
@@ -29,6 +31,9 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 [Trait("Category", "PcInternetFirewall")]
 public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public WindowsPcInternetGuardPersistenceIntegrationTests(ITestOutputHelper output) => _output = output;
     private static void RequireWindowsAdmin()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -87,9 +92,9 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         + "Set-NetFirewallProfile -Name Domain -DefaultOutboundAction NotConfigured -ErrorAction Stop; "
         + "Set-NetFirewallProfile -Name Private -DefaultOutboundAction NotConfigured -ErrorAction Stop; "
         + "Set-NetFirewallProfile -Name Public -DefaultOutboundAction NotConfigured -ErrorAction Stop; "
-        + "$ruleName = (Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction Stop | Select-Object -First 1 -ExpandProperty Name); "
-        + "if ([string]::IsNullOrWhiteSpace($ruleName)) { throw [System.InvalidOperationException]::new('Checkpoint Internet Off rule group empty before rule remove') }; "
-        + "Remove-NetFirewallRule -Name $ruleName -ErrorAction Stop; "
+        + "$rules = @(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction Stop); "
+        + "if ($rules.Count -eq 0) { throw [System.InvalidOperationException]::new('Checkpoint Internet Off rule group empty before rule remove') }; "
+        + "foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name -ErrorAction Stop }; "
         + "exit 0 } catch { "
         + "Write-Output ('TAMPER_PS_EXIT_DIAGNOSTIC exit_code=1'); "
         + "Write-Output ('EXCEPTION_TYPE=' + $_.Exception.GetType().FullName); "
@@ -339,18 +344,62 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         }
     }
 
+    private static string CaptureFirewallRuleStateForDiagnostics()
+    {
+        return WindowsIntegrationRunPowerShell.RunResult(TamperPreStateCaptureScript).StdOut?.Trim() ?? "(capture failed)";
+    }
+
+    private string BuildDriftWatchdogFailureReport(
+        string phase,
+        int harnessIntervalMs,
+        DateTime restoreDeadlineUtc,
+        DateTime tamperUtc,
+        IReadOnlyList<string> egressCheckLines,
+        long watchdogLogOffset)
+    {
+        var watchdogLines = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffset)
+            .Where(l => l.Contains("drift", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("PIPE_TIMELINE", StringComparison.Ordinal)
+                || l.Contains("early_reassert", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("reconcile", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("pipe_gate", StringComparison.Ordinal))
+            .ToList();
+        var sb = new StringBuilder();
+        sb.AppendLine($"phase={phase}");
+        sb.AppendLine($"harness_interval_ms={harnessIntervalMs}");
+        sb.AppendLine($"restore_deadline_utc={restoreDeadlineUtc:O} now_utc={DateTime.UtcNow:O}");
+        sb.AppendLine($"tamper_utc={tamperUtc:O}");
+        sb.AppendLine("egress_checks:");
+        foreach (var line in egressCheckLines)
+        {
+            sb.AppendLine("  " + line);
+        }
+
+        sb.AppendLine("watchdog_timeline:");
+        foreach (var line in watchdogLines)
+        {
+            sb.AppendLine("  " + line);
+        }
+
+        sb.AppendLine("firewall_state_at_failure:");
+        sb.AppendLine(CaptureFirewallRuleStateForDiagnostics());
+        return sb.ToString();
+    }
+
     [Fact(Timeout = 90_000)]
     public async Task internet_off_drift_restores_deleted_rule_within_harness_interval()
     {
         RequireWindowsAdmin();
         var prior = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "3000");
+        const int harnessIntervalMs = 3000;
         using var rsa = RSA.Create(2048);
         var pub = ExportPublicKeyPem(rsa);
         var config = BuildConfig(pub);
         var applier = new InternetFirewallApplier();
         CancellationTokenSource cts = null;
         Thread pipeThread = null;
+        var watchdogLogOffset = GuardWatchdogTimelineReader.CurrentLogLength();
         try
         {
             Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
@@ -369,22 +418,41 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             pipeThread = new Thread(() => server.Run(cts.Token)) { IsBackground = true, Name = "TestInternetPipe" };
             pipeThread.Start();
 
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+                watchdogLogOffset,
+                "GUARD_TIMELINE event=early_reassert_off",
+                TimeSpan.FromSeconds(60));
+
             TamperOpenEgressOrFail(nameof(internet_off_drift_restores_deleted_rule_within_harness_interval));
+            var tamperUtc = DateTime.UtcNow;
             Assert.True(TryTcp("1.1.1.1", 443, 2_000), "Profile tamper must temporarily allow egress.");
 
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (DateTime.UtcNow < deadline)
+            var restoreDeadline = DateTime.UtcNow.AddSeconds(15);
+            var egressCheckLines = new List<string>();
+            while (DateTime.UtcNow < restoreDeadline)
             {
-                await Task.Delay(500);
-                if (!TryTcp("1.1.1.1", 443, 500))
+                var now = DateTime.UtcNow;
+                var tcpOpen = TryTcp("1.1.1.1", 443, 500);
+                egressCheckLines.Add($"utc={now:O} tcp_1_1_1_1_443_open={tcpOpen} rule_state={CaptureFirewallRuleStateForDiagnostics().Replace('\n', '|')}");
+                if (!tcpOpen)
                 {
                     return;
                 }
+
+                await Task.Delay(500);
             }
 
+            var report = BuildDriftWatchdogFailureReport(
+                nameof(internet_off_drift_restores_deleted_rule_within_harness_interval),
+                harnessIntervalMs,
+                restoreDeadline,
+                tamperUtc,
+                egressCheckLines,
+                watchdogLogOffset);
             FirewallTestConsoleDiagnostics.FailAssertion(
                 nameof(internet_off_drift_restores_deleted_rule_within_harness_interval),
-                "Drift watchdog must restore OFF rules within 15s when harness interval is 3s.");
+                "Drift watchdog must restore OFF rules within 15s when harness interval is 3s. " + report,
+                _output);
         }
         finally
         {

@@ -121,6 +121,28 @@ public sealed class KioskReconnectCoreTests
     }
 
     [Fact]
+    public async Task heartbeat_runs_promptly_after_transport_connects()
+    {
+        var transport = new FakeKioskHubTransport();
+        transport.StartHandler = async (_, ct) => await Task.Delay(800, ct);
+        var runtime = new KioskRuntime(() => new HttpClient());
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-KICK");
+        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
+        var acks = 0;
+        runtime.HeartbeatAcknowledged += _ => Interlocked.Increment(ref acks);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && acks < 1)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.True(acks >= 1, "First heartbeat must not wait for a full heartbeat interval after connect.");
+    }
+
+    [Fact]
     public async Task heartbeat_survives_throwing_enqueue_async()
     {
         var transport = new FakeKioskHubTransport();

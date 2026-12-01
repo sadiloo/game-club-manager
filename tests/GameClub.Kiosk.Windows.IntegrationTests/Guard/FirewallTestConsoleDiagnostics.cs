@@ -45,7 +45,15 @@ internal static class FirewallTestConsoleDiagnostics
     internal static void FailAssertion(string phase, string message)
     {
         Console.WriteLine($"FW_TEST_FAIL phase={phase} message={message}");
-        Assert.Fail(message);
+        Assert.Fail($"[{phase}] {message}");
+    }
+
+    internal static void FailAssertion(string phase, string message, Xunit.Abstractions.ITestOutputHelper output)
+    {
+        var full = $"[{phase}] {message}";
+        Console.WriteLine($"FW_TEST_FAIL phase={phase} message={message}");
+        output?.WriteLine(full);
+        Assert.Fail(full);
     }
 }
 #endif

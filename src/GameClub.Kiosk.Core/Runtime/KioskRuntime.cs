@@ -48,6 +48,8 @@ public sealed class KioskRuntime : IAsyncDisposable
     private int _internetApplyInvocationCount;
     private KioskInternetAppliedReport? _lastInternetReport;
     private bool _internetOffApplied;
+    private readonly object _heartbeatDelayKickLock = new();
+    private CancellationTokenSource? _heartbeatDelayKickCts;
 
     public KioskRuntimeState State { get; private set; } = KioskRuntimeState.Unpaired;
     public bool InternetOffBadgeVisible => _internetOffApplied;
@@ -213,7 +215,52 @@ public sealed class KioskRuntime : IAsyncDisposable
             LastTransportErrorDetail = detail;
         }
 
+        if (phase == KioskTransportPhase.Connected)
+        {
+            KickHeartbeatDelay();
+        }
+
         ConnectionStatusChanged?.Invoke(phase, detail);
+    }
+
+    private void KickHeartbeatDelay()
+    {
+        lock (_heartbeatDelayKickLock)
+        {
+            _heartbeatDelayKickCts?.Cancel();
+        }
+    }
+
+    private async Task WaitHeartbeatIntervalAsync(CancellationToken ct)
+    {
+        CancellationTokenSource linked;
+        lock (_heartbeatDelayKickLock)
+        {
+            _heartbeatDelayKickCts?.Dispose();
+            linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _heartbeatDelayKickCts = linked;
+        }
+
+        try
+        {
+            await Task.Delay(TestHeartbeatInterval, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            /* transport connected — invoke next heartbeat immediately */
+        }
+        finally
+        {
+            lock (_heartbeatDelayKickLock)
+            {
+                if (ReferenceEquals(_heartbeatDelayKickCts, linked))
+                {
+                    _heartbeatDelayKickCts = null;
+                }
+            }
+
+            linked.Dispose();
+        }
     }
 
     public async Task StartAsync(CancellationToken ct)
@@ -376,7 +423,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                 return;
             }
 
-            await Task.Delay(TestHeartbeatInterval, ct);
+            await WaitHeartbeatIntervalAsync(ct).ConfigureAwait(false);
         }
     }
 

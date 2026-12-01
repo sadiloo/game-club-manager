@@ -116,10 +116,12 @@ public sealed class InpageFormsPr51R14oTests(GameClubWebApplicationFactory facto
         Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
         var previewBody = (await preview.Content.ReadFromJsonAsync<JsonElement>())!;
         Assert.Equal("wallet_requires_member", previewBody.GetProperty("code").GetString());
+        Assert.Equal("پرداخت کیف پول به عضو پیوسته نیاز دارد.", previewBody.GetProperty("message").GetString());
         var confirm = await op.PostAsJsonAsync(confirmPath, new { previewCollectibleToman = 0L, payments });
         Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
         var confirmBody = (await confirm.Content.ReadFromJsonAsync<JsonElement>())!;
         Assert.Equal("wallet_requires_member", confirmBody.GetProperty("code").GetString());
+        Assert.Equal("پرداخت کیف پول به عضو پیوسته نیاز دارد.", confirmBody.GetProperty("message").GetString());
         var after = await SnapshotGuestBillingStateAsync(db, sessionId);
         Assert.Equal(before, after);
     }

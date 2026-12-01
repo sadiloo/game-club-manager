@@ -644,10 +644,25 @@ internal sealed class InternetPipeServer
     {
         try
         {
-            var reconcileWaitMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs() + 30_000;
-            if (!_reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(reconcileWaitMs), ct))
+            if (!_on)
             {
-                return;
+                var earlyWaitMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs() + 30_000;
+                if (!_earlyReassertFinished.Wait(TimeSpan.FromMilliseconds(earlyWaitMs), ct))
+                {
+                    GuardWatchdogLog.Append(
+                        $"drift_watchdog_aborted reason=early_reassert_wait timeout_ms={earlyWaitMs}");
+                    return;
+                }
+            }
+            else
+            {
+                var reconcileWaitMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs() + 30_000;
+                if (!_reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(reconcileWaitMs), ct))
+                {
+                    GuardWatchdogLog.Append(
+                        $"drift_watchdog_aborted reason=reconcile_wait timeout_ms={reconcileWaitMs}");
+                    return;
+                }
             }
         }
         catch (OperationCanceledException)
