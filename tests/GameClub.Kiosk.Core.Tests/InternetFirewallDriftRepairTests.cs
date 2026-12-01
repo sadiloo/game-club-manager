@@ -1,4 +1,5 @@
 using GameClub.Kiosk.Core.Guard;
+using System.IO;
 using Xunit;
 
 namespace GameClub.Kiosk.Core.Tests;
@@ -162,9 +163,16 @@ public sealed class InternetFirewallDriftRepairTests
     public void drift_repair_plans_adds_and_updates_before_removing_unexpected_rules()
     {
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
-        var extra = desired[0] with { DisplayName = "rogue", Name = "rogue", Group = Group };
-        var actual = desired.Concat([extra]).ToList();
+        var tamperedServer = desired
+            .Single(r => r.DisplayName.Contains("Server", StringComparison.Ordinal)) with { RemoteAddress = "Any" };
+        var extra = desired[0] with { DisplayName = "rogue", Name = "rogue-guid", Group = Group };
+        var actual = desired
+            .Select(r => r.DisplayName.Contains("Server", StringComparison.Ordinal) ? tamperedServer : r)
+            .Concat([extra])
+            .ToList();
         var ops = InternetFirewallDriftCompare.PlanRepair(desired, actual).ToList();
+        Assert.Contains(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Update);
+        Assert.Contains(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Remove);
         var ordered = ops
             .Where(o => o.Kind is InternetFirewallDriftRepairOpKind.Add or InternetFirewallDriftRepairOpKind.Update)
             .Concat(ops.Where(o => o.Kind == InternetFirewallDriftRepairOpKind.Remove))
@@ -172,10 +180,140 @@ public sealed class InternetFirewallDriftRepairTests
         var kinds = ordered.Select(o => o.Kind).ToList();
         var lastRemove = kinds.FindLastIndex(k => k == InternetFirewallDriftRepairOpKind.Remove);
         var firstAddOrUpdate = kinds.FindIndex(k => k is InternetFirewallDriftRepairOpKind.Add or InternetFirewallDriftRepairOpKind.Update);
-        if (lastRemove >= 0 && firstAddOrUpdate >= 0)
+        Assert.True(firstAddOrUpdate >= 0);
+        Assert.True(lastRemove > firstAddOrUpdate);
+    }
+
+    [Fact]
+    public void drift_repair_restores_stable_named_tampered_rule_using_set_netfirewall_rule()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var tampered = desired
+            .Select(r => r.DisplayName.Contains("Server", StringComparison.Ordinal)
+                ? r with { Name = InternetFirewallCheckpointRuleNames.Server, RemoteAddress = "Any" }
+                : r)
+            .ToList();
+        var ops = InternetFirewallDriftCompare.PlanRepair(desired, tampered).ToList();
+        var update = Assert.Single(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Update);
+        Assert.Equal(InternetFirewallCheckpointRuleNames.Server, update.LegacyRuleNameToRemove);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(false, ops);
+        Assert.Contains($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            $"New-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'",
+            script,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_repair_duplicate_widened_rule_before_stable_rule_never_removes_stable_name_order_a()
+    {
+        AssertDuplicateWidenedRuleStableSurvives(duplicateFirst: true);
+    }
+
+    [Fact]
+    public void drift_repair_duplicate_widened_rule_before_stable_rule_never_removes_stable_name_order_b()
+    {
+        AssertDuplicateWidenedRuleStableSurvives(duplicateFirst: false);
+    }
+
+    [Fact]
+    public void drift_off_pass_sync_script_logs_elapsed_and_localhost_cleanup()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains("DRIFT_PASS_ELAPSED_MS=", script, StringComparison.Ordinal);
+        Assert.Contains("LOCALHOST_CLEANUP=", script, StringComparison.Ordinal);
+        Assert.Contains("Remove-NetFirewallRule", script, StringComparison.Ordinal);
+        Assert.Contains($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_reconcile_off_invokes_powershell_at_most_once_per_pass()
+    {
+        var path = Path.Combine(FindRepoRoot(), "src/GameClub.Kiosk.Guard/Internet/InternetFirewallDriftRepair.cs");
+        var text = File.ReadAllText(path);
+        var start = text.IndexOf("internal static ReconcileResult ReconcileOff", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var open = text.IndexOf('{', start);
+        var depth = 0;
+        var end = open;
+        for (var i = open; i < text.Length; i++)
         {
-            Assert.True(lastRemove > firstAddOrUpdate || firstAddOrUpdate < 0);
+            if (text[i] == '{')
+            {
+                depth++;
+            }
+            else if (text[i] == '}')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    end = i;
+                    break;
+                }
+            }
         }
+
+        var body = text[open..(end + 1)];
+        var runCount = 0;
+        var idx = 0;
+        while ((idx = body.IndexOf("InternetPowerShellRunner.Run", idx, StringComparison.Ordinal)) >= 0)
+        {
+            runCount++;
+            idx++;
+        }
+
+        Assert.Equal(1, runCount);
+        Assert.Contains("PowerShellInvocationCountForTests", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void internet_pipe_server_off_drift_pass_failure_uses_is_pass_failure_before_markers()
+    {
+        var path = Path.Combine(FindRepoRoot(), "src/GameClub.Kiosk.Guard/Internet/InternetPipeServer.cs");
+        var text = File.ReadAllText(path);
+        var methodStart = text.IndexOf("private void RunOffDriftPassLocked()", StringComparison.Ordinal);
+        Assert.True(methodStart >= 0);
+        var methodBody = text[methodStart..(methodStart + 1200)];
+        var failIdx = methodBody.IndexOf("InternetFirewallDriftPassOutcome.IsPassFailure", StringComparison.Ordinal);
+        var markerIdx = methodBody.IndexOf("drift_pass_complete", StringComparison.Ordinal);
+        Assert.True(failIdx >= 0);
+        Assert.True(markerIdx > failIdx);
+    }
+
+    private static void AssertDuplicateWidenedRuleStableSurvives(bool duplicateFirst)
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var stable = desired.Single(r => r.DisplayName.Contains("Server", StringComparison.Ordinal));
+        var duplicate = stable with { Name = Guid.NewGuid().ToString(), RemoteAddress = "Any" };
+        var actual = duplicateFirst
+            ? desired.Select(r => r.DisplayName.Contains("Server", StringComparison.Ordinal) ? duplicate : r)
+                .Append(stable)
+                .ToList()
+            : desired.Select(r => r.DisplayName.Contains("Server", StringComparison.Ordinal) ? stable : r)
+                .Append(duplicate)
+                .ToList();
+        var ops = InternetFirewallDriftCompare.PlanRepair(desired, actual);
+        Assert.DoesNotContain(
+            ops,
+            o => o.Kind == InternetFirewallDriftRepairOpKind.Remove
+                && o.Rule.Name == InternetFirewallCheckpointRuleNames.Server);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "GameClub.slnx")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new InvalidOperationException("repository root not found");
     }
 
     [Fact]

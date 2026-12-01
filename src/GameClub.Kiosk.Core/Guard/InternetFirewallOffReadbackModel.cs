@@ -255,6 +255,10 @@ public static class InternetFirewallDriftCompare
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var desiredDisplays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var stableNames = new HashSet<string>(
+            desired.Select(d => d.Name),
+            StringComparer.Ordinal);
+
         foreach (var d in desired)
         {
             desiredDisplays.Add(Norm(d.DisplayName));
@@ -264,23 +268,40 @@ public static class InternetFirewallDriftCompare
                 continue;
             }
 
-            var primary = matches[0];
-            if (!RulesMatchContent(d, primary))
+            var keeper = matches.FirstOrDefault(m => string.Equals(m.Name, d.Name, StringComparison.Ordinal))
+                ?? matches.FirstOrDefault(m => RulesMatchContent(d, m))
+                ?? matches[0];
+            if (!RulesMatchContent(d, keeper))
             {
                 ops.Add(new InternetFirewallDriftRepairOp(
                     InternetFirewallDriftRepairOpKind.Update,
                     d,
-                    LegacyRuleNameToRemove: primary.Name));
+                    LegacyRuleNameToRemove: keeper.Name));
             }
 
-            foreach (var extra in matches.Skip(1))
+            foreach (var extra in matches)
             {
+                if (ReferenceEquals(extra, keeper))
+                {
+                    continue;
+                }
+
+                if (stableNames.Contains(extra.Name))
+                {
+                    continue;
+                }
+
                 ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Remove, extra));
             }
         }
 
         foreach (var a in checkpointActual)
         {
+            if (stableNames.Contains(a.Name))
+            {
+                continue;
+            }
+
             if (!desiredDisplays.Contains(Norm(a.DisplayName)))
             {
                 ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Remove, a));

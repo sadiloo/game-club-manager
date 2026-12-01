@@ -67,6 +67,34 @@ public sealed class GameClubTestDatabaseRequiredTests
         }
     }
 
+    [Fact]
+    public void web_application_factory_uses_isolated_database_when_test_equals_database_env()
+    {
+        var priorDb = Environment.GetEnvironmentVariable("GAMECLUB_DATABASE");
+        var priorTest = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        try
+        {
+            if (string.IsNullOrWhiteSpace(priorTest))
+            {
+                throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is required for this proof.");
+            }
+
+            var shared = "Host=localhost;Port=55432;Username=gameclub;Password=gameclub;Database=gameclub_test_shared_ci";
+            Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", shared);
+            Environment.SetEnvironmentVariable("GAMECLUB_DATABASE", shared);
+            using var factory = new GameClubWebApplicationFactory { IsolateDatabaseFromEnvironment = true };
+            _ = factory.CreateClientWithKey();
+            Assert.Equal(shared, Environment.GetEnvironmentVariable("GAMECLUB_DATABASE"));
+            Assert.Contains("gameclub_test_", factory.ConnectionString, StringComparison.Ordinal);
+            Assert.DoesNotContain("Database=gameclub_test_shared_ci", factory.ConnectionString, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GAMECLUB_DATABASE", priorDb);
+            Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", priorTest);
+        }
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

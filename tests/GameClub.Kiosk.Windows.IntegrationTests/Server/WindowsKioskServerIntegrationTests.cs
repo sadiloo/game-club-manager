@@ -751,6 +751,7 @@ public sealed class WindowsKioskServerIntegrationTests
             var afterOutage2 = (await runtime.GetQueue().PendingAsync()).Count(e => e.Type == "offline_play_segment");
             Assert.True(afterOutage2 > afterOutage1, "outage 2 must enqueue offline_play_segment evidence");
 
+            await WaitForG2MinuteBoundaryHeadroomBeforeSpanEndAsync(poweredSpanStartUtc);
             var poweredSpanEndUtc = DateTime.UtcNow;
             G2BandAlignWait.AssertSameSideOfAllBandEdges(
                 g2HarnessTimeBand,
@@ -925,6 +926,26 @@ public sealed class WindowsKioskServerIntegrationTests
         }
 
         ownedServer.RecordCiLiveServerPidForIntegrationCleanup();
+    }
+
+    private static async Task WaitForG2MinuteBoundaryHeadroomBeforeSpanEndAsync(DateTime poweredSpanStartUtc)
+    {
+        const double minMarginSeconds = 10;
+        var deadline = DateTime.UtcNow.AddSeconds(120);
+        while (DateTime.UtcNow < deadline)
+        {
+            var poweredSpanSeconds = (DateTime.UtcNow - poweredSpanStartUtc).TotalSeconds;
+            var secondsPastMinute = poweredSpanSeconds % 60;
+            var marginToNearestMinute = Math.Min(secondsPastMinute, secondsPastMinute == 0 ? 60 : 60 - secondsPastMinute);
+            if (marginToNearestMinute >= minMarginSeconds)
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        throw new InvalidOperationException("Timed out waiting for G2 span minute-boundary headroom before span end.");
     }
 
     private static async Task WaitUntilTransportConnectedAsync(KioskRuntime runtime, TimeSpan timeout)
