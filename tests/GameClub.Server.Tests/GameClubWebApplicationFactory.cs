@@ -69,7 +69,7 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
     public HttpClient CreateClientWithKey()
     {
         var client = CreateClient();
-        client.DefaultRequestHeaders.Add(ApiKeyMiddleware.HeaderName, "dev-key");
+        client.DefaultRequestHeaders.Add(ApiKeyMiddleware.HeaderName, GameClubTestHarness.ResolveApiKey());
         return client;
     }
 
@@ -89,9 +89,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         }
         else
         {
-            var configured = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
-                ?? Environment.GetEnvironmentVariable("GAMECLUB_DATABASE");
-            if (!string.IsNullOrWhiteSpace(configured) && IsolateDatabaseFromEnvironment)
+            var configured = GameClubTestHarness.RequireTestDatabaseConnectionString();
+            if (IsolateDatabaseFromEnvironment)
             {
                 var npg = new NpgsqlConnectionStringBuilder(configured);
                 _generatedDatabaseName = $"gameclub_test_wiki_{Guid.NewGuid():N}";
@@ -99,21 +98,14 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
                 _dropGeneratedDatabaseOnDispose = true;
                 ConnectionString = npg.ConnectionString;
             }
-            else if (!string.IsNullOrWhiteSpace(configured))
+            else
             {
                 ConnectionString = configured;
             }
-            else
-            {
-                _generatedDatabaseName = $"gameclub_test_pr51r3_{Guid.NewGuid():N}";
-                _dropGeneratedDatabaseOnDispose = true;
-                ConnectionString =
-                    $"Host=localhost;Database={_generatedDatabaseName};Username=gameclub;Password=gameclub";
-            }
         }
 
-        Environment.SetEnvironmentVariable("GAMECLUB_DATABASE", ConnectionString);
-        Environment.SetEnvironmentVariable("GAMECLUB_API_KEY", "dev-key");
+        var apiKey = GameClubTestHarness.ResolveApiKey();
+        builder.UseSetting("GAMECLUB_API_KEY", apiKey);
         Environment.SetEnvironmentVariable("DeadPc__SweepIntervalSeconds", "1");
 
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);

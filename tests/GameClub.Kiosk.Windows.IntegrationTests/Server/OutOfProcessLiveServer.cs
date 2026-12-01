@@ -38,9 +38,11 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
     }
 
     public static async Task<OutOfProcessLiveServer> StartNewAsync(
+        OutOfProcessTestDatabase oopDatabase,
         string? pcBandHostArgs = null,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(oopDatabase);
         var root = ResolveRepoRoot();
         var dll = ResolveTestHostDll(root);
         var baseUrl = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL")?.TrimEnd('/')
@@ -48,10 +50,16 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
         var hostArgs = string.IsNullOrWhiteSpace(pcBandHostArgs)
             ? PcSpecialBandHarnessEnv.DayBandHostArgs()
             : pcBandHostArgs.Trim();
-        var instance = new OutOfProcessLiveServer(root, dll, hostArgs, null!, ownsProcess: true) { BaseUrl = baseUrl };
+        var instance = new OutOfProcessLiveServer(root, dll, hostArgs, null!, ownsProcess: true)
+        {
+            BaseUrl = baseUrl,
+            OopConnectionString = oopDatabase.ConnectionString,
+        };
         await instance.LaunchAndWaitReadyAsync(ct);
         return instance;
     }
+
+    internal string? OopConnectionString { get; init; }
 
     public bool IsOwnedProcess(int pid) => _ownsProcess && _process is not null && _process.Id == pid;
 
@@ -170,7 +178,7 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
             }
         });
 
-        var apiKey = Environment.GetEnvironmentVariable("GAMECLUB_API_KEY") ?? "ci-test-key";
+        var apiKey = psi.Environment["GAMECLUB_API_KEY"];
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
         http.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
         var deadline = DateTime.UtcNow.AddMinutes(2);
@@ -266,13 +274,25 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
     {
         psi.Environment["Kiosk__LeaseBuildTrace"] = "true";
 
-        foreach (var key in new[] { "GAMECLUB_DATABASE", "GAMECLUB_TEST_DATABASE", "GAMECLUB_API_KEY", "OperatorSessionSecret", "ASPNETCORE_ENVIRONMENT", "CI_KIOSK_LOG_DIR" })
+        if (!string.IsNullOrWhiteSpace(OopConnectionString))
+        {
+            psi.Environment["GAMECLUB_DATABASE"] = OopConnectionString;
+        }
+
+        foreach (var key in new[] { "GAMECLUB_API_KEY", "OperatorSessionSecret", "ASPNETCORE_ENVIRONMENT", "CI_KIOSK_LOG_DIR" })
         {
             var value = Environment.GetEnvironmentVariable(key);
             if (!string.IsNullOrWhiteSpace(value))
             {
                 psi.Environment[key] = value;
             }
+        }
+
+        if (!psi.Environment.ContainsKey("GAMECLUB_API_KEY")
+            || string.IsNullOrWhiteSpace(psi.Environment["GAMECLUB_API_KEY"]))
+        {
+            psi.Environment["GAMECLUB_API_KEY"] =
+                Environment.GetEnvironmentVariable("GAMECLUB_API_KEY") ?? "dev-key";
         }
 
         if (!psi.Environment.ContainsKey("ASPNETCORE_ENVIRONMENT")
@@ -287,11 +307,11 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
             psi.Environment["OperatorSessionSecret"] = "ci-operator-secret-r11";
         }
 
-        if ((!psi.Environment.ContainsKey("GAMECLUB_DATABASE")
+        if (!psi.Environment.ContainsKey("GAMECLUB_DATABASE")
             || string.IsNullOrWhiteSpace(psi.Environment["GAMECLUB_DATABASE"]))
-            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")))
         {
-            psi.Environment["GAMECLUB_DATABASE"] = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")!;
+            throw new InvalidOperationException(
+                "OOP TestHost requires an explicit GAMECLUB_DATABASE on ProcessStartInfo (OutOfProcessTestDatabase).");
         }
     }
 

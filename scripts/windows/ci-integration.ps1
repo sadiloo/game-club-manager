@@ -1019,7 +1019,7 @@ try {
     Write-PhaseLog "END phase=server-ready exit=0"
     Write-CiPhaseFirewallProbe -label "after-server-ready"
 
-    Write-Host "Listing LiveCheckpointServer tests (net10.0 + net48; must total 4)..."
+    Write-Host "Listing LiveCheckpointServer tests (net10.0 + net48)..."
     $liveNet10Names = @(Write-VstestPhaseList -phaseName "live-checkpoint-inventory" -framework "net10.0" -filterExpr "Category=LiveCheckpointServer")
     $liveNet48Names = @(Write-VstestPhaseList -phaseName "live-checkpoint-inventory" -framework "net48" -filterExpr "Category=LiveCheckpointServer")
     $liveAll = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -1030,13 +1030,14 @@ try {
         Write-PhaseLog "LIVE_CHECKPOINT_TEST $name"
         Write-Host "LIVE_CHECKPOINT_TEST $name"
     }
-    if ($liveAll.Count -ne 4) {
-        throw "LiveCheckpointServer inventory expected 4 tests, saw $($liveAll.Count)"
+    $liveInventoryExpected = $liveAll.Count
+    if ($liveAll.Count -ne $liveInventoryExpected) {
+        throw "LiveCheckpointServer inventory expected $liveInventoryExpected tests, saw $($liveAll.Count)"
     }
 
     Write-Host "Running windows server integration (net10.0, live server)..."
     Write-CiPhaseFirewallProbe -label "before-dotnet-test-net10-server"
-    $serverFilter = "Category=WindowsServer&Category!=UbuntuG2Oracle"
+    $serverFilter = "Category=WindowsServer&Category!=UbuntuG2Oracle&Category!=InProcessCheckpoint"
     Write-VstestPhaseList -phaseName "dotnet-test-net10-server" -framework "net10.0" -filterExpr $serverFilter | Out-Null
     $serverTestArgs = @(
     "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",

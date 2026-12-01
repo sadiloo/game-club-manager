@@ -10,8 +10,7 @@ internal static class LiveDatabaseMigration
     public static async Task EnsureMigratedAsync(string? connectionString = null)
     {
         connectionString ??= Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
-            ?? Environment.GetEnvironmentVariable("GAMECLUB_DATABASE")
-            ?? throw new InvalidOperationException("GAMECLUB_DATABASE is not set.");
+            ?? throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is not set.");
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options;
         await using var db = new AppDbContext(options);
         await db.Database.MigrateAsync();

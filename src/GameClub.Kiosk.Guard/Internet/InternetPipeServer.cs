@@ -81,6 +81,32 @@ internal sealed class InternetPipeServer
         _firewall.Apply(_config, _on);
     }
 
+    private void RunOffDriftPassLocked()
+    {
+        if (_config.ServerIps.Length == 0)
+        {
+            return;
+        }
+
+        var budget = InternetDriftWatchdog.ResolveIntervalMs();
+        var result = InternetFirewallDriftRepair.ReconcileOff(_config, budget);
+        if (result.Outcome.StartsWith("drift_repair_failed", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(result.Outcome);
+        }
+
+        if (!Volatile.Read(ref _offDriftPassCompleted))
+        {
+            Volatile.Write(ref _offDriftPassCompleted, true);
+            GuardWatchdogLog.Append("GUARD_TIMELINE event=drift_pass_complete");
+            GuardWatchdogLog.Append("GUARD_TIMELINE event=idle_before_tamper");
+        }
+
+        _ = result;
+    }
+
+    private bool _offDriftPassCompleted;
+
     private void RunWithFirewallGate(string role, Action work)
     {
         var waitSw = Stopwatch.StartNew();
@@ -721,7 +747,7 @@ internal sealed class InternetPipeServer
             try
             {
                 var gateMs = InternetGuardReconcilePolicy.ResolveDriftStartWaitMs();
-                if (TryRunWithFirewallGate("drift_immediate", ReassertPersistedLocked, gateMs))
+                if (TryRunWithFirewallGate("drift_immediate", RunOffDriftPassLocked, gateMs))
                 {
                     GuardWatchdogLog.Append("drift_watchdog_immediate_reassert");
                 }
@@ -756,7 +782,7 @@ internal sealed class InternetPipeServer
                     {
                         _ = TryRunWithFirewallGate(
                             "drift",
-                            ReassertPersistedLocked,
+                            RunOffDriftPassLocked,
                             InternetDriftWatchdog.ResolveIntervalMs());
                     }
                 }

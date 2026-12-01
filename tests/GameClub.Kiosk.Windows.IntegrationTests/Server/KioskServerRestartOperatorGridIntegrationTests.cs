@@ -19,6 +19,7 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Server;
 /// <summary>R14v 1a/1b: kiosk runtime + operator grid after server process-start boundary.</summary>
 [Collection("windows-kiosk-server")]
 [Trait("Category", "WindowsServer")]
+[Trait("Category", "InProcessCheckpoint")]
 public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegrationApplicationFactory factory)
 {
     [Fact(Timeout = 120_000)]

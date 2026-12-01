@@ -22,18 +22,20 @@ internal sealed class KioskIntegrationBackend
 {
     private readonly GameClubWebApplicationFactory? _factory;
     private readonly string? _liveBaseUrl;
+    private readonly string? _oopDatabaseConnectionString;
     private readonly string _apiKey;
 
     private KioskIntegrationBackend(GameClubWebApplicationFactory factory)
     {
         _factory = factory;
-        _apiKey = "dev-key";
+        _apiKey = GameClubTestHarness.ResolveApiKey();
     }
 
-    private KioskIntegrationBackend(Uri liveBaseUrl)
+    private KioskIntegrationBackend(Uri liveBaseUrl, string? oopDatabaseConnectionString)
     {
         _liveBaseUrl = liveBaseUrl.ToString().TrimEnd('/');
-        _apiKey = Environment.GetEnvironmentVariable("GAMECLUB_API_KEY") ?? "ci-test-key";
+        _oopDatabaseConnectionString = oopDatabaseConnectionString;
+        _apiKey = GameClubTestHarness.ResolveApiKey();
     }
 
     public static bool IsLiveMode => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL"));
@@ -43,7 +45,7 @@ internal sealed class KioskIntegrationBackend
         var live = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL")?.Trim();
         if (!string.IsNullOrWhiteSpace(live))
         {
-            return new KioskIntegrationBackend(new Uri(live));
+            return new KioskIntegrationBackend(new Uri(live), oopDatabaseConnectionString: null);
         }
 
         if (factory is null)
@@ -55,13 +57,23 @@ internal sealed class KioskIntegrationBackend
     }
 
     public static KioskIntegrationBackend CreateForBaseUrl(string baseUrl)
-        => new KioskIntegrationBackend(new Uri(baseUrl.TrimEnd('/')));
+        => new KioskIntegrationBackend(new Uri(baseUrl.TrimEnd('/')), oopDatabaseConnectionString: null);
+
+    public static KioskIntegrationBackend CreateForOutOfProcessServer(string baseUrl, string oopDatabaseConnectionString)
+        => new KioskIntegrationBackend(new Uri(baseUrl.TrimEnd('/')), oopDatabaseConnectionString);
 
     public async Task ResetAsync()
     {
         if (_factory is not null)
         {
             await S3TestHelpers.ResetAsync(_factory);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_oopDatabaseConnectionString))
+        {
+            await LiveDatabaseMigration.EnsureMigratedAsync(_oopDatabaseConnectionString);
+            await LiveDatabaseReset.ResetAsync(_oopDatabaseConnectionString);
             return;
         }
 
@@ -608,10 +620,10 @@ internal sealed class KioskIntegrationBackend
         return client;
     }
 
-    private static string ResolveConnectionString() =>
-        Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
-        ?? Environment.GetEnvironmentVariable("GAMECLUB_DATABASE")
-        ?? throw new InvalidOperationException("GAMECLUB_DATABASE is not set.");
+    private string ResolveConnectionString() =>
+        _oopDatabaseConnectionString
+        ?? Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
+        ?? throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is not set.");
 }
 
 internal sealed record G2BillingEvidence(

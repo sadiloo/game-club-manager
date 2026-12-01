@@ -103,3 +103,300 @@ public readonly struct InternetFirewallOffReadbackModel
         return list.ToArray();
     }
 }
+
+/// <summary>One outbound rule in the Checkpoint Internet Off group (drift compare).</summary>
+public sealed record InternetFirewallOffRuleSnapshot(
+    string Name,
+    string DisplayName,
+    string Direction,
+    string Action,
+    bool Enabled,
+    string Profile,
+    string? Program,
+    string Protocol,
+    string? LocalPort,
+    string? RemotePort,
+    string RemoteAddress,
+    string Group);
+
+public static class InternetFirewallOffDesiredRules
+{
+    public static IReadOnlyList<InternetFirewallOffRuleSnapshot> Build(
+        string groupName,
+        string[] serverIps,
+        int serverPort,
+        string[] extraAllowPrograms)
+    {
+        var list = new List<InternetFirewallOffRuleSnapshot>();
+        var remoteAddress = string.Join(",", serverIps);
+        list.Add(new InternetFirewallOffRuleSnapshot(
+            Name: $"{groupName} - Server",
+            DisplayName: $"{groupName} - Server",
+            Direction: "Outbound",
+            Action: "Allow",
+            Enabled: true,
+            Profile: "Any",
+            Program: null,
+            Protocol: "TCP",
+            LocalPort: null,
+            RemotePort: serverPort.ToString(),
+            RemoteAddress: remoteAddress,
+            Group: groupName));
+        list.Add(new InternetFirewallOffRuleSnapshot(
+            Name: $"{groupName} - DHCP",
+            DisplayName: $"{groupName} - DHCP",
+            Direction: "Outbound",
+            Action: "Allow",
+            Enabled: true,
+            Profile: "Any",
+            Program: null,
+            Protocol: "UDP",
+            LocalPort: "68",
+            RemotePort: "67",
+            RemoteAddress: "Any",
+            Group: groupName));
+        foreach (var program in extraAllowPrograms.Where(p => !string.IsNullOrWhiteSpace(p)))
+        {
+            list.Add(new InternetFirewallOffRuleSnapshot(
+                Name: $"{groupName} - {program}",
+                DisplayName: $"{groupName} - {program}",
+                Direction: "Outbound",
+                Action: "Allow",
+                Enabled: true,
+                Profile: "Any",
+                Program: program,
+                Protocol: "Any",
+                LocalPort: null,
+                RemotePort: null,
+                RemoteAddress: "Any",
+                Group: groupName));
+        }
+
+        return list;
+    }
+}
+
+public enum InternetFirewallDriftRepairOpKind
+{
+    Add,
+    Update,
+    Remove,
+}
+
+public sealed record InternetFirewallDriftRepairOp(
+    InternetFirewallDriftRepairOpKind Kind,
+    InternetFirewallOffRuleSnapshot Rule);
+
+public static class InternetFirewallDriftCompare
+{
+    public static bool RulesMatchContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
+        => string.Equals(Norm(desired.DisplayName), Norm(actual.DisplayName), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Norm(desired.Direction), Norm(actual.Direction), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Norm(desired.Action), Norm(actual.Action), StringComparison.OrdinalIgnoreCase)
+            && desired.Enabled == actual.Enabled
+            && ProfilesEquivalent(desired.Profile, actual.Profile)
+            && string.Equals(NormProgram(desired.Program), NormProgram(actual.Program), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Norm(desired.Protocol), Norm(actual.Protocol), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(NormPort(desired.LocalPort), NormPort(actual.LocalPort), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(NormPort(desired.RemotePort), NormPort(actual.RemotePort), StringComparison.OrdinalIgnoreCase)
+            && RemoteAddressesEquivalent(desired.RemoteAddress, actual.RemoteAddress)
+            && string.Equals(Norm(desired.Group), Norm(actual.Group), StringComparison.OrdinalIgnoreCase);
+
+    public static bool SetsMatch(
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> actual)
+    {
+        if (desired.Count != actual.Count)
+        {
+            return false;
+        }
+
+        foreach (var d in desired)
+        {
+            var match = actual.FirstOrDefault(a =>
+                string.Equals(Norm(d.DisplayName), Norm(a.DisplayName), StringComparison.OrdinalIgnoreCase));
+            if (match is null || !RulesMatchContent(d, match))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static IReadOnlyList<InternetFirewallDriftRepairOp> PlanRepair(
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> actual)
+    {
+        var ops = new List<InternetFirewallDriftRepairOp>();
+        var actualByDisplay = actual
+            .GroupBy(a => Norm(a.DisplayName), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var desiredDisplays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var d in desired)
+        {
+            desiredDisplays.Add(Norm(d.DisplayName));
+            if (!actualByDisplay.TryGetValue(Norm(d.DisplayName), out var a))
+            {
+                ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Add, d));
+                continue;
+            }
+
+            if (!RulesMatchContent(d, a))
+            {
+                ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Update, d));
+            }
+        }
+
+        foreach (var a in actual)
+        {
+            if (!desiredDisplays.Contains(Norm(a.DisplayName)))
+            {
+                ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Remove, a));
+            }
+        }
+
+        return ops;
+    }
+
+    public static bool TryParseRulesJson(string json, out IReadOnlyList<InternetFirewallOffRuleSnapshot> rules)
+    {
+        rules = [];
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var list = new List<InternetFirewallOffRuleSnapshot>();
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in doc.RootElement.EnumerateArray())
+                {
+                    if (TryParseRule(el, out var rule))
+                    {
+                        list.Add(rule);
+                    }
+                }
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("rules", out var rulesEl)
+                && rulesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in rulesEl.EnumerateArray())
+                {
+                    if (TryParseRule(el, out var rule))
+                    {
+                        list.Add(rule);
+                    }
+                }
+            }
+            else
+            {
+                return false;
+            }
+
+            rules = list;
+            return list.Count > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseRule(JsonElement el, out InternetFirewallOffRuleSnapshot rule)
+    {
+        rule = default!;
+        static string ReadString(JsonElement e, string name)
+            => e.TryGetProperty(name, out var p) ? p.GetString() ?? "" : "";
+
+        var enabled = true;
+        if (el.TryGetProperty("Enabled", out var en))
+        {
+            enabled = en.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.String => string.Equals(en.GetString(), "True", StringComparison.OrdinalIgnoreCase),
+                _ => true,
+            };
+        }
+
+        rule = new InternetFirewallOffRuleSnapshot(
+            ReadString(el, "Name"),
+            ReadString(el, "DisplayName"),
+            ReadString(el, "Direction"),
+            ReadString(el, "Action"),
+            enabled,
+            ReadString(el, "Profile"),
+            ReadNullableString(el, "Program"),
+            ReadString(el, "Protocol"),
+            ReadNullableString(el, "LocalPort"),
+            ReadNullableString(el, "RemotePort"),
+            ReadString(el, "RemoteAddress"),
+            ReadString(el, "Group"));
+        return !string.IsNullOrWhiteSpace(rule.DisplayName);
+    }
+
+    private static string? ReadNullableString(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var p) || p.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        var s = p.GetString();
+        return string.IsNullOrWhiteSpace(s) ? null : s;
+    }
+
+    private static string Norm(string? value) => (value ?? "").Trim();
+
+    private static string NormProgram(string? value)
+    {
+        var v = Norm(value);
+        return string.IsNullOrEmpty(v) ? "" : v;
+    }
+
+    private static string NormPort(string? value)
+    {
+        var v = Norm(value);
+        return string.IsNullOrEmpty(v) || string.Equals(v, "Any", StringComparison.OrdinalIgnoreCase) ? "" : v;
+    }
+
+    private static bool ProfilesEquivalent(string desired, string actual)
+    {
+        var d = Norm(desired);
+        var a = Norm(actual);
+        if (string.Equals(d, "Any", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, "Any", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var dSet = new HashSet<string>(SplitList(d), StringComparer.OrdinalIgnoreCase);
+        var aSet = new HashSet<string>(SplitList(a), StringComparer.OrdinalIgnoreCase);
+        return dSet.SetEquals(aSet);
+    }
+
+    private static IEnumerable<string> SplitList(string value)
+        => value.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0);
+
+    private static bool RemoteAddressesEquivalent(string desired, string actual)
+    {
+        var d = Norm(desired);
+        var a = Norm(actual);
+        if (string.Equals(d, "Any", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, "Any", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Equals(d, a, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var dSet = new HashSet<string>(SplitList(d), StringComparer.OrdinalIgnoreCase);
+        var aSet = new HashSet<string>(SplitList(a), StringComparer.OrdinalIgnoreCase);
+        return dSet.SetEquals(aSet);
+    }
+}

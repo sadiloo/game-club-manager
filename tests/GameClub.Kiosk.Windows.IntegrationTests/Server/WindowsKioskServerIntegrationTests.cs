@@ -20,10 +20,12 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Server;
 [Trait("Category", "WindowsServer")]
 public sealed class WindowsKioskServerIntegrationTests
 {
+    private readonly WindowsIntegrationApplicationFactory _factory;
     private readonly KioskIntegrationBackend _backend;
 
     public WindowsKioskServerIntegrationTests(WindowsIntegrationApplicationFactory factory)
     {
+        _factory = factory;
         _backend = KioskIntegrationBackend.Create(factory);
     }
 
@@ -132,9 +134,10 @@ public sealed class WindowsKioskServerIntegrationTests
             }
             else
             {
-                ownedServer = await OutOfProcessLiveServer.StartNewAsync();
+                var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+                ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb);
                 Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
-                backend = KioskIntegrationBackend.CreateForBaseUrl(ownedServer.BaseUrl);
+                backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
             }
 
             await backend.ResetAsync();
@@ -349,11 +352,12 @@ public sealed class WindowsKioskServerIntegrationTests
             backend = KioskIntegrationBackend.Create(null);
             ownedServer = OutOfProcessLiveServer.AttachExisting(ciPid, priorCheckpointUrl!);
         }
-        else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAMECLUB_DATABASE")))
+        else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")))
         {
-            ownedServer = await OutOfProcessLiveServer.StartNewAsync();
+            var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb);
             Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
-            backend = KioskIntegrationBackend.CreateForBaseUrl(ownedServer.BaseUrl);
+            backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
         }
         else
         {
@@ -639,12 +643,13 @@ public sealed class WindowsKioskServerIntegrationTests
             g2HarnessBand.End);
         try
         {
-            ownedServer = await OutOfProcessLiveServer.StartNewAsync(g2HostArgs);
+            var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb, g2HostArgs);
             Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
             Console.WriteLine(
                 $"G2_HARNESS_BAND start={g2HarnessBand.Start.Hour:00}:{g2HarnessBand.Start.Minute:00} "
                 + $"end={g2HarnessBand.End.Hour:00}:{g2HarnessBand.End.Minute:00} hostArgs={g2HostArgs}");
-            var backend = KioskIntegrationBackend.CreateForBaseUrl(ownedServer.BaseUrl);
+            var backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
             await backend.ResetAsync();
             await backend.ConfigurePcNormalOfflineRate40KForG2Async();
             await backend.RegisterPcAsync(backend.CreateApiClient(), "PC-G2");
@@ -1327,6 +1332,31 @@ public sealed class WindowsKioskServerIntegrationTests
         }
 
         return "(no server log found)";
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task net10_in_process_waf_can_start_while_oop_server_running()
+    {
+        if (KioskIntegrationBackend.IsLiveMode)
+        {
+            return;
+        }
+
+        await using var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+        var ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb);
+        try
+        {
+            var backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
+            await backend.ResetAsync();
+            _ = _factory.CreateClientWithKey();
+            var probe = backend.CreateApiClient();
+            var response = await probe.GetAsync("/api/stations");
+            response.EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            ownedServer.Stop();
+        }
     }
 
     private static string? FindRepoRoot()
