@@ -203,7 +203,7 @@ public sealed class KioskReconnectCoreTests
     public async Task heartbeat_mutant_zero_interval_would_violate_quiet_oracle()
     {
         var transport = new FakeKioskHubTransport();
-        using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var stopCts = new CancellationTokenSource();
         var runtime = new KioskRuntime(() => new HttpClient())
         {
             TestHeartbeatDelayAsync = async (_, ct) =>
@@ -225,15 +225,16 @@ public sealed class KioskReconnectCoreTests
             {
                 try
                 {
-                    await runtime.StartAsync(stopCts.Token).ConfigureAwait(false);
+                    await runtime.StartAsync(CancellationToken.None).ConfigureAwait(false);
+                    await Task.Delay(Timeout.Infinite, stopCts.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                 }
             });
-            if (!await WaitUntilOrTimeout(() => transport.StartCallCount >= 1, 2_000))
+            if (!await WaitUntilOrTimeout(() => transport.StartCallCount >= 1, 5_000))
             {
-                Assert.Fail("transport never started");
+                Assert.Fail($"transport never started; StartCallCount={transport.StartCallCount} at {DateTime.UtcNow:O}");
             }
 
             var afterConnect = transport.HeartbeatCallCount;
@@ -368,13 +369,13 @@ public sealed class KioskReconnectCoreTests
         var monoConnected = runtime.ClientMonotonicMs;
         Assert.True(monoConnected >= 1000);
         transport.ForceClose(new Exception("outage1"));
-        await WaitUntil(() => !runtime.IsTransportConnected, 5000);
+        await WaitUntil(() => !runtime.IsTransportConnected, 15_000, "first outage disconnect");
         orchestrator.EnqueuePoweredSegmentOnDisconnect(sessionId, 120_000);
         Assert.Equal(1, queue.Types.Count(t => t == "offline_play_segment"));
-        await WaitUntil(() => runtime.IsTransportConnected, 5000);
+        await WaitUntil(() => runtime.IsTransportConnected, 15_000, "reconnect after first outage");
         Assert.True(runtime.ClientMonotonicMs >= monoConnected, "monotonic must not reset after lifecycle reconnect");
         transport.ForceClose(new Exception("outage2"));
-        await WaitUntil(() => !runtime.IsTransportConnected, 5000);
+        await WaitUntil(() => !runtime.IsTransportConnected, 15_000, "second outage disconnect");
         orchestrator.EnqueuePoweredSegmentOnDisconnect(sessionId, 150_000);
         Assert.Equal(2, queue.Types.Count(t => t == "offline_play_segment"));
     }

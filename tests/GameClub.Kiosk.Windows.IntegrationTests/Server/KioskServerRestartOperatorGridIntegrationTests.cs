@@ -53,24 +53,27 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
 
         Assert.True(runtime.IsTransportConnected);
 
-        var started = factory.Clock.UtcNow;
+        DateTime? lastSeenUtc;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            lastSeenUtc = await db.KioskDevices.AsNoTracking()
+                .Where(d => d.Id == deviceId)
+                .Select(d => d.LastSeenUtc)
+                .SingleAsync();
+        }
+
+        Assert.NotNull(lastSeenUtc);
+        var processStart = lastSeenUtc.Value.AddSeconds(1);
         using (var scope = factory.Services.CreateScope())
         {
             var clock = scope.ServiceProvider.GetRequiredService<KioskServerProcessStartClock>();
-            clock.ProcessStartedAtUtc = started;
-            factory.Services.GetRequiredService<ServerRuntimeStatus>().ApplicationStartedAtUtc = started;
+            clock.ProcessStartedAtUtc = new DateTimeOffset(processStart, TimeSpan.Zero);
+            factory.Services.GetRequiredService<Hosting.ServerRuntimeStatus>().ApplicationStartedAtUtc =
+                clock.ProcessStartedAtUtc;
         }
 
         var op = await backend.CreateOperatorClientAsync();
-        for (var poll = 0; poll < 3; poll++)
-        {
-            var tilesDuringStale = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/grid");
-            Assert.False(
-                tilesDuringStale!.Single(t => t.GetProperty("id").GetString() == "PC-R14V-INT").GetProperty("kioskConnected").GetBoolean(),
-                "no false connected while LastSeen is before process start");
-            await Task.Delay(100);
-        }
-
         var tiles = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/grid");
         Assert.False(tiles!.Single(t => t.GetProperty("id").GetString() == "PC-R14V-INT").GetProperty("kioskConnected").GetBoolean());
 

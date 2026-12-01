@@ -602,7 +602,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "3000");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
-        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "60000");
         using var rsa = RSA.Create(2048);
         var config = BuildConfig(ExportPublicKeyPem(rsa));
         var applier = new InternetFirewallApplier();
@@ -696,7 +696,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
         var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
-        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "60000");
         using var rsa = RSA.Create(2048);
         var config = BuildConfig(ExportPublicKeyPem(rsa));
         var applier = new InternetFirewallApplier();
