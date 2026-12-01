@@ -1030,9 +1030,9 @@ try {
         Write-PhaseLog "LIVE_CHECKPOINT_TEST $name"
         Write-Host "LIVE_CHECKPOINT_TEST $name"
     }
-    $liveInventoryExpected = $liveAll.Count
+    $liveInventoryExpected = 4
     if ($liveAll.Count -ne $liveInventoryExpected) {
-        throw "LiveCheckpointServer inventory expected $liveInventoryExpected tests, saw $($liveAll.Count)"
+        throw "LiveCheckpointServer inventory must total 4; expected $liveInventoryExpected tests, saw $($liveAll.Count)"
     }
 
     Write-Host "Running windows server integration (net10.0, live server)..."

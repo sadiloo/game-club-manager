@@ -10,7 +10,7 @@ public sealed class PcInternetFirewallOffVerificationTests
     public void internet_off_dhcp_rule_is_udp_local_68_to_remote_67_only()
     {
         const string expected =
-            "New-NetFirewallRule -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
+            "New-NetFirewallRule -Name 'gcm.CheckpointInternetOff.Dhcp' -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
         Assert.Equal(expected, InternetFirewallDhcpAllowRule.NewNetFirewallRuleInvocation);
     }
     private static readonly bool[] BoolValues = [false, true];

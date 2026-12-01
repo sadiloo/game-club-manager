@@ -130,7 +130,7 @@ public static class InternetFirewallOffDesiredRules
         var list = new List<InternetFirewallOffRuleSnapshot>();
         var remoteAddress = string.Join(",", serverIps);
         list.Add(new InternetFirewallOffRuleSnapshot(
-            Name: $"{groupName} - Server",
+            Name: InternetFirewallCheckpointRuleNames.Server,
             DisplayName: $"{groupName} - Server",
             Direction: "Outbound",
             Action: "Allow",
@@ -143,7 +143,7 @@ public static class InternetFirewallOffDesiredRules
             RemoteAddress: remoteAddress,
             Group: groupName));
         list.Add(new InternetFirewallOffRuleSnapshot(
-            Name: $"{groupName} - DHCP",
+            Name: InternetFirewallCheckpointRuleNames.Dhcp,
             DisplayName: $"{groupName} - DHCP",
             Direction: "Outbound",
             Action: "Allow",
@@ -158,7 +158,7 @@ public static class InternetFirewallOffDesiredRules
         foreach (var program in extraAllowPrograms.Where(p => !string.IsNullOrWhiteSpace(p)))
         {
             list.Add(new InternetFirewallOffRuleSnapshot(
-                Name: $"{groupName} - {program}",
+                Name: InternetFirewallCheckpointRuleNames.Program(program),
                 DisplayName: $"{groupName} - {program}",
                 Direction: "Outbound",
                 Action: "Allow",
@@ -185,7 +185,16 @@ public enum InternetFirewallDriftRepairOpKind
 
 public sealed record InternetFirewallDriftRepairOp(
     InternetFirewallDriftRepairOpKind Kind,
-    InternetFirewallOffRuleSnapshot Rule);
+    InternetFirewallOffRuleSnapshot Rule,
+    string? LegacyRuleNameToRemove = null);
+
+public static class InternetFirewallDriftPassOutcome
+{
+    public static bool IsPassFailure(string outcome)
+        => !string.IsNullOrEmpty(outcome)
+            && (outcome.StartsWith("drift_repair_failed", StringComparison.Ordinal)
+                || outcome.StartsWith("apply_failed", StringComparison.Ordinal));
+}
 
 public static class InternetFirewallDriftCompare
 {
@@ -206,16 +215,25 @@ public static class InternetFirewallDriftCompare
         IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
         IReadOnlyList<InternetFirewallOffRuleSnapshot> actual)
     {
-        if (desired.Count != actual.Count)
+        var checkpointActual = actual
+            .Where(a => string.Equals(Norm(a.Group), InternetFirewallMergedOffScriptBuilder.GroupName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (desired.Count != checkpointActual.Count)
         {
             return false;
         }
 
         foreach (var d in desired)
         {
-            var match = actual.FirstOrDefault(a =>
-                string.Equals(Norm(d.DisplayName), Norm(a.DisplayName), StringComparison.OrdinalIgnoreCase));
-            if (match is null || !RulesMatchContent(d, match))
+            var sameDisplay = checkpointActual
+                .Where(a => string.Equals(Norm(d.DisplayName), Norm(a.DisplayName), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (sameDisplay.Count != 1)
+            {
+                return false;
+            }
+
+            if (!RulesMatchContent(d, sameDisplay[0]))
             {
                 return false;
             }
@@ -229,27 +247,39 @@ public static class InternetFirewallDriftCompare
         IReadOnlyList<InternetFirewallOffRuleSnapshot> actual)
     {
         var ops = new List<InternetFirewallDriftRepairOp>();
-        var actualByDisplay = actual
+        var checkpointActual = actual
+            .Where(a => string.Equals(Norm(a.Group), InternetFirewallMergedOffScriptBuilder.GroupName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var actualByDisplay = checkpointActual
             .GroupBy(a => Norm(a.DisplayName), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var desiredDisplays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var d in desired)
         {
             desiredDisplays.Add(Norm(d.DisplayName));
-            if (!actualByDisplay.TryGetValue(Norm(d.DisplayName), out var a))
+            if (!actualByDisplay.TryGetValue(Norm(d.DisplayName), out var matches) || matches.Count == 0)
             {
                 ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Add, d));
                 continue;
             }
 
-            if (!RulesMatchContent(d, a))
+            var primary = matches[0];
+            if (!RulesMatchContent(d, primary))
             {
-                ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Update, d));
+                ops.Add(new InternetFirewallDriftRepairOp(
+                    InternetFirewallDriftRepairOpKind.Update,
+                    d,
+                    LegacyRuleNameToRemove: primary.Name));
+            }
+
+            foreach (var extra in matches.Skip(1))
+            {
+                ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Remove, extra));
             }
         }
 
-        foreach (var a in actual)
+        foreach (var a in checkpointActual)
         {
             if (!desiredDisplays.Contains(Norm(a.DisplayName)))
             {
@@ -300,7 +330,7 @@ public static class InternetFirewallDriftCompare
             }
 
             rules = list;
-            return list.Count > 0;
+            return true;
         }
         catch
         {
@@ -371,10 +401,9 @@ public static class InternetFirewallDriftCompare
     {
         var d = Norm(desired);
         var a = Norm(actual);
-        if (string.Equals(d, "Any", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(a, "Any", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(d, "Any", StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            return string.Equals(a, "Any", StringComparison.OrdinalIgnoreCase);
         }
 
         var dSet = new HashSet<string>(SplitList(d), StringComparer.OrdinalIgnoreCase);
@@ -387,8 +416,8 @@ public static class InternetFirewallDriftCompare
 
     private static bool RemoteAddressesEquivalent(string desired, string actual)
     {
-        var d = Norm(desired);
-        var a = Norm(actual);
+        var d = NormalizeRemoteAddressTokens(desired);
+        var a = NormalizeRemoteAddressTokens(actual);
         if (string.Equals(d, "Any", StringComparison.OrdinalIgnoreCase)
             || string.Equals(a, "Any", StringComparison.OrdinalIgnoreCase))
         {
@@ -398,5 +427,18 @@ public static class InternetFirewallDriftCompare
         var dSet = new HashSet<string>(SplitList(d), StringComparer.OrdinalIgnoreCase);
         var aSet = new HashSet<string>(SplitList(a), StringComparer.OrdinalIgnoreCase);
         return dSet.SetEquals(aSet);
+    }
+
+    private static string NormalizeRemoteAddressTokens(string? value)
+    {
+        var v = Norm(value);
+        if (v.Length == 0)
+        {
+            return v;
+        }
+
+        return string.Join(
+            ",",
+            v.Replace(' ', ',').Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
     }
 }

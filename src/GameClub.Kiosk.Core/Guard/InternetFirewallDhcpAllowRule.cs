@@ -4,5 +4,5 @@ namespace GameClub.Kiosk.Core.Guard;
 public static class InternetFirewallDhcpAllowRule
 {
     public const string NewNetFirewallRuleInvocation =
-        "New-NetFirewallRule -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
+        "New-NetFirewallRule -Name 'gcm.CheckpointInternetOff.Dhcp' -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
 }

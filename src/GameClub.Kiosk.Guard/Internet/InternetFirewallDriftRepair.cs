@@ -30,6 +30,11 @@ internal static class InternetFirewallDriftRepair
             config.ServerPort,
             config.ExtraAllowPrograms);
 
+        _ = InternetPowerShellRunner.Run(
+            InternetFirewallMergedOffScriptBuilder.BuildLocalhostCleanupScript(),
+            budgetMs,
+            stepName: "drift_localhost_cleanup");
+
         var profilesNeedBlock = !readback.Model.AllActiveProfilesBlock || readback.Model.AnyLocalhostProfileBlock;
         if (InternetFirewallDriftCompare.SetsMatch(desired, actualRules) && !profilesNeedBlock)
         {
@@ -43,7 +48,7 @@ internal static class InternetFirewallDriftRepair
             .Concat(ops.Where(o => o.Kind == InternetFirewallDriftRepairOpKind.Remove))
             .ToList();
         var repairBody = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(profilesNeedBlock, ordered);
-        var script = InternetFirewallMergedOffScriptBuilder.BuildLocalhostCleanupScript() + repairBody;
+        var script = repairBody;
         var raw = InternetPowerShellRunner.Run(script, budgetMs, stepName: "drift_repair_off");
         if (!raw.Contains("drift_repair_ok", StringComparison.Ordinal))
         {

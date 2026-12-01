@@ -1,8 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace GameClub.Kiosk.Core.Guard;
+
+/// <summary>Stable PowerShell rule <c>-Name</c> values (identity only; rule content unchanged).</summary>
+public static class InternetFirewallCheckpointRuleNames
+{
+    internal const string Server = "gcm.CheckpointInternetOff.Server";
+    internal const string Dhcp = "gcm.CheckpointInternetOff.Dhcp";
+
+    internal static string Program(string programPath)
+    {
+        using var sha = SHA256.Create();
+        var hashBytes = sha.ComputeHash(Encoding.UTF8.GetBytes(programPath));
+        var hash = BitConverter.ToString(hashBytes).Replace("-", string.Empty);
+        return "gcm.CheckpointInternetOff.Program." + hash.Substring(0, 32);
+    }
+}
 
 /// <summary>PowerShell fragments for merged internet-OFF apply (shared with Guard; tested on Linux via Core.Tests).</summary>
 internal static class InternetFirewallMergedOffScriptBuilder
@@ -63,11 +80,15 @@ try {{
 if ($existing.Count -gt 0) {{
   $existing | Remove-NetFirewallRule -ErrorAction Stop
 }}
-New-NetFirewallRule -DisplayName ""$group - Server"" -Group $group -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress $ips -RemotePort $port | Out-Null
+New-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}' -DisplayName ""$group - Server"" -Group $group -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress $ips -RemotePort $port | Out-Null
 {InternetFirewallDhcpAllowRule.NewNetFirewallRuleInvocation}
-if ('{extraProgramsSemicolon}' -ne '') {{
+    if ('{extraProgramsSemicolon}' -ne '') {{
   foreach ($p in '{extraProgramsSemicolon}'.Split(';')) {{
-    if ($p) {{ New-NetFirewallRule -DisplayName ""$group - $p"" -Group $group -Direction Outbound -Action Allow -Program $p | Out-Null }}
+    if ($p) {{
+      $progHash = [BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($p))).Replace('-','').Substring(0,32)
+      $progName = ""gcm.CheckpointInternetOff.Program.$progHash""
+      New-NetFirewallRule -Name $progName -DisplayName ""$group - $p"" -Group $group -Direction Outbound -Action Allow -Program $p | Out-Null
+    }}
   }}
 }}
 $profilesBlocked = $false
@@ -145,13 +166,18 @@ $out = foreach ($r in $rules) {{
     DisplayName = $r.DisplayName
     Direction = [string]$r.Direction
     Action = [string]$r.Action
-    Enabled = [bool]$r.Enabled
+    Enabled = (($r.Enabled -eq $true) -or ($r.Enabled -eq 1) -or ([string]$r.Enabled -ieq 'True'))
     Profile = [string]$r.Profile
     Program = if ($app -and $app.Program) {{ [string]$app.Program }} else {{ $null }}
     Protocol = if ($port) {{ [string]$port.Protocol }} else {{ '' }}
     LocalPort = if ($port) {{ [string]$port.LocalPort }} else {{ $null }}
     RemotePort = if ($port) {{ [string]$port.RemotePort }} else {{ $null }}
-    RemoteAddress = if ($addr) {{ [string]$addr.RemoteAddress }} else {{ '' }}
+    RemoteAddress = if ($addr) {{
+      $ra = $addr.RemoteAddress
+      if ($null -eq $ra) {{ '' }}
+      elseif ($ra -is [System.Array]) {{ ($ra | ForEach-Object {{ [string]$_ }}) -join ',' }}
+      else {{ [string]$ra -replace '\s+', ',' }}
+    }} else {{ '' }}
     Group = [string]$r.Group
   }}
 }}
@@ -181,13 +207,18 @@ $out = foreach ($r in $rules) {{
                 continue;
             }
 
-            if (op.Kind == InternetFirewallDriftRepairOpKind.Update)
-            {
-                var name = op.Rule.Name.Replace("'", "''");
-                sb.AppendLine($"Remove-NetFirewallRule -Name '{name}' -ErrorAction Stop");
-            }
-
             sb.AppendLine(BuildNewRuleLine(op.Rule));
+            var legacyRuleName = op.LegacyRuleNameToRemove;
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(legacyRuleName))
+            {
+                var legacy = legacyRuleName!.Replace("'", "''");
+                var stable = op.Rule.Name.Replace("'", "''");
+                if (!string.Equals(legacy, stable, StringComparison.Ordinal))
+                {
+                    sb.AppendLine($"Remove-NetFirewallRule -Name '{legacy}' -ErrorAction Stop");
+                }
+            }
         }
 
         sb.AppendLine("'drift_repair_ok'");
@@ -199,19 +230,20 @@ $out = foreach ($r in $rules) {{
         var display = rule.DisplayName.Replace("\"", "`\"");
         var group = rule.Group.Replace("'", "''");
         var remoteAddr = rule.RemoteAddress.Replace("'", "''");
+        var stableName = rule.Name.Replace("'", "''");
         if (!string.IsNullOrWhiteSpace(rule.Program))
         {
             var program = rule.Program!.Replace("'", "''");
-            return $"New-NetFirewallRule -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Program '{program}' | Out-Null";
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Program '{program}' | Out-Null";
         }
 
         if (string.Equals(rule.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
         {
             var localPort = rule.LocalPort ?? "68";
             var remotePort = rule.RemotePort ?? "67";
-            return $"New-NetFirewallRule -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} | Out-Null";
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} | Out-Null";
         }
 
-        return $"New-NetFirewallRule -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {rule.RemotePort} | Out-Null";
+        return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {rule.RemotePort} | Out-Null";
     }
 }

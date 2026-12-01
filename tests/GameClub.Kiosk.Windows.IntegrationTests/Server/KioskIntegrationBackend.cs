@@ -73,7 +73,6 @@ internal sealed class KioskIntegrationBackend
         if (!string.IsNullOrWhiteSpace(_oopDatabaseConnectionString))
         {
             await LiveDatabaseMigration.EnsureMigratedAsync(_oopDatabaseConnectionString);
-            await LiveDatabaseReset.ResetAsync(_oopDatabaseConnectionString);
             return;
         }
 
@@ -113,6 +112,35 @@ internal sealed class KioskIntegrationBackend
         var client = new HttpClient { BaseAddress = new Uri(_liveBaseUrl! + "/") };
         client.DefaultRequestHeaders.Add(ApiKeyMiddleware.HeaderName, _apiKey);
         return client;
+    }
+
+    public async Task PostSessionStopWithFailureDiagnosticsAsync(Guid sessionId)
+    {
+        var stop = await CreateApiClient().PostAsync($"/api/sessions/{sessionId}/stop", null);
+        if (!stop.IsSuccessStatusCode)
+        {
+            var body = await stop.Content.ReadAsStringAsync();
+            Console.WriteLine(
+                $"SESSION_STOP_FAILED status={(int)stop.StatusCode} reason={stop.ReasonPhrase} body={body}");
+        }
+
+        stop.EnsureSuccessStatusCode();
+    }
+
+    public static async Task AwaitBackgroundTaskBestEffortAsync(Task? background)
+    {
+        if (background is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await background.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     public async Task<HttpClient> CreateOperatorClientAsync(string username = "manager", string pin = "1234")

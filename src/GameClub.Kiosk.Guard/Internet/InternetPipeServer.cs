@@ -90,7 +90,7 @@ internal sealed class InternetPipeServer
 
         var budget = InternetDriftWatchdog.ResolveIntervalMs();
         var result = InternetFirewallDriftRepair.ReconcileOff(_config, budget);
-        if (result.Outcome.StartsWith("drift_repair_failed", StringComparison.Ordinal))
+        if (InternetFirewallDriftPassOutcome.IsPassFailure(result.Outcome))
         {
             throw new InvalidOperationException(result.Outcome);
         }

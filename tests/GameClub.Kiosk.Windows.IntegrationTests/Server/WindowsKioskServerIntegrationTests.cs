@@ -114,6 +114,7 @@ public sealed class WindowsKioskServerIntegrationTests
         }
 
         OutOfProcessLiveServer? ownedServer = null;
+        OutOfProcessTestDatabase? oopDatabase = null;
         KioskIntegrationBackend backend;
         var priorCheckpointUrl = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL");
         var ciPid = 0;
@@ -134,13 +135,18 @@ public sealed class WindowsKioskServerIntegrationTests
             }
             else
             {
-                var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
-                ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb);
+                oopDatabase = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+                ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDatabase);
                 Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
-                backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
+                backend = KioskIntegrationBackend.CreateForOutOfProcessServer(
+                    ownedServer.BaseUrl,
+                    oopDatabase.ConnectionString);
             }
 
-            await backend.ResetAsync();
+            if (KioskIntegrationBackend.IsLiveMode)
+            {
+                await backend.ResetAsync();
+            }
             await backend.SetPcNormalOfflineRatesAsync();
             await backend.RegisterPcAsync(backend.CreateApiClient(), "PC-UNREACH");
             await backend.SeedCustomerWithCredentialAsync("unreach", "pass", 200_000);
@@ -309,6 +315,10 @@ public sealed class WindowsKioskServerIntegrationTests
             }
 
             await FinalizeCiOwnedServerAsync(ownedServer, usesCiServer, serverStoppedForOutage, priorCheckpointUrl);
+            if (oopDatabase is not null)
+            {
+                await oopDatabase.DisposeAsync();
+            }
         }
     }
 
@@ -341,6 +351,7 @@ public sealed class WindowsKioskServerIntegrationTests
     public async Task live_server_z_disconnect_reconnect_same_session_no_double_debit()
     {
         OutOfProcessLiveServer? ownedServer = null;
+        OutOfProcessTestDatabase? oopDatabase = null;
         var priorCheckpointUrl = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL");
         var ciPid = 0;
         var usesCiServer = KioskIntegrationBackend.IsLiveMode
@@ -354,10 +365,12 @@ public sealed class WindowsKioskServerIntegrationTests
         }
         else if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")))
         {
-            var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
-            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb);
+            oopDatabase = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDatabase);
             Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
-            backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
+            backend = KioskIntegrationBackend.CreateForOutOfProcessServer(
+                ownedServer.BaseUrl,
+                oopDatabase.ConnectionString);
         }
         else
         {
@@ -369,7 +382,10 @@ public sealed class WindowsKioskServerIntegrationTests
         var serverStoppedForOutage = false;
         try
         {
-            await backend.ResetAsync();
+            if (KioskIntegrationBackend.IsLiveMode)
+            {
+                await backend.ResetAsync();
+            }
             await backend.RegisterPcAsync(backend.CreateApiClient(), "PC-DISC");
             var customerId = await backend.SeedCustomerWithCredentialAsync("disc", "pass", 200_000);
             var (deviceId, deviceKey, leasePem) = await backend.PairAsync("PC-DISC");
@@ -522,6 +538,10 @@ public sealed class WindowsKioskServerIntegrationTests
             }
 
             await FinalizeCiOwnedServerAsync(ownedServer, usesCiServer, serverStoppedForOutage, priorCheckpointUrl);
+            if (oopDatabase is not null)
+            {
+                await oopDatabase.DisposeAsync();
+            }
         }
     }
 
@@ -627,6 +647,8 @@ public sealed class WindowsKioskServerIntegrationTests
     public async Task live_server_two_outages_bill_matches_main_g2_oracle()
     {
         OutOfProcessLiveServer? ownedServer = null;
+        OutOfProcessTestDatabase? oopDatabase = null;
+        Task? leaseTickTask = null;
         var priorCheckpointUrl = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL");
         const int g2ExpectedRunMinutes = 25;
         var g2RunStartUtc = DateTime.UtcNow;
@@ -643,14 +665,15 @@ public sealed class WindowsKioskServerIntegrationTests
             g2HarnessBand.End);
         try
         {
-            var oopDb = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
-            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDb, g2HostArgs);
+            oopDatabase = await OutOfProcessTestDatabase.CreateAndMigrateAsync();
+            ownedServer = await OutOfProcessLiveServer.StartNewAsync(oopDatabase, g2HostArgs);
             Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", ownedServer.BaseUrl);
             Console.WriteLine(
                 $"G2_HARNESS_BAND start={g2HarnessBand.Start.Hour:00}:{g2HarnessBand.Start.Minute:00} "
                 + $"end={g2HarnessBand.End.Hour:00}:{g2HarnessBand.End.Minute:00} hostArgs={g2HostArgs}");
-            var backend = KioskIntegrationBackend.CreateForOutOfProcessServer(ownedServer.BaseUrl, oopDb.ConnectionString);
-            await backend.ResetAsync();
+            var backend = KioskIntegrationBackend.CreateForOutOfProcessServer(
+                ownedServer.BaseUrl,
+                oopDatabase.ConnectionString);
             await backend.ConfigurePcNormalOfflineRate40KForG2Async();
             await backend.RegisterPcAsync(backend.CreateApiClient(), "PC-G2");
             var customerId = await backend.SeedCustomerWithCredentialAsync("g2user", "pass", 500_000);
@@ -690,7 +713,7 @@ public sealed class WindowsKioskServerIntegrationTests
             runtime.HeartbeatTransportFailed += () =>
                 orchestrator.EnqueuePoweredSegmentOnDisconnect(sessionId, runtime.ClientMonotonicMs);
             using var leaseCts = new CancellationTokenSource();
-            _ = Task.Run(async () =>
+            leaseTickTask = Task.Run(async () =>
             {
                 while (!leaseCts.IsCancellationRequested)
                 {
@@ -746,6 +769,7 @@ public sealed class WindowsKioskServerIntegrationTests
             }
 
             leaseCts.Cancel();
+            await KioskIntegrationBackend.AwaitBackgroundTaskBestEffortAsync(leaseTickTask);
             await runtime.DisposeAsync();
             await ownedServer.RelaunchAsync();
             await Task.Delay(TimeSpan.FromSeconds(3));
@@ -776,8 +800,7 @@ public sealed class WindowsKioskServerIntegrationTests
             }, default);
             Assert.True(drained > 0);
 
-            var stop = await backend.CreateApiClient().PostAsync($"/api/sessions/{sessionId}/stop", null);
-            stop.EnsureSuccessStatusCode();
+            await backend.PostSessionStopWithFailureDiagnosticsAsync(sessionId);
             var evidence = await backend.CollectG2EvidenceAsync(sessionId, poweredSpanSeconds);
             Console.WriteLine("G2_ROW_DUMP " + evidence.ToDumpLine());
             Console.WriteLine(
@@ -800,6 +823,11 @@ public sealed class WindowsKioskServerIntegrationTests
             {
                 await ownedServer.DisposeAsync();
                 Environment.SetEnvironmentVariable("CHECKPOINT_SERVER_URL", priorCheckpointUrl);
+            }
+
+            if (oopDatabase is not null)
+            {
+                await oopDatabase.DisposeAsync();
             }
         }
     }

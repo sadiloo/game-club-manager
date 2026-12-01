@@ -7,7 +7,7 @@ namespace GameClub.Kiosk.Core.Tests;
 public sealed class InternetFirewallMergedOffScriptBuilderTests
 {
     private const string ExpectedDhcpRuleLine =
-        "New-NetFirewallRule -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
+        "New-NetFirewallRule -Name 'gcm.CheckpointInternetOff.Dhcp' -DisplayName \"$group - DHCP\" -Group $group -Direction Outbound -Action Allow -Protocol UDP -LocalPort 68 -RemotePort 67 | Out-Null";
 
     [Fact]
     public void internet_off_apply_script_contains_single_dhcp_rule_matching_constant()

@@ -36,6 +36,37 @@ public sealed class GameClubTestDatabaseRequiredTests
         Assert.DoesNotContain("SetEnvironmentVariable(\"GAMECLUB_DATABASE\"", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void test_harness_resolve_api_key_does_not_write_gameclub_database_environment()
+    {
+        var before = Environment.GetEnvironmentVariable("GAMECLUB_DATABASE");
+        _ = GameClubTestHarness.ResolveApiKey();
+        Assert.Equal(before, Environment.GetEnvironmentVariable("GAMECLUB_DATABASE"));
+    }
+
+    [Fact]
+    public void web_application_factory_create_client_does_not_set_gameclub_database_process_global()
+    {
+        var priorDb = Environment.GetEnvironmentVariable("GAMECLUB_DATABASE");
+        var priorTest = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        try
+        {
+            if (string.IsNullOrWhiteSpace(priorTest))
+            {
+                throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is required for this proof.");
+            }
+
+            using var factory = new GameClubWebApplicationFactory();
+            _ = factory.CreateClientWithKey();
+            Assert.Equal(priorDb, Environment.GetEnvironmentVariable("GAMECLUB_DATABASE"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GAMECLUB_DATABASE", priorDb);
+            Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", priorTest);
+        }
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
