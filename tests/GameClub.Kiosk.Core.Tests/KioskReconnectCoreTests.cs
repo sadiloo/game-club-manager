@@ -40,13 +40,31 @@ public sealed class KioskReconnectCoreTests
         }
     }
 
-    private static async Task WaitUntil(Func<bool> condition, int timeoutMs)
+    private static async Task WaitUntil(Func<bool> condition, int timeoutMs, string? label = null)
+    {
+        if (await WaitUntilOrTimeout(condition, timeoutMs))
+        {
+            return;
+        }
+
+        var name = string.IsNullOrWhiteSpace(label) ? "condition" : label;
+        Assert.Fail($"Timed out after {timeoutMs}ms waiting for {name} at {DateTime.UtcNow:O}");
+    }
+
+    private static async Task<bool> WaitUntilOrTimeout(Func<bool> condition, int timeoutMs)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (DateTime.UtcNow < deadline && !condition())
+        while (DateTime.UtcNow < deadline)
         {
-            await Task.Delay(20);
+            if (condition())
+            {
+                return true;
+            }
+
+            await Task.Yield();
         }
+
+        return false;
     }
     [Theory]
     [InlineData(0, 2)]
@@ -115,7 +133,7 @@ public sealed class KioskReconnectCoreTests
         Assert.Equal(1, transport.StartCallCount);
 
         transport.ForceClose(new Exception("automatic reconnect exhausted"));
-        await Task.Delay(200);
+        await WaitUntil(() => transport.StartCallCount >= 2, 5_000, "hub lifecycle second Start after ForceClose");
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
         Assert.Equal(2, transport.StartCallCount);
     }
@@ -133,11 +151,7 @@ public sealed class KioskReconnectCoreTests
         await runtime.StartAsync(default);
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
 
-        var deadline = DateTime.UtcNow.AddSeconds(2);
-        while (DateTime.UtcNow < deadline && acks < 1)
-        {
-            await Task.Delay(50);
-        }
+        await WaitUntil(() => Volatile.Read(ref acks) >= 1, 2_000, "first heartbeat ack after connect");
 
         Assert.True(acks >= 1, "First heartbeat must not wait for a full heartbeat interval after connect.");
     }
@@ -157,10 +171,10 @@ public sealed class KioskReconnectCoreTests
         for (var i = 0; i < k; i++)
         {
             runtime.TestPublishConnectionStatus(KioskTransportPhase.Connected);
-            await Task.Delay(50);
+            await Task.Yield();
         }
 
-        await Task.Delay(200);
+        await WaitUntil(() => transport.HeartbeatCallCount >= baseline, 1_000);
         Assert.True(
             transport.HeartbeatCallCount <= baseline + k,
             $"At most one heartbeat per reconnect kick plus the initial beat (baseline={baseline}, calls={transport.HeartbeatCallCount}, k={k}).");
@@ -178,7 +192,10 @@ public sealed class KioskReconnectCoreTests
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
         var afterConnect = transport.HeartbeatCallCount;
         Assert.True(afterConnect >= 1);
-        await Task.Delay(TimeSpan.FromSeconds(1.1));
+        var stormed = await WaitUntilOrTimeout(() => transport.HeartbeatCallCount > afterConnect, 1_100);
+        Assert.False(
+            stormed,
+            $"quiet window violated: beats after connect={transport.HeartbeatCallCount}, baseline={afterConnect}, at={DateTime.UtcNow:O}");
         Assert.Equal(afterConnect, transport.HeartbeatCallCount);
     }
 
@@ -186,19 +203,61 @@ public sealed class KioskReconnectCoreTests
     public async Task heartbeat_mutant_zero_interval_would_violate_quiet_oracle()
     {
         var transport = new FakeKioskHubTransport();
+        using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         var runtime = new KioskRuntime(() => new HttpClient())
         {
-            TestHeartbeatDelayAsync = (_, _) => Task.CompletedTask,
+            TestHeartbeatDelayAsync = async (_, ct) =>
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(ct);
+                }
+
+                await Task.Delay(0, ct);
+            },
         };
-        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-MUT");
-        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
-        await runtime.StartAsync(default);
-        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
-        var afterConnect = transport.HeartbeatCallCount;
-        await Task.Delay(TimeSpan.FromSeconds(1.1));
-        Assert.True(
-            transport.HeartbeatCallCount > afterConnect,
-            "Simulated no-wait mutant must storm; production guarded by heartbeat_quiet_window_after_connect_sends_no_extra_beats.");
+        Task? supervise = null;
+        try
+        {
+            runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-MUT");
+            runtime.TestHeartbeatInterval = TimeSpan.Zero;
+            supervise = Task.Run(async () =>
+            {
+                try
+                {
+                    await runtime.StartAsync(stopCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            });
+            if (!await WaitUntilOrTimeout(() => transport.StartCallCount >= 1, 2_000))
+            {
+                Assert.Fail("transport never started");
+            }
+
+            var afterConnect = transport.HeartbeatCallCount;
+            var stormed = await WaitUntilOrTimeout(() => transport.HeartbeatCallCount > afterConnect, 1_100);
+            Assert.True(
+                stormed,
+                "Simulated no-wait mutant must storm; production guarded by heartbeat_quiet_window_after_connect_sends_no_extra_beats.");
+        }
+        finally
+        {
+            stopCts.Cancel();
+            if (supervise is not null)
+            {
+                try
+                {
+                    await supervise.WaitAsync(TimeSpan.FromSeconds(2));
+                }
+                catch (TimeoutException)
+                {
+                }
+            }
+
+            await runtime.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -738,6 +797,31 @@ public sealed class KioskReconnectCoreTests
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.False(KioskStationStatus.ContainsConnectedWording(text));
+    }
+
+    /// <summary>WPF baseline passes via product refresh (KioskHostService) + Resolve failures; helper clause is test-only guard.</summary>
+    [Fact]
+    public void product_status_no_server_response_under_failures_independent_of_helper_clause()
+    {
+        var failed = KioskStationStatus.Resolve(
+            "PC-PROD",
+            KioskTransportPhase.Connected,
+            hubTransportConnected: true,
+            signalRAutoReconnecting: false,
+            pairingJustFailed: false,
+            hasOpenSession: true,
+            consecutiveHeartbeatFailures: 2,
+            lastHeartbeatAckUtc: DateTime.UtcNow.AddSeconds(-30),
+            utcNow: DateTime.UtcNow,
+            estimatedRemainingSeconds: 600,
+            lastErrorDetail: null);
+        Assert.Contains("no server response", failed, StringComparison.OrdinalIgnoreCase);
+        Assert.False(KioskStationStatus.ContainsConnectedWording(failed));
+        var bogus = "Station PC-PROD — still connected, no server response";
+        Assert.False(KioskStationStatus.ContainsConnectedWording(bogus));
+        Assert.True(
+            bogus.IndexOf("connected", StringComparison.OrdinalIgnoreCase) >= 0
+                && bogus.IndexOf("no server response", StringComparison.OrdinalIgnoreCase) >= 0);
     }
 
     [Fact]

@@ -46,8 +46,9 @@ internal static class InternetPowerShellRunner
 
     internal static void MarkAbandonBoundary()
     {
-        ReconcileRunCallCountAtAbandon = Volatile.Read(ref ReconcileRunCallCount);
-        GuardWatchdogLog.Append($"reconcile_abandon_runner_calls={ReconcileRunCallCountAtAbandon}");
+        var atAbandon = Volatile.Read(ref ReconcileRunCallCount);
+        Interlocked.Exchange(ref ReconcileRunCallCountAtAbandon, atAbandon);
+        GuardWatchdogLog.Append($"reconcile_abandon_runner_calls={atAbandon}");
         RequestKillInFlight("abandon_boundary");
     }
 

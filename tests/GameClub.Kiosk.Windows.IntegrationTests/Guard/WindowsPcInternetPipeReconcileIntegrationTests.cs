@@ -374,7 +374,11 @@ public sealed class WindowsPcInternetPipeReconcileIntegrationTests
             Assert.NotNull(status);
             Assert.Contains("reconcile_timeout", status, StringComparison.OrdinalIgnoreCase);
 
-            var callsAtAbandon = InternetPowerShellRunner.ReconcileRunCallCountAtAbandon;
+            var statusDoc = JsonDocument.Parse(status);
+            Assert.True(
+                statusDoc.RootElement.TryGetProperty("reconcileAbandonRunnerCalls", out var abandonProp),
+                "abandon boundary should be recorded on pipe status");
+            var callsAtAbandon = abandonProp.GetInt32();
             Assert.True(callsAtAbandon >= 0, "abandon boundary should be recorded");
 
             var onCommand = Sign(rsa, new InternetCommandPayload

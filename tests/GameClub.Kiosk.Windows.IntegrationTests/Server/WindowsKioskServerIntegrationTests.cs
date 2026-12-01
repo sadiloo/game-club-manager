@@ -605,13 +605,15 @@ public sealed class WindowsKioskServerIntegrationTests
         runtime.Configure(_backend.HubUri, deviceId, deviceKey2, "PC-REKEY", queuePath, legacyWindows: true, testHubHandler: _backend.TestHubHandler);
         await runtime.StartAsync(default);
         await WaitUntilTransportConnectedAsync(runtime, TimeSpan.FromSeconds(45));
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline && acks <= acksBefore)
+        var acksBeforeRePair = Interlocked.CompareExchange(ref acks, 0, 0);
+        var rePairDeadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < rePairDeadline
+            && Volatile.Read(ref acks) <= acksBeforeRePair)
         {
-            await Task.Delay(500);
+            await Task.Yield();
         }
 
-        Assert.True(acks > acksBefore, "heartbeats must resume after re-pair with new device key");
+        Assert.True(Volatile.Read(ref acks) > acksBeforeRePair, "heartbeats must resume after re-pair with new device key");
         await runtime.DisposeAsync();
     }
 

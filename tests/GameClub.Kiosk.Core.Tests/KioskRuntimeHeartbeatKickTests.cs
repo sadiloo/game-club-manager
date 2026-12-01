@@ -50,4 +50,38 @@ public sealed class KioskRuntimeHeartbeatKickTests
 
         Assert.True(transport.HeartbeatCallCount > beforeKick);
     }
+
+    /// <summary>Uniquely kills mutant H-nopending (skip Volatile.Write on kick during in-flight heartbeat delay).</summary>
+    [Fact]
+    public async Task heartbeat_kick_during_in_flight_send_not_lost_kills_mutant_H_nopending()
+    {
+        var transport = new FakeKioskHubTransport();
+        var delayEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDelay = new TaskCompletionSource();
+        await using var runtime = new KioskRuntime(() => new HttpClient())
+        {
+            TestHeartbeatDelayAsync = async (_, ct) =>
+            {
+                delayEntered.TrySetResult();
+                await releaseDelay.Task.WaitAsync(ct).ConfigureAwait(false);
+            },
+        };
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-HNOP");
+        runtime.TestHeartbeatInterval = TimeSpan.FromMinutes(5);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await delayEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var beforeKick = transport.HeartbeatCallCount;
+        var kicksBefore = runtime.HeartbeatKickRequestsForTests;
+        runtime.TestPublishConnectionStatus(KioskTransportPhase.Connected);
+        Assert.True(runtime.HeartbeatKickRequestsForTests > kicksBefore);
+        releaseDelay.TrySetResult();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && transport.HeartbeatCallCount <= beforeKick)
+        {
+            await Task.Yield();
+        }
+
+        Assert.True(transport.HeartbeatCallCount > beforeKick);
+    }
 }

@@ -29,6 +29,63 @@ public sealed class InternetDriftWatchdogOffStartBehaviorTests
         Assert.False(InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(internetOn: true));
     }
 
+    /// <summary>Kills double-inversion mutant passing !_on into RunImmediateReassertBeforeFirstInterval.</summary>
+    [Fact]
+    public void immediate_reassert_OFF_only_kills_inverted_caller_mutant()
+    {
+        Assert.False(InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(internetOn: true));
+        Assert.True(InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(internetOn: false));
+        const bool internetOff = false;
+        Assert.False(
+            InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(!internetOff));
+    }
+
+    [Fact]
+    public void drift_watchdog_started_event_reason_ready_when_both_barriers_met()
+    {
+        Assert.Equal(
+            "GUARD_TIMELINE event=drift_watchdog_started reason=ready",
+            InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(
+                earlyReassertReady: true,
+                reconcileReady: true));
+    }
+
+    [Fact]
+    public void drift_watchdog_started_event_reason_when_reconcile_barriers_timeout()
+    {
+        Assert.Equal(
+            "GUARD_TIMELINE event=drift_watchdog_started reason=reconcile_timeout",
+            InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(
+                earlyReassertReady: true,
+                reconcileReady: false));
+        Assert.Equal(
+            "GUARD_TIMELINE event=drift_watchdog_started reason=early_reassert_timeout|reconcile_timeout",
+            InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(
+                earlyReassertReady: false,
+                reconcileReady: false));
+    }
+
+    /// <summary>Kills hung-reconcile no-start mutant (OFF must always log started, never abort on reconcile wait).</summary>
+    [Fact]
+    public void off_drift_always_emits_started_event_even_with_reconcile_timeout()
+    {
+        Assert.Contains(
+            "reason=",
+            InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(false, false));
+        Assert.DoesNotContain("aborted", InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(false, false));
+    }
+
+    /// <summary>Kills ON-path mutant that aborts drift on reconcile timeout.</summary>
+    [Fact]
+    public void on_drift_always_emits_started_event_with_reconcile_timeout_never_aborted()
+    {
+        var line = InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(
+            earlyReassertReady: true,
+            reconcileReady: false);
+        Assert.Equal("GUARD_TIMELINE event=drift_watchdog_started reason=reconcile_timeout", line);
+        Assert.DoesNotContain("aborted", line);
+    }
+
     /// <summary>Kills mutant that starts drift on reconcile wait for OFF.</summary>
     [Fact]
     public void off_path_start_gate_is_early_reassert_not_reconcile()

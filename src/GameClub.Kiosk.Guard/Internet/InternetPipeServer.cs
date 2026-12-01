@@ -28,6 +28,7 @@ internal sealed class InternetPipeServer
     private volatile bool _reconcileTimedOutWithWorkAlive;
     private volatile bool _reconcileAbandoned;
     private volatile string? _postAbandonReconcileStatus;
+    private volatile int _reconcileRunnerCallsAtAbandon = -1;
     private Thread? _reconcileWorkThread;
     private readonly object _pipeHandlerThreadsLock = new();
     private readonly List<Thread> _pipeHandlerThreads = new();
@@ -91,6 +92,32 @@ internal sealed class InternetPipeServer
             AppendPipeTimeline(
                 $"pipe_gate_acquire role={role} owner={threadLabel} wait_ms={waitSw.ElapsedMilliseconds}");
             work();
+        }
+        finally
+        {
+            Monitor.Exit(_firewallGate);
+            AppendPipeTimeline($"pipe_gate_release role={role} owner={threadLabel}");
+        }
+    }
+
+    private bool TryRunWithFirewallGate(string role, Action work, int timeoutMs)
+    {
+        var waitSw = Stopwatch.StartNew();
+        var threadLabel = Thread.CurrentThread.Name ?? $"tid_{Thread.CurrentThread.ManagedThreadId}";
+        AppendPipeTimeline($"pipe_gate_try_wait role={role} owner={threadLabel} timeout_ms={timeoutMs}");
+        if (!Monitor.TryEnter(_firewallGate, timeoutMs))
+        {
+            GuardWatchdogLog.Append(
+                $"pipe_gate_skip role={role} owner={threadLabel} wait_ms={waitSw.ElapsedMilliseconds} timeout_ms={timeoutMs}");
+            return false;
+        }
+
+        try
+        {
+            AppendPipeTimeline(
+                $"pipe_gate_acquire role={role} owner={threadLabel} wait_ms={waitSw.ElapsedMilliseconds}");
+            work();
+            return true;
         }
         finally
         {
@@ -542,6 +569,7 @@ internal sealed class InternetPipeServer
     {
         _reconcilePhase = 1;
         var sw = Stopwatch.StartNew();
+        _reconcileRunnerCallsAtAbandon = -1;
         InternetPowerShellRunner.ResetReconcileRunTelemetry();
         GuardWatchdogLog.Append("reconcile_start");
         var timeoutMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs();
@@ -624,6 +652,11 @@ internal sealed class InternetPipeServer
                 Name = "CheckpointInternetReconcileJoin",
             }.Start();
         }
+
+        if (!_reconcileWorkFinished.IsSet)
+        {
+            _reconcileWorkFinished.Set();
+        }
     }
 
     private void AbandonReconcileAfterTimeout(Stopwatch sw)
@@ -636,6 +669,7 @@ internal sealed class InternetPipeServer
             $"reconcile_timeout elapsed_ms={sw.ElapsedMilliseconds} budget_ms={timeoutMs}");
         GuardWatchdogLog.Append("reconcile_gate_released abandoned=true");
         InternetPowerShellRunner.MarkAbandonBoundary();
+        _reconcileRunnerCallsAtAbandon = Volatile.Read(ref InternetPowerShellRunner.ReconcileRunCallCountAtAbandon);
         _postAbandonReconcileStatus = "reconcile_timeout";
         _reconcileWorkFinished.Set();
     }
@@ -643,35 +677,33 @@ internal sealed class InternetPipeServer
     private void RunDriftWatchdog(CancellationToken ct)
     {
         var earlyReassertFinished = false;
+        var reconcileReady = false;
         try
         {
             var waitMs = InternetGuardReconcilePolicy.ResolveDriftStartWaitMs();
-            var startGate = InternetDriftWatchdogStartPolicy.ResolveStartGate(_on);
-            if (startGate == InternetDriftWatchdogStartGate.EarlyReassertFinished)
+            if (!_on)
             {
-                earlyReassertFinished = _earlyReassertFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
+                var startGate = InternetDriftWatchdogStartPolicy.ResolveStartGate(internetOn: false);
+                if (startGate == InternetDriftWatchdogStartGate.EarlyReassertFinished)
+                {
+                    earlyReassertFinished = _earlyReassertFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
+                }
+                else
+                {
+                    earlyReassertFinished = true;
+                }
+
+                reconcileReady = _reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
             }
             else
             {
-                var reconciled = _reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
-                if (!reconciled)
-                {
-                    GuardWatchdogLog.Append(
-                        $"drift_watchdog_aborted reason=reconcile_wait timeout_ms={waitMs}");
-                    return;
-                }
-
                 earlyReassertFinished = true;
+                reconcileReady = _reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
             }
 
             if (!InternetDriftWatchdogOffStartBehavior.ShouldStartWatchdog(ct.IsCancellationRequested))
             {
                 return;
-            }
-
-            if (!_on)
-            {
-                _reconcileWorkFinished.Wait(Timeout.InfiniteTimeSpan, ct);
             }
         }
         catch (OperationCanceledException)
@@ -680,14 +712,19 @@ internal sealed class InternetPipeServer
         }
 
         GuardWatchdogLog.Append(InternetDriftWatchdogOffStartBehavior.ResolveStartLogLine(earlyReassertFinished));
-        GuardWatchdogLog.Append(InternetDriftWatchdogTimeline.StartedEvent);
-        if (InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(!_on)
+        GuardWatchdogLog.Append(InternetDriftWatchdogOffStartBehavior.FormatDriftWatchdogStartedEvent(
+            earlyReassertFinished,
+            reconcileReady));
+        if (InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(_on)
             && !ct.IsCancellationRequested)
         {
             try
             {
-                RunWithFirewallGate("drift_immediate", ReassertPersistedLocked);
-                GuardWatchdogLog.Append("drift_watchdog_immediate_reassert");
+                var gateMs = InternetGuardReconcilePolicy.ResolveDriftStartWaitMs();
+                if (TryRunWithFirewallGate("drift_immediate", ReassertPersistedLocked, gateMs))
+                {
+                    GuardWatchdogLog.Append("drift_watchdog_immediate_reassert");
+                }
             }
             catch (OperationCanceledException)
             {
@@ -717,7 +754,10 @@ internal sealed class InternetPipeServer
                 {
                     if (!ct.IsCancellationRequested)
                     {
-                        RunWithFirewallGate("drift", ReassertPersistedLocked);
+                        _ = TryRunWithFirewallGate(
+                            "drift",
+                            ReassertPersistedLocked,
+                            InternetDriftWatchdog.ResolveIntervalMs());
                     }
                 }
             }
@@ -780,6 +820,19 @@ internal sealed class InternetPipeServer
                     state,
                     pending = true,
                     phase,
+                    epoch = _epoch,
+                    version = _appliedVersion,
+                    on = _on,
+                    appliedAtUtc = _applied?.IssuedAtUtc,
+                });
+            }
+
+            if (string.Equals(state, "reconcile_timeout", StringComparison.Ordinal))
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    state,
+                    reconcileAbandonRunnerCalls = _reconcileRunnerCallsAtAbandon,
                     epoch = _epoch,
                     version = _appliedVersion,
                     on = _on,

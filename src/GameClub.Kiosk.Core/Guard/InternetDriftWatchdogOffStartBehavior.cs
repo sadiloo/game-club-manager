@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace GameClub.Kiosk.Core.Guard;
 
 public static class InternetDriftWatchdogOffStartBehavior
@@ -9,6 +11,27 @@ public static class InternetDriftWatchdogOffStartBehavior
         => earlyReassertFinished
             ? "drift_watchdog_start"
             : "drift_watchdog_start reason=early_reassert_timeout";
+
+    public static string FormatDriftWatchdogStartedEvent(bool earlyReassertReady, bool reconcileReady)
+    {
+        if (earlyReassertReady && reconcileReady)
+        {
+            return $"{InternetDriftWatchdogTimeline.StartedEvent} reason=ready";
+        }
+
+        var parts = new List<string>(2);
+        if (!earlyReassertReady)
+        {
+            parts.Add("early_reassert_timeout");
+        }
+
+        if (!reconcileReady)
+        {
+            parts.Add("reconcile_timeout");
+        }
+
+        return $"{InternetDriftWatchdogTimeline.StartedEvent} reason={string.Join("|", parts)}";
+    }
 
     public static bool RunImmediateReassertBeforeFirstInterval(bool internetOn)
         => !internetOn;

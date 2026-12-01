@@ -494,7 +494,7 @@ public sealed class SessionService(
     Operator.OperatorShiftGate shiftGate,
     StationInternetStateService internetStates,
     IOperatorPanelNotifier panelNotifier,
-    Hosting.ServerRuntimeStatus serverRuntimeStatus)
+    Kiosk.IKioskServerProcessStartClock kioskProcessStartClock)
 {
     public Task<SessionGameChangeResult> ChangeGameAsync(
         Guid sessionId,
@@ -551,7 +551,7 @@ public sealed class SessionService(
             rates,
             internetStates,
             panelNotifier,
-            serverRuntimeStatus.ApplicationStartedAtUtc,
+            kioskProcessStartClock,
             sessionId,
             on,
             expectedVersion,

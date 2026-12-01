@@ -283,7 +283,11 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         try
         {
-            if (TestHeartbeatDelayAsync is not null)
+            if (TestHeartbeatInterval <= TimeSpan.Zero)
+            {
+                await Task.Delay(0, linked.Token).ConfigureAwait(false);
+            }
+            else if (TestHeartbeatDelayAsync is not null)
             {
                 await TestHeartbeatDelayAsync(TestHeartbeatInterval, linked.Token).ConfigureAwait(false);
             }

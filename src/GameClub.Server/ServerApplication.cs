@@ -43,9 +43,13 @@ public static class ServerApplication
 
         var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
         var runtimeStatus = app.Services.GetRequiredService<ServerRuntimeStatus>();
+        var processStartClock = app.Services.GetRequiredService<KioskServerProcessStartClock>();
+        var clock = app.Services.GetRequiredService<IClock>();
         lifetime.ApplicationStarted.Register(() =>
         {
-            runtimeStatus.ApplicationStartedAtUtc = DateTimeOffset.UtcNow;
+            var started = clock.UtcNow;
+            runtimeStatus.ApplicationStartedAtUtc = started;
+            processStartClock.ProcessStartedAtUtc = started;
         });
 
         app.UseMiddleware<ApiExceptionMiddleware>();
@@ -74,6 +78,8 @@ public static class ServerApplication
     public static void ConfigureBuilder(WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton<ServerRuntimeStatus>();
+        builder.Services.AddSingleton<KioskServerProcessStartClock>();
+        builder.Services.AddSingleton<IKioskServerProcessStartClock>(sp => sp.GetRequiredService<KioskServerProcessStartClock>());
         builder.Services.AddScoped<ServerStatusService>();
         builder.Services.AddControllers()
             .ConfigureApiBehaviorOptions(options =>

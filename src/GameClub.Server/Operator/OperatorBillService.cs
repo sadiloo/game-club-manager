@@ -1659,7 +1659,7 @@ public sealed class OperatorGridService(
     SessionService sessions,
     IClock clock,
     RateConfigService rates,
-    ServerRuntimeStatus serverRuntimeStatus)
+    Kiosk.IKioskServerProcessStartClock kioskProcessStartClock)
 {
     public async Task<IReadOnlyList<object>> GetGridAsync(CancellationToken ct)
     {
@@ -1701,7 +1701,7 @@ public sealed class OperatorGridService(
                     kioskDevices,
                     rateLines,
                     now,
-                    serverRuntimeStatus.ApplicationStartedAtUtc);
+                    kioskProcessStartClock.ProcessStartedAtUtc);
                 tiles.Add(new
                 {
                     id = station.Id,
@@ -1765,7 +1765,7 @@ public sealed class OperatorGridService(
                 kioskDevices,
                 rateLines,
                 now,
-                serverRuntimeStatus.ApplicationStartedAtUtc);
+                kioskProcessStartClock.ProcessStartedAtUtc);
             tiles.Add(new
             {
                 id = station.Id,

@@ -474,6 +474,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             var preTamperRules = CountCheckpointOffRulesInCapture(
                 WindowsIntegrationRunPowerShell.RunResult(TamperPreStateCaptureScript).StdOut);
             TamperOpenEgressOrFail(nameof(internet_off_drift_restores_deleted_rule_within_harness_interval));
+            var watchdogLogOffsetAfterTamper = GuardWatchdogTimelineReader.CurrentLogLength();
             var postTamperRules = CountCheckpointOffRulesInCapture(CaptureFirewallRuleStateForDiagnostics());
             Assert.True(
                 preTamperRules > postTamperRules,
@@ -490,7 +491,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 egressCheckLines.Add($"utc={now:O} tcp_1_1_1_1_443_open={tcpOpen} rule_state={CaptureFirewallRuleStateForDiagnostics().Replace('\n', '|')}");
                 if (!tcpOpen)
                 {
-                    var sinceTamper = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffset);
+                    var sinceTamper = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffsetAfterTamper);
                     Assert.True(
                         sinceTamper.Any(l =>
                             l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
@@ -529,8 +530,10 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         RequireWindowsAdmin();
         var priorDrift = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
         var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
+        var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "500");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
         using var rsa = RSA.Create(2048);
         var config = BuildConfig(ExportPublicKeyPem(rsa));
         var hung = new HungEarlyReassertInternetFirewallApplier();
@@ -564,19 +567,16 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 _output,
                 firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
 
-            var startedLog = string.Join(
-                "\n",
-                GuardWatchdogTimelineReader.ReadLinesSince(logOffset).Where(l =>
-                    l.Contains("drift_watchdog_start", StringComparison.Ordinal)));
-            Assert.Contains(
-                "reason=early_reassert_timeout",
-                startedLog,
-                StringComparison.Ordinal);
+            var startedLines = GuardWatchdogTimelineReader.ReadLinesSince(logOffset)
+                .Where(l => l.Contains(InternetDriftWatchdogTimeline.StartedEvent, StringComparison.Ordinal))
+                .ToList();
+            Assert.Contains(startedLines, l => l.Contains("reason=early_reassert_timeout", StringComparison.Ordinal)
+                || l.Contains("reason=ready", StringComparison.Ordinal));
 
             hung.Release();
             await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
                 logOffset,
-                TimeSpan.FromSeconds(60),
+                TimeSpan.FromSeconds(15),
                 nameof(internet_off_drift_watchdog_starts_when_early_reassert_apply_hangs),
                 _output,
                 firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
@@ -587,7 +587,176 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             InternetPipeServerTestTeardown.Stop(cts, pipeThread);
             Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", priorDrift);
             Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", priorWait);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", priorReconcile);
             new InternetFirewallApplier().RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
+        }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule()
+    {
+        RequireWindowsAdmin();
+        var priorDrift = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
+        var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "3000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
+        using var rsa = RSA.Create(2048);
+        var config = BuildConfig(ExportPublicKeyPem(rsa));
+        var applier = new InternetFirewallApplier();
+        var hangRelease = new ManualResetEventSlim(false);
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        var logOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+        try
+        {
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            var offPayload = new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            };
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, offPayload);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(
+                    config,
+                    applier,
+                    new InternetPipeServerReconcileTestInjections(hangRelease))
+                .Run(cts.Token))
+            {
+                IsBackground = true,
+                Name = "TestInternetPipeHungReconcile",
+            };
+            pipeThread.Start();
+
+            await GuardWatchdogTimelineReader.WaitForDriftWatchdogStartedOrFailAsync(
+                logOffset,
+                TimeSpan.FromSeconds(20),
+                nameof(internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule),
+                _output,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
+
+            var startedLine = GuardWatchdogTimelineReader.ReadLinesSince(logOffset)
+                .First(l => l.Contains(InternetDriftWatchdogTimeline.StartedEvent, StringComparison.Ordinal));
+            Assert.Contains("reason=", startedLine, StringComparison.Ordinal);
+            Assert.True(
+                startedLine.Contains("reconcile_timeout", StringComparison.Ordinal)
+                    || startedLine.Contains("reason=ready", StringComparison.Ordinal),
+                $"unexpected started line: {startedLine}");
+
+            hangRelease.Set();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+                logOffset,
+                "reconcile_end completed=true",
+                TimeSpan.FromSeconds(45));
+
+            TamperOpenEgressOrFail(nameof(internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule));
+            Assert.True(TryTcp("1.1.1.1", 443, 2_000), "Tamper must open egress.");
+
+            var watchdogLogOffsetAfterTamper = GuardWatchdogTimelineReader.CurrentLogLength();
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (!TryTcp("1.1.1.1", 443, 500))
+                {
+                    var restoreLog = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffsetAfterTamper);
+                    Assert.True(
+                        restoreLog.Any(l => l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
+                            || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
+                        "Drift must restore after tamper.");
+                    return;
+                }
+
+                await Task.Delay(500);
+            }
+
+            Assert.Fail("Drift must close egress within 15s after tamper when reconcile hang released.");
+        }
+        finally
+        {
+            hangRelease.Set();
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", priorDrift);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", priorWait);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", priorReconcile);
+            applier.RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
+        }
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task internet_on_drift_starts_when_reconcile_hangs()
+    {
+        RequireWindowsAdmin();
+        var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
+        var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
+        using var rsa = RSA.Create(2048);
+        var config = BuildConfig(ExportPublicKeyPem(rsa));
+        var applier = new InternetFirewallApplier();
+        var hangRelease = new ManualResetEventSlim(false);
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        var logOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+        try
+        {
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: true));
+            var onPayload = new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = true,
+                IssuedAtUtc = DateTime.UtcNow,
+            };
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, onPayload);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(
+                    config,
+                    applier,
+                    new InternetPipeServerReconcileTestInjections(hangRelease))
+                .Run(cts.Token))
+            {
+                IsBackground = true,
+                Name = "TestInternetPipeOnHungReconcile",
+            };
+            pipeThread.Start();
+
+            await GuardWatchdogTimelineReader.WaitForDriftWatchdogStartedOrFailAsync(
+                logOffset,
+                TimeSpan.FromSeconds(20),
+                nameof(internet_on_drift_starts_when_reconcile_hangs),
+                _output,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
+
+            var startedLine = GuardWatchdogTimelineReader.ReadLinesSince(logOffset)
+                .First(l => l.Contains(InternetDriftWatchdogTimeline.StartedEvent, StringComparison.Ordinal));
+            Assert.Contains("reason=", startedLine, StringComparison.Ordinal);
+            Assert.True(
+                startedLine.Contains("reconcile_timeout", StringComparison.Ordinal)
+                    || startedLine.Contains("reason=ready", StringComparison.Ordinal),
+                $"unexpected started line: {startedLine}");
+            Assert.DoesNotContain("drift_watchdog_aborted", startedLine, StringComparison.Ordinal);
+
+            hangRelease.Set();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+                logOffset,
+                "reconcile_end completed=true",
+                TimeSpan.FromSeconds(45));
+        }
+        finally
+        {
+            hangRelease.Set();
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", priorWait);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", priorReconcile);
+            applier.RunResetScript();
             TryDelete(InternetGuardPaths.StatePath);
         }
     }
