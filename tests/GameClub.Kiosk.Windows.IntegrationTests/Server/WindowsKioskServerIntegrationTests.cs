@@ -736,6 +736,7 @@ public sealed class WindowsKioskServerIntegrationTests
             await WaitUntilTransportConnectedAsync(runtime, TimeSpan.FromSeconds(60));
             AssertG2HarnessDayBandPutsSessionInOnlineDay(g2HarnessBand);
             var poweredSpanStartUtc = DateTime.UtcNow;
+            var poweredSpanMonotonic = Stopwatch.StartNew();
             await Task.Delay(TimeSpan.FromMinutes(6));
 
             ownedServer.Stop();
@@ -752,6 +753,9 @@ public sealed class WindowsKioskServerIntegrationTests
             Assert.True(afterOutage2 > afterOutage1, "outage 2 must enqueue offline_play_segment evidence");
 
             await WaitForG2MinuteBoundaryHeadroomBeforeSpanEndAsync(poweredSpanStartUtc);
+            AssertG2PoweredSpanWallMonotonicConsistency(
+                DateTime.UtcNow - poweredSpanStartUtc,
+                poweredSpanMonotonic.Elapsed);
             var poweredSpanEndUtc = DateTime.UtcNow;
             G2BandAlignWait.AssertSameSideOfAllBandEdges(
                 g2HarnessTimeBand,
@@ -926,6 +930,33 @@ public sealed class WindowsKioskServerIntegrationTests
         }
 
         ownedServer.RecordCiLiveServerPidForIntegrationCleanup();
+    }
+
+    internal static void AssertG2PoweredSpanWallMonotonicConsistency(
+        TimeSpan wallSpan,
+        TimeSpan monotonicSpan,
+        double maxDeltaSeconds = 30)
+    {
+        var driftSeconds = Math.Abs(wallSpan.TotalSeconds - monotonicSpan.TotalSeconds);
+        if (driftSeconds > maxDeltaSeconds)
+        {
+            throw new InvalidOperationException(
+                $"INCONCLUSIVE: G2 powered span wall vs monotonic drift {driftSeconds:F1}s (max {maxDeltaSeconds}s)");
+        }
+    }
+
+    [Fact]
+    public void g2_powered_span_wall_monotonic_guard_fails_when_drift_exceeds_30_seconds()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            AssertG2PoweredSpanWallMonotonicConsistency(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(50)));
+        Assert.StartsWith("INCONCLUSIVE:", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void g2_powered_span_wall_monotonic_guard_passes_when_drift_within_30_seconds()
+    {
+        AssertG2PoweredSpanWallMonotonicConsistency(TimeSpan.FromSeconds(400), TimeSpan.FromSeconds(385));
     }
 
     private static async Task WaitForG2MinuteBoundaryHeadroomBeforeSpanEndAsync(DateTime poweredSpanStartUtc)

@@ -241,17 +241,17 @@ $out = foreach ($r in $rules) {{
         if (!string.IsNullOrWhiteSpace(rule.Program))
         {
             var program = rule.Program!.Replace("'", "''");
-            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Program '{program}' | Out-Null";
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Program '{program}' -ErrorAction Stop | Out-Null";
         }
 
         if (string.Equals(rule.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
         {
             var localPort = rule.LocalPort ?? "68";
             var remotePort = rule.RemotePort ?? "67";
-            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} | Out-Null";
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} -ErrorAction Stop | Out-Null";
         }
 
-        return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {rule.RemotePort} | Out-Null";
+        return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {rule.RemotePort} -ErrorAction Stop | Out-Null";
     }
 
     private static void AppendInPlaceRuleUpdate(StringBuilder sb, InternetFirewallOffRuleSnapshot rule)
@@ -297,8 +297,10 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("$ErrorActionPreference = 'Stop'");
         sb.AppendLine($"$group = '{GroupName}'");
         sb.AppendLine("$__passSw = [System.Diagnostics.Stopwatch]::StartNew()");
-        sb.AppendLine(BuildLocalhostCleanupScript());
-        sb.AppendLine("$__localhostCleanup = 'ok'");
+        sb.AppendLine("$__writeCount = 0");
+        AppendScopedLocalhostCleanupBlock(sb);
+        sb.AppendLine("$ErrorActionPreference = 'Stop'");
+        sb.AppendLine("[Console]::Error.WriteLine('LOCALHOST_CLEANUP=' + $__localhostCleanup)");
         sb.AppendLine("$__profilesNeedBlock = $false");
         sb.AppendLine("foreach ($prof in @('Domain','Private','Public')) {");
         sb.AppendLine("  $a = Get-NetFirewallProfile -Name $prof -ErrorAction SilentlyContinue");
@@ -307,38 +309,172 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("  if ($l -and $l.DefaultOutboundAction.ToString() -eq 'Block') { $__profilesNeedBlock = $true }");
         sb.AppendLine("}");
 
-        foreach (var d in desired)
-        {
-            var stable = d.Name.Replace("'", "''");
-            sb.AppendLine($"$__r = Get-NetFirewallRule -Name '{stable}' -ErrorAction SilentlyContinue");
-            sb.AppendLine("if (-not $__r) {");
-            sb.AppendLine(BuildNewRuleLine(d));
-            sb.AppendLine("}");
-            sb.AppendLine("else {");
-            var inner = new StringBuilder();
-            AppendInPlaceRuleUpdate(inner, d);
-            sb.Append(inner);
-            sb.AppendLine("}");
-        }
-
         var stableCsv = string.Join(",", desired.Select(d => $"'{d.Name.Replace("'", "''")}'"));
         sb.AppendLine($"$__stable = @({stableCsv})");
-        sb.AppendLine("foreach ($__rule in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {");
-        sb.AppendLine("  if ($__stable -contains $__rule.Name) { continue }");
-        sb.AppendLine("  Remove-NetFirewallRule -Name $__rule.Name -ErrorAction Stop");
+
+        var ruleIndex = 0;
+        foreach (var d in desired)
+        {
+            AppendDriftRuleCompareAndRepair(sb, d, ruleIndex);
+            ruleIndex++;
+        }
+        sb.AppendLine("$__extraInGroup = $false");
+        sb.AppendLine("foreach ($__scan in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {");
+        sb.AppendLine("  if ($__stable -notcontains $__scan.Name) { $__extraInGroup = $true; break }");
+        sb.AppendLine("}");
+        sb.AppendLine("if ($__extraInGroup) {");
+        sb.AppendLine("  foreach ($__rule in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {");
+        sb.AppendLine("    if ($__stable -contains $__rule.Name) { continue }");
+        sb.AppendLine("    try {");
+        sb.AppendLine("      Remove-NetFirewallRule -Name $__rule.Name -ErrorAction Stop");
+        sb.AppendLine("      $__writeCount++");
+        sb.AppendLine("    } catch {");
+        sb.AppendLine("      'apply_failed:' + $__rule.Name");
+        sb.AppendLine("      exit 0");
+        sb.AppendLine("    }");
+        sb.AppendLine("  }");
         sb.AppendLine("}");
 
         sb.AppendLine("if ($__profilesNeedBlock) {");
         sb.AppendLine("  foreach ($prof in @('Domain','Private','Public')) {");
-        sb.AppendLine("    Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop");
+        sb.AppendLine("    try {");
+        sb.AppendLine("      Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop");
+        sb.AppendLine("      $__writeCount++");
+        sb.AppendLine("    } catch {");
+        sb.AppendLine("      'apply_failed:profile_' + $prof");
+        sb.AppendLine("      exit 0");
+        sb.AppendLine("    }");
         sb.AppendLine("  }");
         sb.AppendLine("}");
 
+        sb.AppendLine("if ($__writeCount -gt 0) {");
+        ruleIndex = 0;
+        foreach (var d in desired)
+        {
+            AppendPostWriteRuleVerify(sb, d, ruleIndex);
+            ruleIndex++;
+        }
+
+        sb.AppendLine("}");
+
         sb.AppendLine("$__passSw.Stop()");
-        sb.AppendLine("[Console]::Out.WriteLine('DRIFT_PASS_ELAPSED_MS=' + $__passSw.ElapsedMilliseconds)");
-        sb.AppendLine("[Console]::Out.WriteLine('LOCALHOST_CLEANUP=' + $__localhostCleanup)");
+        sb.AppendLine("[Console]::Error.WriteLine('DRIFT_PASS_ELAPSED_MS=' + $__passSw.ElapsedMilliseconds)");
+        sb.AppendLine("[Console]::Error.WriteLine('DRIFT_WRITE_COUNT=' + $__writeCount)");
+        sb.AppendLine("[Console]::Error.WriteLine('LOCALHOST_CLEANUP=' + $__localhostCleanup)");
         sb.AppendLine("'drift_repair_ok'");
         return sb.ToString();
+    }
+
+    private static void AppendScopedLocalhostCleanupBlock(StringBuilder sb)
+    {
+        sb.AppendLine("$__localhostCleanup = & {");
+        sb.AppendLine("  $ErrorActionPreference = 'SilentlyContinue'");
+        sb.AppendLine($"  $group = '{GroupName}'");
+        sb.AppendLine("  try {");
+        sb.AppendLine("    Remove-NetFirewallRule -PolicyStore localhost -Group $group -ErrorAction SilentlyContinue");
+        sb.AppendLine("    foreach ($prof in @('Domain','Private','Public')) {");
+        sb.AppendLine("      $p = Get-NetFirewallProfile -PolicyStore localhost -Name $prof -ErrorAction SilentlyContinue");
+        sb.AppendLine("      if ($p -and $p.DefaultOutboundAction.ToString() -eq 'Block') {");
+        sb.AppendLine("        Set-NetFirewallProfile -PolicyStore localhost -Name $prof -DefaultOutboundAction NotConfigured -AllowLocalFirewallRules NotConfigured -ErrorAction SilentlyContinue");
+        sb.AppendLine("      }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return 'ok'");
+        sb.AppendLine("  } catch {");
+        sb.AppendLine("    return ('cleanup_failed:' + $_.Exception.Message)");
+        sb.AppendLine("  }");
+        sb.AppendLine("}");
+    }
+
+    private static void AppendDriftRuleCompareAndRepair(
+        StringBuilder sb,
+        InternetFirewallOffRuleSnapshot desired,
+        int ruleIndex)
+    {
+        var stable = desired.Name.Replace("'", "''");
+        var display = desired.DisplayName.Replace("'", "''");
+        var flag = $"$__ruleNeedsRepair_{ruleIndex}";
+        sb.AppendLine("$__legacy = @()");
+        sb.AppendLine($"{flag} = $false");
+        sb.AppendLine($"$__r = Get-NetFirewallRule -Name '{stable}' -ErrorAction SilentlyContinue");
+        sb.AppendLine("if (-not $__r) {");
+        sb.AppendLine($"  $__legacy = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq '{display}' -and $_.Name -ne '{stable}' }})");
+        sb.AppendLine($"  {flag} = $true");
+        sb.AppendLine("}");
+        sb.AppendLine("else {");
+        AppendRuleContentMismatchCheck(sb, desired, flag);
+        sb.AppendLine("}");
+        sb.AppendLine($"if ({flag}) {{");
+        sb.AppendLine("  try {");
+        sb.AppendLine($"    if (-not $__r) {{");
+        sb.AppendLine($"      {BuildNewRuleLine(desired)}");
+        sb.AppendLine("    } else {");
+        var inner = new StringBuilder();
+        AppendInPlaceRuleUpdate(inner, desired);
+        sb.Append(inner);
+        sb.AppendLine("    }");
+        sb.AppendLine("    if ($__legacy -and $__legacy.Count -gt 0) {");
+        sb.AppendLine("      foreach ($__leg in $__legacy) {");
+        sb.AppendLine("        if ($__stable -contains $__leg.Name) { continue }");
+        sb.AppendLine("        Remove-NetFirewallRule -Name $__leg.Name -ErrorAction Stop");
+        sb.AppendLine("      }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    $__writeCount++");
+        sb.AppendLine("  } catch {");
+        sb.AppendLine($"    'apply_failed:{stable}'");
+        sb.AppendLine("    exit 0");
+        sb.AppendLine("  }");
+        sb.AppendLine("}");
+    }
+
+    private static void AppendRuleContentMismatchCheck(
+        StringBuilder sb,
+        InternetFirewallOffRuleSnapshot desired,
+        string flag)
+    {
+        var enabledExpect = desired.Enabled ? "True" : "False";
+        if (!string.IsNullOrWhiteSpace(desired.Program))
+        {
+            var program = desired.Program!.Replace("'", "''");
+            sb.AppendLine("  $__app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
+            sb.AppendLine($"  if (-not $__app -or [string]$__app.Program -ne '{program}') {{ {flag} = $true }}");
+        }
+        else if (string.Equals(desired.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
+        {
+            var localPort = desired.LocalPort ?? "68";
+            var remotePort = desired.RemotePort ?? "67";
+            sb.AppendLine("  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
+            sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'UDP' -or [string]$__port.LocalPort -ne '{localPort}' -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flag} = $true }}");
+        }
+        else
+        {
+            var remoteAddr = desired.RemoteAddress.Replace("'", "''");
+            var remotePort = desired.RemotePort ?? "5225";
+            sb.AppendLine("  $__addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
+            sb.AppendLine("  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
+            sb.AppendLine($"  if (-not $__addr -or -not (('{remoteAddr}' -eq [string]$__addr.RemoteAddress) -or (('{remoteAddr}'.Replace(',',' ') -eq [string]$__addr.RemoteAddress)))) {{ {flag} = $true }}");
+            sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'TCP' -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flag} = $true }}");
+        }
+
+        sb.AppendLine($"  $__en = [string]$__r.Enabled");
+        sb.AppendLine($"  if ($__en -notin @('{enabledExpect}','{(desired.Enabled ? "1" : "0")}')) {{ {flag} = $true }}");
+    }
+
+    private static void AppendPostWriteRuleVerify(
+        StringBuilder sb,
+        InternetFirewallOffRuleSnapshot desired,
+        int ruleIndex)
+    {
+        var stable = desired.Name.Replace("'", "''");
+        var flag = $"$__verifyFail_{ruleIndex}";
+        sb.AppendLine($"{flag} = $false");
+        sb.AppendLine($"$__r = Get-NetFirewallRule -Name '{stable}' -ErrorAction SilentlyContinue");
+        sb.AppendLine("if (-not $__r) {");
+        sb.AppendLine($"  {flag} = $true");
+        sb.AppendLine("}");
+        sb.AppendLine("else {");
+        AppendRuleContentMismatchCheck(sb, desired, flag);
+        sb.AppendLine("}");
+        sb.AppendLine($"if ({flag}) {{ 'apply_failed:verify_{stable}'; exit 0 }}");
     }
 
     internal static string BuildDriftOffPassScriptFromOps(

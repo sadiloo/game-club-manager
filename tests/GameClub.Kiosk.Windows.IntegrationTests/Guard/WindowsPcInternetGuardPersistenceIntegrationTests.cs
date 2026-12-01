@@ -1430,5 +1430,34 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         }
     }
 
+    [Fact]
+    public void drift_off_reconcile_off_instance_fake_shell_applies_failed_without_drift_repair_ok()
+    {
+        var calls = 0;
+        var reconciler = new InternetFirewallOffDriftReconciler
+        {
+            PowerShellRunOverride = (script, budget) =>
+            {
+                calls++;
+                return new InternetPowerShellRunner.RunTelemetry(
+                    "apply_failed:gcm.CheckpointInternetOff.Server",
+                    1,
+                    2,
+                    "LOCALHOST_CLEANUP=cleanup_failed:simulated\r\nDRIFT_PASS_ELAPSED_MS=5\r\nDRIFT_WRITE_COUNT=0\r\n");
+            }
+        };
+
+        var cfg = new InternetGuardConfig
+        {
+            ServerIps = new[] { "203.0.113.10" },
+            ServerPort = 5225,
+            ExtraAllowPrograms = Array.Empty<string>(),
+        };
+
+        var result = reconciler.ReconcileOff(cfg, 3000);
+        Assert.Equal(1, calls);
+        Assert.True(InternetFirewallDriftPassOutcome.IsPassFailure(result.Outcome));
+    }
+
 }
 #endif

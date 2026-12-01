@@ -37,5 +37,9 @@
 | Migration down/up round-trip | `PcInternetMigration_DownThenUp_round_trip_restores_pre_state_and_reapplies_up` |
 | §10.4.7 (b)(c) server outage + kiosk kill + reconnect | `live_server_pc_internet_off_unaffected_by_server_outage`, `live_server_pc_internet_on_while_kiosk_killed_shows_pending_then_applied_on_reconnect`, `internet_off_egress_stays_blocked_when_checkpoint_server_process_killed` |
 | §10.4.5 Guard service stop/start + drift 70s | `WindowsPcInternetGuardPersistenceIntegrationTests` (restart, drift, pipe replay) |
+
+## Off-drift sync (Guard 3s pass)
+
+Single PowerShell script (`BuildDriftOffPassSyncScript`): scoped localhost cleanup (own EAP), then `$ErrorActionPreference = Stop` for sync. Compare readback vs desired; **writes only on drift** (`$__writeCount`). Failures emit stdout `apply_failed:<name>` (never `drift_repair_ok`). Telemetry on **stderr** via `[Console]::Error.WriteLine`: `LOCALHOST_CLEANUP=`, `DRIFT_PASS_ELAPSED_MS=`, `DRIFT_WRITE_COUNT=`. Product uses `InternetPowerShellRunner.RunWithTelemetry` (`InternetFirewallDriftRepair.cs`); stderr captured at `InternetPowerShellRunner.cs:149-162`. Core killers: `drift_off_pass_e1_*`, `e2_*`, `e3_*`, `q4b_*`, `b4b_*` in `InternetFirewallDriftRepairTests.cs`.
 | §10.4.7 replay on pipe | Covered by `InternetCommandAdmission` (Core); full pipe replay on `windows-2022` optional |
 | Real cafe network / reboot | Brief §10.5 |

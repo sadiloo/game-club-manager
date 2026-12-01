@@ -196,6 +196,57 @@ public static class InternetFirewallDriftPassOutcome
                 || outcome.StartsWith("apply_failed", StringComparison.Ordinal));
 }
 
+/// <summary>Parses drift-off pass stdout/stderr (stderr holds DRIFT_PASS_ELAPSED_MS and LOCALHOST_CLEANUP tags).</summary>
+internal static class InternetFirewallDriftOffPassInterpreter
+{
+    internal sealed record ParsedPass(bool Success, string Outcome, string? CleanupResult, long? ElapsedMs, int? WriteCount);
+
+    internal static ParsedPass Parse(string stdout, string stderr)
+    {
+        stdout ??= "";
+        stderr ??= "";
+        var cleanup = TryReadTag(stderr, "LOCALHOST_CLEANUP=");
+        var elapsed = TryReadLongTag(stderr, "DRIFT_PASS_ELAPSED_MS=");
+        var writes = TryReadIntTag(stderr, "DRIFT_WRITE_COUNT=");
+        var trimmed = stdout.Trim();
+        if (!trimmed.Contains("drift_repair_ok", StringComparison.Ordinal))
+        {
+            var outcome = trimmed.StartsWith("apply_failed", StringComparison.Ordinal)
+                ? trimmed
+                : "drift_repair_failed";
+            return new ParsedPass(false, outcome, cleanup, elapsed, writes);
+        }
+
+        return new ParsedPass(true, "drift_repair_applied", cleanup, elapsed, writes);
+    }
+
+    private static string? TryReadTag(string text, string prefix)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return trimmed.Substring(prefix.Length);
+            }
+        }
+
+        return null;
+    }
+
+    private static long? TryReadLongTag(string text, string prefix)
+    {
+        var raw = TryReadTag(text, prefix);
+        return long.TryParse(raw, out var v) ? v : null;
+    }
+
+    private static int? TryReadIntTag(string text, string prefix)
+    {
+        var raw = TryReadTag(text, prefix);
+        return int.TryParse(raw, out var v) ? v : null;
+    }
+}
+
 public static class InternetFirewallDriftCompare
 {
     public static bool RulesMatchContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)

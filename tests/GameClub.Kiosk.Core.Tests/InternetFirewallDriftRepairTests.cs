@@ -340,4 +340,127 @@ public sealed class InternetFirewallDriftRepairTests
         var actual = desired.Concat([extra]).ToList();
         Assert.False(InternetFirewallDriftCompare.SetsMatch(desired, actual));
     }
+
+    [Fact]
+    public void drift_off_pass_e1_failed_new_stdout_never_reports_success()
+    {
+        var parsed = InternetFirewallDriftOffPassInterpreter.Parse(
+            "apply_failed:gcm.CheckpointInternetOff.Server",
+            "DRIFT_PASS_ELAPSED_MS=12\r\nLOCALHOST_CLEANUP=ok\r\nDRIFT_WRITE_COUNT=0\r\n");
+        Assert.False(parsed.Success);
+        Assert.False(InternetFirewallDriftPassOutcome.IsPassFailure("drift_repair_applied"));
+        Assert.True(InternetFirewallDriftPassOutcome.IsPassFailure(parsed.Outcome));
+        Assert.DoesNotContain("drift_repair_ok", parsed.Outcome, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_pass_e2_cleanup_failure_is_logged_from_stderr_not_hardcoded_ok()
+    {
+        var parsed = InternetFirewallDriftOffPassInterpreter.Parse(
+            "drift_repair_ok",
+            "LOCALHOST_CLEANUP=cleanup_failed:rule_missing\r\nDRIFT_PASS_ELAPSED_MS=9\r\nDRIFT_WRITE_COUNT=0\r\n");
+        Assert.True(parsed.Success);
+        Assert.Equal("cleanup_failed:rule_missing", parsed.CleanupResult);
+        Assert.NotEqual("ok", parsed.CleanupResult);
+    }
+
+    [Fact]
+    public void drift_off_pass_e3_steady_state_script_skips_unconditional_set_netfirewall_rule()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains("$__ruleNeedsRepair_", script, StringComparison.Ordinal);
+        Assert.Contains("if ($__ruleNeedsRepair_", script, StringComparison.Ordinal);
+        Assert.Contains("[Console]::Error.WriteLine('DRIFT_WRITE_COUNT='", script, StringComparison.Ordinal);
+        var firstSet = script.IndexOf("Set-NetFirewallRule", StringComparison.Ordinal);
+        var firstGuard = script.IndexOf("if ($__ruleNeedsRepair_", StringComparison.Ordinal);
+        Assert.True(firstGuard >= 0);
+        Assert.True(firstSet < 0 || firstSet > firstGuard);
+    }
+
+    [Fact]
+    public void drift_off_sync_script_removes_stable_names_only_after_stable_list_defined()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var stableIdx = script.IndexOf("$__stable = @(", StringComparison.Ordinal);
+        var stableContainsIdx = script.IndexOf("$__stable -contains", StringComparison.Ordinal);
+        Assert.True(stableIdx >= 0);
+        Assert.True(stableContainsIdx > stableIdx);
+        Assert.Contains("if ($__stable -contains $__rule.Name) { continue }", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_sync_script_q4b_stable_name_never_removed_when_listed_in_stable_array()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains($"$__stable -contains $__rule.Name", script, StringComparison.Ordinal);
+        Assert.Contains($"$__stable -contains $__leg.Name", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_sync_script_b4b_repairs_before_extra_removals_in_emitted_order()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var firstExtraRemove = script.IndexOf("if ($__extraInGroup)", StringComparison.Ordinal);
+        var repairSection = script[..firstExtraRemove];
+        var firstRemoveUnexpected = repairSection.IndexOf(
+            "foreach ($__rule in @(Get-NetFirewallRule -Group $group",
+            StringComparison.Ordinal);
+        Assert.True(firstExtraRemove > repairSection.IndexOf("$__ruleNeedsRepair_0", StringComparison.Ordinal));
+        Assert.Equal(-1, firstRemoveUnexpected);
+    }
+
+    [Fact]
+    public void drift_off_pass_p1n_existing_name_uses_set_not_new_for_stable_server_rule()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", script, StringComparison.Ordinal);
+        Assert.Contains("if (-not $__r) {", script, StringComparison.Ordinal);
+        Assert.Contains("-ErrorAction Stop | Out-Null", script, StringComparison.Ordinal);
+        var serverGet = script.IndexOf($"$__r = Get-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", StringComparison.Ordinal);
+        var serverSet = script.IndexOf($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", StringComparison.Ordinal);
+        Assert.True(serverGet >= 0);
+        Assert.True(serverSet > serverGet);
+    }
+
+    [Fact]
+    public void drift_off_pass_p2b2_apply_failed_outcome_is_pass_failure_for_pipe_gate()
+    {
+        var parsed = InternetFirewallDriftOffPassInterpreter.Parse("apply_failed:gcm.CheckpointInternetOff.Server", "");
+        Assert.True(InternetFirewallDriftPassOutcome.IsPassFailure(parsed.Outcome));
+    }
+
+    [Fact]
+    public void drift_off_pass_b7a_pass_failure_prevents_marked_success_outcome()
+    {
+        var parsed = InternetFirewallDriftOffPassInterpreter.Parse("apply_failed:powershell_error:timeout", "");
+        Assert.False(parsed.Success);
+        Assert.NotEqual("drift_repair_applied", parsed.Outcome);
+    }
+
+    [Fact]
+    public void drift_off_pass_telemetry_tags_use_console_error_not_stdout()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains("[Console]::Error.WriteLine('DRIFT_PASS_ELAPSED_MS='", script, StringComparison.Ordinal);
+        Assert.Contains("[Console]::Error.WriteLine('LOCALHOST_CLEANUP='", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Console]::Out.WriteLine('DRIFT_PASS_ELAPSED_MS='", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("$__localhostCleanup = 'ok'", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_pass_scoped_cleanup_restores_stop_before_rule_sync()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        Assert.Contains("$__localhostCleanup = & {", script, StringComparison.Ordinal);
+        var cleanupClose = script.IndexOf("}", script.IndexOf("$__localhostCleanup = & {", StringComparison.Ordinal), StringComparison.Ordinal);
+        var stopAfter = script.IndexOf("$ErrorActionPreference = 'Stop'", cleanupClose, StringComparison.Ordinal);
+        Assert.True(stopAfter > cleanupClose);
+    }
 }
