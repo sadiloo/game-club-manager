@@ -2,6 +2,7 @@ using System.Text.Json;
 using GameClub.Billing;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
+using GameClub.Server.Hosting;
 using GameClub.Server.Hubs;
 using GameClub.Server.Operator;
 using GameClub.Server.Time;
@@ -492,7 +493,8 @@ public sealed class SessionService(
     OperatorBillService operatorBills,
     Operator.OperatorShiftGate shiftGate,
     StationInternetStateService internetStates,
-    IOperatorPanelNotifier panelNotifier)
+    IOperatorPanelNotifier panelNotifier,
+    Hosting.ServerRuntimeStatus serverRuntimeStatus)
 {
     public Task<SessionGameChangeResult> ChangeGameAsync(
         Guid sessionId,
@@ -549,6 +551,7 @@ public sealed class SessionService(
             rates,
             internetStates,
             panelNotifier,
+            serverRuntimeStatus.ApplicationStartedAtUtc,
             sessionId,
             on,
             expectedVersion,

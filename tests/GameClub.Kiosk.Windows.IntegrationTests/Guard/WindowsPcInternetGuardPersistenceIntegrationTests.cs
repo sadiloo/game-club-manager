@@ -94,7 +94,8 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         + "Set-NetFirewallProfile -Name Public -DefaultOutboundAction NotConfigured -ErrorAction Stop; "
         + "$rules = @(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction Stop); "
         + "if ($rules.Count -eq 0) { throw [System.InvalidOperationException]::new('Checkpoint Internet Off rule group empty before rule remove') }; "
-        + "foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name -ErrorAction Stop }; "
+        + "$removed = 0; foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name -ErrorAction Stop; $removed++ }; "
+        + "Write-Output (\"TAMPER_RULES_REMOVED_COUNT=\" + $removed); "
         + "exit 0 } catch { "
         + "Write-Output ('TAMPER_PS_EXIT_DIAGNOSTIC exit_code=1'); "
         + "Write-Output ('EXCEPTION_TYPE=' + $_.Exception.GetType().FullName); "
@@ -103,6 +104,37 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         + "if ($Error.Count -gt 0) { Write-Output ('ERROR_0_TOSTRING=' + $Error[0].ToString()) }; "
         + "Write-Output ('LASTEXITCODE=' + $LASTEXITCODE); "
         + "exit 1 }";
+
+    private static int CountCheckpointOffRulesInCapture(string capture)
+    {
+        if (string.IsNullOrEmpty(capture))
+        {
+            return 0;
+        }
+
+        return capture.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Count(l => l.StartsWith("RULE Name=", StringComparison.Ordinal));
+    }
+
+    private static int ParseTamperRulesRemovedCount(string stdout)
+    {
+        if (string.IsNullOrEmpty(stdout))
+        {
+            return 0;
+        }
+
+        foreach (var line in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            const string prefix = "TAMPER_RULES_REMOVED_COUNT=";
+            if (line.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(line.Substring(prefix.Length), out var count))
+            {
+                return count;
+            }
+        }
+
+        return 0;
+    }
 
     private static void TamperOpenEgressOrFail(string phase)
     {
@@ -120,6 +152,19 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         var tamper = WindowsIntegrationRunPowerShell.RunResult(TamperOpenEgressScript);
         if (tamper.ExitCode == 0)
         {
+            var removed = ParseTamperRulesRemovedCount(tamper.StdOut);
+            if (removed < 1)
+            {
+                FirewallTestConsoleDiagnostics.Fail(
+                    phase,
+                    $"phase={phase}: egress tamper reported zero rules removed. "
+                    + $"removed_count={removed} stdout={tamper.StdOut} preTamperState={preState.StdOut}",
+                    tamper: tamper,
+                    tamperScript: TamperOpenEgressScript,
+                    preState: preState,
+                    preStateScript: TamperPreStateCaptureScript);
+            }
+
             return;
         }
 
@@ -418,12 +463,21 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             pipeThread = new Thread(() => server.Run(cts.Token)) { IsBackground = true, Name = "TestInternetPipe" };
             pipeThread.Start();
 
-            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+            await GuardWatchdogTimelineReader.WaitForDriftWatchdogStartedOrFailAsync(
                 watchdogLogOffset,
-                "GUARD_TIMELINE event=early_reassert_off",
-                TimeSpan.FromSeconds(60));
+                TimeSpan.FromSeconds(60),
+                nameof(internet_off_drift_restores_deleted_rule_within_harness_interval),
+                _output,
+                pollMs: 100,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
 
+            var preTamperRules = CountCheckpointOffRulesInCapture(
+                WindowsIntegrationRunPowerShell.RunResult(TamperPreStateCaptureScript).StdOut);
             TamperOpenEgressOrFail(nameof(internet_off_drift_restores_deleted_rule_within_harness_interval));
+            var postTamperRules = CountCheckpointOffRulesInCapture(CaptureFirewallRuleStateForDiagnostics());
+            Assert.True(
+                preTamperRules > postTamperRules,
+                $"Tamper must drop Checkpoint Internet Off rule count (before={preTamperRules} after={postTamperRules}).");
             var tamperUtc = DateTime.UtcNow;
             Assert.True(TryTcp("1.1.1.1", 443, 2_000), "Profile tamper must temporarily allow egress.");
 
@@ -436,6 +490,12 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 egressCheckLines.Add($"utc={now:O} tcp_1_1_1_1_443_open={tcpOpen} rule_state={CaptureFirewallRuleStateForDiagnostics().Replace('\n', '|')}");
                 if (!tcpOpen)
                 {
+                    var sinceTamper = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffset);
+                    Assert.True(
+                        sinceTamper.Any(l =>
+                            l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
+                            || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
+                        "Drift watchdog must log a restore pass after tamper (immediate reassert or drift gate).");
                     return;
                 }
 
@@ -460,6 +520,75 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             applier.RunResetScript();
             TryDelete(InternetGuardPaths.StatePath);
             Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", prior);
+        }
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task internet_off_drift_watchdog_starts_when_early_reassert_apply_hangs()
+    {
+        RequireWindowsAdmin();
+        var priorDrift = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "500");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
+        using var rsa = RSA.Create(2048);
+        var config = BuildConfig(ExportPublicKeyPem(rsa));
+        var hung = new HungEarlyReassertInternetFirewallApplier();
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        var logOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+        try
+        {
+            Assert.Equal("applied", hung.ApplyWithStoreEcho(config, on: false));
+            var offPayload = new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            };
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, offPayload);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(config, hung).Run(cts.Token))
+            {
+                IsBackground = true,
+                Name = "TestInternetPipeHungEarly",
+            };
+            pipeThread.Start();
+
+            await GuardWatchdogTimelineReader.WaitForDriftWatchdogStartedOrFailAsync(
+                logOffset,
+                TimeSpan.FromSeconds(15),
+                nameof(internet_off_drift_watchdog_starts_when_early_reassert_apply_hangs),
+                _output,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
+
+            var startedLog = string.Join(
+                "\n",
+                GuardWatchdogTimelineReader.ReadLinesSince(logOffset).Where(l =>
+                    l.Contains("drift_watchdog_start", StringComparison.Ordinal)));
+            Assert.Contains(
+                "reason=early_reassert_timeout",
+                startedLog,
+                StringComparison.Ordinal);
+
+            hung.Release();
+            await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
+                logOffset,
+                TimeSpan.FromSeconds(60),
+                nameof(internet_off_drift_watchdog_starts_when_early_reassert_apply_hangs),
+                _output,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
+        }
+        finally
+        {
+            hung.Release();
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", priorDrift);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", priorWait);
+            new InternetFirewallApplier().RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
         }
     }
 

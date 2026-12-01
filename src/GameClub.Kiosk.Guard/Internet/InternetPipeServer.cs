@@ -642,27 +642,36 @@ internal sealed class InternetPipeServer
 
     private void RunDriftWatchdog(CancellationToken ct)
     {
+        var earlyReassertFinished = false;
         try
         {
-            if (!_on)
+            var waitMs = InternetGuardReconcilePolicy.ResolveDriftStartWaitMs();
+            var startGate = InternetDriftWatchdogStartPolicy.ResolveStartGate(_on);
+            if (startGate == InternetDriftWatchdogStartGate.EarlyReassertFinished)
             {
-                var earlyWaitMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs() + 30_000;
-                if (!_earlyReassertFinished.Wait(TimeSpan.FromMilliseconds(earlyWaitMs), ct))
-                {
-                    GuardWatchdogLog.Append(
-                        $"drift_watchdog_aborted reason=early_reassert_wait timeout_ms={earlyWaitMs}");
-                    return;
-                }
+                earlyReassertFinished = _earlyReassertFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
             }
             else
             {
-                var reconcileWaitMs = InternetGuardReconcilePolicy.ResolveReconcileTimeoutMs() + 30_000;
-                if (!_reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(reconcileWaitMs), ct))
+                var reconciled = _reconcileWorkFinished.Wait(TimeSpan.FromMilliseconds(waitMs), ct);
+                if (!reconciled)
                 {
                     GuardWatchdogLog.Append(
-                        $"drift_watchdog_aborted reason=reconcile_wait timeout_ms={reconcileWaitMs}");
+                        $"drift_watchdog_aborted reason=reconcile_wait timeout_ms={waitMs}");
                     return;
                 }
+
+                earlyReassertFinished = true;
+            }
+
+            if (!InternetDriftWatchdogOffStartBehavior.ShouldStartWatchdog(ct.IsCancellationRequested))
+            {
+                return;
+            }
+
+            if (!_on)
+            {
+                _reconcileWorkFinished.Wait(Timeout.InfiniteTimeSpan, ct);
             }
         }
         catch (OperationCanceledException)
@@ -670,7 +679,26 @@ internal sealed class InternetPipeServer
             return;
         }
 
-        GuardWatchdogLog.Append("drift_watchdog_start");
+        GuardWatchdogLog.Append(InternetDriftWatchdogOffStartBehavior.ResolveStartLogLine(earlyReassertFinished));
+        GuardWatchdogLog.Append(InternetDriftWatchdogTimeline.StartedEvent);
+        if (InternetDriftWatchdogOffStartBehavior.RunImmediateReassertBeforeFirstInterval(!_on)
+            && !ct.IsCancellationRequested)
+        {
+            try
+            {
+                RunWithFirewallGate("drift_immediate", ReassertPersistedLocked);
+                GuardWatchdogLog.Append("drift_watchdog_immediate_reassert");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                /* watchdog stopping */
+            }
+        }
+
         while (!ct.IsCancellationRequested)
         {
             try

@@ -14,6 +14,17 @@ internal static class InternetGuardReconcilePolicy
         return int.TryParse(raw, out var ms) && ms > 0 ? ms : DefaultReconcileTimeoutMs;
     }
 
+    internal static int ResolveDriftStartWaitMs()
+    {
+        var raw = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
+        if (int.TryParse(raw, out var ms) && ms > 0)
+        {
+            return ms;
+        }
+
+        return ResolveReconcileTimeoutMs() + 30_000;
+    }
+
     internal static int ResolveApplyWaitDuringReconcileMs()
     {
         var raw = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_APPLY_WAIT_RECONCILE_MS");

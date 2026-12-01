@@ -85,7 +85,8 @@ public static class KioskStationStatus
     }
 
     public static bool ContainsConnectedWording(string statusText)
-        => statusText.IndexOf("connected", StringComparison.OrdinalIgnoreCase) >= 0
+        => statusText.IndexOf("no server response", StringComparison.OrdinalIgnoreCase) < 0
+            && statusText.IndexOf("connected", StringComparison.OrdinalIgnoreCase) >= 0
             && statusText.IndexOf("not connected", StringComparison.OrdinalIgnoreCase) < 0
             && statusText.IndexOf("reconnecting", StringComparison.OrdinalIgnoreCase) < 0;
 

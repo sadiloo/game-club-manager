@@ -50,6 +50,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     private bool _internetOffApplied;
     private readonly object _heartbeatDelayKickLock = new();
     private CancellationTokenSource? _heartbeatDelayKickCts;
+    private int _heartbeatKickPending;
 
     public KioskRuntimeState State { get; private set; } = KioskRuntimeState.Unpaired;
     public bool InternetOffBadgeVisible => _internetOffApplied;
@@ -63,6 +64,8 @@ public sealed class KioskRuntime : IAsyncDisposable
     public event Action<KioskHeartbeatAck>? HeartbeatAcknowledged;
 
     public event Action? HeartbeatTransportFailed;
+
+    public event Action? HeartbeatLoopIterationCompleted;
 
     public event Action<KioskTransportPhase, string>? ConnectionStatusChanged;
 
@@ -86,6 +89,8 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     internal Func<TimeSpan, CancellationToken, Task>? TestDelayAsync { get; set; }
 
+    internal Func<TimeSpan, CancellationToken, Task>? TestHeartbeatDelayAsync { get; set; }
+
     internal Func<int, TimeSpan>? TestBackoffPolicy { get; set; }
 
     internal bool TestSingleHeartbeatIteration { get; set; }
@@ -93,6 +98,13 @@ public sealed class KioskRuntime : IAsyncDisposable
     internal bool TestDisableHeartbeatSupervisorRestart { get; set; }
 
     internal int HeartbeatLoopStartCount { get; private set; }
+
+    internal int HeartbeatKickPendingForTests => Volatile.Read(ref _heartbeatKickPending);
+
+    internal int HeartbeatKickRequestsForTests { get; private set; }
+
+    internal void TestPublishConnectionStatus(KioskTransportPhase phase, string detail = "")
+        => ForwardConnectionStatus(phase, detail);
 
     internal TimeSpan TestHeartbeatInterval { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -217,25 +229,53 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         if (phase == KioskTransportPhase.Connected)
         {
-            KickHeartbeatDelay();
+            RequestHeartbeatKick();
         }
 
         ConnectionStatusChanged?.Invoke(phase, detail);
     }
 
-    private void KickHeartbeatDelay()
+    internal void RequestHeartbeatKick()
     {
+        HeartbeatKickRequestsForTests++;
+        Volatile.Write(ref _heartbeatKickPending, 1);
+        CancellationTokenSource? toCancel;
         lock (_heartbeatDelayKickLock)
         {
-            _heartbeatDelayKickCts?.Cancel();
+            toCancel = _heartbeatDelayKickCts;
+        }
+
+        if (toCancel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            toCancel.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
     private async Task WaitHeartbeatIntervalAsync(CancellationToken ct)
     {
+        if (Volatile.Read(ref _heartbeatKickPending) != 0)
+        {
+            Interlocked.Exchange(ref _heartbeatKickPending, 0);
+            return;
+        }
+
         CancellationTokenSource linked;
         lock (_heartbeatDelayKickLock)
         {
+            if (Volatile.Read(ref _heartbeatKickPending) != 0)
+            {
+                Interlocked.Exchange(ref _heartbeatKickPending, 0);
+                return;
+            }
+
             _heartbeatDelayKickCts?.Dispose();
             linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _heartbeatDelayKickCts = linked;
@@ -243,11 +283,21 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         try
         {
-            await Task.Delay(TestHeartbeatInterval, linked.Token).ConfigureAwait(false);
+            if (TestHeartbeatDelayAsync is not null)
+            {
+                await TestHeartbeatDelayAsync(TestHeartbeatInterval, linked.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await Task.Delay(TestHeartbeatInterval, linked.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            /* transport connected — invoke next heartbeat immediately */
+            if (Volatile.Read(ref _heartbeatKickPending) != 0)
+            {
+                Interlocked.Exchange(ref _heartbeatKickPending, 0);
+            }
         }
         finally
         {
@@ -422,6 +472,8 @@ public sealed class KioskRuntime : IAsyncDisposable
             {
                 return;
             }
+
+            HeartbeatLoopIterationCompleted?.Invoke();
 
             await WaitHeartbeatIntervalAsync(ct).ConfigureAwait(false);
         }

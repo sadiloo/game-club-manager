@@ -125,7 +125,174 @@ internal static class GuardWatchdogTimelineReader
         TimeSpan budget,
         int pollMs = 100)
     {
-        var deadline = DateTime.UtcNow.Add(budget);
+        await WaitForTimelineMarkerOrFailAsync(logStartOffset, marker, budget, phase: null, output: null, pollMs);
+    }
+
+    internal const string DriftWatchdogStartedMarker = "GUARD_TIMELINE event=drift_watchdog_started";
+
+    internal const string EarlyReassertOffSuccessMarker = "GUARD_TIMELINE event=early_reassert_off";
+
+    internal const string EarlyReassertOffFailedMarker = "GUARD_TIMELINE event=early_reassert_off_failed";
+
+    internal static bool MatchesExactDriftWatchdogStarted(string line)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return false;
+        }
+
+        var idx = line.IndexOf(DriftWatchdogStartedMarker, StringComparison.Ordinal);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        var after = idx + DriftWatchdogStartedMarker.Length;
+        return after >= line.Length || line[after] is ' ' or '\t';
+    }
+
+    internal static async Task WaitForDriftWatchdogStartedOrFailAsync(
+        long logStartOffset,
+        TimeSpan budget,
+        string phase,
+        Xunit.Abstractions.ITestOutputHelper output,
+        int pollMs = 100,
+        Func<string> firewallGroupSnapshot = null)
+    {
+        var waitStartUtc = DateTime.UtcNow;
+        var deadline = waitStartUtc.Add(budget);
+        while (DateTime.UtcNow < deadline)
+        {
+            foreach (var line in ReadLinesSince(logStartOffset))
+            {
+                if (MatchesExactDriftWatchdogStarted(line))
+                {
+                    return;
+                }
+            }
+
+            await Task.Delay(pollMs);
+        }
+
+        FailMarkerWait(
+            phase,
+            $"Timed out waiting for exact success marker: {DriftWatchdogStartedMarker}",
+            logStartOffset,
+            waitStartUtc,
+            deadline,
+            output,
+            firewallGroupSnapshot);
+    }
+
+    internal static bool MatchesExactEarlyReassertOffSuccess(string line)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return false;
+        }
+
+        var idx = line.IndexOf(EarlyReassertOffSuccessMarker, StringComparison.Ordinal);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        var after = idx + EarlyReassertOffSuccessMarker.Length;
+        return after >= line.Length || line[after] is ' ' or '\t';
+    }
+
+    internal static async Task WaitForEarlyReassertOffSuccessOrFailAsync(
+        long logStartOffset,
+        TimeSpan budget,
+        string phase,
+        Xunit.Abstractions.ITestOutputHelper output,
+        int pollMs = 100,
+        Func<string> firewallGroupSnapshot = null)
+    {
+        var waitStartUtc = DateTime.UtcNow;
+        var deadline = waitStartUtc.Add(budget);
+        while (DateTime.UtcNow < deadline)
+        {
+            var lines = ReadLinesSince(logStartOffset);
+            foreach (var line in lines)
+            {
+                if (line.Contains(EarlyReassertOffFailedMarker, StringComparison.Ordinal))
+                {
+                    FailMarkerWait(
+                        phase,
+                        $"Saw failure marker {EarlyReassertOffFailedMarker} while waiting for success.",
+                        logStartOffset,
+                        waitStartUtc,
+                        deadline,
+                        output,
+                        firewallGroupSnapshot);
+                }
+
+                if (MatchesExactEarlyReassertOffSuccess(line))
+                {
+                    return;
+                }
+            }
+
+            await Task.Delay(pollMs);
+        }
+
+        FailMarkerWait(
+            phase,
+            $"Timed out waiting for exact success marker: {EarlyReassertOffSuccessMarker}",
+            logStartOffset,
+            waitStartUtc,
+            deadline,
+            output,
+            firewallGroupSnapshot);
+    }
+
+    private static void FailMarkerWait(
+        string phase,
+        string summary,
+        long logStartOffset,
+        DateTime waitStartUtc,
+        DateTime deadline,
+        Xunit.Abstractions.ITestOutputHelper output,
+        Func<string> firewallGroupSnapshot)
+    {
+        var lines = ReadLinesSince(logStartOffset).ToList();
+        var timeline = lines
+            .Where(l => l.Contains("GUARD_TIMELINE", StringComparison.Ordinal)
+                || l.Contains("PIPE_TIMELINE", StringComparison.Ordinal))
+            .ToList();
+        var report = new System.Text.StringBuilder();
+        report.AppendLine(summary);
+        report.AppendLine($"deadline_utc={deadline:O}");
+        report.AppendLine($"now_utc={DateTime.UtcNow:O}");
+        report.AppendLine($"wait_start_utc={waitStartUtc:O}");
+        report.AppendLine($"log_offset={logStartOffset}");
+        report.AppendLine("watchdog_timeline:");
+        foreach (var line in timeline)
+        {
+            report.AppendLine("  " + line);
+        }
+
+        if (firewallGroupSnapshot is not null)
+        {
+            report.AppendLine("firewall_group_snapshot:");
+            report.AppendLine(firewallGroupSnapshot() ?? "(unavailable)");
+        }
+
+        FirewallTestConsoleDiagnostics.FailAssertion(phase ?? "WaitForEarlyReassertOff", report.ToString(), output);
+    }
+
+    internal static async Task WaitForTimelineMarkerOrFailAsync(
+        long logStartOffset,
+        string marker,
+        TimeSpan budget,
+        string phase,
+        Xunit.Abstractions.ITestOutputHelper output,
+        int pollMs = 100,
+        Func<string> firewallGroupSnapshot = null)
+    {
+        var waitStartUtc = DateTime.UtcNow;
+        var deadline = waitStartUtc.Add(budget);
         while (DateTime.UtcNow < deadline)
         {
             if (ReadLinesSince(logStartOffset).Any(l => l.Contains(marker, StringComparison.Ordinal)))
@@ -136,8 +303,45 @@ internal static class GuardWatchdogTimelineReader
             await Task.Delay(pollMs);
         }
 
+        var lines = ReadLinesSince(logStartOffset).ToList();
+        var timeline = lines
+            .Where(l => l.Contains("GUARD_TIMELINE", StringComparison.Ordinal)
+                || l.Contains("PIPE_TIMELINE", StringComparison.Ordinal))
+            .ToList();
+        var report = new System.Text.StringBuilder();
+        report.AppendLine($"marker={marker}");
+        report.AppendLine($"budget_seconds={(int)budget.TotalSeconds}");
+        report.AppendLine($"deadline_utc={deadline:O}");
+        report.AppendLine($"now_utc={DateTime.UtcNow:O}");
+        report.AppendLine($"wait_start_utc={waitStartUtc:O}");
+        report.AppendLine($"log_offset={logStartOffset}");
+        report.AppendLine($"watchdog_line_count={lines.Count}");
+        report.AppendLine("watchdog_timeline:");
+        foreach (var line in timeline)
+        {
+            report.AppendLine("  " + line);
+        }
+
+        if (lines.Count > 0 && timeline.Count == 0)
+        {
+            report.AppendLine("watchdog_tail:");
+            foreach (var line in lines.Skip(Math.Max(0, lines.Count - 40)))
+            {
+                report.AppendLine("  " + line);
+            }
+        }
+
+        if (firewallGroupSnapshot is not null)
+        {
+            report.AppendLine("firewall_group_snapshot:");
+            report.AppendLine(firewallGroupSnapshot() ?? "(unavailable)");
+        }
+
+        var message = $"Timed out waiting for watchdog marker containing: {marker}. {report}";
         FirewallTestConsoleDiagnostics.FailAssertion(
-            $"Timed out after {(int)budget.TotalSeconds}s waiting for watchdog marker containing: {marker}");
+            phase ?? "WaitForTimelineMarker",
+            message,
+            output);
     }
 
     internal static void AssertPipeRestartHandlingOrder(long logStartOffset, Action<string> trace)

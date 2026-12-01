@@ -98,6 +98,7 @@ public sealed class KioskHostService : IAsyncDisposable
         _runtime = new KioskRuntime(() => CreateHttpClient());
         _runtime.HeartbeatAcknowledged += OnHeartbeatAcknowledged;
         _runtime.HeartbeatTransportFailed += OnHeartbeatTransportFailed;
+        _runtime.HeartbeatLoopIterationCompleted += OnHeartbeatLoopIterationCompleted;
         _runtime.ConnectionStatusChanged += OnRuntimeConnectionStatus;
         _http.DefaultRequestHeaders.Add("User-Agent", "CheckpointKiosk/1.0");
         _uiTick.Tick += (_, _) => OnUiTick();
@@ -410,6 +411,16 @@ public sealed class KioskHostService : IAsyncDisposable
 
         _lastDisplay = display;
         _shell.Dispatcher.Invoke(RenderDisplay);
+    }
+
+    private void OnHeartbeatLoopIterationCompleted()
+    {
+        if (_deviceId == Guid.Empty)
+        {
+            return;
+        }
+
+        _shell.Dispatcher.Invoke(RefreshStationStatusText);
     }
 
     private void OnHeartbeatAcknowledged(KioskHeartbeatAck ack)

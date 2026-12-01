@@ -1,0 +1,53 @@
+using GameClub.Kiosk.Core.Runtime;
+using GameClub.Kiosk.Core.Tests.Fakes;
+
+namespace GameClub.Kiosk.Core.Tests;
+
+public sealed class KioskRuntimeHeartbeatKickTests
+{
+    [Fact]
+    public void heartbeat_kick_only_on_connected_phase()
+    {
+        var transport = new FakeKioskHubTransport();
+        var runtime = new KioskRuntime(() => new HttpClient());
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-PHASE");
+        runtime.TestPublishConnectionStatus(KioskTransportPhase.Reconnecting);
+        Assert.Equal(0, runtime.HeartbeatKickRequestsForTests);
+        runtime.TestPublishConnectionStatus(KioskTransportPhase.LastError, "err");
+        Assert.Equal(0, runtime.HeartbeatKickRequestsForTests);
+        runtime.TestPublishConnectionStatus(KioskTransportPhase.Connected);
+        Assert.Equal(1, runtime.HeartbeatKickRequestsForTests);
+    }
+
+    [Fact]
+    public async Task heartbeat_kick_survives_delay_while_supervisor_waits_inter_beat()
+    {
+        var transport = new FakeKioskHubTransport();
+        var delayEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDelay = new TaskCompletionSource();
+        var runtime = new KioskRuntime(() => new HttpClient())
+        {
+            TestHeartbeatDelayAsync = async (_, ct) =>
+            {
+                delayEntered.TrySetResult();
+                await releaseDelay.Task.WaitAsync(ct).ConfigureAwait(false);
+            },
+        };
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-RACE");
+        runtime.TestHeartbeatInterval = TimeSpan.FromMinutes(5);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await delayEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var beforeKick = transport.HeartbeatCallCount;
+        Assert.True(beforeKick >= 1);
+        runtime.TestPublishConnectionStatus(KioskTransportPhase.Connected);
+        releaseDelay.TrySetResult();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && transport.HeartbeatCallCount <= beforeKick)
+        {
+            await Task.Yield();
+        }
+
+        Assert.True(transport.HeartbeatCallCount > beforeKick);
+    }
+}

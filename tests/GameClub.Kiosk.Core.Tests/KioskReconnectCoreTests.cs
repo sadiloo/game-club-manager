@@ -143,6 +143,65 @@ public sealed class KioskReconnectCoreTests
     }
 
     [Fact]
+    public async Task heartbeat_reconnect_kicks_bounded_by_one_plus_k()
+    {
+        const int k = 5;
+        var transport = new FakeKioskHubTransport();
+        var runtime = new KioskRuntime(() => new HttpClient());
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-STORM");
+        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        var baseline = transport.HeartbeatCallCount;
+        Assert.True(baseline >= 1);
+        for (var i = 0; i < k; i++)
+        {
+            runtime.TestPublishConnectionStatus(KioskTransportPhase.Connected);
+            await Task.Delay(50);
+        }
+
+        await Task.Delay(200);
+        Assert.True(
+            transport.HeartbeatCallCount <= baseline + k,
+            $"At most one heartbeat per reconnect kick plus the initial beat (baseline={baseline}, calls={transport.HeartbeatCallCount}, k={k}).");
+    }
+
+    [Fact]
+    public async Task heartbeat_quiet_window_after_connect_sends_no_extra_beats()
+    {
+        var transport = new FakeKioskHubTransport();
+        transport.StartHandler = async (_, ct) => await Task.Delay(200, ct);
+        var runtime = new KioskRuntime(() => new HttpClient());
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-QUIET");
+        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        var afterConnect = transport.HeartbeatCallCount;
+        Assert.True(afterConnect >= 1);
+        await Task.Delay(TimeSpan.FromSeconds(1.1));
+        Assert.Equal(afterConnect, transport.HeartbeatCallCount);
+    }
+
+    [Fact]
+    public async Task heartbeat_mutant_zero_interval_would_violate_quiet_oracle()
+    {
+        var transport = new FakeKioskHubTransport();
+        var runtime = new KioskRuntime(() => new HttpClient())
+        {
+            TestHeartbeatDelayAsync = (_, _) => Task.CompletedTask,
+        };
+        runtime.ConfigureForTests(transport, new ThrowingOfflineEventQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-MUT");
+        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        var afterConnect = transport.HeartbeatCallCount;
+        await Task.Delay(TimeSpan.FromSeconds(1.1));
+        Assert.True(
+            transport.HeartbeatCallCount > afterConnect,
+            "Simulated no-wait mutant must storm; production guarded by heartbeat_quiet_window_after_connect_sends_no_extra_beats.");
+    }
+
+    [Fact]
     public async Task heartbeat_survives_throwing_enqueue_async()
     {
         var transport = new FakeKioskHubTransport();

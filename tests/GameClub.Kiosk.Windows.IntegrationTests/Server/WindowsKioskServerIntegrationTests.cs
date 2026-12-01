@@ -528,39 +528,66 @@ public sealed class WindowsKioskServerIntegrationTests
         var (deviceId, deviceKey1, leasePem) = await _backend.PairAsync("PC-REKEY");
         var kioskHttp = _backend.CreateKioskHttpClient(deviceId, deviceKey1);
         var queuePath = Path.Combine(Path.GetTempPath(), $"kiosk-rekey-{Guid.NewGuid():N}.db");
+        var deviceHeartbeatsBeforePair = await _backend.CountHeartbeatsForDeviceAsync(deviceId);
         var runtime = new KioskRuntime(() => kioskHttp);
         runtime.Configure(_backend.HubUri, deviceId, deviceKey1, "PC-REKEY", queuePath, legacyWindows: true, testHubHandler: _backend.TestHubHandler);
         var acks = 0;
-        runtime.HeartbeatAcknowledged += _ => Interlocked.Increment(ref acks);
-        var heartbeatBefore = await _backend.CountHeartbeatsAsync();
+        var firstAckGate = new TaskCompletionSource<DateTime>(TaskCreationOptions.RunContinuationsAsynchronously);
+        DateTime? transportConnectedUtc = null;
+        runtime.ConnectionStatusChanged += (phase, _) =>
+        {
+            if (phase == KioskTransportPhase.Connected && transportConnectedUtc is null)
+            {
+                transportConnectedUtc = DateTime.UtcNow;
+            }
+        };
+        runtime.HeartbeatAcknowledged += _ =>
+        {
+            Interlocked.Increment(ref acks);
+            firstAckGate.TrySetResult(DateTime.UtcNow);
+        };
         await runtime.StartAsync(default);
         await WaitUntilTransportConnectedAsync(runtime, TimeSpan.FromSeconds(45));
-        var firstHeartbeatDeadline = DateTime.UtcNow.AddSeconds(45);
-        while (DateTime.UtcNow < firstHeartbeatDeadline && acks < 1)
+        if (transportConnectedUtc is null && runtime.IsTransportConnected)
         {
-            if (await _backend.CountHeartbeatsAsync() > heartbeatBefore)
-            {
-                acks = Math.Max(acks, 1);
-            }
-
-            await Task.Delay(250);
+            transportConnectedUtc = DateTime.UtcNow;
         }
 
-        var acksBefore = acks;
+        var ackWait = firstAckGate.Task;
+        var ackDeadline = Task.Delay(TimeSpan.FromSeconds(45));
+        var completed = await Task.WhenAny(ackWait, ackDeadline);
+        var acksBefore = Interlocked.CompareExchange(ref acks, 0, 0);
+        DateTime? firstClientAckUtc = null;
+        if (completed == ackWait && ackWait.IsCompletedSuccessfully)
+        {
+            firstClientAckUtc = await ackWait;
+        }
+
+        if (acksBefore >= 1 && transportConnectedUtc is not null && firstClientAckUtc is not null)
+        {
+            var msConnectedToFirstAck = (firstClientAckUtc.Value - transportConnectedUtc.Value).TotalMilliseconds;
+            Console.WriteLine(
+                $"RE_PAIR_HEARTBEAT ms_connected_to_first_ack={msConnectedToFirstAck:F0} "
+                + $"connected_utc={transportConnectedUtc.Value:O} first_ack_utc={firstClientAckUtc.Value:O}");
+        }
+
         if (acksBefore < 1)
         {
-            var lastProbe = await ProbeHeartbeatOnceAsync(runtime, _backend, deviceId, deviceKey1);
             var diag = await BuildHeartbeatAssertDiagnosticsAsync(
                 runtime,
                 _backend,
                 deviceId,
                 deviceKey1,
-                heartbeatBefore,
+                deviceHeartbeatsBeforePair,
                 acksBefore,
-                lastProbe,
-                "heartbeats must work before re-pair");
+                lastProbe: null,
+                "heartbeats must work before re-pair (client HeartbeatAcknowledged required)");
             Assert.Fail(diag);
         }
+
+        var deviceHeartbeatsAfterFirstAck = await _backend.CountHeartbeatsForDeviceAsync(deviceId);
+        Console.WriteLine(
+            $"RE_PAIR_HEARTBEAT device_heartbeat_rows before={deviceHeartbeatsBeforePair} after_first_ack={deviceHeartbeatsAfterFirstAck}");
 
         var op = await _backend.CreateOperatorClientAsync();
         var codeBody = await op.PostAsync("/api/operator/stations/PC-REKEY/pairing-code", null);
@@ -1212,7 +1239,7 @@ public sealed class WindowsKioskServerIntegrationTests
     {
         return new HeartbeatProbeSnapshot(
             DateTime.UtcNow,
-            await backend.CountHeartbeatsAsync(),
+            await backend.CountHeartbeatsForDeviceAsync(deviceId),
             await backend.DeviceLastSeenUtcAsync(deviceId),
             runtime.LastSuccessfulHeartbeatAckUtc,
             runtime.ConsecutiveHeartbeatFailures,
@@ -1244,7 +1271,7 @@ public sealed class WindowsKioskServerIntegrationTests
         var sb = new StringBuilder();
         sb.AppendLine(summary);
         sb.AppendLine($"device_id={deviceId} device_key_prefix={deviceKey[..Math.Min(8, deviceKey.Length)]}...");
-        sb.AppendLine($"server_heartbeat_rows_before={heartbeatBefore} now={probe.ServerHeartbeatCount}");
+        sb.AppendLine($"device_heartbeat_rows_before={heartbeatBefore} now={probe.ServerHeartbeatCount}");
         sb.AppendLine($"client_acks={clientAcks} last_client_ack_utc={probe.LastSuccessfulClientAckUtc:O}");
         sb.AppendLine($"device_last_seen_utc={probe.DeviceLastSeenUtc:O}");
         sb.AppendLine($"transport_phase={probe.TransportPhase} connected={runtime.IsTransportConnected}");

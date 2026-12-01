@@ -2,6 +2,8 @@ using System.Text.Json;
 using GameClub.Billing;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
+using GameClub.Server.Hosting;
+using GameClub.Server.Kiosk;
 using GameClub.Server.Services;
 using GameClub.Server.Time;
 using Microsoft.EntityFrameworkCore;
@@ -1656,7 +1658,8 @@ public sealed class OperatorGridService(
     AppDbContext db,
     SessionService sessions,
     IClock clock,
-    RateConfigService rates)
+    RateConfigService rates,
+    ServerRuntimeStatus serverRuntimeStatus)
 {
     public async Task<IReadOnlyList<object>> GetGridAsync(CancellationToken ct)
     {
@@ -1690,7 +1693,15 @@ public sealed class OperatorGridService(
                     StationOperationalState.Reserved => "Reserved",
                     _ => "Free",
                 };
-                var idleInet = BuildInternetFields(station, null, null, internetStates, kioskDevices, rateLines, now);
+                var idleInet = BuildInternetFields(
+                    station,
+                    null,
+                    null,
+                    internetStates,
+                    kioskDevices,
+                    rateLines,
+                    now,
+                    serverRuntimeStatus.ApplicationStartedAtUtc);
                 tiles.Add(new
                 {
                     id = station.Id,
@@ -1753,7 +1764,8 @@ public sealed class OperatorGridService(
                 internetStates,
                 kioskDevices,
                 rateLines,
-                now);
+                now,
+                serverRuntimeStatus.ApplicationStartedAtUtc);
             tiles.Add(new
             {
                 id = station.Id,
@@ -1883,7 +1895,8 @@ public sealed class OperatorGridService(
         IReadOnlyDictionary<string, StationInternetStateEntity> internetStates,
         IReadOnlyList<KioskDeviceEntity> kioskDevices,
         IReadOnlyList<RateLineEntity> rateLines,
-        DateTime now)
+        DateTime now,
+        DateTimeOffset? applicationStartedAtUtc)
     {
         if (station.Group?.Kind != StationKind.Pc)
         {
@@ -1894,7 +1907,7 @@ public sealed class OperatorGridService(
         var device = kioskDevices.Where(d => d.StationId == station.Id)
             .OrderByDescending(d => d.PairedAtUtc)
             .FirstOrDefault();
-        var kioskConnected = device?.LastSeenUtc is DateTime seen && seen >= now.AddSeconds(-15);
+        var kioskConnected = KioskLastSeenConnectivity.IsConnected(device?.LastSeenUtc, now, applicationStartedAtUtc);
         var pending = inet is null || StationInternetStateService.IsPending(inet);
         var offlineRateAvailable = PcRateCardSupport.HasOfflineRates(rateLines, station.GroupId);
         var snapshotHasOffline = sessionSnapshot is not null

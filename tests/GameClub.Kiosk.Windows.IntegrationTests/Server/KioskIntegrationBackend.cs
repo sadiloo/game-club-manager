@@ -176,6 +176,24 @@ internal sealed class KioskIntegrationBackend
         return (int)(await cmd.ExecuteScalarAsync() ?? 0);
     }
 
+    public async Task<int> CountHeartbeatsForDeviceAsync(Guid deviceId)
+    {
+        if (_factory is not null)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.KioskHeartbeats.CountAsync(h => h.DeviceId == deviceId);
+        }
+
+        await using var conn = new NpgsqlConnection(ResolveConnectionString());
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            """SELECT COUNT(*)::int FROM kiosk_heartbeats WHERE "DeviceId" = @id""",
+            conn);
+        cmd.Parameters.AddWithValue("id", deviceId);
+        return (int)(await cmd.ExecuteScalarAsync() ?? 0);
+    }
+
     public async Task<DateTime?> DeviceLastSeenUtcAsync(Guid deviceId)
     {
         if (_factory is not null)

@@ -4,6 +4,7 @@ using GameClub.Server;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Hubs;
+using GameClub.Server.Kiosk;
 using GameClub.Server.Time;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +34,7 @@ public static class SessionInternetSupport
         RateConfigService rates,
         StationInternetStateService internetStates,
         IOperatorPanelNotifier? panelNotifier,
+        DateTimeOffset? applicationStartedAtUtc,
         Guid sessionId,
         bool on,
         uint? expectedVersion,
@@ -108,7 +110,7 @@ public static class SessionInternetSupport
             var snapshot = await rates.LoadSnapshotAsync(session.RateCardSnapshotId, ct);
             if (currentlyOn == on)
             {
-                return await BuildResultAsync(db, clock, session, internetStates, snapshot, ct);
+                return await BuildResultAsync(db, clock, session, internetStates, snapshot, applicationStartedAtUtc, ct);
             }
             var groupId = session.Station!.GroupId;
             if (!on && !PcRateCardSupport.HasOfflineRates(snapshot.Card, groupId))
@@ -165,7 +167,7 @@ public static class SessionInternetSupport
 
             SessionPrepaidRecalculator.RecalcAmountPrepaid(session, openSegment, snapshot, now);
             var newHourly = ResolveHourly(snapshot, session, now);
-            var kioskConnected = await IsKioskConnectedAsync(db, session.StationId, clock, ct);
+            var kioskConnected = await IsKioskConnectedAsync(db, session.StationId, clock, applicationStartedAtUtc, ct);
             var desiredVersion = await internetStates.BumpDesiredAsync(
                 session.StationId,
                 on,
@@ -196,7 +198,7 @@ public static class SessionInternetSupport
                 ct);
 
             await db.SaveChangesAsync(ct);
-            var result = await BuildResultAsync(db, clock, session, internetStates, snapshot, ct);
+            var result = await BuildResultAsync(db, clock, session, internetStates, snapshot, applicationStartedAtUtc, ct);
             db.SessionCommands.Add(new SessionCommandEntity
             {
                 SessionId = sessionId,
@@ -240,18 +242,18 @@ public static class SessionInternetSupport
             session.PlayerCount).HourlyRateToman;
     }
 
-    private static async Task<bool> IsKioskConnectedAsync(AppDbContext db, string stationId, IClock clock, CancellationToken ct)
+    private static async Task<bool> IsKioskConnectedAsync(
+        AppDbContext db,
+        string stationId,
+        IClock clock,
+        DateTimeOffset? applicationStartedAtUtc,
+        CancellationToken ct)
     {
         var device = await db.KioskDevices.AsNoTracking()
             .Where(d => d.StationId == stationId && !d.IsRevoked)
             .OrderByDescending(d => d.PairedAtUtc)
             .FirstOrDefaultAsync(ct);
-        if (device?.LastSeenUtc is null)
-        {
-            return false;
-        }
-
-        return device.LastSeenUtc >= clock.UtcNow.UtcDateTime.AddSeconds(-15);
+        return KioskLastSeenConnectivity.IsConnected(device?.LastSeenUtc, clock.UtcNow.UtcDateTime, applicationStartedAtUtc);
     }
 
     private static async Task<SessionInternetChangeResult> BuildResultAsync(
@@ -260,6 +262,7 @@ public static class SessionInternetSupport
         PlaySessionEntity session,
         StationInternetStateService internetStates,
         BranchRatesSnapshot snapshot,
+        DateTimeOffset? applicationStartedAtUtc,
         CancellationToken ct)
     {
         var row = await db.StationInternetStates.AsNoTracking()
@@ -279,7 +282,7 @@ public static class SessionInternetSupport
             hourly,
             row?.DesiredVersion ?? 0,
             row is not null && StationInternetStateService.IsPending(row),
-            await IsKioskConnectedAsync(db, session.StationId, clock, ct),
+            await IsKioskConnectedAsync(db, session.StationId, clock, applicationStartedAtUtc, ct),
             nextBand);
     }
 }
