@@ -1,5 +1,6 @@
 #if NET10_0_OR_GREATER
 using System.Diagnostics;
+using Microsoft.AspNetCore.Hosting;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -1350,6 +1351,13 @@ public sealed class WindowsIntegrationApplicationFactory : GameClubWebApplicatio
     public WindowsIntegrationApplicationFactory()
     {
         HarnessPcSpecialBand = GameClub.Server.Testing.PcSpecialBandHarnessSchedule.OptionsForBand("day");
+        IsolateDatabaseFromEnvironment = true;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting(WebHostDefaults.ServerUrlsKey, "http://127.0.0.1:0");
     }
 }
 

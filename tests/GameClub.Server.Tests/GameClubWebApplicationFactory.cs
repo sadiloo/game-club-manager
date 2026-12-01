@@ -38,6 +38,11 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
     /// <summary>Overrides the PostgreSQL connection string for this host only.</summary>
     public string? ConnectionStringOverride { get; set; }
 
+    /// <summary>
+    /// When set, copies GAMECLUB_* host/user but uses a unique database name so EnsureDeleted cannot drop the CI live DB.
+    /// </summary>
+    public bool IsolateDatabaseFromEnvironment { get; set; }
+
     /// <summary>Makes <c>SELECT 1</c> fail so GET /api/local/server-status returns dbOk=false.</summary>
     public bool FailSelectOneProbe { get; set; }
 
@@ -86,7 +91,15 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         {
             var configured = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
                 ?? Environment.GetEnvironmentVariable("GAMECLUB_DATABASE");
-            if (!string.IsNullOrWhiteSpace(configured))
+            if (!string.IsNullOrWhiteSpace(configured) && IsolateDatabaseFromEnvironment)
+            {
+                var npg = new NpgsqlConnectionStringBuilder(configured);
+                _generatedDatabaseName = $"gameclub_test_wiki_{Guid.NewGuid():N}";
+                npg.Database = _generatedDatabaseName;
+                _dropGeneratedDatabaseOnDispose = true;
+                ConnectionString = npg.ConnectionString;
+            }
+            else if (!string.IsNullOrWhiteSpace(configured))
             {
                 ConnectionString = configured;
             }

@@ -21,4 +21,14 @@ public sealed class KioskLastSeenConnectivityTests
         var lastSeen = now.AddSeconds(-5);
         Assert.True(KioskLastSeenConnectivity.IsConnected(lastSeen, now, started));
     }
+
+    /// <summary>Kills mutant that compares raw ticks while DB LastSeen is microsecond-truncated.</summary>
+    [Fact]
+    public void process_start_cutoff_uses_db_microsecond_precision()
+    {
+        var baseUtc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var lastSeenFromDb = baseUtc.AddTicks(5);
+        var processStart = new DateTimeOffset(baseUtc.AddTicks(10), TimeSpan.Zero);
+        Assert.False(KioskLastSeenConnectivity.IsConnected(lastSeenFromDb, lastSeenFromDb, processStart));
+    }
 }

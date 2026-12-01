@@ -94,7 +94,12 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         + "Set-NetFirewallProfile -Name Public -DefaultOutboundAction NotConfigured -ErrorAction Stop; "
         + "$rules = @(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction Stop); "
         + "if ($rules.Count -eq 0) { throw [System.InvalidOperationException]::new('Checkpoint Internet Off rule group empty before rule remove') }; "
-        + "$removed = 0; foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule.Name -ErrorAction Stop; $removed++ }; "
+        + "$removed = 0; "
+        + "foreach ($rule in @(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction SilentlyContinue)) { "
+        + "$name = $rule.Name; "
+        + "if (-not (Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) { continue }; "
+        + "Remove-NetFirewallRule -Name $name -ErrorAction Stop; $removed++ }; "
+        + "if ($removed -lt 1) { throw [System.InvalidOperationException]::new('Checkpoint Internet Off tamper removed zero rules') }; "
         + "Write-Output (\"TAMPER_RULES_REMOVED_COUNT=\" + $removed); "
         + "exit 0 } catch { "
         + "Write-Output ('TAMPER_PS_EXIT_DIAGNOSTIC exit_code=1'); "
@@ -471,6 +476,14 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 pollMs: 100,
                 firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
 
+            await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
+                watchdogLogOffset,
+                TimeSpan.FromSeconds(60),
+                nameof(internet_off_drift_restores_deleted_rule_within_harness_interval) + ":idle_before_tamper",
+                _output,
+                pollMs: 100,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
+
             var preTamperRules = CountCheckpointOffRulesInCapture(
                 WindowsIntegrationRunPowerShell.RunResult(TamperPreStateCaptureScript).StdOut);
             TamperOpenEgressOrFail(nameof(internet_off_drift_restores_deleted_rule_within_harness_interval));
@@ -602,7 +615,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "3000");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
-        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "60000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
         using var rsa = RSA.Create(2048);
         var config = BuildConfig(ExportPublicKeyPem(rsa));
         var applier = new InternetFirewallApplier();
@@ -646,14 +659,16 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             Assert.Contains("reason=", startedLine, StringComparison.Ordinal);
             Assert.True(
                 startedLine.Contains("reconcile_timeout", StringComparison.Ordinal)
-                    || startedLine.Contains("reason=ready", StringComparison.Ordinal),
-                $"unexpected started line: {startedLine}");
+                || startedLine.Contains("early_reassert_timeout", StringComparison.Ordinal),
+                "watchdog must start bounded; line=" + startedLine);
 
-            hangRelease.Set();
-            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+            await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
                 logOffset,
-                "reconcile_end completed=true",
-                TimeSpan.FromSeconds(45));
+                TimeSpan.FromSeconds(20),
+                nameof(internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule) + ":idle_before_tamper",
+                _output,
+                pollMs: 100,
+                firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
 
             TamperOpenEgressOrFail(nameof(internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule));
             Assert.True(TryTcp("1.1.1.1", 443, 2_000), "Tamper must open egress.");
@@ -696,7 +711,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         var priorWait = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS");
         var priorReconcile = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS");
         Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_START_WAIT_MS", "2000");
-        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "60000");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_RECONCILE_TIMEOUT_MS", "2000");
         using var rsa = RSA.Create(2048);
         var config = BuildConfig(ExportPublicKeyPem(rsa));
         var applier = new InternetFirewallApplier();
@@ -738,17 +753,8 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             var startedLine = GuardWatchdogTimelineReader.ReadLinesSince(logOffset)
                 .First(l => l.Contains(InternetDriftWatchdogTimeline.StartedEvent, StringComparison.Ordinal));
             Assert.Contains("reason=", startedLine, StringComparison.Ordinal);
-            Assert.True(
-                startedLine.Contains("reconcile_timeout", StringComparison.Ordinal)
-                    || startedLine.Contains("reason=ready", StringComparison.Ordinal),
-                $"unexpected started line: {startedLine}");
+            Assert.Contains("reconcile_timeout", startedLine, StringComparison.Ordinal);
             Assert.DoesNotContain("drift_watchdog_aborted", startedLine, StringComparison.Ordinal);
-
-            hangRelease.Set();
-            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
-                logOffset,
-                "reconcile_end completed=true",
-                TimeSpan.FromSeconds(45));
         }
         finally
         {

@@ -174,7 +174,10 @@ public sealed class KioskReconnectCoreTests
             await Task.Yield();
         }
 
-        await WaitUntil(() => transport.HeartbeatCallCount >= baseline, 1_000);
+        var gotKickBeat = await WaitUntilOrTimeout(() => transport.HeartbeatCallCount > baseline, 1_000);
+        Assert.True(
+            gotKickBeat,
+            $"Expected at least one kick-driven heartbeat (baseline={baseline}, calls={transport.HeartbeatCallCount}).");
         Assert.True(
             transport.HeartbeatCallCount <= baseline + k,
             $"At most one heartbeat per reconnect kick plus the initial beat (baseline={baseline}, calls={transport.HeartbeatCallCount}, k={k}).");
@@ -190,8 +193,8 @@ public sealed class KioskReconnectCoreTests
         runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(5);
         await runtime.StartAsync(default);
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await WaitUntil(() => transport.HeartbeatCallCount >= 1, 2_000, "first heartbeat before quiet baseline");
         var afterConnect = transport.HeartbeatCallCount;
-        Assert.True(afterConnect >= 1);
         var stormed = await WaitUntilOrTimeout(() => transport.HeartbeatCallCount > afterConnect, 1_100);
         Assert.False(
             stormed,
@@ -213,7 +216,7 @@ public sealed class KioskReconnectCoreTests
                     throw new OperationCanceledException(ct);
                 }
 
-                await Task.Delay(0, ct);
+                await Task.Yield();
             },
         };
         Task? supervise = null;
@@ -232,7 +235,7 @@ public sealed class KioskReconnectCoreTests
                 {
                 }
             });
-            if (!await WaitUntilOrTimeout(() => transport.StartCallCount >= 1, 5_000))
+            if (!await WaitUntilOrTimeout(() => transport.StartCallCount >= 1, 2_000))
             {
                 Assert.Fail($"transport never started; StartCallCount={transport.StartCallCount} at {DateTime.UtcNow:O}");
             }
@@ -254,6 +257,7 @@ public sealed class KioskReconnectCoreTests
                 }
                 catch (TimeoutException)
                 {
+                    Assert.Fail("heartbeat mutant supervise task did not exit within 2s after cancel");
                 }
             }
 
@@ -360,24 +364,70 @@ public sealed class KioskReconnectCoreTests
         var sessionId = Guid.NewGuid();
         var orchestrator = new KioskShellOrchestrator();
         orchestrator.BindOfflineQueue(queue);
+        var nonConnectedTransitions = 0;
+        var connectedTransitions = 0;
+        var phaseTimeline = new List<string>();
         var runtime = new KioskRuntime(() => new HttpClient()) { TestDelayAsync = (_, _) => Task.CompletedTask };
+        runtime.ConnectionStatusChanged += (phase, detail) =>
+        {
+            if (phase == KioskTransportPhase.Connected)
+            {
+                Interlocked.Increment(ref connectedTransitions);
+            }
+            else
+            {
+                Interlocked.Increment(ref nonConnectedTransitions);
+            }
+
+            lock (phaseTimeline)
+            {
+                phaseTimeline.Add($"{DateTime.UtcNow:O} phase={phase} detail={detail}");
+            }
+        };
         runtime.ConfigureForTests(transport, queue, "http://x", Guid.NewGuid(), "k", "PC-out2");
         runtime.BindSession(sessionId);
         await runtime.StartAsync(default);
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
-        await Task.Delay(2000);
+        await WaitUntil(() => runtime.ClientMonotonicMs >= 1_000, 3_000, "monotonic arm after connect");
         var monoConnected = runtime.ClientMonotonicMs;
         Assert.True(monoConnected >= 1000);
+        var disconnectBaseline = Volatile.Read(ref nonConnectedTransitions);
+        var connectedBaseline = Volatile.Read(ref connectedTransitions);
+        Assert.True(connectedBaseline >= 1, "initial Connected transition required");
         transport.ForceClose(new Exception("outage1"));
-        await WaitUntil(() => !runtime.IsTransportConnected, 15_000, "first outage disconnect");
+        await WaitUntil(
+            () => Volatile.Read(ref nonConnectedTransitions) > disconnectBaseline,
+            5_000,
+            $"outage1 disconnect transition baseline={disconnectBaseline} timeline={FormatPhaseTimeline(phaseTimeline)}");
         orchestrator.EnqueuePoweredSegmentOnDisconnect(sessionId, 120_000);
         Assert.Equal(1, queue.Types.Count(t => t == "offline_play_segment"));
-        await WaitUntil(() => runtime.IsTransportConnected, 15_000, "reconnect after first outage");
+        await WaitUntil(
+            () => Volatile.Read(ref connectedTransitions) > connectedBaseline,
+            5_000,
+            $"reconnect after outage1 connected={Volatile.Read(ref connectedTransitions)} baseline={connectedBaseline} "
+            + $"StartCalls={transport.StartCallCount} TransportConnected={runtime.IsTransportConnected} "
+            + $"timeline={FormatPhaseTimeline(phaseTimeline)}");
         Assert.True(runtime.ClientMonotonicMs >= monoConnected, "monotonic must not reset after lifecycle reconnect");
+        disconnectBaseline = Volatile.Read(ref nonConnectedTransitions);
+        connectedBaseline = Volatile.Read(ref connectedTransitions);
         transport.ForceClose(new Exception("outage2"));
-        await WaitUntil(() => !runtime.IsTransportConnected, 15_000, "second outage disconnect");
+        await WaitUntil(
+            () => Volatile.Read(ref nonConnectedTransitions) > disconnectBaseline,
+            5_000,
+            $"outage2 disconnect transition baseline={disconnectBaseline} connectedBaseline={connectedBaseline} "
+            + $"timeline={FormatPhaseTimeline(phaseTimeline)}");
         orchestrator.EnqueuePoweredSegmentOnDisconnect(sessionId, 150_000);
         Assert.Equal(2, queue.Types.Count(t => t == "offline_play_segment"));
+    }
+
+    private static string FormatPhaseTimeline(List<string> phaseTimeline)
+    {
+        lock (phaseTimeline)
+        {
+            return phaseTimeline.Count == 0
+                ? "(empty)"
+                : string.Join(" | ", phaseTimeline);
+        }
     }
 
     [Fact]

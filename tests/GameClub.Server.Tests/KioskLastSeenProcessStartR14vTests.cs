@@ -193,8 +193,12 @@ public sealed class KioskLastSeenProcessStartR14vTests(GameClubWebApplicationFac
         Assert.Equal(chargeBefore.TotalAmountToman, chargeAfter.TotalAmountToman);
         Assert.Equal(prepaidBefore, session.PrepaidBookedActiveSeconds);
 
-        // Known oracle: 30 minutes at 80_000/hr => 40_000 time gross (same as pre-R14v hourly path).
         Assert.Equal(40_000L, chargeAfter.TotalAmountToman);
+        (await api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+        var bill = (await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill"))!;
+        Assert.Equal(40_000L, bill.GetProperty("timeGrossToman").GetInt64());
+        Assert.Equal(40_000L, bill.GetProperty("collectibleToman").GetInt64());
+        await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, bill.GetProperty("collectibleToman").GetInt64());
         _ = deviceId;
     }
 
@@ -269,7 +273,11 @@ public sealed class KioskLastSeenProcessStartR14vTests(GameClubWebApplicationFac
         var chargeAfter = chargeAfterAmount;
         Assert.Equal(chargeBefore, chargeAfter);
         Assert.Equal(bookedBefore, bookedAfter);
-        // Stable oracle for this scenario (online prepaid, no toggle): mirrors f59b386 PcInternet oracle path.
         Assert.Equal(46_667L, chargeAfter);
+        (await api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+        var bill = (await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill"))!;
+        Assert.Equal(46_667L, bill.GetProperty("timeGrossToman").GetInt64());
+        Assert.Equal(50_000L, bill.GetProperty("collectibleToman").GetInt64());
+        await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, bill.GetProperty("collectibleToman").GetInt64());
     }
 }
