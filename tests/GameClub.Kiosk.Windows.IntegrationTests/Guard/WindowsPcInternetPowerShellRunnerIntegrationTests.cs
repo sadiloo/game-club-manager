@@ -269,9 +269,9 @@ Start-Sleep -Seconds 600
                     AccessControlType.Allow));
                 dInfo.SetAccessControl(security);
 
-                var output = InternetPowerShellRunner.Run(
+                var output = InternetPowerShellRunner.RunWithTelemetry(
                     "Write-Output ok",
-                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = testRoot });
+                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = testRoot }).Output;
                 Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
                 AssertEmptyPsArtifacts(psDir);
             }
