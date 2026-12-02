@@ -271,10 +271,6 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
             KioskLiveServerRegistry.LogServerKill(ciPid, "live_process_recycle_r14w");
             KioskLiveServerRegistry.Unregister(ciPid);
             Process.GetProcessById(ciPid).Kill(entireProcessTree: true);
-            await WaitUntilAsync(
-                () => !runtime.IsTransportConnected,
-                TimeSpan.FromSeconds(30),
-                "transport down after server kill");
             await ownedServer.RelaunchAsync();
             ownedServer.RecordCiLiveServerPidForIntegrationCleanup();
 
@@ -285,8 +281,14 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
                 $"live recycle must advance process-start clock; before={startedBefore:O} after={startedAfter:O}");
 
             var op = await backend.CreateOperatorClientAsync();
+            AssertPreRecycleHeartbeatAnchor(
+                lastHeartbeatUtcBeforeRecycle,
+                await backend.DeviceLastSeenUtcAsync(deviceId));
             for (var poll = 0; poll < 10; poll++)
             {
+                AssertPreRecycleHeartbeatAnchor(
+                    lastHeartbeatUtcBeforeRecycle,
+                    await backend.DeviceLastSeenUtcAsync(deviceId));
                 var tilesStale = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/grid");
                 Assert.False(
                     tilesStale!.Single(t => t.GetProperty("id").GetString() == "PC-R14W-LIVE").GetProperty("kioskConnected")
@@ -358,6 +360,20 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
         {
             // CI owns the relaunched process; do not dispose ownedServer when attached.
         }
+    }
+
+    [Fact]
+    public void live_recycle_not_connected_polls_require_last_seen_anchor_not_transport_down_alone()
+    {
+        var anchor = DateTime.UtcNow.AddMinutes(-5);
+        AssertPreRecycleHeartbeatAnchor(anchor, anchor);
+        Assert.ThrowsAny<Exception>(() => AssertPreRecycleHeartbeatAnchor(anchor, anchor.AddMinutes(1)));
+    }
+
+    private static void AssertPreRecycleHeartbeatAnchor(DateTime? anchor, DateTime? currentLastSeen)
+    {
+        Assert.NotNull(anchor);
+        Assert.Equal(anchor, currentLastSeen);
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout, string label)

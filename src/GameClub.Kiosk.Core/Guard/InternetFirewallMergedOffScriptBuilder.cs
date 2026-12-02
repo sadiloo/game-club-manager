@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -499,4 +500,54 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("[Console]::Out.WriteLine('LOCALHOST_CLEANUP=' + $__localhostCleanup)");
         return sb.ToString();
     }
+}
+
+/// <summary>Shared drift OFF pass PowerShell process command-line builder (Guard runner + Core.Tests).</summary>
+internal static class InternetPowerShellDriftFileInvocation
+{
+    internal const string PowerShellExeFileName = "powershell.exe";
+
+    internal static string BuildFileArguments(string scriptPath)
+        => $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\"";
+
+    internal static string BuildDriftOffPassProcessCommandLine(string scriptDirectoryPs, string[] extraAllowPrograms)
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(
+            InternetFirewallMergedOffScriptBuilder.GroupName,
+            ["203.0.113.10"],
+            5225,
+            extraAllowPrograms);
+        _ = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var scriptPath = Path.Combine(scriptDirectoryPs, Guid.NewGuid().ToString("N") + ".ps1");
+        return PowerShellExeFileName + " " + BuildFileArguments(scriptPath);
+    }
+
+    internal static string DefaultProgramDataScriptDirectoryPs =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "Checkpoint",
+            "guard",
+            "ps");
+}
+
+internal static class InternetPowerShellGpoExecutionPolicy
+{
+    internal static string? TryGetBlockedReason(string? machinePolicy, string? userPolicy)
+    {
+        if (Blocks(machinePolicy))
+        {
+            return "execution_policy_blocked:" + machinePolicy;
+        }
+
+        if (Blocks(userPolicy))
+        {
+            return "execution_policy_blocked:" + userPolicy;
+        }
+
+        return null;
+    }
+
+    private static bool Blocks(string? policy)
+        => string.Equals(policy, "AllSigned", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(policy, "Restricted", StringComparison.OrdinalIgnoreCase);
 }

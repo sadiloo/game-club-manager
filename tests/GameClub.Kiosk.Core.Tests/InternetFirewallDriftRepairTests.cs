@@ -813,22 +813,10 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
         Assert.Contains($"SetProfile:{profile}", run.CmdLog, StringComparison.Ordinal);
     }
 
-    private static string BuildDriftOffPassFileInvocationCommandLinePreview(int extraProgramCount)
-    {
-        var extras = Enumerable.Range(0, extraProgramCount)
-            .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
-            .ToArray();
-        _ = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(
-            InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, extras));
-        var scriptPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "Checkpoint",
-            "guard",
-            "ps",
-            $"{Guid.NewGuid():N}.ps1");
-        var arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\"";
-        return $"powershell.exe {arguments}";
-    }
+    private static string[] BuildExampleExtraPrograms(int count)
+      => Enumerable.Range(0, count)
+          .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
+          .ToArray();
 
     [Theory]
     [InlineData(0)]
@@ -837,9 +825,34 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
     [InlineData(10)]
     public void drift_off_pass_file_invocation_command_line_stays_under_windows_limit(int extraProgramCount)
     {
-        var commandLine = BuildDriftOffPassFileInvocationCommandLinePreview(extraProgramCount);
-        Assert.True(commandLine.Length < 8_000, $"commandLine.Length={commandLine.Length}");
-        Assert.DoesNotContain("-EncodedCommand", commandLine, StringComparison.Ordinal);
+        var extras = BuildExampleExtraPrograms(extraProgramCount);
+        var psDir = InternetPowerShellDriftFileInvocation.DefaultProgramDataScriptDirectoryPs;
+        var lengths = new HashSet<int>();
+        for (var i = 0; i < 3; i++)
+        {
+            var commandLine = InternetPowerShellDriftFileInvocation.BuildDriftOffPassProcessCommandLine(psDir, extras);
+            lengths.Add(commandLine.Length);
+            Assert.Contains("-File", commandLine, StringComparison.Ordinal);
+            Assert.DoesNotContain("-EncodedCommand", commandLine, StringComparison.Ordinal);
+            Assert.True(commandLine.Length < 8_000, $"commandLine.Length={commandLine.Length}");
+        }
+
+        Assert.Single(lengths);
+    }
+
+    [Theory]
+    [InlineData("Restricted", null, "execution_policy_blocked:Restricted")]
+    [InlineData(null, "AllSigned", "execution_policy_blocked:AllSigned")]
+    [InlineData("Unrestricted", "Restricted", "execution_policy_blocked:Restricted")]
+    public void gpo_execution_policy_blocked_returns_reason(string? machine, string? user, string expected)
+    {
+        Assert.Equal(expected, InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason(machine, user));
+    }
+
+    [Fact]
+    public void gpo_execution_policy_allows_bypass_compatible_policies()
+    {
+        Assert.Null(InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason("RemoteSigned", "Bypass"));
     }
 
     [Theory]
