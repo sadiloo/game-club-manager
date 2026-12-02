@@ -4,6 +4,7 @@ using GameClub.Server.Hubs;
 using GameClub.Server.Kiosk;
 using GameClub.Server.Operator;
 using GameClub.Server.Services;
+using GameClub.Server.Setup;
 using GameClub.Server.Testing;
 using GameClub.Server.Time;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,41 @@ namespace GameClub.Server;
 
 public static class ServerApplication
 {
+    internal static void RefuseLiveCheckpointTestDatabase(string? isolatedTestCs)
+    {
+        if (string.IsNullOrWhiteSpace(isolatedTestCs))
+        {
+            return;
+        }
+
+        var isolatedDb = new Npgsql.NpgsqlConnectionStringBuilder(isolatedTestCs).Database;
+        if (string.Equals(isolatedDb, "checkpoint", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Refusing to use the live checkpoint database as GAMECLUB_TEST_DATABASE.");
+        }
+    }
+
+    /// <summary>
+    /// Default manager/operator PINs (1234/1111) are allowed only in Development or on an isolated test database whose
+    /// name starts with gameclub_test_ (R10f: the underscore is required; plain gameclub_test is refused). An installed server (Production, no GAMECLUB_TEST_DATABASE) never gets them.
+    /// </summary>
+    internal static bool AllowDefaultDevelopmentUsers(bool isDevelopment, string? isolatedTestCs)
+    {
+        if (isDevelopment)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(isolatedTestCs))
+        {
+            return false;
+        }
+
+        var db = new Npgsql.NpgsqlConnectionStringBuilder(isolatedTestCs).Database;
+        return db is not null && db.StartsWith("gameclub_test_", StringComparison.Ordinal);
+    }
+
     public static async Task RunAsync(string[] args, Action<WebApplicationBuilder>? configureBuilder = null)
     {
         var builder = WebApplication.CreateBuilder(args);
@@ -26,6 +62,13 @@ public static class ServerApplication
         var connectionString = builder.Configuration.GetConnectionString("Default")
             ?? Environment.GetEnvironmentVariable("GAMECLUB_DATABASE")
             ?? "Host=localhost;Database=gameclub;Username=postgres;Password=postgres";
+
+        var isolatedTestCs = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        RefuseLiveCheckpointTestDatabase(isolatedTestCs);
+        if (!string.IsNullOrWhiteSpace(isolatedTestCs))
+        {
+            connectionString = new Npgsql.NpgsqlConnectionStringBuilder(isolatedTestCs).ConnectionString;
+        }
 
         if (!builder.Environment.IsDevelopment())
         {
@@ -64,7 +107,10 @@ public static class ServerApplication
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.Database.MigrateAsync();
-            await DatabaseSeed.EnsureAsync(db);
+            await DatabaseSeed.EnsureAsync(
+                db,
+                builder.Configuration,
+                allowDefaultDevelopmentUsers: AllowDefaultDevelopmentUsers(builder.Environment.IsDevelopment(), isolatedTestCs));
             await Program.ApplyAuditImmutabilityAsync(db);
         }
 
@@ -148,5 +194,10 @@ public static class ServerApplication
         builder.Services.AddScoped<GameCatalogService>();
         builder.Services.AddScoped<KioskPcPrepaidService>();
         builder.Services.AddScoped<KioskFundingGuard>();
+        builder.Services.AddSingleton<KioskSetupLockTracker>();
+        builder.Services.AddScoped<KioskCredentialService>();
+        builder.Services.AddScoped<KioskOperatorLockService>();
+        builder.Services.AddScoped<KioskFreeUseReportService>();
+        builder.Services.Configure<InstallServerOptions>(builder.Configuration.GetSection(InstallServerOptions.SectionName));
     }
 }

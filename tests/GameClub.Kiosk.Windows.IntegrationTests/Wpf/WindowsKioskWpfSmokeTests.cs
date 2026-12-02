@@ -11,6 +11,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using GameClub.Billing;
+using GameClub.Kiosk.Core.Runtime;
+using GameClub.Kiosk.Core.Setup;
+using GameClub.Kiosk.Services;
 using GameClub.Kiosk.Windows.IntegrationTests;
 using GameClub.Kiosk.Windows.IntegrationTests.Server;
 using Xunit;
@@ -28,6 +31,7 @@ public sealed class WindowsKioskWpfSmokeTests
     [Fact]
     public void wpf_lock_screen_and_remaining_time_visible()
     {
+        using var isolated = WpfKioskSetupTestIsolation.CreateWithCompleteSetup();
         var artifactDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "Checkpoint",
@@ -50,7 +54,6 @@ public sealed class WindowsKioskWpfSmokeTests
                     window.UpdateLayout();
                     var lockPanel = (FrameworkElement)GetField(window, "LockPanel");
                     var status = (System.Windows.Controls.TextBlock)GetField(window, "StatusText");
-                    var playingPanel = (FrameworkElement)GetField(window, "PlayingPanel");
                     lockVisible = lockPanel.Visibility;
                     statusText = status.Text;
                     var width = (int)Math.Max(window.ActualWidth, 800);
@@ -88,6 +91,47 @@ public sealed class WindowsKioskWpfSmokeTests
     }
 
     [Fact]
+    public void wpf_first_run_shows_setup_and_hides_lock_panel()
+    {
+        using var isolated = WpfKioskSetupTestIsolation.CreateWithoutSetup();
+        Visibility lockVisible = Visibility.Visible;
+        Visibility firstRunVisible = Visibility.Collapsed;
+        Exception inProcessError = null;
+
+        _wpf.RunAsync(async () =>
+        {
+            try
+            {
+                var window = new GameClub.Kiosk.MainWindow();
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    lockVisible = ((FrameworkElement)GetField(window, "LockPanel")).Visibility;
+                    firstRunVisible = ((FrameworkElement)GetField(window, "FirstRunSetup")).Visibility;
+                    await Task.CompletedTask;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                inProcessError = ex;
+            }
+        }, TimeSpan.FromMinutes(1));
+
+        if (inProcessError is not null)
+        {
+            Assert.Fail(inProcessError.Message);
+        }
+
+        Assert.Equal(Visibility.Collapsed, lockVisible);
+        Assert.Equal(Visibility.Visible, firstRunVisible);
+    }
+
+    [Fact]
     public void wpf_remaining_time_matches_funded_session_within_one_tick()
     {
         StabStepLog.Write("within_one_tick_begin");
@@ -111,19 +155,24 @@ public sealed class WindowsKioskWpfSmokeTests
             Assert.Fail(setupError.ToString());
         }
 
-        const int expectedSeconds = 2_160;
         const long startWalletToman = 48_667;
+        // R10k: the live server prices the wallet with its SEEDED pc-normal tariff (PilotSeed bands on an
+        // installed server, TestHost harness window under kiosk integration CI) at the time of day the
+        // session runs. The expected value comes from that seed data, not from a hard-coded day rate.
+        var tariff = SeededPcBandTariff.ForLiveServerFromEnvironment();
         string capturedStatus = null;
         string lastPollStatusText = null;
         string pollFailureDiagnostics = null;
         Exception inProcessError = null;
+        var loginStartedUtc = DateTime.MinValue;
+        var capturedUtc = DateTime.MinValue;
         var at = GameClub.Billing.TehranTime.FromUtc(DateTime.UtcNow);
-        var card = new RateCardBuilder().AddBase("pc-normal", PlayMode.Online, null, 80_000).Build();
+        var card = SeededTariffRateCard(tariff);
         var stabilityLogin = Environment.GetEnvironmentVariable("WPF_STABILITY_LOGIN") ?? "fund48667";
         var account = new PcAccount(stabilityLogin, startWalletToman);
         var estimatorSeconds = (int)TimeSpan.FromMinutes(
             RemainingTimeEstimator.Estimate(account, "pc-normal", PlayMode.Online, 1, at, card, graceMinuteEnabled: true).MoneyMinutes!.Value).TotalSeconds;
-        Assert.Equal(expectedSeconds, estimatorSeconds);
+        Assert.Equal(tariff.ExpectedRemainingSeconds(startWalletToman, at.DateTime), estimatorSeconds);
 
         _wpf.RunAsync(async () =>
         {
@@ -137,6 +186,7 @@ public sealed class WindowsKioskWpfSmokeTests
                     var host = GetField(window, "_host");
                     await WpfLiveServerTransportHelper.WaitForKioskRuntimeTransportConnectedAsync(host, TimeSpan.FromSeconds(60));
                     var login = host.GetType().GetMethod("LoginAsync", BindingFlags.Instance | BindingFlags.Public);
+                    loginStartedUtc = DateTime.UtcNow;
                     await (Task)login.Invoke(host, new object[] { stabilityLogin, "pass" });
                     var status = (System.Windows.Controls.TextBlock)GetField(window, "StatusText");
                     var pollStartedUtc = DateTime.UtcNow;
@@ -144,11 +194,12 @@ public sealed class WindowsKioskWpfSmokeTests
                     while (DateTime.UtcNow < deadline)
                     {
                         window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-                        var text = status.Text ?? "";
+                        var text = KioskStatusInlineApplicator.ReadCombinedText(status);
                         lastPollStatusText = text;
-                        if (text.IndexOf("left", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (text.Contains("مانده", StringComparison.Ordinal))
                         {
                             capturedStatus = text;
+                            capturedUtc = DateTime.UtcNow;
                             break;
                         }
 
@@ -187,13 +238,51 @@ public sealed class WindowsKioskWpfSmokeTests
         }
 
         Assert.False(string.IsNullOrWhiteSpace(capturedStatus), statusAssertMessage);
-        var match = Regex.Match(capturedStatus, @"~(\d{2}):(\d{2}):(\d{2})\s+left", RegexOptions.IgnoreCase);
-        Assert.True(match.Success, $"StatusText must match hh:mm:ss left pattern; got '{capturedStatus}'.");
+        Assert.Contains("مانده", capturedStatus, StringComparison.Ordinal);
+        var match = Regex.Match(
+            capturedStatus,
+            @"([\u06F0-\u06F9]{2}):([\u06F0-\u06F9]{2}):([\u06F0-\u06F9]{2})",
+            RegexOptions.CultureInvariant);
+        Assert.True(match.Success, $"StatusText must match Persian hh:mm:ss in time-left line; got '{capturedStatus}'.");
+        static int PersianDigitToInt(char c) => c - '\u06F0';
         var displayedSeconds = (int)new TimeSpan(
-            int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
-            int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture),
-            int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture)).TotalSeconds;
-        Assert.InRange(displayedSeconds, expectedSeconds - 1, expectedSeconds + 1);
+            PersianDigitToInt(match.Groups[1].Value[0]) * 10 + PersianDigitToInt(match.Groups[1].Value[1]),
+            PersianDigitToInt(match.Groups[2].Value[0]) * 10 + PersianDigitToInt(match.Groups[2].Value[1]),
+            PersianDigitToInt(match.Groups[3].Value[0]) * 10 + PersianDigitToInt(match.Groups[3].Value[1])).TotalSeconds;
+        // The server builds the display at an instant between login and capture. Expected seconds are
+        // taken at the session start (login). Only when a seeded band edge (08:30 / 00:00) lies in
+        // (login, capture] may the display have been built at either rate (R10l); each candidate is exact ±1.
+        var loginTehran = GameClub.Billing.TehranTime.FromUtc(loginStartedUtc).DateTime;
+        var capturedTehran = GameClub.Billing.TehranTime.FromUtc(capturedUtc).DateTime;
+        var expectedSeconds = tariff.ExpectedRemainingSeconds(startWalletToman, loginTehran);
+        var expectedAtCapture = tariff.ExpectedRemainingSeconds(startWalletToman, capturedTehran);
+        var edgeBetween = tariff.EdgeBetween(loginTehran, capturedTehran);
+        var branch = tariff.RemainingTimeAssertBranch(startWalletToman, loginTehran, capturedTehran);
+        var branchInfo =
+            $"branch={branch} edge_tehran={(edgeBetween.HasValue ? edgeBetween.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "none")} "
+            + $"login_tehran={loginTehran.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} captured_tehran={capturedTehran.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} "
+            + $"expected_at_login={expectedSeconds} expected_at_capture={expectedAtCapture} displayed_seconds={displayedSeconds} "
+            + tariff.Describe(startWalletToman, loginTehran);
+        StabStepLog.Write("within_one_tick_expected", branchInfo);
+        if (branch == SeededPcBandTariff.BranchEdgeWindow)
+        {
+            Assert.True(
+                RemainingTimeOneTick.Within(expectedSeconds, displayedSeconds)
+                || RemainingTimeOneTick.Within(expectedAtCapture, displayedSeconds),
+                $"Band edge between login and capture: displayed {displayedSeconds}s must be within one tick of {expectedSeconds}s (login) or {expectedAtCapture}s (capture). {branchInfo}");
+        }
+        else
+        {
+            try
+            {
+                Assert.InRange(displayedSeconds, RemainingTimeOneTick.Low(expectedSeconds), RemainingTimeOneTick.High(expectedSeconds));
+            }
+            catch (Xunit.Sdk.InRangeException ex)
+            {
+                throw new Xunit.Sdk.XunitException($"{ex.Message} {branchInfo}");
+            }
+        }
+
         StabStepLog.Write("within_one_tick_end", $"displayed_seconds={displayedSeconds}");
     }
 
@@ -227,21 +316,20 @@ public sealed class WindowsKioskWpfSmokeTests
             Assert.Fail(setupError.ToString());
         }
 
-        const int expectedSeconds = 1_740;
         const long startWalletToman = 48_667;
         var at = GameClub.Billing.TehranTime.FromUtc(DateTime.UtcNow);
-        var harnessSpecialHours = PcSpecialBandLiveRateCardHelper.HarnessPcNormalSpecialBandForLiveServer();
-        var card = new RateCardBuilder()
-            .AddBase("pc-normal", PlayMode.Online, null, 80_000)
-            .AddBand(harnessSpecialHours)
-            .AddBandRate(PilotSeed.PcNormalBandId, "pc-normal", PlayMode.Online, null, 100_000)
-            .Build();
+        var tariff = SeededPcBandTariff.ForLiveServerFromEnvironment();
+        Assert.True(tariff.InBand(at.DateTime.TimeOfDay), $"night line needs the harness band to cover now: {tariff.Describe(startWalletToman, at.DateTime)}");
+        var expectedSeconds = tariff.ExpectedRemainingSeconds(startWalletToman, at.DateTime);
+        var card = SeededTariffRateCard(tariff);
         var account = new PcAccount("fund48667-night", startWalletToman);
         var estimatorSeconds = (int)TimeSpan.FromMinutes(
             RemainingTimeEstimator.Estimate(account, "pc-normal", PlayMode.Online, 1, at, card, graceMinuteEnabled: true).MoneyMinutes!.Value).TotalSeconds;
         Assert.Equal(expectedSeconds, estimatorSeconds);
 
         string capturedStatus = null;
+        string lastPollStatusText = null;
+        string pollFailureDiagnostics = null;
         Exception inProcessError = null;
         _wpf.RunAsync(async () =>
         {
@@ -257,12 +345,14 @@ public sealed class WindowsKioskWpfSmokeTests
                     var login = host.GetType().GetMethod("LoginAsync", BindingFlags.Instance | BindingFlags.Public);
                     await (Task)login.Invoke(host, new object[] { "fund48667-night", "pass" });
                     var status = (System.Windows.Controls.TextBlock)GetField(window, "StatusText");
+                    var pollStartedUtc = DateTime.UtcNow;
                     var deadline = DateTime.UtcNow.AddSeconds(90);
                     while (DateTime.UtcNow < deadline)
                     {
                         window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-                        var text = status.Text ?? "";
-                        if (text.IndexOf("left", StringComparison.OrdinalIgnoreCase) >= 0)
+                        var text = KioskStatusInlineApplicator.ReadCombinedText(status);
+                        lastPollStatusText = text;
+                        if (text.Contains("مانده", StringComparison.Ordinal))
                         {
                             capturedStatus = text;
                             break;
@@ -270,6 +360,15 @@ public sealed class WindowsKioskWpfSmokeTests
 
                         await Task.Delay(1000);
                     }
+
+                    var elapsedPollingSec = (DateTime.UtcNow - pollStartedUtc).TotalSeconds;
+                    window.Dispatcher.Invoke(() =>
+                    {
+                        pollFailureDiagnostics = BuildRemainingTimePollDiagnostics(
+                            window,
+                            lastPollStatusText,
+                            elapsedPollingSec);
+                    }, DispatcherPriority.Send);
                 }
                 finally
                 {
@@ -287,15 +386,37 @@ public sealed class WindowsKioskWpfSmokeTests
             Assert.Fail(inProcessError.ToString());
         }
 
-        Assert.False(string.IsNullOrWhiteSpace(capturedStatus));
-        var match = Regex.Match(capturedStatus, @"~(\d{2}):(\d{2}):(\d{2})\s+left", RegexOptions.IgnoreCase);
-        Assert.True(match.Success, $"StatusText must match hh:mm:ss left pattern; got '{capturedStatus}'.");
+        var statusAssertMessage = "StatusText must show server-driven remaining time (night band).";
+        if (!string.IsNullOrEmpty(pollFailureDiagnostics))
+        {
+            statusAssertMessage += " " + pollFailureDiagnostics;
+        }
+
+        Assert.False(string.IsNullOrWhiteSpace(capturedStatus), statusAssertMessage);
+        Assert.Contains("مانده", capturedStatus, StringComparison.Ordinal);
+        var match = Regex.Match(
+            capturedStatus,
+            @"([\u06F0-\u06F9]{2}):([\u06F0-\u06F9]{2}):([\u06F0-\u06F9]{2})",
+            RegexOptions.CultureInvariant);
+        Assert.True(match.Success, $"StatusText must match Persian hh:mm:ss in time-left line; got '{capturedStatus}'.");
+        static int PersianDigitToInt(char c) => c - '\u06F0';
         var displayedSeconds = (int)new TimeSpan(
-            int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
-            int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture),
-            int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture)).TotalSeconds;
-        Assert.InRange(displayedSeconds, expectedSeconds - 1, expectedSeconds + 1);
+            PersianDigitToInt(match.Groups[1].Value[0]) * 10 + PersianDigitToInt(match.Groups[1].Value[1]),
+            PersianDigitToInt(match.Groups[2].Value[0]) * 10 + PersianDigitToInt(match.Groups[2].Value[1]),
+            PersianDigitToInt(match.Groups[3].Value[0]) * 10 + PersianDigitToInt(match.Groups[3].Value[1])).TotalSeconds;
+        Assert.InRange(displayedSeconds, RemainingTimeOneTick.Low(expectedSeconds), RemainingTimeOneTick.High(expectedSeconds));
     }
+
+    private static RateCard SeededTariffRateCard(SeededPcBandTariff tariff) => new RateCardBuilder()
+        .AddBase(PilotSeed.PcNormalGroupId, PlayMode.Online, null, tariff.BaseHourlyToman)
+        .AddBand(new TimeBand(
+            PilotSeed.PcNormalBandId,
+            PilotSeed.PcNormalGroupId,
+            "Seeded PC special hours " + tariff.Source,
+            new GameClub.Billing.TimeOfDay(tariff.BandStart.Hours, tariff.BandStart.Minutes, tariff.BandStart.Seconds),
+            new GameClub.Billing.TimeOfDay(tariff.BandEnd.Hours, tariff.BandEnd.Minutes, tariff.BandEnd.Seconds)))
+        .AddBandRate(PilotSeed.PcNormalBandId, PilotSeed.PcNormalGroupId, PlayMode.Online, null, tariff.BandHourlyToman)
+        .Build();
 
     private static object GetField(object target, string name) =>
         target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(target)!;
