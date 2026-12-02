@@ -133,6 +133,7 @@ Start-Sleep -Seconds 600
             var commandLineLength = InternetPowerShellRunner.MeasureDriftOffPassCommandLineLength(extras);
             Assert.True(commandLineLength < 8_000, $"commandLineLength={commandLineLength}");
             string writtenPath = null;
+            string? capturedArguments = null;
             var result = InternetPowerShellRunner.RunWithTelemetry(
                 script,
                 90_000,
@@ -140,14 +141,14 @@ Start-Sleep -Seconds 600
                 options: new InternetPowerShellRunOptions
                 {
                     ScriptPathWritten = path => writtenPath = path,
+                    ProcessArgumentsCaptured = args => capturedArguments = args,
                 });
             Assert.NotNull(writtenPath);
-            var actualCommandLine = InternetPowerShellDriftFileInvocation.PowerShellExeFileName + " "
-                + InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath);
+            Assert.NotNull(capturedArguments);
             Assert.Equal(
                 InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath),
-                InternetPowerShellDriftFileInvocation.BuildFileArguments(Path.Combine(psDir, Path.GetFileName(writtenPath))));
-            Assert.DoesNotContain("-EncodedCommand", actualCommandLine, StringComparison.Ordinal);
+                capturedArguments);
+            Assert.DoesNotContain("-EncodedCommand", capturedArguments, StringComparison.Ordinal);
             Assert.Contains("drift_repair_ok", result.Output, StringComparison.Ordinal);
             var scriptDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
             if (Directory.Exists(scriptDir))
@@ -206,7 +207,8 @@ Start-Sleep -Seconds 600
         RequireWindowsAdmin();
         await Task.Run(() =>
         {
-            var psDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var psDir = Path.Combine(testRoot, "guard", "ps");
             if (Directory.Exists(psDir))
             {
                 Directory.Delete(psDir, recursive: true);
@@ -224,10 +226,22 @@ Start-Sleep -Seconds 600
                 AccessControlType.Allow));
             dInfo.SetAccessControl(security);
 
-            var output = InternetPowerShellRunner.Run("Write-Output ok", stepName: "acl_user_owned_ps");
-            Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
-            Assert.False(string.IsNullOrWhiteSpace(output));
-            AssertEmptyPsArtifacts(psDir);
+            var options = new InternetPowerShellRunOptions { CheckpointRootOverride = testRoot };
+            try
+            {
+                var output = InternetPowerShellRunner.RunWithTelemetry(
+                    "Write-Output ok",
+                    stepName: "acl_user_owned_ps",
+                    options: options).Output;
+                Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
+                Assert.False(string.IsNullOrWhiteSpace(output));
+                AssertEmptyPsArtifacts(psDir);
+                AssertProtectedPsSddl(psDir);
+            }
+            finally
+            {
+                TryDeleteDir(testRoot);
+            }
         });
     }
 
@@ -237,23 +251,35 @@ Start-Sleep -Seconds 600
         RequireWindowsAdmin();
         await Task.Run(() =>
         {
-            var guardDir = InternetGuardPaths.ProgramDataGuard;
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var guardDir = Path.Combine(testRoot, "guard");
             var psDir = Path.Combine(guardDir, "ps");
-            TryDeleteDir(psDir);
             Directory.CreateDirectory(guardDir);
             var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var security = new DirectorySecurity();
-            security.AddAccessRule(new FileSystemAccessRule(
-                users,
-                FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None,
-                AccessControlType.Allow));
-            new DirectoryInfo(guardDir).SetAccessControl(security);
+            var dInfo = new DirectoryInfo(guardDir);
+            var beforeSecurity = dInfo.GetAccessControl();
+            try
+            {
+                var security = new DirectorySecurity();
+                security.AddAccessRule(new FileSystemAccessRule(
+                    users,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                dInfo.SetAccessControl(security);
 
-            var output = InternetPowerShellRunner.Run("Write-Output ok");
-            Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
-            AssertEmptyPsArtifacts(psDir);
+                var output = InternetPowerShellRunner.Run(
+                    "Write-Output ok",
+                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = testRoot });
+                Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
+                AssertEmptyPsArtifacts(psDir);
+            }
+            finally
+            {
+                dInfo.SetAccessControl(beforeSecurity);
+                TryDeleteDir(testRoot);
+            }
         });
     }
 
@@ -293,24 +319,23 @@ Start-Sleep -Seconds 600
         RequireWindowsAdmin();
         await Task.Run(() =>
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Checkpoint");
+            var parent = Path.Combine(Path.GetTempPath(), $"gcm-runner-parent-{Guid.NewGuid():N}");
+            var root = Path.Combine(parent, "Checkpoint");
             var victim = Path.Combine(Path.GetTempPath(), $"gcm-junction-victim-{Guid.NewGuid():N}");
             Directory.CreateDirectory(victim);
+            Directory.CreateDirectory(parent);
             try
             {
-                if (Directory.Exists(root))
-                {
-                    Directory.Delete(root, recursive: true);
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(root)!);
                 CreateJunction(root, victim);
-                var result = InternetPowerShellRunner.RunWithTelemetry("Write-Output ok");
+                var result = InternetPowerShellRunner.RunWithTelemetry(
+                    "Write-Output ok",
+                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = root });
                 Assert.Equal("apply_failed:script_dir_acl", result.Output);
             }
             finally
             {
                 TryDeleteJunction(root);
+                TryDeleteDir(parent);
                 TryDeleteDir(victim);
             }
         });
@@ -325,6 +350,13 @@ Start-Sleep -Seconds 600
 
         Assert.Empty(Directory.GetFiles(psDir, "*.ps1"));
         Assert.Empty(Directory.GetFiles(psDir, "*.tmp"));
+    }
+
+    private static void AssertProtectedPsSddl(string psDir)
+    {
+        var sddl = new DirectoryInfo(psDir).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.All);
+        Assert.Contains("PA", sddl, StringComparison.Ordinal);
+        Assert.DoesNotContain("BU", sddl, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void CreateJunction(string junctionPath, string targetPath)
@@ -370,11 +402,122 @@ Start-Sleep -Seconds 600
         }
     }
 
+    [Fact(Timeout = 30_000)]
+    public async Task internet_powershell_runner_blocks_gpo_enable_scripts_disabled()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            try
+            {
+                var result = InternetPowerShellRunner.RunWithTelemetry(
+                    "Write-Output ok",
+                    options: new InternetPowerShellRunOptions
+                    {
+                        CheckpointRootOverride = testRoot,
+                        ExecutionPolicyReader = new DisabledScriptsExecutionPolicyReader(),
+                    });
+                Assert.Equal("apply_failed:execution_policy_blocked:ScriptsDisabled", result.Output);
+            }
+            finally
+            {
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task internet_powershell_runner_orphan_sweep_runs_once_per_options_instance()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var psDir = Path.Combine(testRoot, "guard", "ps");
+            var utcNow = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            var options = new InternetPowerShellRunOptions
+            {
+                CheckpointRootOverride = testRoot,
+                UtcNow = () => utcNow,
+                OrphanSweepMinAge = TimeSpan.Zero,
+            };
+            try
+            {
+                Directory.CreateDirectory(psDir);
+                var stale = Path.Combine(psDir, "stale.ps1");
+                File.WriteAllText(stale, "old");
+                File.SetLastWriteTimeUtc(stale, utcNow.AddHours(-1));
+                InternetPowerShellRunner.RunWithTelemetry("Write-Output ok1", options: options);
+                Assert.False(File.Exists(stale));
+
+                var stale2 = Path.Combine(psDir, "stale2.ps1");
+                File.WriteAllText(stale2, "old");
+                File.SetLastWriteTimeUtc(stale2, utcNow.AddHours(-1));
+                InternetPowerShellRunner.RunWithTelemetry("Write-Output ok2", options: options);
+                Assert.True(File.Exists(stale2));
+            }
+            finally
+            {
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task internet_powershell_runner_write_fault_before_move_leaves_no_tmp_artifacts()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var psDir = Path.Combine(testRoot, "guard", "ps");
+            try
+            {
+                var output = InternetPowerShellRunner.RunWithTelemetry(
+                    "Write-Output ok",
+                    options: new InternetPowerShellRunOptions
+                    {
+                        CheckpointRootOverride = testRoot,
+                        ThrowBeforeScriptMove = () => throw new InvalidOperationException("ThrowBeforeScriptMoveForTests"),
+                    }).Output;
+                Assert.StartsWith("apply_failed:powershell_error:", output, StringComparison.Ordinal);
+                if (Directory.Exists(psDir))
+                {
+                    Assert.Empty(Directory.GetFiles(psDir, "*.ps1"));
+                    Assert.Empty(Directory.GetFiles(psDir, "*.tmp"));
+                }
+            }
+            finally
+            {
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    private static string CreateIsolatedCheckpointRoot()
+        => Path.Combine(Path.GetTempPath(), $"gcm-runner-{Guid.NewGuid():N}", "Checkpoint");
+
     private sealed class RestrictedExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
     {
         public string ReadMachinePolicy() => "Restricted";
 
         public string ReadUserPolicy() => null;
+
+        public int? ReadMachineEnableScripts() => null;
+
+        public int? ReadUserEnableScripts() => null;
+    }
+
+    private sealed class DisabledScriptsExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
+    {
+        public string? ReadMachinePolicy() => null;
+
+        public string? ReadUserPolicy() => null;
+
+        public int? ReadMachineEnableScripts() => 0;
+
+        public int? ReadUserEnableScripts() => null;
     }
 
     private static void RequireWindowsAdmin()

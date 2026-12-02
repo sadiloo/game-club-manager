@@ -19,17 +19,35 @@ internal interface IInternetPowerShellExecutionPolicyReader
     string? ReadMachinePolicy();
 
     string? ReadUserPolicy();
+
+    int? ReadMachineEnableScripts();
+
+    int? ReadUserEnableScripts();
 }
 
 internal sealed class InternetPowerShellRunOptions
 {
     internal static InternetPowerShellRunOptions Default { get; } = new();
 
+    internal readonly object OrphanSweepGate = new();
+
+    internal int OrphanSweepCompleted;
+
     internal IInternetPowerShellExecutionPolicyReader? ExecutionPolicyReader { get; init; }
 
     internal Action? ThrowAfterScriptWrite { get; init; }
 
+    internal Action? ThrowBeforeScriptMove { get; init; }
+
     internal Action<string>? ScriptPathWritten { get; init; }
+
+    internal Action<string>? ProcessArgumentsCaptured { get; init; }
+
+    internal string? CheckpointRootOverride { get; init; }
+
+    internal Func<DateTime>? UtcNow { get; init; }
+
+    internal TimeSpan OrphanSweepMinAge { get; init; } = TimeSpan.FromMinutes(10);
 }
 
 internal sealed class WindowsRegistryExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
@@ -41,6 +59,38 @@ internal sealed class WindowsRegistryExecutionPolicyReader : IInternetPowerShell
     public string? ReadUserPolicy()
         => Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\PowerShell")
             ?.GetValue("ExecutionPolicy") as string;
+
+    public int? ReadMachineEnableScripts()
+        => ReadEnableScripts(Registry.LocalMachine);
+
+    public int? ReadUserEnableScripts()
+        => ReadEnableScripts(Registry.CurrentUser);
+
+    private static int? ReadEnableScripts(RegistryKey hiveRoot)
+    {
+        var raw = hiveRoot.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\PowerShell")
+            ?.GetValue("EnableScripts");
+        return raw switch
+        {
+            null => null,
+            int i => i,
+            _ => int.TryParse(raw.ToString(), out var n) ? n : null,
+        };
+    }
+}
+
+internal readonly struct InternetPowerShellResolvedPaths
+{
+    internal InternetPowerShellResolvedPaths(string checkpointRoot)
+    {
+        CheckpointRoot = checkpointRoot;
+        GuardDirectory = Path.Combine(checkpointRoot, "guard");
+        ScriptDirectory = Path.Combine(checkpointRoot, "guard", "ps");
+    }
+
+    internal string CheckpointRoot { get; }
+    internal string GuardDirectory { get; }
+    internal string ScriptDirectory { get; }
 }
 
 internal static class InternetPowerShellRunner
@@ -82,12 +132,14 @@ internal static class InternetPowerShellRunner
     private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier AdminsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
 
-    private static string CheckpointRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Checkpoint");
-
-    private static string GuardDirectory => Path.Combine(CheckpointRoot, "guard");
-
-    private static string ScriptDirectory => Path.Combine(GuardDirectory, "ps");
+    private static InternetPowerShellResolvedPaths ResolvePaths(InternetPowerShellRunOptions options)
+    {
+        var checkpoint = options.CheckpointRootOverride
+                           ?? Path.Combine(
+                               Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                               "Checkpoint");
+        return new InternetPowerShellResolvedPaths(checkpoint);
+    }
 
     internal static void MarkAbandonBoundary()
     {
@@ -151,16 +203,17 @@ internal static class InternetPowerShellRunner
         string? tempScriptPath = null;
         long psStartMs = 0;
         var stderr = "";
+        var paths = ResolvePaths(options);
         try
         {
-            var aclError = PrepareScriptDirectoriesOrFail();
+            var aclError = PrepareScriptDirectoriesOrFail(paths);
             if (aclError is not null)
             {
                 GuardWatchdogLog.Append(aclError);
                 return new RunTelemetry("apply_failed:script_dir_acl", psStartMs, stepSw.ElapsedMilliseconds, stderr);
             }
 
-            SweepOrphanScriptFiles();
+            EnsureOrphanSweepOnce(options, paths);
 
             var policyReader = options.ExecutionPolicyReader
                                ?? (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
@@ -170,7 +223,9 @@ internal static class InternetPowerShellRunner
             {
                 var blocked = InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason(
                     policyReader.ReadMachinePolicy(),
-                    policyReader.ReadUserPolicy());
+                    policyReader.ReadUserPolicy(),
+                    policyReader.ReadMachineEnableScripts(),
+                    policyReader.ReadUserEnableScripts());
                 if (blocked is not null)
                 {
                     GuardWatchdogLog.Append(blocked);
@@ -178,11 +233,20 @@ internal static class InternetPowerShellRunner
                 }
             }
 
-            (scriptPath, tempScriptPath) = WriteScriptFileAtomic(WrapScript(script));
+            (scriptPath, tempScriptPath) = InternetPowerShellScriptDirectoryMaintenance.WriteScriptFileAtomic(
+                paths.ScriptDirectory,
+                WrapScript(script),
+                options.ThrowBeforeScriptMove);
+            if (scriptPath is null)
+            {
+                return new RunTelemetry("apply_failed:powershell_error:script_write_failed", psStartMs, stepSw.ElapsedMilliseconds, stderr);
+            }
+
             options.ScriptPathWritten?.Invoke(scriptPath);
             options.ThrowAfterScriptWrite?.Invoke();
 
             var arguments = InternetPowerShellDriftFileInvocation.BuildFileArguments(scriptPath);
+            options.ProcessArgumentsCaptured?.Invoke(arguments);
             var psi = new ProcessStartInfo
             {
                 FileName = InternetPowerShellDriftFileInvocation.PowerShellExeFileName,
@@ -294,71 +358,77 @@ internal static class InternetPowerShellRunner
         }
     }
 
-    private static void SweepOrphanScriptFiles()
+    private static void EnsureOrphanSweepOnce(InternetPowerShellRunOptions options, InternetPowerShellResolvedPaths paths)
     {
-        if (!Directory.Exists(ScriptDirectory))
+        if (Interlocked.Exchange(ref options.OrphanSweepCompleted, 1) == 1)
         {
             return;
         }
 
-        foreach (var pattern in new[] { "*.ps1", "*.tmp" })
+        lock (options.OrphanSweepGate)
         {
-            foreach (var file in Directory.EnumerateFiles(ScriptDirectory, pattern))
-            {
-                TryDeleteFile(file);
-            }
+            var utcNow = options.UtcNow is not null ? options.UtcNow() : DateTime.UtcNow;
+            InternetPowerShellScriptDirectoryMaintenance.SweepStaleScriptFiles(
+                paths.ScriptDirectory,
+                utcNow,
+                options.OrphanSweepMinAge);
         }
     }
 
-    private static string? PrepareScriptDirectoriesOrFail()
+    private static string? PrepareScriptDirectoriesOrFail(InternetPowerShellResolvedPaths paths)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            Directory.CreateDirectory(ScriptDirectory);
+            Directory.CreateDirectory(paths.ScriptDirectory);
             return null;
         }
 
         try
         {
-            if (Directory.Exists(CheckpointRoot) && IsReparsePoint(CheckpointRoot))
+            if (Directory.Exists(paths.CheckpointRoot) && IsReparsePoint(paths.CheckpointRoot))
             {
                 return "script_dir_acl checkpoint_root_reparse";
             }
 
-            Directory.CreateDirectory(CheckpointRoot);
-            if (!HardenAncestorDirectory(CheckpointRoot))
+            Directory.CreateDirectory(paths.CheckpointRoot);
+            if (!HardenAncestorDirectory(paths.CheckpointRoot))
             {
                 return "script_dir_acl checkpoint_harden_failed";
             }
 
-            RemoveReparsePointOnlyIfPresent(GuardDirectory);
-            Directory.CreateDirectory(GuardDirectory);
-            if (!HardenAncestorDirectory(GuardDirectory))
+            RemoveReparsePointOnlyIfPresent(paths.GuardDirectory);
+            Directory.CreateDirectory(paths.GuardDirectory);
+            if (!HardenAncestorDirectory(paths.GuardDirectory))
             {
                 return "script_dir_acl guard_harden_failed";
             }
 
-            RemoveReparsePointOnlyIfPresent(ScriptDirectory);
-            if (Directory.Exists(ScriptDirectory) && !IsOurPsDirectory(ScriptDirectory))
+            RemoveReparsePointOnlyIfPresent(paths.ScriptDirectory);
+            if (Directory.Exists(paths.ScriptDirectory) && !IsOurPsDirectory(paths.ScriptDirectory, paths))
             {
                 return "script_dir_acl ps_path_untrusted";
             }
 
-            if (Directory.Exists(ScriptDirectory) && !VerifyOrResetPsDirectoryAcl(ScriptDirectory))
+            if (Directory.Exists(paths.ScriptDirectory) && !VerifyOrResetPsDirectoryAcl(paths.ScriptDirectory))
             {
-                TryDeleteOurPsDirectory();
+                TryDeleteOurPsDirectory(paths);
             }
 
-            if (!Directory.Exists(ScriptDirectory))
+            if (!Directory.Exists(paths.ScriptDirectory))
             {
-                Directory.CreateDirectory(ScriptDirectory);
+                Directory.CreateDirectory(paths.ScriptDirectory);
             }
 
-            if (!ApplyPsProtectedDacl(ScriptDirectory) || !VerifyPsProtectedDacl(ScriptDirectory))
+            if (!ApplyPsProtectedDacl(paths.ScriptDirectory) || !VerifyPsProtectedDacl(paths.ScriptDirectory))
             {
-                TryDeleteOurPsDirectory();
-                Directory.CreateDirectory(ScriptDirectory);
-                if (!ApplyPsProtectedDacl(ScriptDirectory) || !VerifyPsProtectedDacl(ScriptDirectory))
+                TryDeleteOurPsDirectory(paths);
+                Directory.CreateDirectory(paths.ScriptDirectory);
+                if (!TakeOwnershipIfNeeded(paths.ScriptDirectory))
+                {
+                    return "script_dir_acl ps_harden_failed";
+                }
+
+                if (!ApplyPsProtectedDacl(paths.ScriptDirectory) || !VerifyPsProtectedDacl(paths.ScriptDirectory))
                 {
                     return "script_dir_acl ps_harden_failed";
                 }
@@ -372,24 +442,39 @@ internal static class InternetPowerShellRunner
         }
     }
 
-    private static bool IsOurPsDirectory(string path)
-        => string.Equals(Path.GetFullPath(path).TrimEnd('\\'), Path.GetFullPath(ScriptDirectory).TrimEnd('\\'),
+    private static bool IsOurPsDirectory(string path, InternetPowerShellResolvedPaths paths)
+        => string.Equals(Path.GetFullPath(path).TrimEnd('\\'), Path.GetFullPath(paths.ScriptDirectory).TrimEnd('\\'),
             StringComparison.OrdinalIgnoreCase);
 
-    private static void TryDeleteOurPsDirectory()
+    private static void TryDeleteOurPsDirectory(InternetPowerShellResolvedPaths paths)
     {
-        if (!Directory.Exists(ScriptDirectory) || !IsOurPsDirectory(ScriptDirectory))
+        if (!Directory.Exists(paths.ScriptDirectory) || !IsOurPsDirectory(paths.ScriptDirectory, paths))
         {
             return;
         }
 
-        if (IsReparsePoint(ScriptDirectory))
+        if (IsReparsePoint(paths.ScriptDirectory))
         {
-            RemoveReparsePointOnly(ScriptDirectory);
+            RemoveReparsePointOnly(paths.ScriptDirectory);
             return;
         }
 
-        Directory.Delete(ScriptDirectory, recursive: true);
+        Directory.Delete(paths.ScriptDirectory, recursive: true);
+    }
+
+    private static bool TakeOwnershipIfNeeded(string dir)
+    {
+        var dInfo = new DirectoryInfo(dir);
+        var security = dInfo.GetAccessControl(AccessControlSections.Owner);
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is not null && IsAdminOwner(owner))
+        {
+            return true;
+        }
+
+        security.SetOwner(AdminsSid);
+        dInfo.SetAccessControl(security);
+        return true;
     }
 
     private static void RemoveReparsePointOnlyIfPresent(string path)
@@ -406,10 +491,15 @@ internal static class InternetPowerShellRunner
     private static bool IsReparsePoint(string path)
         => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
 
-    private static readonly FileSystemRights NonAdminForbiddenRights =
-        FileSystemRights.WriteData | FileSystemRights.CreateFiles | FileSystemRights.CreateDirectories
-        | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.WriteAttributes
-        | FileSystemRights.WriteExtendedAttributes | FileSystemRights.ChangePermissions | FileSystemRights.FullControl;
+    private static readonly FileSystemRights NonAdminExplicitStripRights =
+        FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.CreateFiles
+        | FileSystemRights.CreateDirectories | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+    private static readonly FileSystemRights NonAdminTrustFailRights =
+        FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
 
     private static bool HardenAncestorDirectory(string dir)
     {
@@ -449,7 +539,7 @@ internal static class InternetPowerShellRunner
                 continue;
             }
 
-            if ((rule.FileSystemRights & NonAdminForbiddenRights) != 0)
+            if ((rule.FileSystemRights & NonAdminTrustFailRights) != 0)
             {
                 return false;
             }
@@ -462,26 +552,37 @@ internal static class InternetPowerShellRunner
     {
         var dInfo = new DirectoryInfo(dir);
         var security = dInfo.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
-        security.SetOwner(AdminsSid);
-        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
-        security = new DirectorySecurity();
-        security.SetOwner(AdminsSid);
-        foreach (var rule in rules)
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is null || !IsAdminOwner(owner))
         {
+            security.SetOwner(AdminsSid);
+            dInfo.SetAccessControl(security);
+            security = dInfo.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+        }
+
+        var modified = false;
+        foreach (var rule in security.GetAccessRules(false, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList())
+        {
+            if (rule.AccessControlType != AccessControlType.Allow)
+            {
+                continue;
+            }
+
             var sid = rule.IdentityReference as SecurityIdentifier
                       ?? rule.IdentityReference.Translate(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (sid is null)
+            if (sid is null || IsAdminOwner(sid))
             {
                 continue;
             }
 
-            if (IsAdminOwner(sid))
+            if ((rule.FileSystemRights & NonAdminExplicitStripRights) == 0)
             {
-                security.AddAccessRule(rule);
                 continue;
             }
 
-            var trimmed = rule.FileSystemRights & ~NonAdminForbiddenRights;
+            security.RemoveAccessRule(rule);
+            modified = true;
+            var trimmed = rule.FileSystemRights & ~NonAdminExplicitStripRights;
             if (trimmed != (FileSystemRights)0)
             {
                 security.AddAccessRule(new FileSystemAccessRule(
@@ -493,14 +594,27 @@ internal static class InternetPowerShellRunner
             }
         }
 
-        dInfo.SetAccessControl(security);
+        if (modified)
+        {
+            dInfo.SetAccessControl(security);
+        }
+
         return true;
     }
 
     private static bool IsAdminOwner(SecurityIdentifier sid)
         => sid.Equals(SystemSid) || sid.Equals(AdminsSid) || sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
 
-    private static bool VerifyOrResetPsDirectoryAcl(string dir) => VerifyPsProtectedDacl(dir);
+    private static bool VerifyOrResetPsDirectoryAcl(string dir)
+    {
+        if (VerifyPsProtectedDacl(dir))
+        {
+            return true;
+        }
+
+        TakeOwnershipIfNeeded(dir);
+        return ApplyPsProtectedDacl(dir) && VerifyPsProtectedDacl(dir);
+    }
 
     private static bool ApplyPsProtectedDacl(string dir)
     {
@@ -558,13 +672,4 @@ internal static class InternetPowerShellRunner
         return hasSystem && hasAdmins;
     }
 
-    private static (string FinalPath, string? TempPath) WriteScriptFileAtomic(string body)
-    {
-        Directory.CreateDirectory(ScriptDirectory);
-        var finalName = Path.Combine(ScriptDirectory, $"{Guid.NewGuid():N}.ps1");
-        var tempName = finalName + ".tmp";
-        File.WriteAllText(tempName, body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        File.Move(tempName, finalName);
-        return (finalName, null);
-    }
 }

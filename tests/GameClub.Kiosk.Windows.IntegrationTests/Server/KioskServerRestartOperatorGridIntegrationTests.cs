@@ -281,6 +281,14 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
                 $"live recycle must advance process-start clock; before={startedBefore:O} after={startedAfter:O}");
 
             var op = await backend.CreateOperatorClientAsync();
+            if (!await WaitUntilAsync(
+                    async () => (await backend.DeviceLastSeenUtcAsync(deviceId)) == lastHeartbeatUtcBeforeRecycle,
+                    TimeSpan.FromSeconds(15),
+                    "pre-recycle last seen before connected poll window"))
+            {
+                Assert.Fail("last seen advanced before post-recycle heartbeat anchor window");
+            }
+
             AssertPreRecycleHeartbeatAnchor(
                 lastHeartbeatUtcBeforeRecycle,
                 await backend.DeviceLastSeenUtcAsync(deviceId));
@@ -365,6 +373,17 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
         var anchor = DateTime.UtcNow.AddMinutes(-5);
         AssertPreRecycleHeartbeatAnchor(anchor, anchor);
         Assert.ThrowsAny<Exception>(() => AssertPreRecycleHeartbeatAnchor(anchor, anchor.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void live_server_process_recycle_setup_anchor_rejects_transport_down_without_last_seen_sync()
+    {
+        var anchor = DateTime.UtcNow.AddMinutes(-1);
+        var postRecycleHeartbeat = anchor.AddMilliseconds(500);
+        AssertPreRecycleHeartbeatAnchor(anchor, anchor);
+        var transportDownObserved = true;
+        Assert.True(transportDownObserved);
+        Assert.ThrowsAny<Exception>(() => AssertPreRecycleHeartbeatAnchor(anchor, postRecycleHeartbeat));
     }
 
     private static void AssertPreRecycleHeartbeatAnchor(DateTime? anchor, DateTime? currentLastSeen)

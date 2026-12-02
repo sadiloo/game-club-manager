@@ -532,8 +532,13 @@ internal static class InternetPowerShellDriftFileInvocation
 
 internal static class InternetPowerShellGpoExecutionPolicy
 {
-    internal static string? TryGetBlockedReason(string? machinePolicy, string? userPolicy)
+    internal static string? TryGetBlockedReason(string? machinePolicy, string? userPolicy, int? machineEnableScripts = null, int? userEnableScripts = null)
     {
+        if (machineEnableScripts == 0 || userEnableScripts == 0)
+        {
+            return "execution_policy_blocked:ScriptsDisabled";
+        }
+
         if (Blocks(machinePolicy))
         {
             return "execution_policy_blocked:" + machinePolicy;
@@ -550,4 +555,81 @@ internal static class InternetPowerShellGpoExecutionPolicy
     private static bool Blocks(string? policy)
         => string.Equals(policy, "AllSigned", StringComparison.OrdinalIgnoreCase)
            || string.Equals(policy, "Restricted", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Atomic script write and stale orphan sweep (Guard runner + Core.Tests on Linux).</summary>
+internal static class InternetPowerShellScriptDirectoryMaintenance
+{
+    internal static void SweepStaleScriptFiles(string scriptDirectory, DateTime utcNow, TimeSpan minAge)
+    {
+        if (!Directory.Exists(scriptDirectory))
+        {
+            return;
+        }
+
+        var cutoff = utcNow - minAge;
+        foreach (var pattern in new[] { "*.ps1", "*.tmp" })
+        {
+            foreach (var file in Directory.EnumerateFiles(scriptDirectory, pattern))
+            {
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(file) < cutoff)
+                    {
+                        File.Delete(file);
+                    }
+                }
+                catch
+                {
+                    /* best effort */
+                }
+            }
+        }
+    }
+
+    internal static (string? FinalPath, string? TempPath) WriteScriptFileAtomic(
+        string scriptDirectory,
+        string body,
+        Action? throwBeforeMove)
+    {
+        Directory.CreateDirectory(scriptDirectory);
+        var finalName = Path.Combine(scriptDirectory, $"{Guid.NewGuid():N}.ps1");
+        var tempName = finalName + ".tmp";
+        try
+        {
+            File.WriteAllText(tempName, body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            throwBeforeMove?.Invoke();
+            File.Move(tempName, finalName);
+            tempName = null;
+            return (finalName, null);
+        }
+        finally
+        {
+            TryDeleteFile(tempName);
+            if (tempName is not null)
+            {
+                TryDeleteFile(finalName);
+            }
+        }
+    }
+
+    private static void TryDeleteFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            /* best effort */
+        }
+    }
 }

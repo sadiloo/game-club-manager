@@ -849,10 +849,66 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
         Assert.Equal(expected, InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason(machine, user));
     }
 
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(null, 0)]
+    [InlineData(0, 1)]
+    public void gpo_execution_policy_blocked_when_enable_scripts_zero(int? machineEnableScripts, int? userEnableScripts)
+    {
+        Assert.Equal(
+            "execution_policy_blocked:ScriptsDisabled",
+            InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason(null, null, machineEnableScripts, userEnableScripts));
+    }
+
     [Fact]
     public void gpo_execution_policy_allows_bypass_compatible_policies()
     {
         Assert.Null(InternetPowerShellGpoExecutionPolicy.TryGetBlockedReason("RemoteSigned", "Bypass"));
+    }
+
+    [Fact]
+    public void orphan_script_sweep_deletes_only_stale_artifacts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"gcm-sweep-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var utcNow = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+            var stale = Path.Combine(dir, "old.ps1");
+            var fresh = Path.Combine(dir, "new.ps1");
+            File.WriteAllText(stale, "s");
+            File.WriteAllText(fresh, "f");
+            File.SetLastWriteTimeUtc(stale, utcNow.AddHours(-2));
+            File.SetLastWriteTimeUtc(fresh, utcNow.AddMinutes(-1));
+            InternetPowerShellScriptDirectoryMaintenance.SweepStaleScriptFiles(dir, utcNow, TimeSpan.FromMinutes(10));
+            Assert.False(File.Exists(stale));
+            Assert.True(File.Exists(fresh));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void script_write_atomic_removes_tmp_when_move_faults()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"gcm-write-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                InternetPowerShellScriptDirectoryMaintenance.WriteScriptFileAtomic(
+                    dir,
+                    "Write-Output ok",
+                    () => throw new InvalidOperationException("ThrowBeforeScriptMoveForTests")));
+            Assert.Empty(Directory.GetFiles(dir, "*.ps1"));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Theory]
