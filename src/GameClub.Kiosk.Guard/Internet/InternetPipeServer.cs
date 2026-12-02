@@ -95,7 +95,9 @@ internal sealed class InternetPipeServer
             return;
         }
 
-        var budget = InternetDriftWatchdog.ResolveIntervalMs();
+        // CI run 46861555275: drift off pass elapsed ~7012–7212 ms (job log :14553, :14767); harness interval can be 300–3000 ms.
+        var intervalMs = InternetDriftWatchdog.ResolveIntervalMs();
+        var budget = Math.Max(intervalMs, InternetPowerShellRunner.DriftOffPassPowerShellBudgetFloorMs);
         OffDriftReconcileInvocationsForTests++;
         var result = InternetFirewallDriftRepair.ReconcileOff(_config, budget);
         if (InternetFirewallDriftPassOutcome.IsPassFailure(result.Outcome))

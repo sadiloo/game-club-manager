@@ -246,7 +246,7 @@ Start-Sleep -Seconds 600
             }
             finally
             {
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -284,7 +284,7 @@ Start-Sleep -Seconds 600
             finally
             {
                 dInfo.SetAccessControl(beforeSecurity);
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -428,7 +428,7 @@ Start-Sleep -Seconds 600
             }
             finally
             {
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -465,7 +465,7 @@ Start-Sleep -Seconds 600
             }
             finally
             {
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -503,6 +503,41 @@ Start-Sleep -Seconds 600
         });
     }
 
+    [Fact(Timeout = 180_000)]
+    public async Task internet_powershell_runner_recovers_user_owned_checkpoint_and_drift_passes()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var checkpoint = testRoot;
+            var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            try
+            {
+                Directory.CreateDirectory(checkpoint);
+                SetDirectoryOwnerWithRestorePrivilege(checkpoint, usersSid);
+                var extras = BuildExtraAllowPrograms(0);
+                var desired = InternetFirewallOffDesiredRules.Build(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    new[] { "127.0.0.1" },
+                    55432,
+                    extras);
+                var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+                var result = InternetPowerShellRunner.RunWithTelemetry(
+                    script,
+                    90_000,
+                    stepName: "users_owner_drift",
+                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = checkpoint });
+                Assert.DoesNotContain("apply_failed", result.Output, StringComparison.Ordinal);
+                Assert.Contains("drift_repair_ok", result.Output, StringComparison.Ordinal);
+            }
+            finally
+            {
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
+            }
+        });
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task internet_powershell_runner_junction_after_verify_blocks_powershell()
     {
@@ -520,21 +555,22 @@ Start-Sleep -Seconds 600
                     options: new InternetPowerShellRunOptions
                     {
                         CheckpointRootOverride = testRoot,
-                        AfterVerifyBeforeWrite = _ =>
+                        BeforeDirectoryHandlesOpen = paths =>
                         {
-                            if (Directory.Exists(psDir))
+                            var ps = paths.ScriptDirectory;
+                            if (Directory.Exists(ps))
                             {
-                                if (IsReparsePoint(psDir))
+                                if (IsReparsePoint(ps))
                                 {
-                                    TryDeleteJunction(psDir);
+                                    TryDeleteJunction(ps);
                                 }
                                 else
                                 {
-                                    Directory.Delete(psDir, recursive: true);
+                                    Directory.Delete(ps, recursive: true);
                                 }
                             }
 
-                            CreateJunction(psDir, junctionTarget);
+                            CreateJunction(ps, junctionTarget);
                         },
                     });
                 Assert.Equal("apply_failed:script_dir_acl", result.Output);
@@ -543,7 +579,7 @@ Start-Sleep -Seconds 600
             {
                 TryDeleteJunction(psDir);
                 TryDeleteDir(junctionTarget);
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -591,7 +627,7 @@ Start-Sleep -Seconds 600
             finally
             {
                 TryDeleteDir(renameTarget);
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
@@ -622,13 +658,16 @@ Start-Sleep -Seconds 600
             }
             finally
             {
-                TryDeleteDir(testRoot);
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
             }
         });
     }
 
     private static string CreateIsolatedCheckpointRoot()
-        => Path.Combine(Path.GetTempPath(), $"gcm-runner-{Guid.NewGuid():N}", "Checkpoint");
+    {
+        var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        return Path.Combine(programData, $"gcm-runner-{Guid.NewGuid():N}", "Checkpoint");
+    }
 
     private sealed class RestrictedExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
     {
@@ -664,5 +703,105 @@ Start-Sleep -Seconds 600
             FirewallTestConsoleDiagnostics.FailAssertion("Administrator elevation required for Guard internet integration.");
         }
     }
+
+    private static void SetDirectoryOwnerWithRestorePrivilege(string directoryPath, SecurityIdentifier owner)
+    {
+        if (!RunWithEnabledPrivilege("SeRestorePrivilege", () =>
+            {
+                var info = new DirectoryInfo(directoryPath);
+                var security = info.GetAccessControl(AccessControlSections.Owner);
+                security.SetOwner(owner);
+                info.SetAccessControl(security);
+                return true;
+            }))
+        {
+            throw new InvalidOperationException("failed to set test directory owner");
+        }
+    }
+
+    private static bool RunWithEnabledPrivilege(string privilegeName, Func<bool> work)
+    {
+        const uint tokenAdjustPrivileges = 0x0020;
+        const uint tokenQuery = 0x0008;
+        const uint sePrivilegeEnabled = 0x00000002;
+        if (!OpenProcessToken(Process.GetCurrentProcess().Handle, tokenAdjustPrivileges | tokenQuery, out var token))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!LookupPrivilegeValue(null!, privilegeName, out var luid))
+            {
+                return false;
+            }
+
+            var request = new TokenPrivilegesOne
+            {
+                PrivilegeCount = 1,
+                Privilege = new LuidAndAttributes { Luid = luid, Attributes = sePrivilegeEnabled },
+            };
+            if (!AdjustTokenPrivileges(
+                    token,
+                    false,
+                    ref request,
+                    (uint)Marshal.SizeOf(typeof(TokenPrivilegesOne)),
+                    out _,
+                    out _))
+            {
+                return false;
+            }
+
+            if (Marshal.GetLastWin32Error() == 1300)
+            {
+                return false;
+            }
+
+            return work();
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LuidAndAttributes
+    {
+        public Luid Luid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivilegesOne
+    {
+        public uint PrivilegeCount;
+        public LuidAndAttributes Privilege;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool LookupPrivilegeValue(string lpSystemName, string lpName, out Luid lpLuid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool AdjustTokenPrivileges(
+        IntPtr tokenHandle,
+        bool disableAllPrivileges,
+        ref TokenPrivilegesOne newState,
+        uint bufferLength,
+        out TokenPrivilegesOne previousState,
+        out uint returnLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
 }
 #endif

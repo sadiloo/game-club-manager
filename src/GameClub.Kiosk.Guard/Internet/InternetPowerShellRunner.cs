@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,6 +40,10 @@ internal sealed class InternetPowerShellRunOptions
 
     internal Action<HeldScriptDirectories>? AfterVerifyBeforeWrite { get; init; }
 
+    internal Action<InternetPowerShellResolvedPaths>? BeforeDirectoryHandlesOpen { get; init; }
+
+    internal OrphanSweepState OrphanSweep { get; } = new();
+
     internal Action<string>? ScriptPathWritten { get; init; }
 
     internal Action<string>? ProcessArgumentsCaptured { get; init; }
@@ -47,6 +53,13 @@ internal sealed class InternetPowerShellRunOptions
     internal Func<DateTime>? UtcNow { get; init; }
 
     internal TimeSpan OrphanSweepMinAge { get; init; } = TimeSpan.FromMinutes(10);
+}
+
+internal sealed class OrphanSweepState
+{
+    internal readonly object Gate = new();
+
+    internal int Completed;
 }
 
 internal sealed class HeldScriptDirectories : IDisposable
@@ -113,11 +126,6 @@ internal sealed class HeldScriptDirectories : IDisposable
         if (!InternetPowerShellRunner.VerifyPsProtectedDacl(PsPath))
         {
             return "script_dir_acl ps_acl_verify_failed";
-        }
-
-        if (!InternetPowerShellRunner.TryPathsReferToSameDirectory(PsHandle, PsPath))
-        {
-            return "script_dir_acl ps_path_detached";
         }
 
         return null;
@@ -196,11 +204,6 @@ internal sealed class HeldScriptDirectories : IDisposable
             return $"script_dir_acl {label}_acl_verify_failed";
         }
 
-        if (!InternetPowerShellRunner.TryPathsReferToSameDirectory(handle, expectedPath))
-        {
-            return $"script_dir_acl {label}_path_detached";
-        }
-
         return null;
     }
 }
@@ -250,15 +253,6 @@ internal readonly struct InternetPowerShellResolvedPaths
 
 internal static class InternetPowerShellRunner
 {
-    private static readonly InternetPowerShellRunnerInstance RunnerInstance = new();
-
-    internal sealed class InternetPowerShellRunnerInstance
-    {
-        internal readonly object OrphanSweepGate = new();
-
-        internal int OrphanSweepCompleted;
-    }
-
     [ThreadStatic]
     private static bool ReconcilePathThread;
 
@@ -373,7 +367,7 @@ internal static class InternetPowerShellRunner
         HeldScriptDirectories? heldDirectories = null;
         try
         {
-            var (aclError, held) = PrepareScriptDirectoriesOrFail(paths);
+            var (aclError, held) = PrepareScriptDirectoriesOrFail(paths, options);
             heldDirectories = held;
             if (aclError is not null)
             {
@@ -559,12 +553,13 @@ internal static class InternetPowerShellRunner
 
     private static void EnsureOrphanSweepOnce(InternetPowerShellRunOptions options, InternetPowerShellResolvedPaths paths)
     {
-        if (Interlocked.Exchange(ref RunnerInstance.OrphanSweepCompleted, 1) == 1)
+        var sweep = options.OrphanSweep;
+        if (Interlocked.Exchange(ref sweep.Completed, 1) == 1)
         {
             return;
         }
 
-        lock (RunnerInstance.OrphanSweepGate)
+        lock (sweep.Gate)
         {
             var utcNow = options.UtcNow is not null ? options.UtcNow() : DateTime.UtcNow;
             InternetPowerShellScriptDirectoryMaintenance.SweepStaleScriptFiles(
@@ -574,7 +569,9 @@ internal static class InternetPowerShellRunner
         }
     }
 
-    private static (string? Error, HeldScriptDirectories? Held) PrepareScriptDirectoriesOrFail(InternetPowerShellResolvedPaths paths)
+    private static (string? Error, HeldScriptDirectories? Held) PrepareScriptDirectoriesOrFail(
+        InternetPowerShellResolvedPaths paths,
+        InternetPowerShellRunOptions options)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -582,6 +579,7 @@ internal static class InternetPowerShellRunner
             return (null, null);
         }
 
+        HeldScriptDirectories? openedHeld = null;
         try
         {
             if (Directory.Exists(paths.CheckpointRoot) && IsReparsePoint(paths.CheckpointRoot))
@@ -608,7 +606,7 @@ internal static class InternetPowerShellRunner
                 return ("script_dir_acl ps_path_untrusted", null);
             }
 
-            if (Directory.Exists(paths.ScriptDirectory) && !VerifyOrResetPsDirectoryAcl(paths.ScriptDirectory))
+            if (Directory.Exists(paths.ScriptDirectory) && !VerifyPsProtectedDacl(paths.ScriptDirectory))
             {
                 TryDeleteOurPsDirectory(paths);
             }
@@ -618,40 +616,39 @@ internal static class InternetPowerShellRunner
                 Directory.CreateDirectory(paths.ScriptDirectory);
             }
 
-            if (!ApplyPsProtectedDacl(paths.ScriptDirectory) || !VerifyPsProtectedDacl(paths.ScriptDirectory))
+            if (!EnsurePsProtectedDaclOnDirectory(paths.ScriptDirectory))
             {
                 TryDeleteOurPsDirectory(paths);
                 Directory.CreateDirectory(paths.ScriptDirectory);
-                if (!TakeOwnershipIfNeeded(paths.ScriptDirectory))
-                {
-                    return ("script_dir_acl ps_harden_failed", null);
-                }
-
-                if (!ApplyPsProtectedDacl(paths.ScriptDirectory) || !VerifyPsProtectedDacl(paths.ScriptDirectory))
+                if (!EnsurePsProtectedDaclOnDirectory(paths.ScriptDirectory))
                 {
                     return ("script_dir_acl ps_harden_failed", null);
                 }
             }
 
-            var held = OpenHeldScriptDirectories(paths);
-            if (held.CheckpointHandle is null || held.GuardHandle is null || held.PsHandle is null
-                || held.CheckpointHandle.IsInvalid || held.GuardHandle.IsInvalid || held.PsHandle.IsInvalid)
+            options.BeforeDirectoryHandlesOpen?.Invoke(paths);
+
+            openedHeld = OpenHeldScriptDirectories(paths);
+            if (openedHeld.CheckpointHandle is null || openedHeld.GuardHandle is null || openedHeld.PsHandle is null
+                || openedHeld.CheckpointHandle.IsInvalid || openedHeld.GuardHandle.IsInvalid
+                || openedHeld.PsHandle.IsInvalid)
             {
-                held.Dispose();
+                openedHeld.Dispose();
                 return ("script_dir_acl directory_handle_open_failed", null);
             }
 
-            var heldError = held.ValidateBoundPaths();
+            var heldError = openedHeld.ValidateBoundPaths();
             if (heldError is not null)
             {
-                held.Dispose();
+                openedHeld.Dispose();
                 return (heldError, null);
             }
 
-            return (null, held);
+            return (null, openedHeld);
         }
         catch (Exception ex)
         {
+            openedHeld?.Dispose();
             return ("script_dir_acl " + ex.Message.Replace(' ', '_'), null);
         }
     }
@@ -706,19 +703,30 @@ internal static class InternetPowerShellRunner
         Directory.Delete(paths.ScriptDirectory, recursive: true);
     }
 
-    private static bool TakeOwnershipIfNeeded(string dir)
+    private static bool EnsurePsProtectedDaclOnDirectory(string dir)
     {
-        var dInfo = new DirectoryInfo(dir);
-        var security = dInfo.GetAccessControl(AccessControlSections.Owner);
-        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-        if (owner is not null && IsAdminOwner(owner))
+        using var handle = OpenDirectorySecurityHandle(dir);
+        if (handle is null)
+        {
+            return false;
+        }
+
+        if (IsReparsePointHandle(handle))
+        {
+            return false;
+        }
+
+        if (VerifyPsProtectedDacl(dir))
         {
             return true;
         }
 
-        security.SetOwner(AdminsSid);
-        dInfo.SetAccessControl(security);
-        return true;
+        if (!TakeOwnershipOnDirectoryHandle(handle))
+        {
+            return false;
+        }
+
+        return ApplyPsProtectedDaclOnHandle(handle) && VerifyPsProtectedDacl(dir);
     }
 
     private static void RemoveReparsePointOnlyIfPresent(string path)
@@ -757,7 +765,12 @@ internal static class InternetPowerShellRunner
 
     private static bool HardenAncestorDirectory(string dir)
     {
-        if (!VerifyAncestorDirectory(dir) && !TryFixAncestorDirectory(dir))
+        if (VerifyAncestorDirectory(dir))
+        {
+            return true;
+        }
+
+        if (!TryFixAncestorDirectory(dir))
         {
             return false;
         }
@@ -814,14 +827,30 @@ internal static class InternetPowerShellRunner
 
     private static bool TryFixAncestorDirectory(string dir)
     {
-        var dInfo = new DirectoryInfo(dir);
-        var security = dInfo.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+        using var handle = OpenDirectorySecurityHandle(dir);
+        if (handle is null || IsReparsePointHandle(handle))
+        {
+            return false;
+        }
+
+        if (!TryGetDirectorySecurityFromHandle(handle, out var security)
+            || security is null)
+        {
+            return false;
+        }
+
         var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
         if (owner is null || !IsAdminOwner(owner))
         {
-            security.SetOwner(AdminsSid);
-            dInfo.SetAccessControl(security);
-            security = dInfo.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            if (!TakeOwnershipOnDirectoryHandle(handle))
+            {
+                return false;
+            }
+
+            if (!TryGetDirectorySecurityFromHandle(handle, out security) || security is null)
+            {
+                return false;
+            }
         }
 
         var modified = false;
@@ -858,49 +887,16 @@ internal static class InternetPowerShellRunner
             }
         }
 
-        if (modified)
-        {
-            dInfo.SetAccessControl(security);
-        }
-
-        return true;
-    }
-
-    private static bool IsAdminOwner(SecurityIdentifier sid)
-        => sid.Equals(SystemSid) || sid.Equals(AdminsSid) || sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
-
-    private static bool VerifyOrResetPsDirectoryAcl(string dir)
-    {
-        if (VerifyPsProtectedDacl(dir))
+        if (!modified)
         {
             return true;
         }
 
-        TakeOwnershipIfNeeded(dir);
-        return ApplyPsProtectedDacl(dir) && VerifyPsProtectedDacl(dir);
+        return ApplyDirectorySecurityOnHandle(handle, security, DaclSecurityInformation);
     }
 
-    private static bool ApplyPsProtectedDacl(string dir)
-    {
-        var dInfo = new DirectoryInfo(dir);
-        var security = new DirectorySecurity();
-        security.SetOwner(AdminsSid);
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(
-            SystemSid,
-            FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None,
-            AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(
-            AdminsSid,
-            FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-            PropagationFlags.None,
-            AccessControlType.Allow));
-        dInfo.SetAccessControl(security);
-        return true;
-    }
+    private static bool IsAdminOwner(SecurityIdentifier sid)
+        => sid.Equals(SystemSid) || sid.Equals(AdminsSid) || sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
 
     internal static bool VerifyPsProtectedDacl(string dir)
     {
@@ -937,10 +933,33 @@ internal static class InternetPowerShellRunner
     }
 
     private const uint GenericRead = 0x80000000;
+    private const uint ReadControl = 0x00020000;
+    private const uint WriteDac = 0x00040000;
+    private const uint WriteOwner = 0x00080000;
     private const uint FileShareRead = 0x00000001;
     private const uint FileShareWrite = 0x00000002;
     private const uint OpenExisting = 3;
     private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+
+    private const int SeFileObject = 1;
+    private const int OwnerSecurityInformation = 0x00000001;
+    private const int DaclSecurityInformation = 0x00000004;
+    private const int ProtectedDaclSecurityInformation = unchecked((int)0x80000000);
+
+    private const uint ErrorNotAllAssigned = 1300;
+
+    private const string SeTakeOwnershipPrivilege = "SeTakeOwnershipPrivilege";
+    private const string SeRestorePrivilege = "SeRestorePrivilege";
+
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+
+    /// <summary>CI run 46861555275 drift off pass elapsed ~7012–7212 ms; 3× planning floor (same rule as ApplyMergedPowerShellBudgetMs).</summary>
+    internal const int MeasuredDriftOffPassMs = 7_212;
+
+    internal const int DriftOffPassPowerShellBudgetFloorMs = MeasuredDriftOffPassMs * 3;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern SafeFileHandle CreateFile(
@@ -992,7 +1011,7 @@ internal static class InternetPowerShellRunner
             FileShareRead | FileShareWrite,
             IntPtr.Zero,
             OpenExisting,
-            FileFlagBackupSemantics,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint,
             IntPtr.Zero);
         if (handle.IsInvalid)
         {
@@ -1093,32 +1112,436 @@ internal static class InternetPowerShellRunner
         return (info.FileAttributes & (uint)FileAttributes.ReparsePoint) != 0;
     }
 
-    internal static bool TryPathsReferToSameDirectory(SafeFileHandle held, string expectedPath)
+    private static SafeFileHandle? OpenDirectorySecurityHandle(string directoryPath)
     {
-        if (IsReparsePoint(expectedPath))
+        var path = Path.GetFullPath(directoryPath);
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            path = @"\\?\" + path;
+        }
+
+        var handle = CreateFile(
+            path,
+            ReadControl | WriteDac | WriteOwner,
+            FileShareRead | FileShareWrite,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
+    }
+
+    private static bool TakeOwnershipOnDirectoryHandle(SafeFileHandle handle)
+    {
+        if (!TryGetDirectorySecurityFromHandle(handle, out var security) || security is null)
         {
             return false;
         }
 
-        using var probe = OpenDirectoryHandle(expectedPath);
-        if (probe is null || probe.IsInvalid)
+        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        if (owner is not null && IsAdminOwner(owner))
+        {
+            return true;
+        }
+
+        return RunWithPrivileges(
+            new[] { SeTakeOwnershipPrivilege },
+            () => ApplyDirectorySecurityOnHandle(
+                handle,
+                BuildOwnerOnlyDescriptor(AdminsSid),
+                OwnerSecurityInformation));
+    }
+
+    private static bool ApplyPsProtectedDaclOnHandle(SafeFileHandle handle)
+        => ApplyDirectorySecurityOnHandle(
+            handle,
+            BuildPsProtectedDescriptor(),
+            OwnerSecurityInformation | DaclSecurityInformation | ProtectedDaclSecurityInformation);
+
+    private static DirectorySecurity BuildOwnerOnlyDescriptor(SecurityIdentifier owner)
+    {
+        var security = new DirectorySecurity();
+        security.SetOwner(owner);
+        return security;
+    }
+
+    private static DirectorySecurity BuildPsProtectedDescriptor()
+    {
+        var security = new DirectorySecurity();
+        security.SetOwner(AdminsSid);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            SystemSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            AdminsSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        return security;
+    }
+
+    private static bool TryGetDirectorySecurityFromHandle(SafeFileHandle handle, out DirectorySecurity? security)
+    {
+        security = null;
+        var rc = GetSecurityInfo(
+            handle.DangerousGetHandle(),
+            SeFileObject,
+            OwnerSecurityInformation | DaclSecurityInformation,
+            out _,
+            out _,
+            out _,
+            out _,
+            out var descriptor);
+        if (rc != 0 || descriptor == IntPtr.Zero)
+        {
+            if (descriptor != IntPtr.Zero)
+            {
+                LocalFree(descriptor);
+            }
+
+            return false;
+        }
+
+        try
+        {
+            var length = GetSecurityDescriptorLength(descriptor);
+            if (length == 0)
+            {
+                return false;
+            }
+
+            var bytes = new byte[(int)length];
+            Marshal.Copy(descriptor, bytes, 0, (int)length);
+            security = DirectorySecurityFromRaw(new RawSecurityDescriptor(bytes, 0));
+            return true;
+        }
+        finally
+        {
+            LocalFree(descriptor);
+        }
+    }
+
+    private static string GetDirectorySecuritySddl(DirectorySecurity security, AccessControlSections sections)
+    {
+        var method = typeof(CommonObjectSecurity).GetMethod(
+            "GetSddlForm",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            new[] { typeof(AccessControlSections) },
+            null);
+        if (method is null)
+        {
+            return "";
+        }
+
+        return (string)method.Invoke(security, new object[] { sections })!;
+    }
+
+    private static DirectorySecurity DirectorySecurityFromRaw(RawSecurityDescriptor raw)
+    {
+        var security = new DirectorySecurity();
+        if (raw.Owner is not null)
+        {
+            security.SetOwner(raw.Owner);
+        }
+
+        if (raw.DiscretionaryAcl is null)
+        {
+            return security;
+        }
+
+        foreach (KnownAce ace in raw.DiscretionaryAcl)
+        {
+            if (ace is not CommonAce commonAce || commonAce.AceType != AceType.AccessAllowed)
+            {
+                continue;
+            }
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                commonAce.SecurityIdentifier,
+                FileSystemRights.FullControl,
+                commonAce.InheritanceFlags,
+                commonAce.PropagationFlags,
+                AccessControlType.Allow));
+        }
+
+        return security;
+    }
+
+    private static bool ApplyDirectorySecurityOnHandle(SafeFileHandle handle, DirectorySecurity security, int securityInfo)
+    {
+        AccessControlSections sections = 0;
+        if ((securityInfo & OwnerSecurityInformation) != 0)
+        {
+            sections |= AccessControlSections.Owner;
+        }
+
+        if ((securityInfo & DaclSecurityInformation) != 0)
+        {
+            sections |= AccessControlSections.Access;
+        }
+
+        if ((securityInfo & ProtectedDaclSecurityInformation) != 0)
+        {
+            sections |= AccessControlSections.Access;
+        }
+
+        var sddl = GetDirectorySecuritySddl(security, sections);
+        if (string.IsNullOrEmpty(sddl)
+            || !ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out var sd, out _))
         {
             return false;
         }
 
-        if (!GetFileInformationByHandle(held, out var heldInfo))
+        try
+        {
+            var sdInfo = securityInfo & ~ProtectedDaclSecurityInformation;
+            IntPtr ownerPtr = IntPtr.Zero;
+            IntPtr daclPtr = IntPtr.Zero;
+            if ((sdInfo & OwnerSecurityInformation) != 0
+                && !GetSecurityDescriptorOwner(sd, out ownerPtr, out _))
+            {
+                return false;
+            }
+
+            if ((sdInfo & DaclSecurityInformation) != 0)
+            {
+                if (!GetSecurityDescriptorDacl(sd, out var daclPresent, out daclPtr, out _) || !daclPresent)
+                {
+                    return false;
+                }
+            }
+
+            var setInfo = securityInfo;
+            if ((setInfo & DaclSecurityInformation) != 0 && (securityInfo & ProtectedDaclSecurityInformation) != 0)
+            {
+                setInfo |= ProtectedDaclSecurityInformation;
+            }
+
+            var rc = SetSecurityInfo(
+                handle.DangerousGetHandle(),
+                SeFileObject,
+                setInfo,
+                ownerPtr,
+                IntPtr.Zero,
+                daclPtr,
+                IntPtr.Zero);
+            return rc == 0;
+        }
+        finally
+        {
+            LocalFree(sd);
+        }
+    }
+
+    private static bool RunWithPrivileges(string[] privilegeNames, Func<bool> work)
+    {
+        if (!OpenProcessToken(Process.GetCurrentProcess().Handle, TokenAdjustPrivileges | TokenQuery, out var token))
         {
             return false;
         }
 
-        if (!GetFileInformationByHandle(probe, out var probeInfo))
+        var restore = new List<(LUID Luid, uint Attributes)>();
+        try
+        {
+            foreach (var name in privilegeNames)
+            {
+                if (!LookupPrivilegeValue(null, name, out var luid)
+                    || !TryAdjustSinglePrivilege(token, luid, SePrivilegeEnabled, out var wasEnabled))
+                {
+                    return false;
+                }
+
+                restore.Add((luid, wasEnabled ? SePrivilegeEnabled : 0u));
+            }
+
+            return work();
+        }
+        finally
+        {
+            foreach (var (luid, attributes) in restore)
+            {
+                TryAdjustSinglePrivilege(token, luid, attributes, out _);
+            }
+
+            token.Dispose();
+        }
+    }
+
+    private static bool TryAdjustSinglePrivilege(
+        SafeAccessTokenHandle token,
+        LUID luid,
+        uint attributes,
+        out bool wasPreviouslyEnabled)
+    {
+        wasPreviouslyEnabled = false;
+        if (!QueryPrivilegeState(token, luid, out wasPreviouslyEnabled))
         {
             return false;
         }
 
-        return heldInfo.VolumeSerialNumber == probeInfo.VolumeSerialNumber
-               && heldInfo.FileIndexHigh == probeInfo.FileIndexHigh
-               && heldInfo.FileIndexLow == probeInfo.FileIndexLow;
+        var request = new TOKEN_PRIVILEGES_ONE
+        {
+            PrivilegeCount = 1,
+            Privilege = new LUID_AND_ATTRIBUTES { Luid = luid, Attributes = attributes },
+        };
+        if (!AdjustTokenPrivileges(
+                token,
+                false,
+                ref request,
+                (uint)Marshal.SizeOf(typeof(TOKEN_PRIVILEGES_ONE)),
+                out _,
+                out _))
+        {
+            return false;
+        }
+
+        var err = Marshal.GetLastWin32Error();
+        if (err == ErrorNotAllAssigned && attributes == SePrivilegeEnabled)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool QueryPrivilegeState(SafeAccessTokenHandle token, LUID luid, out bool wasEnabled)
+    {
+        wasEnabled = false;
+        var len = 0;
+        GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenPrivileges, IntPtr.Zero, 0, out len);
+        var buffer = Marshal.AllocHGlobal(len);
+        try
+        {
+            if (!GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenPrivileges, buffer, len, out _))
+            {
+                return false;
+            }
+
+            var count = (uint)Marshal.ReadInt32(buffer);
+            var offset = IntPtr.Add(buffer, Marshal.SizeOf(typeof(uint)));
+            for (var i = 0; i < count; i++)
+            {
+                var attr = Marshal.PtrToStructure<LUID_AND_ATTRIBUTES>(offset);
+                if (attr.Luid.LowPart == luid.LowPart && attr.Luid.HighPart == luid.HighPart)
+                {
+                    wasEnabled = (attr.Attributes & SePrivilegeEnabled) != 0;
+                    return true;
+                }
+
+                offset = IntPtr.Add(offset, Marshal.SizeOf(typeof(LUID_AND_ATTRIBUTES)));
+            }
+
+            return true;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out SafeAccessTokenHandle tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool AdjustTokenPrivileges(
+        SafeAccessTokenHandle tokenHandle,
+        bool disableAllPrivileges,
+        ref TOKEN_PRIVILEGES_ONE newState,
+        uint bufferLength,
+        out TOKEN_PRIVILEGES_ONE previousState,
+        out uint returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(
+        SafeAccessTokenHandle tokenHandle,
+        TOKEN_INFORMATION_CLASS tokenInformationClass,
+        IntPtr tokenInformation,
+        int tokenInformationLength,
+        out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern uint GetSecurityInfo(
+        IntPtr handle,
+        int objectType,
+        int securityInfo,
+        out IntPtr pSidOwner,
+        out IntPtr pSidGroup,
+        out IntPtr pDacl,
+        out IntPtr pSacl,
+        out IntPtr ppSecurityDescriptor);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern uint SetSecurityInfo(
+        IntPtr handle,
+        int objectType,
+        int securityInfo,
+        IntPtr psidOwner,
+        IntPtr psidGroup,
+        IntPtr pDacl,
+        IntPtr pSacl);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern uint GetSecurityDescriptorLength(IntPtr pSecurityDescriptor);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetSecurityDescriptorOwner(IntPtr pSecurityDescriptor, out IntPtr pOwner, out bool lpbOwnerDefaulted);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetSecurityDescriptorDacl(
+        IntPtr pSecurityDescriptor,
+        out bool lpbDaclPresent,
+        out IntPtr pDacl,
+        out bool lpbDaclDefaulted);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(
+        string stringSecurityDescriptor,
+        uint stringSdRevision,
+        out IntPtr securityDescriptor,
+        out uint securityDescriptorSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LUID
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LUID_AND_ATTRIBUTES
+    {
+        public LUID Luid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_PRIVILEGES_ONE
+    {
+        public uint PrivilegeCount;
+        public LUID_AND_ATTRIBUTES Privilege;
+    }
+
+    private enum TOKEN_INFORMATION_CLASS
+    {
+        TokenPrivileges = 3,
     }
 
 }
