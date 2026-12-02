@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 using GameClub.Kiosk.Core.Guard;
 using GameClub.Kiosk.Guard;
 using Microsoft.Win32;
@@ -29,15 +30,13 @@ internal sealed class InternetPowerShellRunOptions
 {
     internal static InternetPowerShellRunOptions Default { get; } = new();
 
-    internal readonly object OrphanSweepGate = new();
-
-    internal int OrphanSweepCompleted;
-
     internal IInternetPowerShellExecutionPolicyReader? ExecutionPolicyReader { get; init; }
 
     internal Action? ThrowAfterScriptWrite { get; init; }
 
     internal Action? ThrowBeforeScriptMove { get; init; }
+
+    internal Action<HeldScriptDirectories>? AfterVerifyBeforeWrite { get; init; }
 
     internal Action<string>? ScriptPathWritten { get; init; }
 
@@ -48,6 +47,162 @@ internal sealed class InternetPowerShellRunOptions
     internal Func<DateTime>? UtcNow { get; init; }
 
     internal TimeSpan OrphanSweepMinAge { get; init; } = TimeSpan.FromMinutes(10);
+}
+
+internal sealed class HeldScriptDirectories : IDisposable
+{
+    internal SafeFileHandle? CheckpointHandle { get; set; }
+
+    internal SafeFileHandle? GuardHandle { get; set; }
+
+    internal SafeFileHandle? PsHandle { get; set; }
+
+    internal string CheckpointPath { get; set; } = "";
+
+    internal string GuardPath { get; set; } = "";
+
+    internal string PsPath { get; set; } = "";
+
+    internal string? ValidateBoundPaths()
+    {
+        var checkpointError = ValidateDirectoryHandle(CheckpointHandle, CheckpointPath, "checkpoint");
+        if (checkpointError is not null)
+        {
+            return checkpointError;
+        }
+
+        var guardError = ValidateDirectoryHandle(GuardHandle, GuardPath, "guard");
+        if (guardError is not null)
+        {
+            return guardError;
+        }
+
+        var psError = ValidatePsDirectoryHandle();
+        if (psError is not null)
+        {
+            return psError;
+        }
+
+        return null;
+    }
+
+    private string? ValidatePsDirectoryHandle()
+    {
+        if (PsHandle is null || PsHandle.IsInvalid)
+        {
+            return "script_dir_acl ps_handle_missing";
+        }
+
+        if (InternetPowerShellRunner.IsReparsePointHandle(PsHandle))
+        {
+            return "script_dir_acl ps_reparse";
+        }
+
+        if (!InternetPowerShellRunner.TryGetFinalPath(PsHandle, out var finalPath))
+        {
+            return "script_dir_acl ps_handle_final_path_failed";
+        }
+
+        if (!InternetPowerShellRunner.PathsEqual(
+                InternetPowerShellRunner.NormalizeFinalPath(finalPath),
+                InternetPowerShellRunner.NormalizeFinalPath(PsPath)))
+        {
+            return "script_dir_acl ps_handle_path_mismatch";
+        }
+
+        if (!InternetPowerShellRunner.VerifyPsProtectedDacl(PsPath))
+        {
+            return "script_dir_acl ps_acl_verify_failed";
+        }
+
+        if (!InternetPowerShellRunner.TryPathsReferToSameDirectory(PsHandle, PsPath))
+        {
+            return "script_dir_acl ps_path_detached";
+        }
+
+        return null;
+    }
+
+    internal string? ValidateScriptFile(string? scriptPath)
+    {
+        if (string.IsNullOrEmpty(scriptPath) || PsHandle is null || PsHandle.IsInvalid)
+        {
+            return "script_dir_acl script_path_missing";
+        }
+
+        var scriptPathNonNull = scriptPath!;
+
+        if (!InternetPowerShellRunner.TryGetFinalPath(PsHandle, out var psFinal))
+        {
+            return "script_dir_acl ps_handle_final_path_failed";
+        }
+
+        if (!InternetPowerShellRunner.TryGetFinalPathForFile(scriptPathNonNull, out var scriptFinal))
+        {
+            return "script_dir_acl script_path_final_failed";
+        }
+
+        var psPrefix = InternetPowerShellRunner.NormalizeFinalPath(psFinal).TrimEnd('\\') + "\\";
+        var scriptNormalized = InternetPowerShellRunner.NormalizeFinalPath(scriptFinal);
+        if (!scriptNormalized.StartsWith(psPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return "script_dir_acl script_outside_ps";
+        }
+
+        if (InternetPowerShellRunner.IsReparsePointPath(scriptPathNonNull))
+        {
+            return "script_dir_acl script_reparse";
+        }
+
+        return null;
+    }
+
+    public void Dispose()
+    {
+        PsHandle?.Dispose();
+        GuardHandle?.Dispose();
+        CheckpointHandle?.Dispose();
+        PsHandle = null;
+        GuardHandle = null;
+        CheckpointHandle = null;
+    }
+
+    private static string? ValidateDirectoryHandle(SafeFileHandle? handle, string expectedPath, string label)
+    {
+        if (handle is null || handle.IsInvalid)
+        {
+            return $"script_dir_acl {label}_handle_missing";
+        }
+
+        if (InternetPowerShellRunner.IsReparsePointHandle(handle))
+        {
+            return $"script_dir_acl {label}_reparse";
+        }
+
+        if (!InternetPowerShellRunner.TryGetFinalPath(handle, out var finalPath))
+        {
+            return $"script_dir_acl {label}_handle_final_path_failed";
+        }
+
+        if (!InternetPowerShellRunner.PathsEqual(
+                InternetPowerShellRunner.NormalizeFinalPath(finalPath),
+                InternetPowerShellRunner.NormalizeFinalPath(expectedPath)))
+        {
+            return $"script_dir_acl {label}_handle_path_mismatch";
+        }
+
+        if (!InternetPowerShellRunner.VerifyAncestorDirectory(expectedPath))
+        {
+            return $"script_dir_acl {label}_acl_verify_failed";
+        }
+
+        if (!InternetPowerShellRunner.TryPathsReferToSameDirectory(handle, expectedPath))
+        {
+            return $"script_dir_acl {label}_path_detached";
+        }
+
+        return null;
+    }
 }
 
 internal sealed class WindowsRegistryExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
@@ -95,6 +250,15 @@ internal readonly struct InternetPowerShellResolvedPaths
 
 internal static class InternetPowerShellRunner
 {
+    private static readonly InternetPowerShellRunnerInstance RunnerInstance = new();
+
+    internal sealed class InternetPowerShellRunnerInstance
+    {
+        internal readonly object OrphanSweepGate = new();
+
+        internal int OrphanSweepCompleted;
+    }
+
     [ThreadStatic]
     private static bool ReconcilePathThread;
 
@@ -131,6 +295,8 @@ internal static class InternetPowerShellRunner
 
     private static readonly SecurityIdentifier SystemSid = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier AdminsSid = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private static readonly SecurityIdentifier CreatorOwnerSid = new(WellKnownSidType.CreatorOwnerSid, null);
+    private static readonly SecurityIdentifier CreatorGroupSid = new(WellKnownSidType.CreatorGroupSid, null);
 
     private static InternetPowerShellResolvedPaths ResolvePaths(InternetPowerShellRunOptions options)
     {
@@ -204,9 +370,11 @@ internal static class InternetPowerShellRunner
         long psStartMs = 0;
         var stderr = "";
         var paths = ResolvePaths(options);
+        HeldScriptDirectories? heldDirectories = null;
         try
         {
-            var aclError = PrepareScriptDirectoriesOrFail(paths);
+            var (aclError, held) = PrepareScriptDirectoriesOrFail(paths);
+            heldDirectories = held;
             if (aclError is not null)
             {
                 GuardWatchdogLog.Append(aclError);
@@ -233,13 +401,43 @@ internal static class InternetPowerShellRunner
                 }
             }
 
+            if (heldDirectories is not null)
+            {
+                var boundError = heldDirectories.ValidateBoundPaths();
+                if (boundError is not null)
+                {
+                    GuardWatchdogLog.Append(boundError);
+                    return new RunTelemetry("apply_failed:script_dir_acl", psStartMs, stepSw.ElapsedMilliseconds, stderr);
+                }
+
+                options.AfterVerifyBeforeWrite?.Invoke(heldDirectories);
+
+                boundError = heldDirectories.ValidateBoundPaths();
+                if (boundError is not null)
+                {
+                    GuardWatchdogLog.Append(boundError);
+                    return new RunTelemetry("apply_failed:script_dir_acl", psStartMs, stepSw.ElapsedMilliseconds, stderr);
+                }
+            }
+
+            var scriptDirectory = heldDirectories?.PsPath ?? paths.ScriptDirectory;
             (scriptPath, tempScriptPath) = InternetPowerShellScriptDirectoryMaintenance.WriteScriptFileAtomic(
-                paths.ScriptDirectory,
+                scriptDirectory,
                 WrapScript(script),
                 options.ThrowBeforeScriptMove);
             if (scriptPath is null)
             {
                 return new RunTelemetry("apply_failed:powershell_error:script_write_failed", psStartMs, stepSw.ElapsedMilliseconds, stderr);
+            }
+
+            if (heldDirectories is not null)
+            {
+                var scriptBoundError = heldDirectories.ValidateScriptFile(scriptPath);
+                if (scriptBoundError is not null)
+                {
+                    GuardWatchdogLog.Append(scriptBoundError);
+                    return new RunTelemetry("apply_failed:script_dir_acl", psStartMs, stepSw.ElapsedMilliseconds, stderr);
+                }
             }
 
             options.ScriptPathWritten?.Invoke(scriptPath);
@@ -322,6 +520,7 @@ internal static class InternetPowerShellRunner
         }
         finally
         {
+            heldDirectories?.Dispose();
             if (proc is not null
                 && Volatile.Read(ref _inFlightRootPid) == proc.Id)
             {
@@ -360,12 +559,12 @@ internal static class InternetPowerShellRunner
 
     private static void EnsureOrphanSweepOnce(InternetPowerShellRunOptions options, InternetPowerShellResolvedPaths paths)
     {
-        if (Interlocked.Exchange(ref options.OrphanSweepCompleted, 1) == 1)
+        if (Interlocked.Exchange(ref RunnerInstance.OrphanSweepCompleted, 1) == 1)
         {
             return;
         }
 
-        lock (options.OrphanSweepGate)
+        lock (RunnerInstance.OrphanSweepGate)
         {
             var utcNow = options.UtcNow is not null ? options.UtcNow() : DateTime.UtcNow;
             InternetPowerShellScriptDirectoryMaintenance.SweepStaleScriptFiles(
@@ -375,38 +574,38 @@ internal static class InternetPowerShellRunner
         }
     }
 
-    private static string? PrepareScriptDirectoriesOrFail(InternetPowerShellResolvedPaths paths)
+    private static (string? Error, HeldScriptDirectories? Held) PrepareScriptDirectoriesOrFail(InternetPowerShellResolvedPaths paths)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             Directory.CreateDirectory(paths.ScriptDirectory);
-            return null;
+            return (null, null);
         }
 
         try
         {
             if (Directory.Exists(paths.CheckpointRoot) && IsReparsePoint(paths.CheckpointRoot))
             {
-                return "script_dir_acl checkpoint_root_reparse";
+                return ("script_dir_acl checkpoint_root_reparse", null);
             }
 
             Directory.CreateDirectory(paths.CheckpointRoot);
             if (!HardenAncestorDirectory(paths.CheckpointRoot))
             {
-                return "script_dir_acl checkpoint_harden_failed";
+                return ("script_dir_acl checkpoint_harden_failed", null);
             }
 
             RemoveReparsePointOnlyIfPresent(paths.GuardDirectory);
             Directory.CreateDirectory(paths.GuardDirectory);
             if (!HardenAncestorDirectory(paths.GuardDirectory))
             {
-                return "script_dir_acl guard_harden_failed";
+                return ("script_dir_acl guard_harden_failed", null);
             }
 
             RemoveReparsePointOnlyIfPresent(paths.ScriptDirectory);
             if (Directory.Exists(paths.ScriptDirectory) && !IsOurPsDirectory(paths.ScriptDirectory, paths))
             {
-                return "script_dir_acl ps_path_untrusted";
+                return ("script_dir_acl ps_path_untrusted", null);
             }
 
             if (Directory.Exists(paths.ScriptDirectory) && !VerifyOrResetPsDirectoryAcl(paths.ScriptDirectory))
@@ -425,26 +624,71 @@ internal static class InternetPowerShellRunner
                 Directory.CreateDirectory(paths.ScriptDirectory);
                 if (!TakeOwnershipIfNeeded(paths.ScriptDirectory))
                 {
-                    return "script_dir_acl ps_harden_failed";
+                    return ("script_dir_acl ps_harden_failed", null);
                 }
 
                 if (!ApplyPsProtectedDacl(paths.ScriptDirectory) || !VerifyPsProtectedDacl(paths.ScriptDirectory))
                 {
-                    return "script_dir_acl ps_harden_failed";
+                    return ("script_dir_acl ps_harden_failed", null);
                 }
             }
 
-            return null;
+            var held = OpenHeldScriptDirectories(paths);
+            if (held.CheckpointHandle is null || held.GuardHandle is null || held.PsHandle is null
+                || held.CheckpointHandle.IsInvalid || held.GuardHandle.IsInvalid || held.PsHandle.IsInvalid)
+            {
+                held.Dispose();
+                return ("script_dir_acl directory_handle_open_failed", null);
+            }
+
+            var heldError = held.ValidateBoundPaths();
+            if (heldError is not null)
+            {
+                held.Dispose();
+                return (heldError, null);
+            }
+
+            return (null, held);
         }
         catch (Exception ex)
         {
-            return "script_dir_acl " + ex.Message.Replace(' ', '_');
+            return ("script_dir_acl " + ex.Message.Replace(' ', '_'), null);
         }
     }
 
+    private static HeldScriptDirectories OpenHeldScriptDirectories(InternetPowerShellResolvedPaths paths)
+    {
+        return new HeldScriptDirectories
+        {
+            CheckpointPath = paths.CheckpointRoot,
+            GuardPath = paths.GuardDirectory,
+            PsPath = paths.ScriptDirectory,
+            CheckpointHandle = OpenDirectoryHandle(paths.CheckpointRoot),
+            GuardHandle = OpenDirectoryHandle(paths.GuardDirectory),
+            PsHandle = OpenDirectoryHandle(paths.ScriptDirectory),
+        };
+    }
+
     private static bool IsOurPsDirectory(string path, InternetPowerShellResolvedPaths paths)
-        => string.Equals(Path.GetFullPath(path).TrimEnd('\\'), Path.GetFullPath(paths.ScriptDirectory).TrimEnd('\\'),
-            StringComparison.OrdinalIgnoreCase);
+    {
+        using var handle = OpenDirectoryHandle(path);
+        if (handle is null || handle.IsInvalid)
+        {
+            return false;
+        }
+
+        if (IsReparsePointHandle(handle))
+        {
+            return false;
+        }
+
+        if (!TryGetFinalPath(handle, out var finalPath))
+        {
+            return false;
+        }
+
+        return PathsEqual(NormalizeFinalPath(finalPath), NormalizeFinalPath(paths.ScriptDirectory));
+    }
 
     private static void TryDeleteOurPsDirectory(InternetPowerShellResolvedPaths paths)
     {
@@ -488,8 +732,18 @@ internal static class InternetPowerShellRunner
     private static void RemoveReparsePointOnly(string path)
         => Directory.Delete(path);
 
-    private static bool IsReparsePoint(string path)
-        => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
+    internal static bool IsReparsePoint(string path)
+        => Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
+
+    internal static bool IsReparsePointPath(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            return false;
+        }
+
+        return (File.GetAttributes(path) & FileAttributes.ReparsePoint) == FileAttributes.ReparsePoint;
+    }
 
     private static readonly FileSystemRights NonAdminExplicitStripRights =
         FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.CreateFiles
@@ -511,7 +765,7 @@ internal static class InternetPowerShellRunner
         return VerifyAncestorDirectory(dir);
     }
 
-    private static bool VerifyAncestorDirectory(string dir)
+    internal static bool VerifyAncestorDirectory(string dir)
     {
         if (!Directory.Exists(dir))
         {
@@ -533,8 +787,18 @@ internal static class InternetPowerShellRunner
                 continue;
             }
 
+            if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0)
+            {
+                continue;
+            }
+
             var sid = rule.IdentityReference as SecurityIdentifier ?? rule.IdentityReference.Translate(typeof(SecurityIdentifier)) as SecurityIdentifier;
             if (sid is null || IsAdminOwner(sid))
+            {
+                continue;
+            }
+
+            if (sid.Equals(CreatorOwnerSid) || sid.Equals(CreatorGroupSid))
             {
                 continue;
             }
@@ -638,7 +902,7 @@ internal static class InternetPowerShellRunner
         return true;
     }
 
-    private static bool VerifyPsProtectedDacl(string dir)
+    internal static bool VerifyPsProtectedDacl(string dir)
     {
         var dInfo = new DirectoryInfo(dir);
         var security = dInfo.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
@@ -670,6 +934,191 @@ internal static class InternetPowerShellRunner
             return sid is not null && sid.Equals(AdminsSid) && r.FileSystemRights == FileSystemRights.FullControl;
         });
         return hasSystem && hasAdmins;
+    }
+
+    private const uint GenericRead = 0x80000000;
+    private const uint FileShareRead = 0x00000001;
+    private const uint FileShareWrite = 0x00000002;
+    private const uint OpenExisting = 3;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFile(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int GetFinalPathNameByHandle(SafeFileHandle hFile, StringBuilder lpszFilePath, int cchFilePath, uint dwFlags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public uint CreationTimeLow;
+        public uint CreationTimeHigh;
+        public uint LastAccessTimeLow;
+        public uint LastAccessTimeHigh;
+        public uint LastWriteTimeLow;
+        public uint LastWriteTimeHigh;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle hFile,
+        out ByHandleFileInformation lpFileInformation);
+
+    private static SafeFileHandle? OpenDirectoryHandle(string directoryPath)
+    {
+        var path = Path.GetFullPath(directoryPath);
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            path = @"\\?\" + path;
+        }
+
+        var handle = CreateFile(
+            path,
+            GenericRead,
+            FileShareRead | FileShareWrite,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics,
+            IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
+    }
+
+    private static SafeFileHandle? OpenFileHandleForProbe(string filePath)
+    {
+        var path = Path.GetFullPath(filePath);
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            path = @"\\?\" + path;
+        }
+
+        var handle = CreateFile(
+            path,
+            GenericRead,
+            FileShareRead,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
+    }
+
+    internal static bool TryGetFinalPath(SafeFileHandle handle, out string finalPath)
+    {
+        var buffer = new StringBuilder(512);
+        var length = GetFinalPathNameByHandle(handle, buffer, buffer.Capacity, 0);
+        if (length <= 0)
+        {
+            finalPath = "";
+            return false;
+        }
+
+        if (length > buffer.Capacity)
+        {
+            buffer = new StringBuilder(length);
+            length = GetFinalPathNameByHandle(handle, buffer, buffer.Capacity, 0);
+            if (length <= 0)
+            {
+                finalPath = "";
+                return false;
+            }
+        }
+
+        finalPath = buffer.ToString();
+        return true;
+    }
+
+    internal static bool TryGetFinalPathForFile(string filePath, out string finalPath)
+    {
+        using var handle = OpenFileHandleForProbe(filePath);
+        if (handle is null)
+        {
+            finalPath = "";
+            return false;
+        }
+
+        return TryGetFinalPath(handle, out finalPath);
+    }
+
+    internal static string NormalizeFinalPath(string path)
+    {
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            path = path.Substring(4);
+        }
+
+        if (path.StartsWith(@"\??\", StringComparison.Ordinal))
+        {
+            path = path.Substring(4);
+        }
+
+        return Path.GetFullPath(path).TrimEnd('\\');
+    }
+
+    internal static bool PathsEqual(string left, string right)
+        => string.Equals(left.TrimEnd('\\'), right.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsReparsePointHandle(SafeFileHandle handle)
+    {
+        if (!GetFileInformationByHandle(handle, out var info))
+        {
+            return true;
+        }
+
+        return (info.FileAttributes & (uint)FileAttributes.ReparsePoint) != 0;
+    }
+
+    internal static bool TryPathsReferToSameDirectory(SafeFileHandle held, string expectedPath)
+    {
+        if (IsReparsePoint(expectedPath))
+        {
+            return false;
+        }
+
+        using var probe = OpenDirectoryHandle(expectedPath);
+        if (probe is null || probe.IsInvalid)
+        {
+            return false;
+        }
+
+        if (!GetFileInformationByHandle(held, out var heldInfo))
+        {
+            return false;
+        }
+
+        if (!GetFileInformationByHandle(probe, out var probeInfo))
+        {
+            return false;
+        }
+
+        return heldInfo.VolumeSerialNumber == probeInfo.VolumeSerialNumber
+               && heldInfo.FileIndexHigh == probeInfo.FileIndexHigh
+               && heldInfo.FileIndexLow == probeInfo.FileIndexLow;
     }
 
 }

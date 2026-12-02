@@ -133,6 +133,7 @@ Start-Sleep -Seconds 600
             var commandLineLength = InternetPowerShellRunner.MeasureDriftOffPassCommandLineLength(extras);
             Assert.True(commandLineLength < 8_000, $"commandLineLength={commandLineLength}");
             string writtenPath = null;
+            string capturedArguments = null;
             var result = InternetPowerShellRunner.RunWithTelemetry(
                 script,
                 90_000,
@@ -140,6 +141,7 @@ Start-Sleep -Seconds 600
                 options: new InternetPowerShellRunOptions
                 {
                     ScriptPathWritten = path => writtenPath = path,
+                    ProcessArgumentsCaptured = args => capturedArguments = args,
                 });
             Assert.NotNull(writtenPath);
             var actualCommandLine = InternetPowerShellDriftFileInvocation.PowerShellExeFileName + " "
@@ -148,6 +150,11 @@ Start-Sleep -Seconds 600
                 InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath),
                 InternetPowerShellDriftFileInvocation.BuildFileArguments(Path.Combine(psDir, Path.GetFileName(writtenPath))));
             Assert.DoesNotContain("-EncodedCommand", actualCommandLine, StringComparison.Ordinal);
+            Assert.NotNull(capturedArguments);
+            Assert.Equal(
+                InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath),
+                capturedArguments);
+            Assert.DoesNotContain("-EncodedCommand", capturedArguments, StringComparison.Ordinal);
             Assert.Contains("drift_repair_ok", result.Output, StringComparison.Ordinal);
             var scriptDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
             if (Directory.Exists(scriptDir))
@@ -458,6 +465,132 @@ Start-Sleep -Seconds 600
             }
             finally
             {
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task internet_powershell_runner_default_programdata_inheritance_accepts_acl_and_drift_off_pass()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            var testRoot = Path.Combine(programData, $"gcm-pd-inherit-{Guid.NewGuid():N}");
+            var checkpoint = Path.Combine(testRoot, "Checkpoint");
+            try
+            {
+                var extras = BuildExtraAllowPrograms(0);
+                var desired = InternetFirewallOffDesiredRules.Build(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    new[] { "127.0.0.1" },
+                    55432,
+                    extras);
+                var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+                var result = InternetPowerShellRunner.RunWithTelemetry(
+                    script,
+                    90_000,
+                    stepName: "pd_inherit_drift",
+                    options: new InternetPowerShellRunOptions { CheckpointRootOverride = checkpoint });
+                Assert.DoesNotContain("apply_failed:script_dir_acl", result.Output, StringComparison.Ordinal);
+                Assert.Contains("drift_repair_ok", result.Output, StringComparison.Ordinal);
+            }
+            finally
+            {
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task internet_powershell_runner_junction_after_verify_blocks_powershell()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var psDir = Path.Combine(testRoot, "guard", "ps");
+            var junctionTarget = Path.Combine(Path.GetTempPath(), $"gcm-post-verify-junction-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(junctionTarget);
+            try
+            {
+                var result = InternetPowerShellRunner.RunWithTelemetry(
+                    "Write-Output ok",
+                    options: new InternetPowerShellRunOptions
+                    {
+                        CheckpointRootOverride = testRoot,
+                        AfterVerifyBeforeWrite = _ =>
+                        {
+                            if (Directory.Exists(psDir))
+                            {
+                                if (IsReparsePoint(psDir))
+                                {
+                                    TryDeleteJunction(psDir);
+                                }
+                                else
+                                {
+                                    Directory.Delete(psDir, recursive: true);
+                                }
+                            }
+
+                            CreateJunction(psDir, junctionTarget);
+                        },
+                    });
+                Assert.Equal("apply_failed:script_dir_acl", result.Output);
+            }
+            finally
+            {
+                TryDeleteJunction(psDir);
+                TryDeleteDir(junctionTarget);
+                TryDeleteDir(testRoot);
+            }
+        });
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task internet_powershell_runner_ps_rename_during_run_fails()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            var psDir = Path.Combine(testRoot, "guard", "ps");
+            var renameTarget = psDir + "-moved";
+            var renameFailed = false;
+            try
+            {
+                var output = InternetPowerShellRunner.RunWithTelemetry(
+                    "Start-Sleep -Seconds 3",
+                    30_000,
+                    options: new InternetPowerShellRunOptions
+                    {
+                        CheckpointRootOverride = testRoot,
+                        ScriptPathWritten = _ =>
+                        {
+                            try
+                            {
+                                if (Directory.Exists(psDir))
+                                {
+                                    Directory.Move(psDir, renameTarget);
+                                }
+                            }
+                            catch (IOException)
+                            {
+                                renameFailed = true;
+                            }
+                            catch (UnauthorizedAccessException)
+                            {
+                                renameFailed = true;
+                            }
+                        },
+                    }).Output;
+                Assert.True(renameFailed, "ps directory rename should fail while runner holds handles");
+                Assert.DoesNotContain("apply_failed:script_dir_acl", output, StringComparison.Ordinal);
+            }
+            finally
+            {
+                TryDeleteDir(renameTarget);
                 TryDeleteDir(testRoot);
             }
         });
