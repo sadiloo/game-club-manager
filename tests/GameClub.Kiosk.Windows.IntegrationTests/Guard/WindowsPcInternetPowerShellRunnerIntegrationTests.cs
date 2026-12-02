@@ -133,7 +133,7 @@ Start-Sleep -Seconds 600
             var commandLineLength = InternetPowerShellRunner.MeasureDriftOffPassCommandLineLength(extras);
             Assert.True(commandLineLength < 8_000, $"commandLineLength={commandLineLength}");
             string writtenPath = null;
-            string? capturedArguments = null;
+            string capturedArguments = null;
             var result = InternetPowerShellRunner.RunWithTelemetry(
                 script,
                 90_000,
@@ -511,9 +511,9 @@ Start-Sleep -Seconds 600
 
     private sealed class DisabledScriptsExecutionPolicyReader : IInternetPowerShellExecutionPolicyReader
     {
-        public string? ReadMachinePolicy() => null;
+        public string ReadMachinePolicy() => null;
 
-        public string? ReadUserPolicy() => null;
+        public string ReadUserPolicy() => null;
 
         public int? ReadMachineEnableScripts() => 0;
 
