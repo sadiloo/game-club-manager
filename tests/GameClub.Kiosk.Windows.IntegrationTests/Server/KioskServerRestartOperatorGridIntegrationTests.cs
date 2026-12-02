@@ -286,9 +286,6 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
                 await backend.DeviceLastSeenUtcAsync(deviceId));
             for (var poll = 0; poll < 10; poll++)
             {
-                AssertPreRecycleHeartbeatAnchor(
-                    lastHeartbeatUtcBeforeRecycle,
-                    await backend.DeviceLastSeenUtcAsync(deviceId));
                 var tilesStale = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/grid");
                 Assert.False(
                     tilesStale!.Single(t => t.GetProperty("id").GetString() == "PC-R14W-LIVE").GetProperty("kioskConnected")

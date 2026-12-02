@@ -130,8 +130,8 @@ Start-Sleep -Seconds 600
                 extras);
             var script = GameClub.Kiosk.Core.Guard.InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
             var psDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
-            var expectedCommandLine = InternetPowerShellDriftFileInvocation.BuildDriftOffPassProcessCommandLine(psDir, extras);
-            Assert.True(expectedCommandLine.Length < 8_000, $"commandLineLength={expectedCommandLine.Length}");
+            var commandLineLength = InternetPowerShellRunner.MeasureDriftOffPassCommandLineLength(extras);
+            Assert.True(commandLineLength < 8_000, $"commandLineLength={commandLineLength}");
             string writtenPath = null;
             var result = InternetPowerShellRunner.RunWithTelemetry(
                 script,

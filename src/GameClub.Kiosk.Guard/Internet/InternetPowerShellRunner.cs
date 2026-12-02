@@ -125,6 +125,12 @@ internal static class InternetPowerShellRunner
     public static string Run(string script, int timeoutMs = 120_000, string? stepName = null)
         => RunWithTelemetry(script, timeoutMs, stepName).Output;
 
+    internal static int MeasureDriftOffPassCommandLineLength(string[] extraAllowPrograms)
+    {
+        var psDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
+        return InternetPowerShellDriftFileInvocation.BuildDriftOffPassProcessCommandLine(psDir, extraAllowPrograms).Length;
+    }
+
     internal static RunTelemetry RunWithTelemetry(
         string script,
         int timeoutMs = 120_000,
