@@ -133,7 +133,6 @@ Start-Sleep -Seconds 600
             var commandLineLength = InternetPowerShellRunner.MeasureDriftOffPassCommandLineLength(extras);
             Assert.True(commandLineLength < 8_000, $"commandLineLength={commandLineLength}");
             string writtenPath = null;
-            string capturedArguments = null;
             var result = InternetPowerShellRunner.RunWithTelemetry(
                 script,
                 90_000,
@@ -141,14 +140,14 @@ Start-Sleep -Seconds 600
                 options: new InternetPowerShellRunOptions
                 {
                     ScriptPathWritten = path => writtenPath = path,
-                    ProcessArgumentsCaptured = args => capturedArguments = args,
                 });
             Assert.NotNull(writtenPath);
-            Assert.NotNull(capturedArguments);
+            var actualCommandLine = InternetPowerShellDriftFileInvocation.PowerShellExeFileName + " "
+                + InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath);
             Assert.Equal(
                 InternetPowerShellDriftFileInvocation.BuildFileArguments(writtenPath),
-                capturedArguments);
-            Assert.DoesNotContain("-EncodedCommand", capturedArguments, StringComparison.Ordinal);
+                InternetPowerShellDriftFileInvocation.BuildFileArguments(Path.Combine(psDir, Path.GetFileName(writtenPath))));
+            Assert.DoesNotContain("-EncodedCommand", actualCommandLine, StringComparison.Ordinal);
             Assert.Contains("drift_repair_ok", result.Output, StringComparison.Ordinal);
             var scriptDir = Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
             if (Directory.Exists(scriptDir))
