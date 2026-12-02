@@ -537,7 +537,7 @@ function Remove-NetFirewallRule { [CmdletBinding()] param($Name,$Group,$PolicySt
 function Get-NetFirewallProfile { [CmdletBinding()] param($Name,$PolicyStore) if ($PolicyStore) { if ($global:Fail.ContainsKey('CleanupErr')) { Write-Error 'cleanup boom' }; return }
   __prof $Name }
 function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$DefaultOutboundAction,$AllowLocalFirewallRules,$PolicyStore)
-  if ($PolicyStore) { return }; [void]$global:Log.Add(""SetProfile:$Name""); if (__failed 'Set' ""profile_$Name"") { Write-Error 'x'; return }; $h=$global:NetProfiles[$Name]; if($Enabled){$h.Enabled=[string]$Enabled}; if($DefaultOutboundAction){$h.DefaultOutboundAction=[string]$DefaultOutboundAction}; if($PSBoundParameters.ContainsKey('AllowLocalFirewallRules')){$h.AllowLocalFirewallRules=[string]$AllowLocalFirewallRules}; $global:ProfileBlock=$true; __save }
+  if ($PolicyStore) { return }; [void]$global:Log.Add(""SetProfile:$Name""); if ($env:R41_SETPROFILE_NOOP -eq '1') { return }; if (__failed 'Set' ""profile_$Name"") { Write-Error 'x'; return }; $h=$global:NetProfiles[$Name]; if($Enabled){$h.Enabled=[string]$Enabled}; if($DefaultOutboundAction){$h.DefaultOutboundAction=[string]$DefaultOutboundAction}; if($PSBoundParameters.ContainsKey('AllowLocalFirewallRules')){$h.AllowLocalFirewallRules=[string]$AllowLocalFirewallRules}; $global:ProfileBlock=$true; __save }
 ";
 
     private static string LoadDriftSyncMockCmdletScript() => DriftSyncMockCmdletScript;
@@ -548,7 +548,8 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
     private static DriftSyncPwshRunResult RunDriftSyncScriptUnderPwsh(
         string syncScript,
         string stateJson,
-        string failSpec = "")
+        string failSpec = "",
+        bool setProfileNoop = false)
     {
         var pwsh = GetPwshExecutable();
         var work = Path.Combine(Path.GetTempPath(), "gcm-drift-" + Guid.NewGuid().ToString("N"));
@@ -573,6 +574,10 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
             psi.Environment["R41_STATE"] = statePath;
             psi.Environment["R41_LOG"] = logPath;
             psi.Environment["R41_FAIL"] = failSpec;
+            if (setProfileNoop)
+            {
+                psi.Environment["R41_SETPROFILE_NOOP"] = "1";
+            }
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("pwsh start failed");
             var stdout = proc.StandardOutput.ReadToEnd();
             var stderr = proc.StandardError.ReadToEnd();
@@ -785,6 +790,56 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
             BuildPwshFirewallStateJson(desired, profileOverrides: overrides));
         AssertDriftSyncHarnessPassWithVerify(run);
         Assert.Contains("SetProfile:Domain", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Enabled", "False", "Domain")]
+    [InlineData("AllowLocalFirewallRules", "True", "Private")]
+    [InlineData("DefaultOutboundAction", "Allow", "Public")]
+    public void drift_sync_pwsh_profile_verify_fails_when_setprofile_is_noop(string field, string value, string profile)
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var overrides = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+        {
+            [profile] = new(StringComparer.Ordinal) { [field] = value },
+        };
+        var run = RunDriftSyncScriptUnderPwsh(
+            script,
+            BuildPwshFirewallStateJson(desired, profileOverrides: overrides),
+            setProfileNoop: true);
+        Assert.Contains($"apply_failed:verify_profile_{profile}", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.Contains($"SetProfile:{profile}", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    private static string BuildDriftOffPassFileInvocationCommandLinePreview(int extraProgramCount)
+    {
+        var extras = Enumerable.Range(0, extraProgramCount)
+            .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
+            .ToArray();
+        _ = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(
+            InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, extras));
+        var scriptPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "Checkpoint",
+            "guard",
+            "ps",
+            $"{Guid.NewGuid():N}.ps1");
+        var arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\"";
+        return $"powershell.exe {arguments}";
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(10)]
+    public void drift_off_pass_file_invocation_command_line_stays_under_windows_limit(int extraProgramCount)
+    {
+        var commandLine = BuildDriftOffPassFileInvocationCommandLinePreview(extraProgramCount);
+        Assert.True(commandLine.Length < 8_000, $"commandLine.Length={commandLine.Length}");
+        Assert.DoesNotContain("-EncodedCommand", commandLine, StringComparison.Ordinal);
     }
 
     [Theory]

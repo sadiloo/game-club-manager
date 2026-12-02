@@ -265,9 +265,16 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
             var statusBefore = await api.GetFromJsonAsync<JsonElement>("/api/local/server-status");
             var startedBefore = statusBefore!.GetProperty("startedAtUtc").GetDateTimeOffset();
 
+            var lastHeartbeatUtcBeforeRecycle = await backend.DeviceLastSeenUtcAsync(deviceId);
+            Assert.NotNull(lastHeartbeatUtcBeforeRecycle);
+
             KioskLiveServerRegistry.LogServerKill(ciPid, "live_process_recycle_r14w");
             KioskLiveServerRegistry.Unregister(ciPid);
             Process.GetProcessById(ciPid).Kill(entireProcessTree: true);
+            await WaitUntilAsync(
+                () => !runtime.IsTransportConnected,
+                TimeSpan.FromSeconds(30),
+                "transport down after server kill");
             await ownedServer.RelaunchAsync();
             ownedServer.RecordCiLiveServerPidForIntegrationCleanup();
 

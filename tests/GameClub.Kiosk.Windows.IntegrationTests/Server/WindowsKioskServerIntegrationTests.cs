@@ -991,8 +991,8 @@ public sealed class WindowsKioskServerIntegrationTests
 
     private static async Task WaitUntilTransportConnectedAsync(KioskRuntime runtime, TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
+        var wait = Stopwatch.StartNew();
+        while (wait.Elapsed < timeout)
         {
             if (runtime.IsTransportConnected)
             {

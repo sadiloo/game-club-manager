@@ -512,6 +512,9 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                             l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
                             || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
                         "Drift watchdog must log a restore pass after tamper (immediate reassert or drift gate).");
+                    Assert.True(
+                        sinceTamper.Any(l => l.Contains("drift_repair_applied single_pass=1", StringComparison.Ordinal)),
+                        "Drift watchdog must log drift repair after tamper (new log lines only).");
                     return;
                 }
 
@@ -688,6 +691,9 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                         restoreLog.Any(l => l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
                             || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
                         "Drift must restore after tamper.");
+                    Assert.True(
+                        restoreLog.Any(l => l.Contains("drift_repair_applied single_pass=1", StringComparison.Ordinal)),
+                        "Drift must restore after tamper (new log lines only).");
                     return;
                 }
 

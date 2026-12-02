@@ -1079,7 +1079,6 @@ public sealed class WindowsPcInternetPipeReconcileIntegrationTests
                 nameof(internet_off_drift_pass_skips_reconcile_when_on_apply_holds_firewall_gate),
                 output: null);
 
-            var reconcileAfterOff = server.OffDriftReconcileInvocationsForTests;
             var onCommand = Sign(rsa, new InternetCommandPayload
             {
                 StationId = config.StationId,
@@ -1094,6 +1093,7 @@ public sealed class WindowsPcInternetPipeReconcileIntegrationTests
                 Assert.Fail("ON apply must block on firewall gate before release.");
             }
 
+            var reconcileAfterOff = server.OffDriftReconcileInvocationsForTests;
             var postReleaseOffset = GuardWatchdogTimelineReader.CurrentLogLength();
             var driftAcquired = new ManualResetEventSlim(false);
             var observer = new Thread(() =>
@@ -1121,6 +1121,13 @@ public sealed class WindowsPcInternetPipeReconcileIntegrationTests
                 Assert.Fail("Drift pass must acquire firewall gate after ON apply released.");
             }
 
+            var postDriftReleaseOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerOrFailAsync(
+                postDriftReleaseOffset,
+                "pipe_gate_release role=drift",
+                TimeSpan.FromSeconds(30),
+                nameof(internet_off_drift_pass_skips_reconcile_when_on_apply_holds_firewall_gate),
+                output: null);
             Assert.Equal(reconcileAfterOff, server.OffDriftReconcileInvocationsForTests);
         }
         finally

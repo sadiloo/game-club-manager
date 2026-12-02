@@ -1,5 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +20,8 @@ internal static class InternetPowerShellRunner
     internal static int RunCallCount;
     internal static int ReconcileRunCallCount;
     internal static int ReconcileRunCallCountAtAbandon = -1;
+
+    internal static bool ThrowAfterScriptWriteForTests;
 
     internal readonly struct RunTelemetry
     {
@@ -77,6 +83,71 @@ internal static class InternetPowerShellRunner
         + "$InformationPreference = 'SilentlyContinue'\n"
         + script;
 
+    internal static string BuildFileInvocationArguments(string scriptPath)
+        => $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\"";
+
+    internal static int MeasureDriftOffPassCommandLineLength(string[] extraAllowPrograms)
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(
+            InternetFirewallMergedOffScriptBuilder.GroupName,
+            ["203.0.113.10"],
+            5225,
+            extraAllowPrograms);
+        _ = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var scriptPath = Path.Combine(
+            InternetGuardPaths.ProgramDataGuard,
+            "ps",
+            $"{Guid.NewGuid():N}.ps1");
+        var arguments = BuildFileInvocationArguments(scriptPath);
+        return "powershell.exe".Length + 1 + arguments.Length;
+    }
+
+    private static string ScriptDirectory =>
+        Path.Combine(InternetGuardPaths.ProgramDataGuard, "ps");
+
+    private static void EnsureScriptDirectory()
+    {
+        var dir = ScriptDirectory;
+        if (!Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                ApplyScriptDirectoryAcl(dir);
+            }
+        }
+    }
+
+    private static void ApplyScriptDirectoryAcl(string dir)
+    {
+        var dInfo = new DirectoryInfo(dir);
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        dInfo.SetAccessControl(security);
+    }
+
+    private static string WriteScriptFileAtomic(string body)
+    {
+        EnsureScriptDirectory();
+        var finalName = Path.Combine(ScriptDirectory, $"{Guid.NewGuid():N}.ps1");
+        var tempName = finalName + ".tmp";
+        File.WriteAllText(tempName, body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        File.Move(tempName, finalName);
+        return finalName;
+    }
+
     public static string Run(string script, int timeoutMs = 120_000, string? stepName = null)
         => RunWithTelemetry(script, timeoutMs, stepName).Output;
 
@@ -91,15 +162,21 @@ internal static class InternetPowerShellRunner
         }
 
         Process? proc = null;
+        string? scriptPath = null;
         long psStartMs = 0;
         var stderr = "";
         try
         {
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(WrapScript(script)));
+            scriptPath = WriteScriptFileAtomic(WrapScript(script));
+            if (ThrowAfterScriptWriteForTests)
+            {
+                throw new InvalidOperationException("ThrowAfterScriptWriteForTests");
+            }
+
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
+                Arguments = BuildFileInvocationArguments(scriptPath),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -178,6 +255,20 @@ internal static class InternetPowerShellRunner
             }
 
             proc?.Dispose();
+            if (!string.IsNullOrEmpty(scriptPath))
+            {
+                try
+                {
+                    if (File.Exists(scriptPath))
+                    {
+                        File.Delete(scriptPath);
+                    }
+                }
+                catch
+                {
+                    /* best effort */
+                }
+            }
         }
     }
 }
