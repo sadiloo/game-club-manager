@@ -317,7 +317,8 @@ $out = foreach ($r in $rules) {{
         var stableCsv = string.Join(",", desired.Select(d => $"'{d.Name.Replace("'", "''")}'"));
         sb.AppendLine($"$__stable = @({stableCsv})");
 
-        var profileFnEmitted = false;
+        InternetFirewallDriftRuleContent.AppendDriftPassScriptHelperFunctions(sb);
+        var profileFnEmitted = true;
         var ruleIndex = 0;
         foreach (var d in desired)
         {

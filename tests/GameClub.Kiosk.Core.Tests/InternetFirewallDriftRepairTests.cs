@@ -631,6 +631,85 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
     private static IReadOnlyList<InternetFirewallOffRuleSnapshot> DefaultDesired()
         => InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
 
+    private static void AssertDriftSyncHarnessPassWithVerify(DriftSyncPwshRunResult run)
+    {
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("CommandNotFoundException", run.Stdout + run.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("apply_failed", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("DRIFT_WRITE_COUNT=0", run.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_pass_sync_script_p4_profile_helper_unconditional_before_rule_loop()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var fnDef = script.IndexOf("function Gcm-ProfileEquivalent", StringComparison.Ordinal);
+        Assert.True(fnDef >= 0);
+        var firstRule = script.IndexOf("$__ruleNeedsRepair_0", StringComparison.Ordinal);
+        Assert.True(fnDef < firstRule);
+        var firstCall = script.IndexOf("Gcm-ProfileEquivalent(", StringComparison.Ordinal);
+        Assert.True(fnDef < firstCall);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_s0_no_rules_new_all_verify_ok_exit_zero()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson([]));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Dhcp, run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_s4_server_missing_only_dhcp_present_new_verify_ok_exit_zero()
+    {
+        var desired = DefaultDesired();
+        var onlyDhcp = desired.Where(r => r.Name == InternetFirewallCheckpointRuleNames.Dhcp).ToList();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson(onlyDhcp));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_s8_legacy_guid_server_display_new_stable_removes_legacy()
+    {
+        var desired = DefaultDesired();
+        const string legacyName = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        var legacy = desired[0] with { Name = legacyName };
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson([legacy]));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+        Assert.Contains("Remove:" + legacyName, run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_dhcp_missing_only_server_present_new_verify_ok_exit_zero()
+    {
+        var desired = DefaultDesired();
+        var onlyServer = desired.Where(r => r.Name == InternetFirewallCheckpointRuleNames.Server).ToList();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson(onlyServer));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Dhcp, run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_both_checkpoint_rules_missing_new_verify_ok_exit_zero()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson([]));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+        Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Dhcp, run.CmdLog, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void drift_sync_pwsh_steady_state_e3a_zero_writes()
     {

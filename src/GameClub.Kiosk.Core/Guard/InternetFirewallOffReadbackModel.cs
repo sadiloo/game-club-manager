@@ -609,14 +609,9 @@ internal static class InternetFirewallDriftRuleContent
         }
     }
 
-    internal static void AppendProfileEquivalenceFunctionIfNeeded(StringBuilder sb, ref bool emitted)
+    /// <summary>Emit drift-pass helper functions once before any rule compare (P-4: must not live inside per-rule branches).</summary>
+    internal static void AppendDriftPassScriptHelperFunctions(StringBuilder sb)
     {
-        if (emitted)
-        {
-            return;
-        }
-
-        emitted = true;
         sb.AppendLine("function Gcm-ProfileEquivalent([string]$desired, [string]$actual) {");
         sb.AppendLine("  $d = if ($desired) { $desired.Trim() } else { '' }");
         sb.AppendLine("  $a = if ($actual) { $actual.Trim() } else { '' }");
@@ -625,6 +620,17 @@ internal static class InternetFirewallDriftRuleContent
         sb.AppendLine("  $as = @($a.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Sort-Object");
         sb.AppendLine("  return (($ds -join ',') -ieq ($as -join ','))");
         sb.AppendLine("}");
+    }
+
+    internal static void AppendProfileEquivalenceFunctionIfNeeded(StringBuilder sb, ref bool emitted)
+    {
+        if (emitted)
+        {
+            return;
+        }
+
+        emitted = true;
+        AppendDriftPassScriptHelperFunctions(sb);
     }
 
     internal static void AppendPowerShellMismatchCheck(
@@ -637,7 +643,7 @@ internal static class InternetFirewallDriftRuleContent
         string? groupRepairFlagVar = null)
     {
         var omitted = omitFields ?? new HashSet<string>(StringComparer.Ordinal);
-        AppendProfileEquivalenceFunctionIfNeeded(sb, ref profileFnEmitted);
+        _ = profileFnEmitted;
         if (!omitted.Contains("DisplayName"))
         {
             var display = desired.DisplayName.Replace("'", "''");
