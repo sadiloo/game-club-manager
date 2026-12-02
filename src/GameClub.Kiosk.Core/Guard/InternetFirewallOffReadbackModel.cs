@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 
 namespace GameClub.Kiosk.Core.Guard;
@@ -220,6 +221,23 @@ internal static class InternetFirewallDriftOffPassInterpreter
         return new ParsedPass(true, "drift_repair_applied", cleanup, elapsed, writes);
     }
 
+    internal static void AppendPassMetricsToLog(string stderr, Action<string> append)
+    {
+        foreach (var line in (stderr ?? "").Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith("DRIFT_PASS_ELAPSED_MS=", StringComparison.Ordinal))
+            {
+                append("drift_pass_elapsed_ms=" + trimmed.Substring("DRIFT_PASS_ELAPSED_MS=".Length));
+            }
+
+            if (trimmed.StartsWith("LOCALHOST_CLEANUP=", StringComparison.Ordinal))
+            {
+                append("drift_localhost_cleanup_result=" + trimmed.Substring("LOCALHOST_CLEANUP=".Length));
+            }
+        }
+    }
+
     private static string? TryReadTag(string text, string prefix)
     {
         foreach (var line in text.Split('\n'))
@@ -250,17 +268,7 @@ internal static class InternetFirewallDriftOffPassInterpreter
 public static class InternetFirewallDriftCompare
 {
     public static bool RulesMatchContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
-        => string.Equals(Norm(desired.DisplayName), Norm(actual.DisplayName), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(Norm(desired.Direction), Norm(actual.Direction), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(Norm(desired.Action), Norm(actual.Action), StringComparison.OrdinalIgnoreCase)
-            && desired.Enabled == actual.Enabled
-            && ProfilesEquivalent(desired.Profile, actual.Profile)
-            && string.Equals(NormProgram(desired.Program), NormProgram(actual.Program), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(Norm(desired.Protocol), Norm(actual.Protocol), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(NormPort(desired.LocalPort), NormPort(actual.LocalPort), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(NormPort(desired.RemotePort), NormPort(actual.RemotePort), StringComparison.OrdinalIgnoreCase)
-            && RemoteAddressesEquivalent(desired.RemoteAddress, actual.RemoteAddress)
-            && string.Equals(Norm(desired.Group), Norm(actual.Group), StringComparison.OrdinalIgnoreCase);
+        => InternetFirewallDriftRuleContent.MatchRuleContent(desired, actual);
 
     public static bool SetsMatch(
         IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
@@ -455,21 +463,21 @@ public static class InternetFirewallDriftCompare
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
 
-    private static string Norm(string? value) => (value ?? "").Trim();
+    internal static string Norm(string? value) => (value ?? "").Trim();
 
-    private static string NormProgram(string? value)
+    internal static string NormProgram(string? value)
     {
         var v = Norm(value);
         return string.IsNullOrEmpty(v) ? "" : v;
     }
 
-    private static string NormPort(string? value)
+    internal static string NormPort(string? value)
     {
         var v = Norm(value);
         return string.IsNullOrEmpty(v) || string.Equals(v, "Any", StringComparison.OrdinalIgnoreCase) ? "" : v;
     }
 
-    private static bool ProfilesEquivalent(string desired, string actual)
+    internal static bool ProfilesEquivalent(string desired, string actual)
     {
         var d = Norm(desired);
         var a = Norm(actual);
@@ -486,7 +494,7 @@ public static class InternetFirewallDriftCompare
     private static IEnumerable<string> SplitList(string value)
         => value.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0);
 
-    private static bool RemoteAddressesEquivalent(string desired, string actual)
+    internal static bool RemoteAddressesEquivalent(string desired, string actual)
     {
         var d = NormalizeRemoteAddressTokens(desired);
         var a = NormalizeRemoteAddressTokens(actual);
@@ -501,7 +509,7 @@ public static class InternetFirewallDriftCompare
         return dSet.SetEquals(aSet);
     }
 
-    private static string NormalizeRemoteAddressTokens(string? value)
+    internal static string NormalizeRemoteAddressTokens(string? value)
     {
         var v = Norm(value);
         if (v.Length == 0)
@@ -512,5 +520,220 @@ public static class InternetFirewallDriftCompare
         return string.Join(
             ",",
             v.Replace(' ', ',').Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
+    }
+}
+
+/// <summary>Single source of truth for drift rule content fields (C# compare + emitted PowerShell checks).</summary>
+internal static class InternetFirewallDriftRuleContent
+{
+    internal static readonly HashSet<string> AllFieldNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "DisplayName",
+        "Direction",
+        "Action",
+        "Enabled",
+        "Profile",
+        "Group",
+        "Program",
+        "Protocol",
+        "LocalPort",
+        "RemotePort",
+        "RemoteAddress",
+    };
+
+    internal static bool MatchRuleContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
+        => FieldMatch("DisplayName", desired, actual)
+            && FieldMatch("Direction", desired, actual)
+            && FieldMatch("Action", desired, actual)
+            && FieldMatch("Enabled", desired, actual)
+            && FieldMatch("Profile", desired, actual)
+            && FieldMatch("Group", desired, actual)
+            && FieldMatch("Program", desired, actual)
+            && FieldMatch("Protocol", desired, actual)
+            && FieldMatch("LocalPort", desired, actual)
+            && FieldMatch("RemotePort", desired, actual)
+            && FieldMatch("RemoteAddress", desired, actual);
+
+    private static bool FieldMatch(string field, InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
+    {
+        switch (field)
+        {
+            case "DisplayName":
+                return string.Equals(
+                    InternetFirewallDriftCompare.Norm(desired.DisplayName),
+                    InternetFirewallDriftCompare.Norm(actual.DisplayName),
+                    StringComparison.OrdinalIgnoreCase);
+            case "Direction":
+                return string.Equals(
+                    InternetFirewallDriftCompare.Norm(desired.Direction),
+                    InternetFirewallDriftCompare.Norm(actual.Direction),
+                    StringComparison.OrdinalIgnoreCase);
+            case "Action":
+                return string.Equals(
+                    InternetFirewallDriftCompare.Norm(desired.Action),
+                    InternetFirewallDriftCompare.Norm(actual.Action),
+                    StringComparison.OrdinalIgnoreCase);
+            case "Enabled":
+                return desired.Enabled == actual.Enabled;
+            case "Profile":
+                return InternetFirewallDriftCompare.ProfilesEquivalent(desired.Profile, actual.Profile);
+            case "Group":
+                return string.Equals(
+                    InternetFirewallDriftCompare.Norm(desired.Group),
+                    InternetFirewallDriftCompare.Norm(actual.Group),
+                    StringComparison.OrdinalIgnoreCase);
+            case "Program":
+                return string.Equals(
+                    InternetFirewallDriftCompare.NormProgram(desired.Program),
+                    InternetFirewallDriftCompare.NormProgram(actual.Program),
+                    StringComparison.OrdinalIgnoreCase);
+            case "Protocol":
+                return string.Equals(
+                    InternetFirewallDriftCompare.Norm(desired.Protocol),
+                    InternetFirewallDriftCompare.Norm(actual.Protocol),
+                    StringComparison.OrdinalIgnoreCase);
+            case "LocalPort":
+                return string.Equals(
+                    InternetFirewallDriftCompare.NormPort(desired.LocalPort),
+                    InternetFirewallDriftCompare.NormPort(actual.LocalPort),
+                    StringComparison.OrdinalIgnoreCase);
+            case "RemotePort":
+                return string.Equals(
+                    InternetFirewallDriftCompare.NormPort(desired.RemotePort),
+                    InternetFirewallDriftCompare.NormPort(actual.RemotePort),
+                    StringComparison.OrdinalIgnoreCase);
+            case "RemoteAddress":
+                return InternetFirewallDriftCompare.RemoteAddressesEquivalent(desired.RemoteAddress, actual.RemoteAddress);
+            default:
+                return true;
+        }
+    }
+
+    internal static void AppendProfileEquivalenceFunctionIfNeeded(StringBuilder sb, ref bool emitted)
+    {
+        if (emitted)
+        {
+            return;
+        }
+
+        emitted = true;
+        sb.AppendLine("function Gcm-ProfileEquivalent([string]$desired, [string]$actual) {");
+        sb.AppendLine("  $d = if ($desired) { $desired.Trim() } else { '' }");
+        sb.AppendLine("  $a = if ($actual) { $actual.Trim() } else { '' }");
+        sb.AppendLine("  if ($d -ieq 'Any') { return ($a -ieq 'Any') }");
+        sb.AppendLine("  $ds = @($d.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Sort-Object");
+        sb.AppendLine("  $as = @($a.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Sort-Object");
+        sb.AppendLine("  return (($ds -join ',') -ieq ($as -join ','))");
+        sb.AppendLine("}");
+    }
+
+    internal static void AppendPowerShellMismatchCheck(
+        StringBuilder sb,
+        InternetFirewallOffRuleSnapshot desired,
+        string flagVar,
+        string ruleVar,
+        ref bool profileFnEmitted,
+        ISet<string>? omitFields = null,
+        string? groupRepairFlagVar = null)
+    {
+        var omitted = omitFields ?? new HashSet<string>(StringComparer.Ordinal);
+        AppendProfileEquivalenceFunctionIfNeeded(sb, ref profileFnEmitted);
+        if (!omitted.Contains("DisplayName"))
+        {
+            var display = desired.DisplayName.Replace("'", "''");
+            sb.AppendLine($"  if ([string]{ruleVar}.DisplayName -ne '{display}') {{ {flagVar} = $true }}");
+        }
+
+        if (!omitted.Contains("Direction"))
+        {
+            var direction = desired.Direction.Replace("'", "''");
+            sb.AppendLine($"  if ([string]{ruleVar}.Direction -ne '{direction}') {{ {flagVar} = $true }}");
+        }
+
+        if (!omitted.Contains("Action"))
+        {
+            var action = desired.Action.Replace("'", "''");
+            sb.AppendLine($"  if ([string]{ruleVar}.Action -ne '{action}') {{ {flagVar} = $true }}");
+        }
+
+        if (!omitted.Contains("Group"))
+        {
+            var group = desired.Group.Replace("'", "''");
+            var groupSet = groupRepairFlagVar is not null
+                ? $" {{ {flagVar} = $true; {groupRepairFlagVar} = $true }}"
+                : $" {{ {flagVar} = $true }}";
+            sb.AppendLine($"  if ([string]{ruleVar}.Group -ne '{group}'){groupSet}");
+        }
+
+        if (!omitted.Contains("Profile"))
+        {
+            var profile = (string.IsNullOrWhiteSpace(desired.Profile) ? "Any" : desired.Profile).Replace("'", "''");
+            sb.AppendLine($"  if (-not (Gcm-ProfileEquivalent '{profile}' ([string]{ruleVar}.Profile))) {{ {flagVar} = $true }}");
+        }
+
+        if (!omitted.Contains("Enabled"))
+        {
+            var enabledExpect = desired.Enabled ? "True" : "False";
+            sb.AppendLine($"  $__en = [string]{ruleVar}.Enabled");
+            sb.AppendLine($"  if ($__en -notin @('{enabledExpect}','{(desired.Enabled ? "1" : "0")}')) {{ {flagVar} = $true }}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(desired.Program))
+        {
+            if (!omitted.Contains("Program"))
+            {
+                var program = desired.Program!.Replace("'", "''");
+                sb.AppendLine($"  $__app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
+                sb.AppendLine($"  if (-not $__app -or [string]$__app.Program -ne '{program}') {{ {flagVar} = $true }}");
+            }
+        }
+        else if (string.Equals(desired.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
+        {
+            var localPort = desired.LocalPort ?? "68";
+            var remotePort = desired.RemotePort ?? "67";
+            sb.AppendLine($"  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
+            if (!omitted.Contains("Protocol"))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'UDP') {{ {flagVar} = $true }}");
+            }
+
+            if (!omitted.Contains("LocalPort"))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.LocalPort -ne '{localPort}') {{ {flagVar} = $true }}");
+            }
+
+            if (!omitted.Contains("RemotePort"))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flagVar} = $true }}");
+            }
+        }
+        else
+        {
+            var remoteAddr = desired.RemoteAddress.Replace("'", "''");
+            var remotePort = desired.RemotePort ?? "5225";
+            var localPortTcp = desired.LocalPort ?? "";
+            sb.AppendLine($"  $__addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
+            sb.AppendLine($"  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
+            if (!omitted.Contains("RemoteAddress"))
+            {
+                sb.AppendLine(
+                    $"  if (-not $__addr -or -not (('{remoteAddr}' -eq [string]$__addr.RemoteAddress) -or (('{remoteAddr}'.Replace(',',' ') -eq [string]$__addr.RemoteAddress)))) {{ {flagVar} = $true }}");
+            }
+
+            if (!omitted.Contains("Protocol"))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'TCP') {{ {flagVar} = $true }}");
+            }
+
+            if (!omitted.Contains("LocalPort") && !string.IsNullOrEmpty(localPortTcp))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.LocalPort -ne '{localPortTcp.Replace("'", "''")}') {{ {flagVar} = $true }}");
+            }
+
+            if (!omitted.Contains("RemotePort"))
+            {
+                sb.AppendLine($"  if (-not $__port -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flagVar} = $true }}");
+            }
+        }
     }
 }

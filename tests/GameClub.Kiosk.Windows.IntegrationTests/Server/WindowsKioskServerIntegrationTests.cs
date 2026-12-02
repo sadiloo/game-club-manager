@@ -753,9 +753,8 @@ public sealed class WindowsKioskServerIntegrationTests
             Assert.True(afterOutage2 > afterOutage1, "outage 2 must enqueue offline_play_segment evidence");
 
             await WaitForG2MinuteBoundaryHeadroomBeforeSpanEndAsync(poweredSpanStartUtc);
-            AssertG2PoweredSpanWallMonotonicConsistency(
-                DateTime.UtcNow - poweredSpanStartUtc,
-                poweredSpanMonotonic.Elapsed);
+            var wallBeforeEnd = DateTime.UtcNow - poweredSpanStartUtc;
+            AssertG2PoweredSpanWallMonotonicConsistency(wallBeforeEnd, poweredSpanMonotonic.Elapsed, logOnPass: true);
             var poweredSpanEndUtc = DateTime.UtcNow;
             G2BandAlignWait.AssertSameSideOfAllBandEdges(
                 g2HarnessTimeBand,
@@ -807,6 +806,10 @@ public sealed class WindowsKioskServerIntegrationTests
 
             await backend.PostSessionStopWithFailureDiagnosticsAsync(sessionId);
             var evidence = await backend.CollectG2EvidenceAsync(sessionId, poweredSpanSeconds);
+            AssertG2PoweredSpanWallMonotonicConsistency(
+                DateTime.UtcNow - poweredSpanStartUtc,
+                poweredSpanMonotonic.Elapsed,
+                logOnPass: true);
             Console.WriteLine("G2_ROW_DUMP " + evidence.ToDumpLine());
             Console.WriteLine(
                 $"G2_ORACLE measured_seconds={poweredSpanSeconds:F1} minutes={evidence.ExpectedBillableMinutes} expected_collectible={evidence.ExpectedCollectibleToman}");
@@ -935,9 +938,16 @@ public sealed class WindowsKioskServerIntegrationTests
     internal static void AssertG2PoweredSpanWallMonotonicConsistency(
         TimeSpan wallSpan,
         TimeSpan monotonicSpan,
-        double maxDeltaSeconds = 30)
+        double maxDeltaSeconds = 30,
+        bool logOnPass = false)
     {
         var driftSeconds = Math.Abs(wallSpan.TotalSeconds - monotonicSpan.TotalSeconds);
+        if (logOnPass)
+        {
+            Console.WriteLine(
+                $"G2_WALL_MONOTONIC_DRIFT measured_wall_s={wallSpan.TotalSeconds:F3} monotonic_s={monotonicSpan.TotalSeconds:F3} drift_s={driftSeconds:F3}");
+        }
+
         if (driftSeconds > maxDeltaSeconds)
         {
             throw new InvalidOperationException(

@@ -261,7 +261,7 @@ $out = foreach ($r in $rules) {{
         var enabled = rule.Enabled ? "True" : "False";
         var profile = string.IsNullOrWhiteSpace(rule.Profile) ? "Any" : rule.Profile.Replace("'", "''");
         sb.AppendLine(
-            $"Set-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Direction Outbound -Action Allow -Enabled {enabled} -Profile {profile} -ErrorAction Stop");
+            $"Set-NetFirewallRule -Name '{stableName}' -NewDisplayName \"{display}\" -Direction Outbound -Action Allow -Enabled {enabled} -Profile {profile} -ErrorAction Stop");
         if (!string.IsNullOrWhiteSpace(rule.Program))
         {
             var program = rule.Program!.Replace("'", "''");
@@ -292,6 +292,11 @@ $out = foreach ($r in $rules) {{
     }
 
     internal static string BuildDriftOffPassSyncScript(IReadOnlyList<InternetFirewallOffRuleSnapshot> desired)
+        => BuildDriftOffPassSyncScript(desired, omitCompareFields: null);
+
+    internal static string BuildDriftOffPassSyncScript(
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
+        ISet<string>? omitCompareFields)
     {
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference = 'Stop'");
@@ -312,10 +317,11 @@ $out = foreach ($r in $rules) {{
         var stableCsv = string.Join(",", desired.Select(d => $"'{d.Name.Replace("'", "''")}'"));
         sb.AppendLine($"$__stable = @({stableCsv})");
 
+        var profileFnEmitted = false;
         var ruleIndex = 0;
         foreach (var d in desired)
         {
-            AppendDriftRuleCompareAndRepair(sb, d, ruleIndex);
+            AppendDriftRuleCompareAndRepair(sb, d, ruleIndex, omitCompareFields, ref profileFnEmitted);
             ruleIndex++;
         }
         sb.AppendLine("$__extraInGroup = $false");
@@ -351,7 +357,7 @@ $out = foreach ($r in $rules) {{
         ruleIndex = 0;
         foreach (var d in desired)
         {
-            AppendPostWriteRuleVerify(sb, d, ruleIndex);
+            AppendPostWriteRuleVerify(sb, d, ruleIndex, ref profileFnEmitted);
             ruleIndex++;
         }
 
@@ -388,24 +394,39 @@ $out = foreach ($r in $rules) {{
     private static void AppendDriftRuleCompareAndRepair(
         StringBuilder sb,
         InternetFirewallOffRuleSnapshot desired,
-        int ruleIndex)
+        int ruleIndex,
+        ISet<string>? omitCompareFields,
+        ref bool profileFnEmitted)
     {
         var stable = desired.Name.Replace("'", "''");
         var display = desired.DisplayName.Replace("'", "''");
         var flag = $"$__ruleNeedsRepair_{ruleIndex}";
+        var groupRemoveNew = $"$__groupRemoveNew_{ruleIndex}";
+        var omitted = omitCompareFields ?? new HashSet<string>(StringComparer.Ordinal);
         sb.AppendLine("$__legacy = @()");
         sb.AppendLine($"{flag} = $false");
+        sb.AppendLine($"{groupRemoveNew} = $false");
         sb.AppendLine($"$__r = Get-NetFirewallRule -Name '{stable}' -ErrorAction SilentlyContinue");
         sb.AppendLine("if (-not $__r) {");
         sb.AppendLine($"  $__legacy = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq '{display}' -and $_.Name -ne '{stable}' }})");
         sb.AppendLine($"  {flag} = $true");
         sb.AppendLine("}");
         sb.AppendLine("else {");
-        AppendRuleContentMismatchCheck(sb, desired, flag);
+        InternetFirewallDriftRuleContent.AppendPowerShellMismatchCheck(
+            sb,
+            desired,
+            flag,
+            "$__r",
+            ref profileFnEmitted,
+            omitted,
+            groupRemoveNew);
         sb.AppendLine("}");
         sb.AppendLine($"if ({flag}) {{");
         sb.AppendLine("  try {");
         sb.AppendLine($"    if (-not $__r) {{");
+        sb.AppendLine($"      {BuildNewRuleLine(desired)}");
+        sb.AppendLine($"    }} elseif ({groupRemoveNew}) {{");
+        sb.AppendLine($"      Remove-NetFirewallRule -Name '{stable}' -ErrorAction Stop");
         sb.AppendLine($"      {BuildNewRuleLine(desired)}");
         sb.AppendLine("    } else {");
         var inner = new StringBuilder();
@@ -426,43 +447,11 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("}");
     }
 
-    private static void AppendRuleContentMismatchCheck(
-        StringBuilder sb,
-        InternetFirewallOffRuleSnapshot desired,
-        string flag)
-    {
-        var enabledExpect = desired.Enabled ? "True" : "False";
-        if (!string.IsNullOrWhiteSpace(desired.Program))
-        {
-            var program = desired.Program!.Replace("'", "''");
-            sb.AppendLine("  $__app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
-            sb.AppendLine($"  if (-not $__app -or [string]$__app.Program -ne '{program}') {{ {flag} = $true }}");
-        }
-        else if (string.Equals(desired.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
-        {
-            var localPort = desired.LocalPort ?? "68";
-            var remotePort = desired.RemotePort ?? "67";
-            sb.AppendLine("  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
-            sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'UDP' -or [string]$__port.LocalPort -ne '{localPort}' -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flag} = $true }}");
-        }
-        else
-        {
-            var remoteAddr = desired.RemoteAddress.Replace("'", "''");
-            var remotePort = desired.RemotePort ?? "5225";
-            sb.AppendLine("  $__addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
-            sb.AppendLine("  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $__r -ErrorAction SilentlyContinue");
-            sb.AppendLine($"  if (-not $__addr -or -not (('{remoteAddr}' -eq [string]$__addr.RemoteAddress) -or (('{remoteAddr}'.Replace(',',' ') -eq [string]$__addr.RemoteAddress)))) {{ {flag} = $true }}");
-            sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'TCP' -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flag} = $true }}");
-        }
-
-        sb.AppendLine($"  $__en = [string]$__r.Enabled");
-        sb.AppendLine($"  if ($__en -notin @('{enabledExpect}','{(desired.Enabled ? "1" : "0")}')) {{ {flag} = $true }}");
-    }
-
     private static void AppendPostWriteRuleVerify(
         StringBuilder sb,
         InternetFirewallOffRuleSnapshot desired,
-        int ruleIndex)
+        int ruleIndex,
+        ref bool profileFnEmitted)
     {
         var stable = desired.Name.Replace("'", "''");
         var flag = $"$__verifyFail_{ruleIndex}";
@@ -472,7 +461,12 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine($"  {flag} = $true");
         sb.AppendLine("}");
         sb.AppendLine("else {");
-        AppendRuleContentMismatchCheck(sb, desired, flag);
+        InternetFirewallDriftRuleContent.AppendPowerShellMismatchCheck(
+            sb,
+            desired,
+            flag,
+            "$__r",
+            ref profileFnEmitted);
         sb.AppendLine("}");
         sb.AppendLine($"if ({flag}) {{ 'apply_failed:verify_{stable}'; exit 0 }}");
     }

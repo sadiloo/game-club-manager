@@ -1,3 +1,8 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
 using GameClub.Kiosk.Core.Guard;
 using System.IO;
 using Xunit;
@@ -462,5 +467,312 @@ public sealed class InternetFirewallDriftRepairTests
         var cleanupClose = script.IndexOf("}", script.IndexOf("$__localhostCleanup = & {", StringComparison.Ordinal), StringComparison.Ordinal);
         var stopAfter = script.IndexOf("$ErrorActionPreference = 'Stop'", cleanupClose, StringComparison.Ordinal);
         Assert.True(stopAfter > cleanupClose);
+    }
+
+    private static string GetPwshExecutable()
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(':', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir.Trim(), "pwsh");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "PowerShell 7 (pwsh) is required on PATH for drift sync behavioural harness tests but was not found.");
+    }
+
+
+
+    private const string DriftSyncMockCmdletScript = @"# In-memory fake of the NetSecurity cmdlets used by BuildDriftOffPassSyncScript. Non-terminating failures use Write-Error so that
+# the caller's -ErrorAction (Stop vs SilentlyContinue) decides, like the real cmdlets.
+$global:StateFile=$env:R41_STATE; $global:LogFile=$env:R41_LOG
+$global:Rules = [ordered]@{}; $global:ProfileBlock = $true
+if (Test-Path $global:StateFile) { $j = Get-Content $global:StateFile -Raw | ConvertFrom-Json; foreach($x in $j.rules){ $global:Rules[$x.Name]=$x }; $global:ProfileBlock=[bool]$j.block }
+$global:Fail = @{}; foreach($k in ($env:R41_FAIL -split ';' | ?{$_})){ $global:Fail[$k]=1 }   # e.g. New:gcm.X;Set:*;Remove:*;CleanupErr
+function __save { @{rules=@($global:Rules.Values);block=$global:ProfileBlock} | ConvertTo-Json -Depth 5 | Set-Content $global:StateFile }
+$global:Log = [pscustomobject]@{}; $global:Log | Add-Member -MemberType ScriptMethod -Name Add -Value { param($m) Add-Content $global:LogFile $m; 0 } -Force
+function __failed($op,$name){ $global:Fail.ContainsKey(""${op}:$name"") -or $global:Fail.ContainsKey(""${op}:*"") }
+function __mk($p){ [pscustomobject]@{Name=$p.Name;DisplayName=$p.DisplayName;Group=$p.Group;Enabled='True';Direction='Outbound';Action='Allow';Profile='Any';
+  Program=$p.Program;Protocol=$p.Protocol;LocalPort=$p.LocalPort;RemotePort=$p.RemotePort;RemoteAddress=$p.RemoteAddress} }
+function Get-NetFirewallRule { [CmdletBinding()] param($Name,$Group,$PolicyStore)
+  if ($PolicyStore) { return }
+  $r=@($global:Rules.Values); if ($Name){$r=@($r|?{$_.Name -eq $Name})}; if ($Group){$r=@($r|?{$_.Group -eq $Group})}
+  if ($Name -and $r.Count -eq 0) { Write-Error ""not found $Name"" ; return }
+  $r }
+function Get-NetFirewallApplicationFilter { [CmdletBinding()] param($AssociatedNetFirewallRule) [pscustomobject]@{Program=$AssociatedNetFirewallRule.Program} }
+function Get-NetFirewallPortFilter { [CmdletBinding()] param($AssociatedNetFirewallRule) $x=$AssociatedNetFirewallRule; [pscustomobject]@{Protocol=$x.Protocol;LocalPort=$x.LocalPort;RemotePort=$x.RemotePort} }
+function Get-NetFirewallAddressFilter { [CmdletBinding()] param($AssociatedNetFirewallRule) [pscustomobject]@{RemoteAddress=$AssociatedNetFirewallRule.RemoteAddress} }
+function New-NetFirewallRule { [CmdletBinding()] param($Name,$DisplayName,$Group,$Direction,$Action,$Program,$Protocol,$LocalPort,$RemotePort,$RemoteAddress)
+  [void]$global:Log.Add(""New:$Name"")
+  if (__failed 'New' $Name) { Write-Error ""New failed $Name""; return }
+  $global:Rules[$Name] = __mk $PSBoundParameters; __save }
+function Set-NetFirewallRule { [CmdletBinding()] param($Name,$DisplayName,$NewDisplayName,$Direction,$Action,$Enabled,$Profile)
+  [void]$global:Log.Add(""Set:$Name""); if (__failed 'Set' $Name) { Write-Error ""Set failed $Name""; return }
+  $r=$global:Rules[$Name]; $dn = if ($NewDisplayName) { $NewDisplayName } elseif ($DisplayName) { $DisplayName } else { $null }
+  if($dn){$r.DisplayName=$dn}; if($Direction){$r.Direction=[string]$Direction}; if($Enabled){$r.Enabled=[string]$Enabled}; if($Action){$r.Action=[string]$Action}; if($Profile){$r.Profile=[string]$Profile}; __save }
+function Set-NetFirewallApplicationFilter { [CmdletBinding()] param($AssociatedNetFirewallRule,$Program) [void]$global:Log.Add(""SetApp:$($AssociatedNetFirewallRule.Name)""); if (__failed 'Set' $AssociatedNetFirewallRule.Name) { Write-Error ""x""; return }; $global:Rules[$AssociatedNetFirewallRule.Name].Program=$Program; __save }
+function Set-NetFirewallPortFilter { [CmdletBinding()] param($AssociatedNetFirewallRule,$Protocol,$LocalPort,$RemotePort) [void]$global:Log.Add(""SetPort:$($AssociatedNetFirewallRule.Name)""); if (__failed 'Set' $AssociatedNetFirewallRule.Name) { Write-Error ""x""; return }
+  $r=$global:Rules[$AssociatedNetFirewallRule.Name]; $r.Protocol=$Protocol; if($PSBoundParameters.ContainsKey('LocalPort')){$r.LocalPort=[string]$LocalPort}; $r.RemotePort=[string]$RemotePort; __save }
+function Set-NetFirewallAddressFilter { [CmdletBinding()] param($AssociatedNetFirewallRule,$RemoteAddress) [void]$global:Log.Add(""SetAddr:$($AssociatedNetFirewallRule.Name)""); if (__failed 'Set' $AssociatedNetFirewallRule.Name) { Write-Error ""x""; return }; $global:Rules[$AssociatedNetFirewallRule.Name].RemoteAddress=$RemoteAddress; __save }
+function Remove-NetFirewallRule { [CmdletBinding()] param($Name,$Group,$PolicyStore)
+  if ($PolicyStore) { if ($global:Fail.ContainsKey('CleanupErr')) { Write-Error 'cleanup boom' }; return }
+  [void]$global:Log.Add(""Remove:$Name""); if (__failed 'Remove' $Name) { Write-Error ""Remove failed $Name""; return }; $global:Rules.Remove($Name); __save }
+function Get-NetFirewallProfile { [CmdletBinding()] param($Name,$PolicyStore) if ($PolicyStore) { if ($global:Fail.ContainsKey('CleanupErr')) { Write-Error 'cleanup boom' }; return }
+  [pscustomobject]@{Enabled='True';DefaultOutboundAction=$(if($global:ProfileBlock){'Block'}else{'Allow'});AllowLocalFirewallRules='False'} }
+function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$DefaultOutboundAction,$AllowLocalFirewallRules,$PolicyStore)
+  if ($PolicyStore) { return }; [void]$global:Log.Add(""SetProfile:$Name""); if (__failed 'Set' ""profile_$Name"") { Write-Error 'x'; return }; $global:ProfileBlock=$true; __save }
+";
+
+    private static string LoadDriftSyncMockCmdletScript() => DriftSyncMockCmdletScript;
+
+
+    private sealed record DriftSyncPwshRunResult(string Stdout, string Stderr, string CmdLog, int ExitCode);
+
+    private static DriftSyncPwshRunResult RunDriftSyncScriptUnderPwsh(
+        string syncScript,
+        string stateJson,
+        string failSpec = "")
+    {
+        var pwsh = GetPwshExecutable();
+        var work = Path.Combine(Path.GetTempPath(), "gcm-drift-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            var statePath = Path.Combine(work, "state.json");
+            var logPath = Path.Combine(work, "cmd.log");
+            var mocksPath = Path.Combine(work, "mocks.ps1");
+            var runPath = Path.Combine(work, "run.ps1");
+            File.WriteAllText(statePath, stateJson);
+            File.WriteAllText(mocksPath, LoadDriftSyncMockCmdletScript());
+            File.WriteAllText(runPath, ". '" + mocksPath + "'\n" + syncScript);
+            var psi = new ProcessStartInfo
+            {
+                FileName = pwsh,
+                Arguments = "-NoProfile -NonInteractive -File \"" + runPath + "\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            psi.Environment["R41_STATE"] = statePath;
+            psi.Environment["R41_LOG"] = logPath;
+            psi.Environment["R41_FAIL"] = failSpec;
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("pwsh start failed");
+            var stdout = proc.StandardOutput.ReadToEnd();
+            var stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            var cmdLog = File.Exists(logPath) ? File.ReadAllText(logPath) : "";
+            return new DriftSyncPwshRunResult(stdout.Trim(), stderr, cmdLog, proc.ExitCode);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static string BuildPwshFirewallStateJson(IReadOnlyList<InternetFirewallOffRuleSnapshot> rules, bool profilesBlock = true)
+    {
+        var payload = new
+        {
+            rules = rules.Select(r => new
+            {
+                r.Name,
+                r.DisplayName,
+                r.Group,
+                Enabled = r.Enabled ? "True" : "False",
+                r.Direction,
+                r.Action,
+                Profile = string.IsNullOrWhiteSpace(r.Profile) ? "Any" : r.Profile,
+                r.Program,
+                r.Protocol,
+                LocalPort = r.LocalPort ?? "",
+                RemotePort = r.RemotePort ?? "",
+                r.RemoteAddress,
+            }),
+            block = profilesBlock,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
+
+    private static string TamperServerRuleField(string stateJson, string field, string value)
+    {
+        using var doc = JsonDocument.Parse(stateJson);
+        var list = new List<Dictionary<string, string?>>();
+        foreach (var el in doc.RootElement.GetProperty("rules").EnumerateArray())
+        {
+            var row = new Dictionary<string, string?>();
+            foreach (var prop in el.EnumerateObject())
+            {
+                row[prop.Name] = prop.Value.GetString();
+            }
+
+            if (row.TryGetValue("Name", out var name)
+                && name == InternetFirewallCheckpointRuleNames.Server)
+            {
+                row[field] = value;
+            }
+
+            list.Add(row);
+        }
+
+        var block = doc.RootElement.TryGetProperty("block", out var b) && b.GetBoolean();
+        return JsonSerializer.Serialize(new { rules = list, block });
+    }
+
+    private static IReadOnlyList<InternetFirewallOffRuleSnapshot> DefaultDesired()
+        => InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+
+    [Fact]
+    public void drift_sync_pwsh_steady_state_e3a_zero_writes()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson(desired));
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.Contains("DRIFT_WRITE_COUNT=0", run.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("Set:", run.CmdLog, StringComparison.Ordinal);
+        Assert.DoesNotContain("New:", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Action", "Block")]
+    [InlineData("Direction", "Inbound")]
+    [InlineData("Profile", "Public")]
+    [InlineData("DisplayName", "evil")]
+    [InlineData("Group", "Wrong Group")]
+    [InlineData("RemoteAddress", "Any")]
+    [InlineData("Enabled", "False")]
+    [InlineData("RemotePort", "9999")]
+    public void drift_sync_pwsh_tampered_field_triggers_repair(string field, string value)
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var state = TamperServerRuleField(BuildPwshFirewallStateJson(desired), field, value);
+        var run = RunDriftSyncScriptUnderPwsh(script, state);
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        if (field == "Group")
+        {
+            Assert.Contains("Remove:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+            Assert.Contains("New:" + InternetFirewallCheckpointRuleNames.Server, run.CmdLog, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("Set:", run.CmdLog, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("apply_failed", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Action")]
+    [InlineData("Direction")]
+    [InlineData("Profile")]
+    [InlineData("DisplayName")]
+    [InlineData("Group")]
+    public void drift_sync_pwsh_cmpfix_omit_compare_field_leaves_tamper_unrepaired(string omittedField)
+    {
+        var desired = DefaultDesired();
+        var omit = new HashSet<string>(StringComparer.Ordinal) { omittedField };
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired, omit);
+        var tamperValue = omittedField switch
+        {
+            "Action" => "Block",
+            "Direction" => "Inbound",
+            "Profile" => "Public",
+            "DisplayName" => "evil",
+            "Group" => "Wrong Group",
+            _ => "x",
+        };
+        var state = TamperServerRuleField(BuildPwshFirewallStateJson(desired), omittedField, tamperValue);
+        var run = RunDriftSyncScriptUnderPwsh(script, state);
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Set:", run.CmdLog, StringComparison.Ordinal);
+        Assert.DoesNotContain("New:", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_cmpnone_omits_all_compares_leaves_content_tamper_unrepaired()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(
+            desired,
+            new HashSet<string>(InternetFirewallDriftRuleContent.AllFieldNames, StringComparer.Ordinal));
+        var state = TamperServerRuleField(BuildPwshFirewallStateJson(desired), "Action", "Block");
+        var run = RunDriftSyncScriptUnderPwsh(script, state);
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Set:", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_e3a_always_repair_flag_forces_writes_on_steady_state()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        for (var i = 0; i < desired.Count; i++)
+        {
+            script = script.Replace($"$__ruleNeedsRepair_{i} = $false", $"$__ruleNeedsRepair_{i} = $true");
+        }
+
+        var run = RunDriftSyncScriptUnderPwsh(script, BuildPwshFirewallStateJson(desired));
+        Assert.Contains("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("DRIFT_WRITE_COUNT=0", run.Stderr, StringComparison.Ordinal);
+        Assert.Contains("Set:", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_e1e_broken_catch_does_not_emit_apply_failed_on_new_failure()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        script = script.Replace("'apply_failed:", "'__no_apply:");
+        var missing = desired.Where(r => r.Name != InternetFirewallCheckpointRuleNames.Server).ToList();
+        var run = RunDriftSyncScriptUnderPwsh(
+            script,
+            BuildPwshFirewallStateJson(missing),
+            failSpec: "New:" + InternetFirewallCheckpointRuleNames.Server);
+        Assert.DoesNotContain("apply_failed", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+        Assert.Contains("__no_apply:", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_sync_pwsh_e1e_script_emits_apply_failed_when_new_fails()
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var missing = desired.Where(r => r.Name != InternetFirewallCheckpointRuleNames.Server).ToList();
+        var run = RunDriftSyncScriptUnderPwsh(
+            script,
+            BuildPwshFirewallStateJson(missing),
+            failSpec: "New:" + InternetFirewallCheckpointRuleNames.Server);
+        Assert.Contains("apply_failed", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("drift_repair_ok", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_pass_e2c_interpreter_parses_real_elapsed_from_stderr()
+    {
+        var parsed = InternetFirewallDriftOffPassInterpreter.Parse("drift_repair_ok", "DRIFT_PASS_ELAPSED_MS=123\r\n");
+        Assert.Equal(123L, parsed.ElapsedMs);
+        Assert.NotEqual(0L, parsed.ElapsedMs);
+    }
+
+    [Fact]
+    public void drift_off_pass_e2e_append_pass_metrics_logs_real_elapsed_value()
+    {
+        var lines = new List<string>();
+        InternetFirewallDriftOffPassInterpreter.AppendPassMetricsToLog(
+            "DRIFT_PASS_ELAPSED_MS=88\r\nLOCALHOST_CLEANUP=ok\r\n",
+            lines.Add);
+        Assert.Contains("drift_pass_elapsed_ms=88", lines);
     }
 }

@@ -23,29 +23,19 @@ internal static class InternetFirewallDriftRepair
         return Default.ReconcileOff(config, budgetMs);
     }
 
-    internal static void LogPassMetricsFromStderr(string stderr)
+    internal static void LogPassMetricsFromStderr(string stderr, Action<string>? append = null)
     {
-        foreach (var line in (stderr ?? "").Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith("DRIFT_PASS_ELAPSED_MS=", StringComparison.Ordinal))
-            {
-                GuardWatchdogLog.Append(
-                    "drift_pass_elapsed_ms=" + trimmed.Substring("DRIFT_PASS_ELAPSED_MS=".Length));
-            }
-
-            if (trimmed.StartsWith("LOCALHOST_CLEANUP=", StringComparison.Ordinal))
-            {
-                GuardWatchdogLog.Append(
-                    "drift_localhost_cleanup_result=" + trimmed.Substring("LOCALHOST_CLEANUP=".Length));
-            }
-        }
+        InternetFirewallDriftOffPassInterpreter.AppendPassMetricsToLog(
+            stderr,
+            append ?? GuardWatchdogLog.Append);
     }
 }
 
 internal sealed class InternetFirewallOffDriftReconciler
 {
     internal Func<string, int, InternetPowerShellRunner.RunTelemetry>? PowerShellRunOverride { get; set; }
+
+    internal Action<string>? TestWatchdogAppend { get; set; }
 
     internal InternetFirewallDriftRepair.ReconcileResult ReconcileOff(InternetGuardConfig config, int budgetMs)
     {
@@ -58,7 +48,9 @@ internal sealed class InternetFirewallOffDriftReconciler
         var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
         var telemetry = PowerShellRunOverride?.Invoke(script, budgetMs)
             ?? InternetPowerShellRunner.RunWithTelemetry(script, budgetMs, stepName: "drift_off_pass");
-        InternetFirewallDriftRepair.LogPassMetricsFromStderr(telemetry.Stderr);
+        InternetFirewallDriftRepair.LogPassMetricsFromStderr(
+            telemetry.Stderr,
+            TestWatchdogAppend ?? GuardWatchdogLog.Append);
         var parsed = InternetFirewallDriftOffPassInterpreter.Parse(telemetry.Output, telemetry.Stderr);
 
         if (!parsed.Success)
