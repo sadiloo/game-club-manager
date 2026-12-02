@@ -503,6 +503,83 @@ Start-Sleep -Seconds 600
         });
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task internet_powershell_runner_descriptor_roundtrip_preserves_deny_and_non_full_allow_masks()
+    {
+        RequireWindowsAdmin();
+        await Task.Run(() =>
+        {
+            var testRoot = CreateIsolatedCheckpointRoot();
+            try
+            {
+                Directory.CreateDirectory(testRoot);
+                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(
+                    usersSid,
+                    FileSystemRights.ReadAndExecute,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+                security.AddAccessRule(new FileSystemAccessRule(
+                    usersSid,
+                    FileSystemRights.WriteData,
+                    InheritanceFlags.None,
+                    PropagationFlags.None,
+                    AccessControlType.Deny));
+                new DirectoryInfo(testRoot).SetAccessControl(security);
+
+                using var handle = InternetPowerShellRunner.OpenDirectorySecurityHandleForTests(testRoot);
+                Assert.NotNull(handle);
+                Assert.True(
+                    InternetPowerShellRunner.TryReadDescriptorBytesFromHandle(handle!, out var beforeBytes, out var beforeRaw),
+                    "descriptor read failed");
+
+                Assert.True(
+                    InternetPowerShellRunner.TryExportDescriptorForms(
+                        InternetPowerShellRunner.BuildPsProtectedDescriptorForTests(),
+                        AccessControlSections.All,
+                        out var sddl,
+                        out var binary),
+                    "production SDDL/binary export must be non-empty");
+                Assert.False(string.IsNullOrEmpty(sddl));
+                Assert.True(binary.Length > 0);
+
+                var denyBefore = InternetPowerShellRunner.FindAccessDeniedAceMask(beforeRaw);
+                var allowBefore = InternetPowerShellRunner.FindFirstNonAdminAllowAceMask(beforeRaw);
+                Assert.NotEqual(0, denyBefore);
+                Assert.NotEqual(0, allowBefore);
+                Assert.NotEqual(0x10000000, allowBefore);
+
+                Assert.True(
+                    InternetPowerShellRunner.TryStripExplicitNonAdminWritesInDescriptor(
+                        beforeBytes,
+                        out var strippedBytes,
+                        out var modified));
+                var applyBytes = modified ? strippedBytes! : beforeBytes;
+                Assert.True(
+                    InternetPowerShellRunner.TryApplyDescriptorBytesOnHandle(
+                        handle!,
+                        applyBytes,
+                        0x00000004));
+
+                using var handleAfter = InternetPowerShellRunner.OpenDirectorySecurityHandleForTests(testRoot);
+                Assert.True(
+                    InternetPowerShellRunner.TryReadDescriptorBytesFromHandle(handleAfter!, out _, out var afterRaw));
+
+                Assert.Equal(denyBefore, InternetPowerShellRunner.FindAccessDeniedAceMask(afterRaw));
+                var allowAfter = InternetPowerShellRunner.FindFirstNonAdminAllowAceMask(afterRaw);
+                Assert.Equal(allowBefore, allowAfter);
+                Assert.NotEqual(0x10000000, allowAfter);
+            }
+            finally
+            {
+                TryDeleteDir(Path.GetDirectoryName(testRoot));
+            }
+        });
+    }
+
     [Fact(Timeout = 180_000)]
     public async Task internet_powershell_runner_recovers_user_owned_checkpoint_and_drift_passes()
     {

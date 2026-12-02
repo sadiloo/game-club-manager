@@ -6,7 +6,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -833,58 +832,27 @@ internal static class InternetPowerShellRunner
             return false;
         }
 
-        if (!TryGetDirectorySecurityFromHandle(handle, out var security)
-            || security is null)
+        if (!TryReadDescriptorBytesFromHandle(handle, out var descriptorBytes, out var raw))
         {
             return false;
         }
 
-        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-        if (owner is null || !IsAdminOwner(owner))
+        if (raw.Owner is null || !IsAdminOwner(raw.Owner))
         {
             if (!TakeOwnershipOnDirectoryHandle(handle))
             {
                 return false;
             }
 
-            if (!TryGetDirectorySecurityFromHandle(handle, out security) || security is null)
+            if (!TryReadDescriptorBytesFromHandle(handle, out descriptorBytes, out raw))
             {
                 return false;
             }
         }
 
-        var modified = false;
-        foreach (var rule in security.GetAccessRules(false, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList())
+        if (!TryStripExplicitNonAdminWritesInDescriptor(descriptorBytes, out var updatedBytes, out var modified))
         {
-            if (rule.AccessControlType != AccessControlType.Allow)
-            {
-                continue;
-            }
-
-            var sid = rule.IdentityReference as SecurityIdentifier
-                      ?? rule.IdentityReference.Translate(typeof(SecurityIdentifier)) as SecurityIdentifier;
-            if (sid is null || IsAdminOwner(sid))
-            {
-                continue;
-            }
-
-            if ((rule.FileSystemRights & NonAdminExplicitStripRights) == 0)
-            {
-                continue;
-            }
-
-            security.RemoveAccessRule(rule);
-            modified = true;
-            var trimmed = rule.FileSystemRights & ~NonAdminExplicitStripRights;
-            if (trimmed != (FileSystemRights)0)
-            {
-                security.AddAccessRule(new FileSystemAccessRule(
-                    rule.IdentityReference,
-                    trimmed,
-                    rule.InheritanceFlags,
-                    rule.PropagationFlags,
-                    AccessControlType.Allow));
-            }
+            return false;
         }
 
         if (!modified)
@@ -892,7 +860,13 @@ internal static class InternetPowerShellRunner
             return true;
         }
 
-        return ApplyDirectorySecurityOnHandle(handle, security, DaclSecurityInformation);
+        var securityInfo = DaclSecurityInformation;
+        if ((raw.ControlFlags & ControlFlags.DiscretionaryAclProtected) != 0)
+        {
+            securityInfo |= ProtectedDaclSecurityInformation;
+        }
+
+        return TryApplyDescriptorBytesOnHandle(handle, updatedBytes!, securityInfo);
     }
 
     private static bool IsAdminOwner(SecurityIdentifier sid)
@@ -1114,6 +1088,46 @@ internal static class InternetPowerShellRunner
 
     private static SafeFileHandle? OpenDirectorySecurityHandle(string directoryPath)
     {
+        if (TryReadDirectoryOwnerSid(directoryPath, out var owner)
+            && owner is not null
+            && !IsAdminOwner(owner))
+        {
+            SafeFileHandle? privileged = null;
+            if (!RunWithPrivileges(
+                    new[] { SeTakeOwnershipPrivilege },
+                    () =>
+                    {
+                        privileged = OpenDirectorySecurityHandleCore(directoryPath);
+                        return privileged is not null;
+                    }))
+            {
+                return null;
+            }
+
+            return privileged;
+        }
+
+        return OpenDirectorySecurityHandleCore(directoryPath);
+    }
+
+    private static bool TryReadDirectoryOwnerSid(string directoryPath, out SecurityIdentifier? owner)
+    {
+        owner = null;
+        try
+        {
+            var info = new DirectoryInfo(directoryPath);
+            var security = info.GetAccessControl(AccessControlSections.Owner);
+            owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+            return owner is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static SafeFileHandle? OpenDirectorySecurityHandleCore(string directoryPath)
+    {
         var path = Path.GetFullPath(directoryPath);
         if (!path.StartsWith(@"\\", StringComparison.Ordinal))
         {
@@ -1137,15 +1151,17 @@ internal static class InternetPowerShellRunner
         return handle;
     }
 
+    internal static SafeFileHandle? OpenDirectorySecurityHandleForTests(string directoryPath)
+        => OpenDirectorySecurityHandle(directoryPath);
+
     private static bool TakeOwnershipOnDirectoryHandle(SafeFileHandle handle)
     {
-        if (!TryGetDirectorySecurityFromHandle(handle, out var security) || security is null)
+        if (!TryReadDescriptorBytesFromHandle(handle, out _, out var raw))
         {
             return false;
         }
 
-        var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
-        if (owner is not null && IsAdminOwner(owner))
+        if (raw.Owner is not null && IsAdminOwner(raw.Owner))
         {
             return true;
         }
@@ -1171,6 +1187,9 @@ internal static class InternetPowerShellRunner
         return security;
     }
 
+    internal static DirectorySecurity BuildPsProtectedDescriptorForTests()
+        => BuildPsProtectedDescriptor();
+
     private static DirectorySecurity BuildPsProtectedDescriptor()
     {
         var security = new DirectorySecurity();
@@ -1191,9 +1210,13 @@ internal static class InternetPowerShellRunner
         return security;
     }
 
-    private static bool TryGetDirectorySecurityFromHandle(SafeFileHandle handle, out DirectorySecurity? security)
+    internal static bool TryReadDescriptorBytesFromHandle(
+        SafeFileHandle handle,
+        out byte[] descriptorBytes,
+        out RawSecurityDescriptor raw)
     {
-        security = null;
+        descriptorBytes = Array.Empty<byte>();
+        raw = null!;
         var rc = GetSecurityInfo(
             handle.DangerousGetHandle(),
             SeFileObject,
@@ -1221,9 +1244,9 @@ internal static class InternetPowerShellRunner
                 return false;
             }
 
-            var bytes = new byte[(int)length];
-            Marshal.Copy(descriptor, bytes, 0, (int)length);
-            security = DirectorySecurityFromRaw(new RawSecurityDescriptor(bytes, 0));
+            descriptorBytes = new byte[(int)length];
+            Marshal.Copy(descriptor, descriptorBytes, 0, (int)length);
+            raw = new RawSecurityDescriptor(descriptorBytes, 0);
             return true;
         }
         finally
@@ -1232,92 +1255,354 @@ internal static class InternetPowerShellRunner
         }
     }
 
-    private static string GetDirectorySecuritySddl(DirectorySecurity security, AccessControlSections sections)
+    internal static bool TryExportDescriptorForms(
+        DirectorySecurity security,
+        AccessControlSections sections,
+        out string sddl,
+        out byte[] binary)
     {
-        var method = typeof(CommonObjectSecurity).GetMethod(
-            "GetSddlForm",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-            null,
-            new[] { typeof(AccessControlSections) },
-            null);
-        if (method is null)
+        sddl = security.GetSecurityDescriptorSddlForm(sections);
+        if (string.IsNullOrEmpty(sddl))
         {
-            return "";
+            binary = Array.Empty<byte>();
+            GuardWatchdogLog.Append("script_dir_acl sddl_empty");
+            return false;
         }
 
-        return (string)method.Invoke(security, new object[] { sections })!;
-    }
-
-    private static DirectorySecurity DirectorySecurityFromRaw(RawSecurityDescriptor raw)
-    {
-        var security = new DirectorySecurity();
-        if (raw.Owner is not null)
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out var sd, out _))
         {
-            security.SetOwner(raw.Owner);
-        }
-
-        if (raw.DiscretionaryAcl is null)
-        {
-            return security;
-        }
-
-        foreach (KnownAce ace in raw.DiscretionaryAcl)
-        {
-            if (ace is not CommonAce commonAce || commonAce.AceType != AceType.AccessAllowed)
-            {
-                continue;
-            }
-
-            security.AddAccessRule(new FileSystemAccessRule(
-                commonAce.SecurityIdentifier,
-                FileSystemRights.FullControl,
-                commonAce.InheritanceFlags,
-                commonAce.PropagationFlags,
-                AccessControlType.Allow));
-        }
-
-        return security;
-    }
-
-    private static bool ApplyDirectorySecurityOnHandle(SafeFileHandle handle, DirectorySecurity security, int securityInfo)
-    {
-        AccessControlSections sections = 0;
-        if ((securityInfo & OwnerSecurityInformation) != 0)
-        {
-            sections |= AccessControlSections.Owner;
-        }
-
-        if ((securityInfo & DaclSecurityInformation) != 0)
-        {
-            sections |= AccessControlSections.Access;
-        }
-
-        if ((securityInfo & ProtectedDaclSecurityInformation) != 0)
-        {
-            sections |= AccessControlSections.Access;
-        }
-
-        var sddl = GetDirectorySecuritySddl(security, sections);
-        if (string.IsNullOrEmpty(sddl)
-            || !ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out var sd, out _))
-        {
+            binary = Array.Empty<byte>();
             return false;
         }
 
         try
         {
-            var sdInfo = securityInfo & ~ProtectedDaclSecurityInformation;
+            var length = GetSecurityDescriptorLength(sd);
+            if (length == 0)
+            {
+                binary = Array.Empty<byte>();
+                GuardWatchdogLog.Append("script_dir_acl sddl_empty");
+                return false;
+            }
+
+            binary = new byte[(int)length];
+            Marshal.Copy(sd, binary, 0, (int)length);
+            return true;
+        }
+        finally
+        {
+            LocalFree(sd);
+        }
+    }
+
+    internal static bool TryStripExplicitNonAdminWritesInDescriptor(
+        byte[] descriptorBytes,
+        out byte[]? resultBytes,
+        out bool modified)
+    {
+        modified = false;
+        resultBytes = descriptorBytes;
+        var raw = new RawSecurityDescriptor(descriptorBytes, 0);
+        if (raw.DiscretionaryAcl is null)
+        {
+            return true;
+        }
+
+        var rebuilt = new List<GenericAce>();
+        foreach (KnownAce ace in raw.DiscretionaryAcl)
+        {
+            if (ace is not CommonAce commonAce)
+            {
+                var blob = new byte[ace.BinaryLength];
+                ace.GetBinaryForm(blob, 0);
+                rebuilt.Add(GenericAce.CreateFromBinaryForm(blob, 0));
+                continue;
+            }
+
+            if (commonAce.AceType == AceType.AccessDenied
+                || (commonAce.AceFlags & AceFlags.Inherited) != 0
+                || commonAce.AceType != AceType.AccessAllowed)
+            {
+                rebuilt.Add(CopyGenericAce(commonAce));
+                continue;
+            }
+
+            var sid = AceSecurityIdentifier(commonAce);
+            if (IsAdminOwner(sid) || sid.Equals(CreatorOwnerSid) || sid.Equals(CreatorGroupSid))
+            {
+                rebuilt.Add(CopyGenericAce(commonAce));
+                continue;
+            }
+
+            var rights = AccessMaskToFileSystemRights(commonAce.AccessMask);
+            if ((rights & NonAdminExplicitStripRights) == 0)
+            {
+                rebuilt.Add(CopyGenericAce(commonAce));
+                continue;
+            }
+
+            modified = true;
+            var trimmed = rights & ~NonAdminExplicitStripRights;
+            if (trimmed == (FileSystemRights)0)
+            {
+                continue;
+            }
+
+            var trimmedMask = FileSystemRightsToAccessMask(trimmed);
+            rebuilt.Add(GenericAce.CreateFromBinaryForm(PatchAceAccessMask(commonAce, trimmedMask), 0));
+        }
+
+        if (!modified)
+        {
+            return true;
+        }
+
+        var newDacl = new RawAcl(2, rebuilt.Count);
+        foreach (var ace in rebuilt)
+        {
+            newDacl.InsertAce(newDacl.Count, ace);
+        }
+
+        var merged = new RawSecurityDescriptor(
+            raw.ControlFlags,
+            raw.Owner,
+            raw.Group,
+            newDacl,
+            raw.SystemAcl);
+        resultBytes = new byte[merged.BinaryLength];
+        merged.GetBinaryForm(resultBytes, 0);
+        return true;
+    }
+
+    private static SecurityIdentifier AceSecurityIdentifier(CommonAce ace)
+        => ace.SecurityIdentifier;
+
+    private static GenericAce CopyGenericAce(GenericAce ace)
+    {
+        var blob = new byte[ace.BinaryLength];
+        ace.GetBinaryForm(blob, 0);
+        return GenericAce.CreateFromBinaryForm(blob, 0);
+    }
+
+    private static byte[] PatchAceAccessMask(CommonAce ace, int newMask)
+    {
+        var blob = new byte[ace.BinaryLength];
+        ace.GetBinaryForm(blob, 0);
+        Buffer.BlockCopy(BitConverter.GetBytes(newMask), 0, blob, 4, sizeof(int));
+        return blob;
+    }
+
+    internal static int FindAccessDeniedAceMask(RawSecurityDescriptor raw)
+    {
+        if (raw.DiscretionaryAcl is null)
+        {
+            return 0;
+        }
+
+        foreach (KnownAce ace in raw.DiscretionaryAcl)
+        {
+            if (ace is CommonAce ca && ca.AceType == AceType.AccessDenied)
+            {
+                return ca.AccessMask;
+            }
+        }
+
+        return 0;
+    }
+
+    internal static int FindFirstNonAdminAllowAceMask(RawSecurityDescriptor raw)
+    {
+        if (raw.DiscretionaryAcl is null)
+        {
+            return 0;
+        }
+
+        foreach (KnownAce ace in raw.DiscretionaryAcl)
+        {
+            if (ace is not CommonAce ca || ca.AceType != AceType.AccessAllowed)
+            {
+                continue;
+            }
+
+            var sid = AceSecurityIdentifier(ca);
+            if (IsAdminOwner(sid))
+            {
+                continue;
+            }
+
+            return ca.AccessMask;
+        }
+
+        return 0;
+    }
+
+    private static FileSystemRights AccessMaskToFileSystemRights(int accessMask)
+    {
+        const int genericAll = 0x10000000;
+        if ((accessMask & genericAll) != 0)
+        {
+            return FileSystemRights.FullControl;
+        }
+
+        FileSystemRights rights = 0;
+        if ((accessMask & 0x0001) != 0)
+        {
+            rights |= FileSystemRights.ReadData;
+        }
+
+        if ((accessMask & 0x0002) != 0)
+        {
+            rights |= FileSystemRights.WriteData;
+        }
+
+        if ((accessMask & 0x0004) != 0)
+        {
+            rights |= FileSystemRights.AppendData;
+        }
+
+        if ((accessMask & 0x0008) != 0)
+        {
+            rights |= FileSystemRights.ReadExtendedAttributes;
+        }
+
+        if ((accessMask & 0x0010) != 0)
+        {
+            rights |= FileSystemRights.WriteExtendedAttributes;
+        }
+
+        if ((accessMask & 0x0020) != 0)
+        {
+            rights |= FileSystemRights.ExecuteFile;
+        }
+
+        if ((accessMask & 0x0080) != 0)
+        {
+            rights |= FileSystemRights.ReadAttributes;
+        }
+
+        if ((accessMask & 0x0100) != 0)
+        {
+            rights |= FileSystemRights.WriteAttributes;
+        }
+
+        if ((accessMask & 0x0040) != 0)
+        {
+            rights |= FileSystemRights.DeleteSubdirectoriesAndFiles;
+        }
+
+        if ((accessMask & 0x00010000) != 0)
+        {
+            rights |= FileSystemRights.Delete;
+        }
+
+        if ((accessMask & 0x00040000) != 0)
+        {
+            rights |= FileSystemRights.ChangePermissions;
+        }
+
+        if ((accessMask & 0x00080000) != 0)
+        {
+            rights |= FileSystemRights.TakeOwnership;
+        }
+
+        return rights;
+    }
+
+    private static int FileSystemRightsToAccessMask(FileSystemRights rights)
+    {
+        var mask = 0;
+        if ((rights & FileSystemRights.ReadData) != 0)
+        {
+            mask |= 0x0001;
+        }
+
+        if ((rights & FileSystemRights.WriteData) != 0)
+        {
+            mask |= 0x0002;
+        }
+
+        if ((rights & FileSystemRights.AppendData) != 0)
+        {
+            mask |= 0x0004;
+        }
+
+        if ((rights & FileSystemRights.ReadExtendedAttributes) != 0)
+        {
+            mask |= 0x0008;
+        }
+
+        if ((rights & FileSystemRights.WriteExtendedAttributes) != 0)
+        {
+            mask |= 0x0010;
+        }
+
+        if ((rights & FileSystemRights.ExecuteFile) != 0)
+        {
+            mask |= 0x0020;
+        }
+
+        if ((rights & FileSystemRights.ReadAttributes) != 0)
+        {
+            mask |= 0x0080;
+        }
+
+        if ((rights & FileSystemRights.WriteAttributes) != 0)
+        {
+            mask |= 0x0100;
+        }
+
+        if ((rights & FileSystemRights.DeleteSubdirectoriesAndFiles) != 0)
+        {
+            mask |= 0x0040;
+        }
+
+        if ((rights & FileSystemRights.Delete) != 0)
+        {
+            mask |= 0x00010000;
+        }
+
+        if ((rights & FileSystemRights.ChangePermissions) != 0)
+        {
+            mask |= 0x00040000;
+        }
+
+        if ((rights & FileSystemRights.TakeOwnership) != 0)
+        {
+            mask |= 0x00080000;
+        }
+
+        if (rights == FileSystemRights.FullControl)
+        {
+            mask = 0x10000000;
+        }
+
+        return mask;
+    }
+
+    internal static bool TryApplyDescriptorBytesOnHandle(SafeFileHandle handle, byte[] descriptorBytes, int securityInfo)
+    {
+        if (descriptorBytes.Length == 0)
+        {
+            GuardWatchdogLog.Append("script_dir_acl sddl_empty");
+            return false;
+        }
+
+        var pin = GCHandle.Alloc(descriptorBytes, GCHandleType.Pinned);
+        try
+        {
+            var sdPtr = pin.AddrOfPinnedObject();
             IntPtr ownerPtr = IntPtr.Zero;
             IntPtr daclPtr = IntPtr.Zero;
+            var sdInfo = securityInfo & ~ProtectedDaclSecurityInformation;
             if ((sdInfo & OwnerSecurityInformation) != 0
-                && !GetSecurityDescriptorOwner(sd, out ownerPtr, out _))
+                && !GetSecurityDescriptorOwner(sdPtr, out ownerPtr, out _))
             {
                 return false;
             }
 
             if ((sdInfo & DaclSecurityInformation) != 0)
             {
-                if (!GetSecurityDescriptorDacl(sd, out var daclPresent, out daclPtr, out _) || !daclPresent)
+                if (!GetSecurityDescriptorDacl(sdPtr, out var daclPresent, out daclPtr, out _) || !daclPresent)
                 {
                     return false;
                 }
@@ -1341,6 +1626,51 @@ internal static class InternetPowerShellRunner
         }
         finally
         {
+            pin.Free();
+        }
+    }
+
+    private static bool ApplyDirectorySecurityOnHandle(SafeFileHandle handle, DirectorySecurity security, int securityInfo)
+    {
+        AccessControlSections sections = 0;
+        if ((securityInfo & OwnerSecurityInformation) != 0)
+        {
+            sections |= AccessControlSections.Owner;
+        }
+
+        if ((securityInfo & DaclSecurityInformation) != 0
+            || (securityInfo & ProtectedDaclSecurityInformation) != 0)
+        {
+            sections |= AccessControlSections.Access;
+        }
+
+        var sddl = security.GetSecurityDescriptorSddlForm(sections);
+        if (string.IsNullOrEmpty(sddl))
+        {
+            GuardWatchdogLog.Append("script_dir_acl sddl_empty");
+            return false;
+        }
+
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor(sddl, 1, out var sd, out _))
+        {
+            return false;
+        }
+
+        try
+        {
+            var length = GetSecurityDescriptorLength(sd);
+            if (length == 0)
+            {
+                GuardWatchdogLog.Append("script_dir_acl sddl_empty");
+                return false;
+            }
+
+            var binary = new byte[(int)length];
+            Marshal.Copy(sd, binary, 0, (int)length);
+            return TryApplyDescriptorBytesOnHandle(handle, binary, securityInfo);
+        }
+        finally
+        {
             LocalFree(sd);
         }
     }
@@ -1353,6 +1683,9 @@ internal static class InternetPowerShellRunner
         }
 
         var restore = new List<(LUID Luid, uint Attributes)>();
+        var restoreFailed = false;
+        var workResult = false;
+        var enabled = false;
         try
         {
             foreach (var name in privilegeNames)
@@ -1366,17 +1699,27 @@ internal static class InternetPowerShellRunner
                 restore.Add((luid, wasEnabled ? SePrivilegeEnabled : 0u));
             }
 
-            return work();
+            enabled = true;
+            workResult = work();
         }
         finally
         {
-            foreach (var (luid, attributes) in restore)
+            if (enabled)
             {
-                TryAdjustSinglePrivilege(token, luid, attributes, out _);
+                foreach (var (luid, attributes) in restore)
+                {
+                    if (!TryAdjustSinglePrivilege(token, luid, attributes, out _))
+                    {
+                        restoreFailed = true;
+                        GuardWatchdogLog.Append("script_dir_acl privilege_restore_failed");
+                    }
+                }
             }
 
             token.Dispose();
         }
+
+        return workResult && !restoreFailed;
     }
 
     private static bool TryAdjustSinglePrivilege(
