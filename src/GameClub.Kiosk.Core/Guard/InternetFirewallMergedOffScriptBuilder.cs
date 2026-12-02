@@ -309,7 +309,11 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("$__profilesNeedBlock = $false");
         sb.AppendLine("foreach ($prof in @('Domain','Private','Public')) {");
         sb.AppendLine("  $a = Get-NetFirewallProfile -Name $prof -ErrorAction SilentlyContinue");
-        sb.AppendLine("  if ($a -and $a.DefaultOutboundAction.ToString() -ne 'Block') { $__profilesNeedBlock = $true }");
+        sb.AppendLine("  if ($a) {");
+        sb.AppendLine("    if ($a.DefaultOutboundAction.ToString() -ne 'Block') { $__profilesNeedBlock = $true }");
+        sb.AppendLine("    if ([string]$a.Enabled -notin @('True','1')) { $__profilesNeedBlock = $true }");
+        sb.AppendLine("    if ([string]$a.AllowLocalFirewallRules -notin @('False','0')) { $__profilesNeedBlock = $true }");
+        sb.AppendLine("  }");
         sb.AppendLine("  $l = Get-NetFirewallProfile -PolicyStore localhost -Name $prof -ErrorAction SilentlyContinue");
         sb.AppendLine("  if ($l -and $l.DefaultOutboundAction.ToString() -eq 'Block') { $__profilesNeedBlock = $true }");
         sb.AppendLine("}");
@@ -355,6 +359,13 @@ $out = foreach ($r in $rules) {{
         sb.AppendLine("}");
 
         sb.AppendLine("if ($__writeCount -gt 0) {");
+        sb.AppendLine("  foreach ($prof in @('Domain','Private','Public')) {");
+        sb.AppendLine("    $p = Get-NetFirewallProfile -Name $prof -ErrorAction SilentlyContinue");
+        sb.AppendLine("    if (-not $p) { 'apply_failed:verify_profile_' + $prof; exit 0 }");
+        sb.AppendLine("    if ([string]$p.Enabled -notin @('True','1')) { 'apply_failed:verify_profile_' + $prof; exit 0 }");
+        sb.AppendLine("    if ([string]$p.AllowLocalFirewallRules -notin @('False','0')) { 'apply_failed:verify_profile_' + $prof; exit 0 }");
+        sb.AppendLine("    if ($p.DefaultOutboundAction.ToString() -ne 'Block') { 'apply_failed:verify_profile_' + $prof; exit 0 }");
+        sb.AppendLine("  }");
         ruleIndex = 0;
         foreach (var d in desired)
         {

@@ -13,6 +13,7 @@ using GameClub.Server.Testing;
 using GameClub.Server.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace GameClub.Kiosk.Windows.IntegrationTests.Server;
 
@@ -334,6 +335,17 @@ public sealed class KioskServerRestartOperatorGridIntegrationTests(WindowsIntegr
             var applied = tiles!.Single(t => t.GetProperty("id").GetString() == "PC-R14W-LIVE");
             Assert.False(applied.GetProperty("internetPending").GetBoolean());
             Assert.False(applied.GetProperty("internetOn").GetBoolean());
+
+            var cs = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
+                ?? throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is required.");
+            await using var conn = new NpgsqlConnection(cs);
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                """SELECT COUNT(*) FROM audit_log WHERE "Action" = 'internet.applied' AND "DetailsJson" LIKE @p""",
+                conn);
+            cmd.Parameters.AddWithValue("p", "%PC-R14W-LIVE%");
+            var auditCount = (long)(await cmd.ExecuteScalarAsync() ?? 0L);
+            Assert.Equal(1L, auditCount);
         }
         finally
         {

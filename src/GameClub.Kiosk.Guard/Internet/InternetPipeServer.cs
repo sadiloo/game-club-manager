@@ -47,6 +47,8 @@ internal sealed class InternetPipeServer
     private int _applyHandlersInFlight;
     private readonly ManualResetEventSlim? _hangBeforeLocalhostCleanup;
 
+    internal int OffDriftReconcileInvocationsForTests { get; private set; }
+
     public InternetPipeServer(InternetGuardConfig config, IInternetFirewallApplier? firewall = null)
         : this(config, firewall, InternetPipeServerReconcileTestInjections.None)
     {
@@ -88,7 +90,13 @@ internal sealed class InternetPipeServer
             return;
         }
 
+        if (_on)
+        {
+            return;
+        }
+
         var budget = InternetDriftWatchdog.ResolveIntervalMs();
+        OffDriftReconcileInvocationsForTests++;
         var result = InternetFirewallDriftRepair.ReconcileOff(_config, budget);
         if (InternetFirewallDriftPassOutcome.IsPassFailure(result.Outcome))
         {

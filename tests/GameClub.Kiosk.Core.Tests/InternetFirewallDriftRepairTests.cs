@@ -472,12 +472,23 @@ public sealed class InternetFirewallDriftRepairTests
     private static string GetPwshExecutable()
     {
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var dir in path.Split(':', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            var candidate = Path.Combine(dir.Trim(), "pwsh");
-            if (File.Exists(candidate))
+            var trimmed = dir.Trim();
+            if (string.IsNullOrEmpty(trimmed))
             {
-                return candidate;
+                continue;
+            }
+
+            foreach (var exeName in OperatingSystem.IsWindows()
+                ? new[] { "pwsh.exe", "pwsh" }
+                : new[] { "pwsh", "pwsh.exe" })
+            {
+                var candidate = Path.Combine(trimmed, exeName);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
             }
         }
 
@@ -491,9 +502,11 @@ public sealed class InternetFirewallDriftRepairTests
 # the caller's -ErrorAction (Stop vs SilentlyContinue) decides, like the real cmdlets.
 $global:StateFile=$env:R41_STATE; $global:LogFile=$env:R41_LOG
 $global:Rules = [ordered]@{}; $global:ProfileBlock = $true
-if (Test-Path $global:StateFile) { $j = Get-Content $global:StateFile -Raw | ConvertFrom-Json; foreach($x in $j.rules){ $global:Rules[$x.Name]=$x }; $global:ProfileBlock=[bool]$j.block }
+$global:NetProfiles = @{ Domain=@{Enabled='True';DefaultOutboundAction='Block';AllowLocalFirewallRules='False'}; Private=@{Enabled='True';DefaultOutboundAction='Block';AllowLocalFirewallRules='False'}; Public=@{Enabled='True';DefaultOutboundAction='Block';AllowLocalFirewallRules='False'} }
+if (Test-Path $global:StateFile) { $j = Get-Content $global:StateFile -Raw | ConvertFrom-Json; foreach($x in $j.rules){ $global:Rules[$x.Name]=$x }; $global:ProfileBlock=[bool]$j.block; foreach($pn in @('Domain','Private','Public')){ if ($j.profiles.$pn) { $global:NetProfiles[$pn] = @{}; foreach($pp in $j.profiles.$pn.PSObject.Properties){ $global:NetProfiles[$pn][$pp.Name]=[string]$pp.Value } } } }
 $global:Fail = @{}; foreach($k in ($env:R41_FAIL -split ';' | ?{$_})){ $global:Fail[$k]=1 }   # e.g. New:gcm.X;Set:*;Remove:*;CleanupErr
-function __save { @{rules=@($global:Rules.Values);block=$global:ProfileBlock} | ConvertTo-Json -Depth 5 | Set-Content $global:StateFile }
+function __save { @{rules=@($global:Rules.Values);block=$global:ProfileBlock;profiles=@{Domain=$global:NetProfiles.Domain;Private=$global:NetProfiles.Private;Public=$global:NetProfiles.Public}} | ConvertTo-Json -Depth 5 | Set-Content $global:StateFile }
+function __prof($Name) { $h=$global:NetProfiles[$Name]; [pscustomobject]@{Enabled=$h.Enabled;DefaultOutboundAction=$h.DefaultOutboundAction;AllowLocalFirewallRules=$h.AllowLocalFirewallRules} }
 $global:Log = [pscustomobject]@{}; $global:Log | Add-Member -MemberType ScriptMethod -Name Add -Value { param($m) Add-Content $global:LogFile $m; 0 } -Force
 function __failed($op,$name){ $global:Fail.ContainsKey(""${op}:$name"") -or $global:Fail.ContainsKey(""${op}:*"") }
 function __mk($p){ [pscustomobject]@{Name=$p.Name;DisplayName=$p.DisplayName;Group=$p.Group;Enabled='True';Direction='Outbound';Action='Allow';Profile='Any';
@@ -522,9 +535,9 @@ function Remove-NetFirewallRule { [CmdletBinding()] param($Name,$Group,$PolicySt
   if ($PolicyStore) { if ($global:Fail.ContainsKey('CleanupErr')) { Write-Error 'cleanup boom' }; return }
   [void]$global:Log.Add(""Remove:$Name""); if (__failed 'Remove' $Name) { Write-Error ""Remove failed $Name""; return }; $global:Rules.Remove($Name); __save }
 function Get-NetFirewallProfile { [CmdletBinding()] param($Name,$PolicyStore) if ($PolicyStore) { if ($global:Fail.ContainsKey('CleanupErr')) { Write-Error 'cleanup boom' }; return }
-  [pscustomobject]@{Enabled='True';DefaultOutboundAction=$(if($global:ProfileBlock){'Block'}else{'Allow'});AllowLocalFirewallRules='False'} }
+  __prof $Name }
 function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$DefaultOutboundAction,$AllowLocalFirewallRules,$PolicyStore)
-  if ($PolicyStore) { return }; [void]$global:Log.Add(""SetProfile:$Name""); if (__failed 'Set' ""profile_$Name"") { Write-Error 'x'; return }; $global:ProfileBlock=$true; __save }
+  if ($PolicyStore) { return }; [void]$global:Log.Add(""SetProfile:$Name""); if (__failed 'Set' ""profile_$Name"") { Write-Error 'x'; return }; $h=$global:NetProfiles[$Name]; if($Enabled){$h.Enabled=[string]$Enabled}; if($DefaultOutboundAction){$h.DefaultOutboundAction=[string]$DefaultOutboundAction}; if($PSBoundParameters.ContainsKey('AllowLocalFirewallRules')){$h.AllowLocalFirewallRules=[string]$AllowLocalFirewallRules}; $global:ProfileBlock=$true; __save }
 ";
 
     private static string LoadDriftSyncMockCmdletScript() => DriftSyncMockCmdletScript;
@@ -579,8 +592,39 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
         }
     }
 
-    private static string BuildPwshFirewallStateJson(IReadOnlyList<InternetFirewallOffRuleSnapshot> rules, bool profilesBlock = true)
+    private static Dictionary<string, Dictionary<string, string>> DefaultOffFirewallProfiles(bool profilesBlock)
     {
+        var outbound = profilesBlock ? "Block" : "Allow";
+        return new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+        {
+            ["Domain"] = new() { ["Enabled"] = "True", ["DefaultOutboundAction"] = outbound, ["AllowLocalFirewallRules"] = "False" },
+            ["Private"] = new() { ["Enabled"] = "True", ["DefaultOutboundAction"] = outbound, ["AllowLocalFirewallRules"] = "False" },
+            ["Public"] = new() { ["Enabled"] = "True", ["DefaultOutboundAction"] = outbound, ["AllowLocalFirewallRules"] = "False" },
+        };
+    }
+
+    private static string BuildPwshFirewallStateJson(
+        IReadOnlyList<InternetFirewallOffRuleSnapshot> rules,
+        bool profilesBlock = true,
+        IReadOnlyDictionary<string, Dictionary<string, string>>? profileOverrides = null)
+    {
+        var profiles = DefaultOffFirewallProfiles(profilesBlock);
+        if (profileOverrides is not null)
+        {
+            foreach (var (name, fields) in profileOverrides)
+            {
+                if (!profiles.ContainsKey(name))
+                {
+                    profiles[name] = new Dictionary<string, string>(StringComparer.Ordinal);
+                }
+
+                foreach (var (field, value) in fields)
+                {
+                    profiles[name][field] = value;
+                }
+            }
+        }
+
         var payload = new
         {
             rules = rules.Select(r => new
@@ -599,6 +643,7 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
                 r.RemoteAddress,
             }),
             block = profilesBlock,
+            profiles,
         };
         return JsonSerializer.Serialize(payload);
     }
@@ -720,6 +765,26 @@ function Set-NetFirewallProfile { [CmdletBinding()] param($Name,$Enabled,$Defaul
         Assert.Contains("DRIFT_WRITE_COUNT=0", run.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("Set:", run.CmdLog, StringComparison.Ordinal);
         Assert.DoesNotContain("New:", run.CmdLog, StringComparison.Ordinal);
+        Assert.DoesNotContain("SetProfile:", run.CmdLog, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Enabled", "False")]
+    [InlineData("AllowLocalFirewallRules", "True")]
+    [InlineData("DefaultOutboundAction", "Allow")]
+    public void drift_sync_pwsh_profile_field_tamper_triggers_setprofile_repair(string field, string value)
+    {
+        var desired = DefaultDesired();
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftOffPassSyncScript(desired);
+        var overrides = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+        {
+            ["Domain"] = new(StringComparer.Ordinal) { [field] = value },
+        };
+        var run = RunDriftSyncScriptUnderPwsh(
+            script,
+            BuildPwshFirewallStateJson(desired, profileOverrides: overrides));
+        AssertDriftSyncHarnessPassWithVerify(run);
+        Assert.Contains("SetProfile:Domain", run.CmdLog, StringComparison.Ordinal);
     }
 
     [Theory]

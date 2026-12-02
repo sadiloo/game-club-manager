@@ -476,8 +476,10 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 pollMs: 100,
                 firewallGroupSnapshot: CaptureFirewallRuleStateForDiagnostics);
 
-            await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
-                watchdogLogOffset,
+            var idleWaitOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerOrFailAsync(
+                idleWaitOffset,
+                "GUARD_TIMELINE event=idle_before_tamper",
                 TimeSpan.FromSeconds(60),
                 nameof(internet_off_drift_restores_deleted_rule_within_harness_interval) + ":idle_before_tamper",
                 _output,
@@ -506,10 +508,8 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 {
                     var sinceTamper = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffsetAfterTamper);
                     Assert.True(
-                        sinceTamper.Any(l =>
-                            l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
-                            || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
-                        "Drift watchdog must log a restore pass after tamper (immediate reassert or drift gate).");
+                        sinceTamper.Any(l => l.Contains("drift_repair_applied single_pass=1", StringComparison.Ordinal)),
+                        "Drift watchdog must log drift repair after tamper (new log lines only).");
                     return;
                 }
 
@@ -662,8 +662,10 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 || startedLine.Contains("early_reassert_timeout", StringComparison.Ordinal),
                 "watchdog must start bounded; line=" + startedLine);
 
-            await GuardWatchdogTimelineReader.WaitForEarlyReassertOffSuccessOrFailAsync(
-                logOffset,
+            var idleWaitOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerOrFailAsync(
+                idleWaitOffset,
+                "GUARD_TIMELINE event=idle_before_tamper",
                 TimeSpan.FromSeconds(20),
                 nameof(internet_off_drift_starts_when_reconcile_hangs_and_restores_deleted_rule) + ":idle_before_tamper",
                 _output,
@@ -681,9 +683,8 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 {
                     var restoreLog = GuardWatchdogTimelineReader.ReadLinesSince(watchdogLogOffsetAfterTamper);
                     Assert.True(
-                        restoreLog.Any(l => l.Contains("drift_watchdog_immediate_reassert", StringComparison.Ordinal)
-                            || l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)),
-                        "Drift must restore after tamper.");
+                        restoreLog.Any(l => l.Contains("drift_repair_applied single_pass=1", StringComparison.Ordinal)),
+                        "Drift must restore after tamper (new log lines only).");
                     return;
                 }
 

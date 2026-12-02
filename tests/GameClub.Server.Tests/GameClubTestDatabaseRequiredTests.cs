@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Npgsql;
 using Xunit;
 
 namespace GameClub.Server.Tests;
@@ -79,7 +80,8 @@ public sealed class GameClubTestDatabaseRequiredTests
                 throw new InvalidOperationException("GAMECLUB_TEST_DATABASE is required for this proof.");
             }
 
-            var shared = "Host=localhost;Port=55432;Username=gameclub;Password=gameclub;Database=gameclub_test_shared_ci";
+            var sharedBuilder = new NpgsqlConnectionStringBuilder(priorTest) { Database = "gameclub_test_shared_ci" };
+            var shared = sharedBuilder.ConnectionString;
             Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", shared);
             Environment.SetEnvironmentVariable("GAMECLUB_DATABASE", shared);
             using var factory = new GameClubWebApplicationFactory { IsolateDatabaseFromEnvironment = true };

@@ -1038,6 +1038,100 @@ public sealed class WindowsPcInternetPipeReconcileIntegrationTests
         }
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_pass_skips_reconcile_when_on_apply_holds_firewall_gate()
+    {
+        RequireWindowsAdmin();
+        var priorDrift = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "300");
+        using var rsa = RSA.Create(2048);
+        var pub = ExportPublicKeyPem(rsa);
+        var config = BuildConfig(pub);
+        var applier = new BlockingOnApplyInternetFirewallApplier();
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        InternetPipeServer server = null;
+        try
+        {
+            var epoch = Guid.NewGuid();
+            var off = Sign(rsa, new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = epoch,
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            });
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, off.Payload);
+
+            var logOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            cts = new CancellationTokenSource();
+            server = new InternetPipeServer(config, applier);
+            pipeThread = new Thread(() => server.Run(cts.Token)) { IsBackground = true, Name = "F1DriftOnRace" };
+            pipeThread.Start();
+
+            var idleWaitOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerOrFailAsync(
+                idleWaitOffset,
+                "GUARD_TIMELINE event=idle_before_tamper",
+                TimeSpan.FromSeconds(60),
+                nameof(internet_off_drift_pass_skips_reconcile_when_on_apply_holds_firewall_gate),
+                output: null);
+
+            var reconcileAfterOff = server.OffDriftReconcileInvocationsForTests;
+            var onCommand = Sign(rsa, new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = epoch,
+                Version = 2,
+                On = true,
+                IssuedAtUtc = DateTime.UtcNow,
+            });
+            var applyTask = new GuardInternetClient().ApplyAsync(onCommand);
+            if (!applier.OnApplyHoldEntered.Wait(TimeSpan.FromSeconds(30)))
+            {
+                Assert.Fail("ON apply must block on firewall gate before release.");
+            }
+
+            var postReleaseOffset = GuardWatchdogTimelineReader.CurrentLogLength();
+            var driftAcquired = new ManualResetEventSlim(false);
+            var observer = new Thread(() =>
+            {
+                while (!driftAcquired.IsSet)
+                {
+                    if (GuardWatchdogTimelineReader.ReadLinesSince(postReleaseOffset)
+                        .Any(l => l.Contains("pipe_gate_acquire role=drift", StringComparison.Ordinal)))
+                    {
+                        driftAcquired.Set();
+                        return;
+                    }
+
+                    Thread.SpinWait(1_000);
+                }
+            })
+            { IsBackground = true };
+            observer.Start();
+
+            applier.ReleaseOnApply();
+            var applyBody = await applyTask;
+            Assert.Contains("\"on\":true", applyBody, StringComparison.OrdinalIgnoreCase);
+            if (!driftAcquired.Wait(TimeSpan.FromSeconds(30)))
+            {
+                Assert.Fail("Drift pass must acquire firewall gate after ON apply released.");
+            }
+
+            Assert.Equal(reconcileAfterOff, server.OffDriftReconcileInvocationsForTests);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", priorDrift);
+            StopInternetPipeServer(cts, pipeThread);
+            new InternetFirewallApplier().RunResetScript();
+            TryDeleteState();
+        }
+    }
+
     private static Task<string> InvokeGuardClientSendAsync(string requestJson)
     {
         var method = typeof(GuardInternetClient).GetMethod(
