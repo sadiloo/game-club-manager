@@ -152,7 +152,7 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 ## Functional requirements
 
 - **FR-R1 (pwsh)**: Windows harness MUST resolve PowerShell 7 via `PATH` split on `;`, matching `pwsh.exe` (and explicit `CI_PWSH_PATH` when set). Missing pwsh MUST fail fast with a single clear error before test phases.
-- **FR-R2 (timeouts)**: Per **job** (sequential steps), harness MUST assert **strictly** `sum(phase caps) + 3 min < deadman < GlobalDeadline < step timeout-minutes`, with **≥1 min** between each bound (clarify a + 16:42). Implementation: `deadman_s = ceil((sum_cap_s + 180) / 60) × 60`, then `global_s = deadman_s + 60`, then `step_s = global_s + 60`. Failure strings MUST be distinct: `CI_WALL_DEADMAN`, `CI_WATCHDOG_TIMEOUT`, `CI_GLOBAL_DEADLINE`. Caps use the sample-size rules in § Clarifications (16:42). **No idle/no-output detection** in this PR.
+- **FR-R2 (timeouts)**: Per **job** (sequential steps), harness MUST assert **strictly** `sum(phase caps) + 3 min < deadman` (implemented as `deadman_s = ceil((sum_cap_s + 180) / 60) × 60`). Then **exactly** `global_s = deadman_s + 60` and `step_s = global_s + 60`; workflow step `timeout-minutes = ceil(step_s / 60)`. Job `timeout-minutes ≥ Σ(step timeouts) + setup + 2 min`. Failure strings MUST be distinct: `CI_WALL_DEADMAN`, `CI_WATCHDOG_TIMEOUT`, `CI_GLOBAL_DEADLINE`. Caps use sample-size rules in § Clarifications (16:42). **No idle/no-output detection** in this PR.
 - **FR-R3 (firewall console)**: On non-zero firewall phase exit, harness MUST print failed test identities and failure text to **stdout** of the job step (reusing console log / trx parse where needed).
 - **FR-R4 (Postgres port)**: Before integration tests rely on Postgres, harness or workflow MUST verify the chosen port is free or is the intended instance; collision MUST throw with port and process hint.
 - **FR-R5 (OOP DB)**: OOP live server and harness reset paths MUST use `GAMECLUB_TEST_DATABASE` with unique database name; MUST NOT silently default OOP server to shared `gameclub_test_ci` on 5432 when policy requires isolation; MUST drop harness-created databases.
@@ -181,7 +181,7 @@ Extending the table is allowed if it matches existing phase labels; MUST NOT rem
 | AC | Requirement | Check |
 | --- | --- | --- |
 | AC-1 | R1 | CI log or ps1 unit: missing pwsh fails clearly; with pwsh, resolution logged once |
-| AC-2 | R2 | Unit or dry-run: schedule invalid when `sum_cap_s + 180s ≥ deadman_s` (strict); pass requires `deadman_s + 60s < global_s < step_s`; live log shows distinct `CI_WALL_DEADMAN` vs `CI_WATCHDOG_TIMEOUT` vs `CI_GLOBAL_DEADLINE` |
+| AC-2 | R2 | Unit or dry-run: fail when `deadman_s ≤ sum_cap_s + 180`; pass requires `deadman_s = ceil-minute(sum_cap_s + 180)`, `global_s = deadman_s + 60`, `step_s = global_s + 60`, and job budget ≥ step minutes + setup + 2; distinct timeout labels in live logs |
 | AC-3 | R3 | Deliberate failing firewall test (harness dry-run): failure text in GitHub console |
 | AC-4 | R4 | Port collision simulation or unit: loud failure |
 | AC-5 | R5 | Log shows unique `gameclub_test_*` for OOP server; reset drops DB |
