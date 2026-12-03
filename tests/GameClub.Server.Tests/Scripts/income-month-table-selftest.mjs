@@ -454,6 +454,59 @@ if (!reportsOutF3.innerHTML.includes("10,000")) {
   throw new Error("F3/N6: summary must reflect latest month-10 response, not month 9");
 }
 
+const errHost = window.document.createElement("div");
+errHost.innerHTML = `<div id="error"></div>`;
+window.document.body.appendChild(errHost);
+const n6ErrorEl = () => window.document.getElementById("error");
+
+const gridFault = "grid background fault";
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/api/operator/grid")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: gridFault, code: "server_error" }),
+    };
+  }
+  throw new Error(`N6/r6b unexpected fetch ${url}`);
+};
+n6ErrorEl().textContent = "";
+await window.api("/api/operator/grid", { background: true }).catch(() => {});
+if (!n6ErrorEl().textContent) {
+  throw new Error("N6/r6b: background /api/operator/grid HTTP 500 must paint #error");
+}
+if (!String(n6ErrorEl().textContent).includes(gridFault)) {
+  throw new Error(
+    `N6/r6b: grid error banner must show server message, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
+const currentMonthFault = "current monthly-days fault";
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/api/operator/reports/income/monthly-days")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: currentMonthFault, code: "server_error" }),
+    };
+  }
+  throw new Error(`N6/r6b unexpected fetch ${url}`);
+};
+n6ErrorEl().textContent = "";
+await window
+  .api("/api/operator/reports/income/monthly-days?year=1405&month=8", { background: true })
+  .catch(() => {});
+if (!n6ErrorEl().textContent) {
+  throw new Error("N6/r6b: current background monthly-days HTTP 500 must paint #error via api()");
+}
+if (!String(n6ErrorEl().textContent).includes(currentMonthFault)) {
+  throw new Error(
+    `N6/r6b: monthly-days error banner must show server message, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
 const summaryMarker = 9_876_543;
 const incomeBody = {
   playToman: 0,

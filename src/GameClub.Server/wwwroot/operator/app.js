@@ -128,9 +128,7 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است.";
     }
-    if (!isBackground) {
-      showError(msg);
-    }
+    showError(msg);
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
