@@ -1,0 +1,39 @@
+=== M05-ins07-skip-format RED: accept short pwd ===
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     3, Passed:     4, Skipped:     0, Total:     7, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(password: "") [2 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: BadRequest
+Actual:   NoContent
+  Stack Trace:
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 136
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 141
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:03.46]     GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(password: "ab") [FAIL]
+[xUnit.net 00:00:03.83]     GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(password: "abcde") [FAIL]
+  Failed GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(password: "ab") [371 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: BadRequest
+Actual:   NoContent
+  Stack Trace:
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 136
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 141
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(password: "abcde") [367 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: BadRequest
+Actual:   NoContent
+  Stack Trace:
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 136
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.ins07_format_rejections_return_400_invalid_password(String password) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 141
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     3, Passed:     4, Skipped:     0, Total:     7, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-6VAV.log
+=== M05-ins07-skip-format GREEN (reverted) ===
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     7, Skipped:     0, Total:     7, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-6vy2.log

@@ -95,7 +95,7 @@ public sealed class KioskCredentialsController(KioskCredentialService credential
         });
     }
 
-    public sealed record PutCredentialRequest(string NewPassword);
+    public sealed record PutCredentialRequest(string NewPassword, string? OldPassword = null);
 
     [HttpPut("{role}")]
     public async Task<IActionResult> Put(string role, PutCredentialRequest body, CancellationToken ct)
@@ -110,7 +110,7 @@ public sealed class KioskCredentialsController(KioskCredentialService credential
             return Unauthorized();
         }
 
-        await credentials.SetCredentialAsync(role, body.NewPassword, ct);
+        await credentials.SetCredentialAsync(role, body.NewPassword, body.OldPassword, ct);
         return NoContent();
     }
 }

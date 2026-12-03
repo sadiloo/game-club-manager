@@ -1,0 +1,33 @@
+=== M01-oldpw-required-skip-empty RED: skip empty old check ===
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(oldPassword: "") [2 s]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+                              ↓ (pos 19)
+Expected: "kiosk_old_password_required"
+Actual:   "kiosk_old_password_wrong"
+                              ↑ (pos 19)
+  Stack Trace:
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(String oldPassword) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 343
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(String oldPassword) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 347
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:03.62]     GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(oldPassword: null) [FAIL]
+  Failed GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(oldPassword: null) [410 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+                              ↓ (pos 19)
+Expected: "kiosk_old_password_required"
+Actual:   "kiosk_old_password_wrong"
+                              ↑ (pos 19)
+  Stack Trace:
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(String oldPassword) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 343
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_empty_or_missing_old_when_set_returns_400_kiosk_old_password_required(String oldPassword) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 347
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-UoTA.log
+=== M01-oldpw-required-skip-empty GREEN (reverted) ===
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-NAph.log

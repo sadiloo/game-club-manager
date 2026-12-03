@@ -31,7 +31,13 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
             await GetCredentialsVersionAsync(ct));
     }
 
-    public async Task SetCredentialAsync(string role, string newPassword, CancellationToken ct)
+    private static class OldPasswordMessages
+    {
+        internal const string Required = "رمز فعلی را وارد کنید.";
+        internal const string Wrong = "رمز فعلی اشتباه است.";
+    }
+
+    public async Task SetCredentialAsync(string role, string newPassword, string? oldPassword, CancellationToken ct)
     {
         RequireManagerOrOwner();
         ValidatePasswordFormat(newPassword);
@@ -39,6 +45,30 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         if (normalized is not (ManagerRole or OperatorRole))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_role", "نقش نامعتبر است.");
+        }
+
+        var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
+        if (op.Role == UserRole.Manager && entity is not null)
+        {
+            if (string.IsNullOrEmpty(oldPassword))
+            {
+                await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+                await db.SaveChangesAsync(ct);
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    "kiosk_old_password_required",
+                    OldPasswordMessages.Required);
+            }
+
+            if (!PasswordMatches(entity, oldPassword))
+            {
+                await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+                await db.SaveChangesAsync(ct);
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    "kiosk_old_password_wrong",
+                    OldPasswordMessages.Wrong);
+            }
         }
 
         var otherRole = normalized == ManagerRole ? OperatorRole : ManagerRole;
@@ -51,7 +81,6 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
                 "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.");
         }
 
-        var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
         if (entity is null)
         {
             entity = new KioskCredentialEntity { Role = normalized };

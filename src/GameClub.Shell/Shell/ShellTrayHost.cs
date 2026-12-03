@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
+using GameClub.Shell.KioskPasswords;
 
 namespace GameClub.Shell.Shell;
 
@@ -18,6 +19,7 @@ internal sealed class ShellTrayHost : IDisposable
     private readonly ToolStripMenuItem _startItem;
     private readonly ToolStripMenuItem _stopItem;
     private readonly ToolStripMenuItem _autostartItem;
+    private readonly ToolStripMenuItem _kioskPasswordsItem;
     private readonly MainWindow _window;
   private bool _trayHintShown;
 
@@ -39,6 +41,10 @@ internal sealed class ShellTrayHost : IDisposable
         _reloadItem = new ToolStripMenuItem("بازخوانی", null, (_, _) => _window.ReloadPanel());
         _startItem = new ToolStripMenuItem("شروع سرور", null, (_, _) => LaunchServerControl("start"));
         _stopItem = new ToolStripMenuItem("توقف سرور", null, (_, _) => LaunchServerControl("stop"));
+        _kioskPasswordsItem = new ToolStripMenuItem(KioskPasswordStrings.TrayMenuKioskPw, null, (_, _) => KioskPasswordWindowHost.ShowOrActivate())
+        {
+            Enabled = false,
+        };
         _autostartItem = new ToolStripMenuItem("اجرای خودکار پنجره با ویندوز", null, (_, _) => ToggleAutostart())
         {
             CheckOnClick = true,
@@ -52,6 +58,7 @@ internal sealed class ShellTrayHost : IDisposable
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_startItem);
         _menu.Items.Add(_stopItem);
+        _menu.Items.Add(_kioskPasswordsItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_autostartItem);
         _menu.Items.Add(new ToolStripSeparator());
@@ -74,7 +81,10 @@ internal sealed class ShellTrayHost : IDisposable
         var running = snapshot.VisualState == ShellServerVisualState.Running;
         _stopItem.Enabled = running || snapshot.MenuStatusLine.Contains("بدون پاسخ");
         _startItem.Enabled = snapshot.VisualState is ShellServerVisualState.Stopped or ShellServerVisualState.Error;
+        _kioskPasswordsItem.Enabled = running;
     }
+
+    internal ToolStripMenuItem KioskPasswordsMenuItemForTests => _kioskPasswordsItem;
 
     public void ShowFirstCloseBalloonIfNeeded()
     {

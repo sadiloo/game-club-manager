@@ -1,0 +1,32 @@
+=== M08-put-offline-generic-swap RED: put offline/generic swap ===
+== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 5 ms - GameClub.Shell.Tests.dll (net10.0)
+  Failed GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_transient_http_failure_shows_generic_keeps_fields [3 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+           ↓ (pos 0)
+Expected: "کار انجام نشد. دوباره امتحان کنید."
+Actual:   "سرور در دسترس نیست. اول سرور را روشن کنید"···
+           ↑ (pos 0)
+  Stack Trace:
+     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_transient_http_failure_shows_generic_keeps_fields() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 115
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_server_stopped_shows_offline_keeps_fields [< 1 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+           ↓ (pos 0)
+Expected: "سرور در دسترس نیست. اول سرور را روشن کنید"···
+Actual:   "کار انجام نشد. دوباره امتحان کنید."
+           ↑ (pos 0)
+  Stack Trace:
+     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_server_stopped_shows_offline_keeps_fields() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 107
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 5 ms - GameClub.Shell.Tests.dll (net10.0)
+full log: /tmp/agent-test-XdA0.log
+=== M08-put-offline-generic-swap GREEN (reverted) ===
+== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 4 ms - GameClub.Shell.Tests.dll (net10.0)
+full log: /tmp/agent-test-ebtx.log
