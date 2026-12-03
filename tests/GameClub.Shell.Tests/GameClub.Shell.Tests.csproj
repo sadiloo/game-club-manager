@@ -29,6 +29,8 @@
     <Compile Include="..\..\src\GameClub.Shell\Shell\LoopbackPanelNavTimeoutTimer.cs" Link="Shell\LoopbackPanelNavTimeoutTimer.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellServerVisualState.cs" Link="Shell\ShellServerVisualState.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPaths.cs" Link="Shell\ShellPaths.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\Shell\ShellFileLog.cs" Link="Shell\ShellFileLog.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceDiagnostics.cs" Link="Shell\ShellBlankRaceDiagnostics.cs" />
   </ItemGroup>
 
   <ItemGroup>

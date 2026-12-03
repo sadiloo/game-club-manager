@@ -357,6 +357,8 @@ public partial class MainWindow : Window
         {
             ArmLoopbackPanelNavTimeoutTimer(args.NavigationId);
         }
+
+        ShellBlankRaceDiagnostics.LogNavigationStarting(args.NavigationId, args.Uri, _offlineShown);
     }
 
     private static void OnPanelNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs args)
@@ -427,6 +429,15 @@ public partial class MainWindow : Window
             LogOfflineTrace(
                 "nav-completed-offline-data",
                 $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus} offlineState={_currentOfflineState} offlineShown={_offlineShown}");
+            ShellBlankRaceDiagnostics.LogNavigationCompleted(
+                e.NavigationId,
+                e.IsSuccess,
+                e.WebErrorStatus.ToString(),
+                e.HttpStatusCode,
+                startUri,
+                CurrentPanelUriForTrace(),
+                _offlineShown,
+                _currentOfflineState);
             return;
         }
 
@@ -627,6 +638,12 @@ public partial class MainWindow : Window
         LogOfflineTrace(
             "panel-nav-timeout",
             $"pendingId={navigationId} ageSec={age.TotalSeconds:F1} offlineShown={_offlineShown} loadFailing={_runningPanelLoadFailing} fromTimer={fromTimer}");
+        ShellBlankRaceDiagnostics.LogPanelNavTimeout(
+            navigationId,
+            age.TotalSeconds,
+            _offlineShown,
+            _runningPanelLoadFailing,
+            CurrentPanelUriForTrace());
         _probeOkPanelNavTimeoutCycleConsumed = true;
         HandleRunningPanelNavigationFailure();
         return true;
@@ -1729,6 +1746,7 @@ public partial class MainWindow : Window
         }
 
         LogOfflineTrace("present-offline-enter", $"offlineState={state}");
+        ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-enter", state, CurrentPanelUriForTrace(), _offlineShown);
         _panelNavigated = false;
         _currentOfflineState = state;
         _offlinePresentInFlightState = state;
@@ -1744,6 +1762,7 @@ public partial class MainWindow : Window
         }
 
         LogOfflineTrace("present-offline-navigated", $"offlineState={state}");
+        ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-navigated", state, CurrentPanelUriForTrace(), _offlineShown);
         return Task.CompletedTask;
     }
 

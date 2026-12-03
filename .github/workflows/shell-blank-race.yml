@@ -1,0 +1,79 @@
+name: shell-blank-race
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref_under_test:
+        description: Git ref (commit SHA or branch) for Shell + shell integration test sources
+        required: true
+        default: e909741475b2a3bbde04cb8570db47be17be45bc
+      iterations:
+        description: Iterations per matrix cell
+        required: true
+        default: "200"
+      test_filter:
+        description: VSTest filter expression
+        required: true
+        default: FullyQualifiedName~in_flight_operator_nav_shows_offline_data_not_about_blank
+
+jobs:
+  race:
+    name: shell-blank (${{ matrix.cpu_load }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu_load: [false, true]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref }}
+
+      - name: materialize ref under test for Shell sources
+        shell: pwsh
+        run: |
+          $underTest = '${{ inputs.ref_under_test }}'
+          if ($underTest -ne '${{ github.sha }}') {
+            git fetch origin $underTest --depth 1
+            git checkout $underTest -- src/GameClub.Shell tests/GameClub.Shell.Windows.IntegrationTests
+            Write-Host "overlay Shell sources from $underTest"
+          } else {
+            Write-Host "ref under test matches workflow ref"
+          }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: powershell parse check
+        shell: pwsh
+        run: ./scripts/ci/ps-parse-check.ps1
+
+      - name: shell blank race cell
+        shell: pwsh
+        env:
+          GITHUB_SHA: ${{ inputs.ref_under_test }}
+        run: |
+          $params = @{
+            Iterations = [int]'${{ inputs.iterations }}'
+            TestFilter = '${{ inputs.test_filter }}'
+          }
+          if ('${{ matrix.cpu_load }}' -eq 'true') { $params.CpuLoad = $true }
+          & ./scripts/windows/shell-blank-race.ps1 @params
+
+      - name: upload shell blank race artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-blank-race-cpu-${{ matrix.cpu_load }}
+          path: artifacts/shell-blank-race/
+
+      - name: print matrix summary
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path artifacts/shell-blank-race -Filter 'matrix-*.json' | ForEach-Object {
+            Write-Host "---- $($_.Name) ----"
+            Get-Content $_.FullName
+          }

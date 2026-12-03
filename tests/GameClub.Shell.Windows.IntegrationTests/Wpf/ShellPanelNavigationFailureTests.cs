@@ -260,7 +260,7 @@ public sealed class ShellPanelNavigationFailureTests
     }
 
     [Fact]
-    public void shell_stopped_in_flight_operator_nav_shows_offline_data_not_about_blank()
+    public void shell_running_in_flight_panel_nav_timeout_shows_offline_data_not_about_blank()
     {
         if (!WebView2RuntimePresent()) throw new InvalidOperationException("WebView2 runtime required");
         ExecuteWithShellDataRoot(() =>
@@ -276,34 +276,53 @@ public sealed class ShellPanelNavigationFailureTests
                 {
                     window = await StartWindowOnStubAsync(stub);
                     var wv = await WaitForPanelWebViewAsync(window, TimeSpan.FromSeconds(45));
-                    var navStartedDeadline = DateTime.UtcNow.AddSeconds(45);
-                    while (DateTime.UtcNow < navStartedDeadline && window.NavigationStartingCount < 1)
-                    {
-                        await Task.Delay(200);
-                    }
-
-                    Assert.True(window.NavigationStartingCount >= 1, "expected in-flight /operator/ navigation");
-                    stub.OperatorStatusCode = 503;
-                    stub.OperatorDelayMilliseconds = 0;
-
-                    var offlineDeadline = DateTime.UtcNow.AddSeconds(90);
-                    while (DateTime.UtcNow < offlineDeadline)
-                    {
-                        await Task.Delay(200);
-                        wv = window.FindName("PanelWebView") as Microsoft.Web.WebView2.Wpf.WebView2;
-                        if (wv?.CoreWebView2 is null)
-                        {
-                            continue;
-                        }
-
-                        var href = UnquoteWebViewScriptString(
-                            await wv.CoreWebView2.ExecuteScriptAsync("location.href"));
-                        Assert.NotEqual("about:blank", href, StringComparer.OrdinalIgnoreCase);
-                    }
+                    await WaitForInFlightLoopbackPanelNavigationAsync(window, TimeSpan.FromSeconds(45));
+                    await AssertHrefNeverAboutBlankWhilePollingAsync(window, TimeSpan.FromSeconds(90));
 
                     wv = window.FindName("PanelWebView") as Microsoft.Web.WebView2.Wpf.WebView2;
                     Assert.NotNull(wv);
                     await WaitForPanelUnavailableOfflineAsync(wv, TimeSpan.FromSeconds(60));
+                }
+                finally
+                {
+                    RestoreStubSeams();
+                    window?.Close();
+                }
+            }, TimeSpan.FromSeconds(180));
+            }
+            finally
+            {
+                stub?.Dispose();
+            }
+        });
+    }
+
+    [Fact]
+    public void shell_service_stopped_in_flight_operator_nav_shows_offline_data_not_about_blank()
+    {
+        if (!WebView2RuntimePresent()) throw new InvalidOperationException("WebView2 runtime required");
+        ExecuteWithShellDataRoot(() =>
+        {
+            ShellPanelHttpSplitStub? stub = null;
+            try
+            {
+                stub = CreateStub(200, 25_000);
+                _fixture.RunAsync(async () =>
+            {
+                MainWindow? window = null;
+                try
+                {
+                    window = await StartWindowOnStubAsync(stub);
+                    var wv = await WaitForPanelWebViewAsync(window, TimeSpan.FromSeconds(45));
+                    await WaitForInFlightLoopbackPanelNavigationAsync(window, TimeSpan.FromSeconds(45));
+                    FakeShellSeams.Service.Status = ServiceControllerStatus.Stopped;
+                    FakeShellSeams.Http.Answers = false;
+                    FakeShellSeams.Http.OperatorPageOk = false;
+                    await AssertHrefNeverAboutBlankWhilePollingAsync(window, TimeSpan.FromSeconds(90));
+
+                    wv = window.FindName("PanelWebView") as Microsoft.Web.WebView2.Wpf.WebView2;
+                    Assert.NotNull(wv);
+                    await WaitForStoppedOfflinePageAsync(wv, TimeSpan.FromSeconds(60));
                 }
                 finally
                 {
@@ -1223,6 +1242,66 @@ public sealed class ShellPanelNavigationFailureTests
         }
 
         throw new InvalidOperationException("Panel WebView2 did not become ready");
+    }
+
+    private static async Task WaitForInFlightLoopbackPanelNavigationAsync(MainWindow window, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < deadline && window.NavigationStartingCount < 1)
+        {
+            await Task.Delay(200);
+        }
+
+        Assert.True(window.NavigationStartingCount >= 1, "expected in-flight /operator/ navigation");
+    }
+
+    private static async Task AssertHrefNeverAboutBlankWhilePollingAsync(MainWindow window, TimeSpan timeout)
+    {
+        var offlineDeadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < offlineDeadline)
+        {
+            await Task.Delay(200);
+            var wv = window.FindName("PanelWebView") as Microsoft.Web.WebView2.Wpf.WebView2;
+            if (wv?.CoreWebView2 is null)
+            {
+                continue;
+            }
+
+            var href = UnquoteWebViewScriptString(
+                await wv.CoreWebView2.ExecuteScriptAsync("location.href"));
+            if (string.Equals(Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE"), "1", StringComparison.Ordinal))
+            {
+                Console.WriteLine(
+                    $"SHELL-BLANK-SAMPLE UTC={DateTime.UtcNow:O} href={href} navStarting={window.NavigationStartingCount} "
+                    + $"pending={window.PanelNavigationPendingCountForTests}");
+            }
+
+            Assert.NotEqual("about:blank", href, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static async Task WaitForStoppedOfflinePageAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2 wv,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(300);
+            var sample = UnquoteWebViewScriptString(
+                await wv.CoreWebView2.ExecuteScriptAsync(
+                    "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
+            using var doc = JsonDocument.Parse(sample);
+            if (doc.RootElement.GetProperty("protocol").GetString() == "data:"
+                && doc.RootElement.GetProperty("offline").GetString() == "1"
+                && (doc.RootElement.GetProperty("title").GetString() ?? "")
+                    .Contains("سرور در دسترس نیست", StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("stopped offline page did not appear");
     }
 
     private static async Task WaitForPanelUnavailableOfflineAsync(
