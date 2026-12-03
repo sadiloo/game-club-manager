@@ -121,7 +121,7 @@ docs/specs/
 
 ### Phase E — Windows integration + docs
 
-1. Update/fix `internet_off_drift_restores_deleted_rule_within_harness_interval`.
+1. Green `internet_off_drift_restores_deleted_rule_within_harness_interval` via drift pass (change product code, not unrelated asserts — Rule 1 if any existing test red).
 2. Add 2–5 tests: profile disabled, ON skip under gate, noop no rewrite (if not covered in Core).
 3. **AC-3 (NEW tests only):** add `drift_pass_skips_repair_while_on_under_firewall_gate` (Core and/or Windows). The PR51 test `…skips_reconcile_when_on_apply_holds_firewall_gate` is **not on `main`** — do not add or modify it. **Do not change assertions** in any existing test on `main`; if a red test seems wrong, Rule 1 proof is required (app output proven correct, red from the test) or it is a **PRODUCT** defect.
 4. **`docs/specs/S51-k1-pc-internet-guard-drift.md`** — product rules R1–R7 + worked example.

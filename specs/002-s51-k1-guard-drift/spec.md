@@ -129,7 +129,7 @@ Each AC maps 1:1 to R*. Tests are **new or updated** in this PR; names are contr
 
 - **Desired rule snapshot** — logical OFF allow rule (server TCP, DHCP, extras) with comparable fields (action, protocol, ports, addresses, enabled, profile, group, stable name).
 - **Drift repair operation** — Add | Update | Remove with ordering constraints.
-- **Drift pass outcome** — `drift_repair_noop` | `drift_repair_applied` | `apply_failed:*`.
+- **Drift pass outcome** — watchdog `result=noop` \| `repaired` \| `failed` \| `command_too_long` (per § Clarifications); runtime strings may include `apply_failed:*` on failure.
 
 ## Success Criteria
 

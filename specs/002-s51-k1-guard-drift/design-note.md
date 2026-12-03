@@ -42,11 +42,13 @@ RunDriftWatchdog loop
 
 ## 4. OFF drift pass algorithm (**R1**, **R2**, **R4**)
 
-1. **Build desired** rules + profile expectations from config.
-2. **Capture actual** (active store group rules + profiles) via one PowerShell script with Stop + structured JSON stdout.
-3. **Compare** in C# (not “non-empty group” heuristics).
-4. If match → log `drift_repair_noop`, **no mutating cmdlets** (**R2**).
-5. If drift (deleted, altered, widened, duplicate, all deleted, disabled profile) → emit **minimal repair script** from `PlanRepair` + profile fixes, run once, **read back**, classify failure if readback or verification fails (**R1**, **R4**, **R5**).
+**Sequence:** `capture` → `compare` → (if drift) `repair` → `verify`. No drift: end after **compare** with `drift_pass_end result=noop` — no repair, no verify, zero mutating Net* cmdlets (**R2**, clarify Q2 A).
+
+1. **Build desired** rules + profile expectations from config (C#).
+2. **Capture** actual (active store group rules + profiles) via one fail-stop PowerShell script + JSON stdout.
+3. **Compare** in C# only (not “non-empty group” heuristics); **no verify/readback on this path.**
+4. If match → **no further PowerShell**; log pass end `result=noop` (**R2**).
+5. If drift (deleted, altered, widened, duplicate, all deleted, disabled profile) → **repair** (minimal mutating script from `PlanRepair` + profile fixes), then **verify** (readback); classify failure if any step or readback fails (**R1**, **R4**, **R5**).
 6. Log **elapsed ms** and **result** per pass (**R7**).
 
 Failed steps or failed readback → pass outcome **failure**; watchdog must not log success (**K2** P7).
@@ -60,7 +62,7 @@ Windows `CreateProcess` command-line limit: **32,767** characters. Today `Intern
 1. Add a Core unit test that builds the **worst-case drift sync script** for documented max `ExtraAllowPrograms` path length (CI harness uses real runner EXEs via `CHECKPOINT_INTERNET_EXTRA_ALLOW`; document max count + path template).
 2. Compute `len("powershell.exe -NoProfile -NonInteractive -EncodedCommand " + base64(Unicode(script)))`.
 3. If under limit with margin (≥2 KiB): keep **inline EncodedCommand** for drift (preferred; **no script folder** → not S51-K2).
-4. If over limit: split pass into **multiple sequential EncodedCommand steps** in one drift pass (compare → optional repair → verify), each under limit, still **without** on-disk script files. Only if that is infeasible: **STOP** and escalate S51-K2 (`-File` runner).
+4. If over limit: split into **multiple sequential EncodedCommand invocations per step** (capture; optionally repair then verify on drift only), each under limit, still **without** on-disk script files. Only if one step still cannot fit: fail closed `command_too_long` or **STOP** and report (do not open S51-K2 unilaterally).
 
 PR51 needed `-File` at ~32,886 chars for monolithic sync; compare-first should shrink the common path (noop = capture/compare only). Measurement decides; do not assume.
 
@@ -81,7 +83,7 @@ PR51 needed `-File` at ~32,886 chars for monolithic sync; compare-first should s
 | Windows integration | `WindowsPcInternetGuardPersistenceIntegrationTests` + firewall suite | 3–6 tests: deleted rule, profile disabled, ON skip under gate, noop no rewrite |
 | Mutants (**AC-M**) | table in tasks | revert compare-before-repair, `if (_on) return` placement, ErrorAction, readback gate, K6 call-site |
 
-**T20:** Remove or replace `…skips_reconcile_when_on_apply_holds_firewall_gate` if it expects drift to take the gate after ON — product skips drift repair while ON under gate.
+**AC-3 (R3):** Add **new** tests (`drift_pass_skips_repair_while_on_under_firewall_gate`, optional Windows integration). PR51 `…skips_reconcile_when_on_apply_holds_firewall_gate` is **not on `main`** — do not modify existing `main` tests.
 
 Windows tests: CI only, category `PcInternetFirewall`.
 
@@ -117,8 +119,8 @@ Windows tests: CI only, category `PcInternetFirewall`.
 
 Script-folder ACL (S51-K2), heartbeat (S51-K3), CI harness (S51-C1), Billing/Server/Shell, `Environment.TickCount` deadline refactors except new drift-pass deadlines using `Stopwatch`/monotonic (**K11** nit only where touched).
 
-## 10. Open design decisions (for clarify / plan)
+## 10. Resolved design decisions (clarify 2026-12-03)
 
-- Documented max `ExtraAllowPrograms` count for R6 measurement.
-- Whether noop drift capture may use a lighter cmdlet set than post-repair verify.
-- Exact watchdog log event names (align with existing `drift_watchdog_start` / `drift_repair_*`).
+- R6 worst case: **10** synthetic paths on PR51 template; runtime measure + split; `command_too_long` if one step cannot fit.
+- Noop pass: capture + C# compare only; verify **only after repair**.
+- R7 log tokens: `drift_pass_begin` / `drift_pass_end` (see contracts).
