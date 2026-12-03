@@ -564,6 +564,14 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         factory.Clock.SetTehran(2026, 11, 8, 13, 0);
         await SeedC2cInvoiceDayAsync(op, 2026, 11, 21, day30Settled, day30Pending, "t16d30p");
 
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var settledLine = await db.PaymentLines.AsNoTracking()
+                .SingleAsync(p => p.Reference == "t16d1p-settled");
+            Assert.Equal(PaymentConfirmationStatus.Settled, settledLine.ConfirmationStatus);
+        }
+
         var body = await manager.GetFromJsonAsync<JsonElement>(
             "/api/operator/reports/income/monthly-days?year=1405&month=8");
         Assert.Equal(30, body.GetProperty("daysInMonth").GetInt32());
@@ -596,6 +604,18 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         Assert.Equal(day1Settled + day30Settled, SumRows(body, "receivedCardToCardToman"));
     }
 
+    private static async Task SetPaymentLineConfirmationStatusAsync(
+        GameClubWebApplicationFactory factory,
+        string reference,
+        PaymentConfirmationStatus status)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var line = await db.PaymentLines.SingleAsync(p => p.Reference == reference);
+        line.ConfirmationStatus = status;
+        await db.SaveChangesAsync();
+    }
+
     private async Task SeedC2cInvoiceDayAsync(
         HttpClient op,
         int workingYear,
@@ -607,16 +627,7 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
     {
         factory.Clock.SetTehran(2026, 11, 7, 13, 0);
         await BuffetOnlyPayAsync(op, settledToman, "CardToCard", "im11a-card", pendingReference + "-settled");
-        long settledLineId;
-        using (var scope = factory.Services.CreateScope())
-        {
-            settledLineId = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
-                .PaymentLines.Where(p => p.Reference == pendingReference + "-settled")
-                .Select(p => p.Id)
-                .SingleAsync();
-        }
-
-        await op.PostAsync($"/api/operator/payments/{settledLineId}/confirm", null);
+        await SetPaymentLineConfirmationStatusAsync(factory, pendingReference + "-settled", PaymentConfirmationStatus.Settled);
         if (pendingToman > 0)
         {
             await BuffetOnlyPayAsync(op, pendingToman, "CardToCard", "im11a-card", "im11a");

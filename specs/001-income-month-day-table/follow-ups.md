@@ -6,3 +6,10 @@
 | F5 | `MonthlyIncomeAsync` N+1 per working day | One panel click still walks every day in the month inside `OperatorReportingService.cs` (forbidden path); `monthly-days` embeds `monthlyIncome` once but does not batch per-day income SQL. |
 | **N7** | income-11a nits closed in r6 | Stale-month error banner (N6), jsdom comma scope (S4–S6), duplicate `im11aFmtAmount`, duplicated `renderIncomeSummary` body, production test seams (`ExplainBoundedMonthQuerySql` internal; build coordinator hook via test DI). |
 | **N8** | On `main` only | Unrelated operator-panel / reporting drift outside income-11a allow-list; tracked on main, not gated by this topic. |
+
+## Known items (PR body)
+
+| ID | Topic | Notes |
+|----|--------|--------|
+| **N1b** | Monthly summary `byOperator` comma pin | Jsdom asserts `renderIncomeSummary(..., im11aFmtToman)` comma-formats `byOperator` amounts (r8); mutant **J6-byOperator** kills it. |
+| **Ds13** | `Ds13CheckpointRaceIntegrationTests` order pollution | Random-order / shared-DB pollution reproduces on **main `8c18863`**; not income-11a scope; gate separately from this topic. |

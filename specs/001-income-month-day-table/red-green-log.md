@@ -19,3 +19,6 @@
 | r3 gates | `IncomeMonthDayTable` filter Release | VERIFICATION | **54/54**; Server total remains **746** (no new methods); Billing **222**; KC **228**; PackageRemoval **59** |
 | r4 AC-M | `mutant-runs-r4.log` | RED→GREEN | m10 split: **m10a** void-only, **m10b** jalali month boundary, **m10c** combined bundle; new oracles `im11a_t10a_*`, `im11a_t10b_*` kill m10a/m10b (both ec=1); m10c kills t10a+t5 |
 | r4 gates | `FullyQualifiedName~IncomeMonthDay` | VERIFICATION | **56/56**; Server **748** (746+2); Billing **222**; KC **228**; PackageRemoval **59**; `GameClubPrefixedTestDatabase.cs` vs `8c188639` **0 bytes** |
+| r8 Tr8-1 | `FullyQualifiedName~im11a_t16` + mutant **X3** | RED→GREEN | Settled (not Confirmed) seed; X3 RED kills `im11a_t16_*`; GREEN after revert (`mutant-runs-r8.log`) |
+| r8 Tr8-3 | `income-month-table-selftest.mjs` + **J6-byOperator** | RED→GREEN | `J6/N1b` byOperator comma; J6 mutant RED; GREEN after revert |
+| r8 gates | Server R+D (55432 DB), IncomeMonthDay, PackageRemoval 59, selftest | VERIFICATION | see handoff `income11a-r8/` |

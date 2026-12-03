@@ -374,6 +374,28 @@ const monthlyHtml = window.renderIncomeSummary(dailySummaryFixture, window.im11a
 if (!monthlyHtml.includes("1,234,567")) {
   throw new Error("monthly view must comma-format summary amounts");
 }
+const operatorBreakdownBody = {
+  ...emptyBreakdowns,
+  playToman: 0,
+  buffetToman: 0,
+  servicesToman: 0,
+  roundingToman: 0,
+  surchargeToman: 0,
+  giftIssuedToman: 0,
+  walletTopUpToman: 0,
+  receivedMoneyToman: 5_678_901,
+  receivedCashToman: 0,
+  receivedCardReaderToman: 0,
+  receivedCardToCardToman: 0,
+  byOperator: [{ operatorId: "op-a", receivedMoneyToman: 5_678_901 }],
+};
+const monthlyOperatorHtml = window.renderIncomeSummary(operatorBreakdownBody, window.im11aFmtToman);
+if (!monthlyOperatorHtml.includes("5,678,901")) {
+  throw new Error("J6/N1b: monthly summary must comma-format byOperator amounts");
+}
+if (monthlyOperatorHtml.match(/5678901/)) {
+  throw new Error("J6/N1b: byOperator must not show unformatted operator amount");
+}
 
 function makeMonthPayload(month, amount) {
   const body = makeMonthMarker(month, amount);

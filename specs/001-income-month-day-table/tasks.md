@@ -113,3 +113,13 @@ T001 → T002 → T010–T017 (RED) → T020 (GREEN)
 - **No CHARACTERIZATION** among the 54 new tests (all **RED** / **BASE_ABSENT** on `8c188639`).
 - Mutants **m1–m12** (AC-M): covered by tests named in plan; no extra xUnit methods.
 - Implementation tasks **T020+** run only after coordinator issues `APPROVED: implement specs/001-income-month-day-table`.
+
+---
+
+## Phase r8 (tests + docs only, base `eac6bfa`)
+
+- [ ] **Tr8-1** **[RED→GREEN]** `im11a_t16_*`: seed settled C2C via `PaymentConfirmationStatus.Settled` (not `Confirmed` from `/confirm`); assert received not pending. Mutant **X3** (Settled counted as pending) RED on `t16` filter; GREEN after revert. Log in `red-green-log.md`.
+- [ ] **Tr8-2** **[GREEN]** Publish FR-001/FR-002 (`monthlyIncome`, role gate) in `docs/specs/income-month-day-table.md` matching topic `spec.md` exactly.
+- [ ] **Tr8-3** **[RED→GREEN]** Jsdom **J6/N1b**: `byOperator` amounts comma-formatted in monthly summary; mutant **J6-byOperator** removes formatting → RED; GREEN after revert.
+- [ ] **Tr8-4** `follow-ups.md` Known items: **N1b**, **Ds13** checkpoint pollution (main `8c18863`).
+- [ ] **Tr8-5** Self-gate: Server.Tests R+D on pinned `GAMECLUB_TEST_DATABASE` port **55432**; `IncomeMonthDay*`; PackageRemoval **59**; selftest; handoff `income11a-r8/`.
