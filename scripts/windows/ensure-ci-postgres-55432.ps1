@@ -1,16 +1,19 @@
-# Ensures PostgreSQL listens on 55432 for harness test traffic (5432 remains service install port).
+# Ensures PostgreSQL listens on harness test port (5432 remains service install port).
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "../ci/WinHarnessPostgres.ps1")
-Assert-CiHarnessPostgresTestPort | Out-Null
+$port = Assert-CiHarnessPostgresTestPort
 
 $pgRoot = "C:\Program Files\PostgreSQL\16"
 $bin = Join-Path $pgRoot "bin"
 $data = Get-CiHarnessPostgres55432DataRoot
+if (-not (Test-CiHarnessPostgresDataRootAllowed -DataRoot $data)) {
+    throw "CI_POSTGRES_DATA_ROOT policy violation path=$data"
+}
 $log = Join-Path $data "server.log"
 $psql = Join-Path $bin "psql.exe"
 
-if (Test-CiPostgresPortListening -Port 55432) {
-    Write-Host "CI_POSTGRES_55432 already listening"
+if (Test-CiPostgresPortListening -Port $port) {
+    Write-Host "CI_POSTGRES_55432 already listening port=$port"
 }
 else {
     New-Item -ItemType Directory -Force -Path $data | Out-Null
@@ -22,18 +25,19 @@ else {
         Set-Content -LiteralPath $pwFile -Value "gameclub" -Encoding ascii -NoNewline
         & $initdb -D $data -U gameclub -A scram-sha-256 --pwfile=$pwFile -E UTF8 --locale=C
         Remove-Item -LiteralPath $pwFile -Force -ErrorAction SilentlyContinue
-        Add-Content -LiteralPath (Join-Path $data "postgresql.conf") -Value "port = 55432"
+        Add-Content -LiteralPath (Join-Path $data "postgresql.conf") -Value (Get-CiHarnessPostgresConfPortLine -Port $port)
     }
-    & $pgCtl -D $data -l $log -o "-p 55432" start
-    if (-not (Test-CiPostgresPortListening -Port 55432)) {
-        throw "CI_POSTGRES_55432 failed to start listener on port 55432"
+    $pgPortOpt = Get-CiHarnessPostgresPgCtlPortOption -Port $port
+    & $pgCtl -D $data -l $log -o $pgPortOpt start
+    if (-not (Test-CiPostgresPortListening -Port $port)) {
+        throw "CI_POSTGRES_55432 failed to start listener on port $port"
     }
-    Write-Host "CI_POSTGRES_55432 started data=$data"
+    Write-Host "CI_POSTGRES_55432 started data=$data port=$port"
 }
 
 $db = Get-CiHarnessDatabaseNameFromConnectionEnv
 if ($db) {
-    Assert-CiHarness55432DatabaseProvisioned -DatabaseName $db -PsqlExecutable $psql -Port 55432
+    Assert-CiHarness55432DatabaseProvisioned -DatabaseName $db -PsqlExecutable $psql -Port $port
 }
 else {
     Write-Host "CI_POSTGRES_55432 no GAMECLUB_TEST_DATABASE name; skipped database create"

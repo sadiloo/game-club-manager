@@ -205,3 +205,16 @@ T025–T026 last
 | **T049** | N4 | Full **32×2** RED/GREEN logs in `handoff/c1-r5b/mutants/` |
 
 **Harness Pester after R5**: **91** total (**90** pass, **1** skip off-Windows PATH off-Windows `WinHarnessPwsh` PATH test).
+
+---
+
+## Phase R6 — Gate r6 (behavioural drivers + strict YAML + process tree)
+
+| Task | ID | Description |
+| --- | --- | --- |
+| **T050** | R6-1 | Driver behavioural tests (`WinHarnessDriverBehavior.Tests.ps1`); shared inventory/exit/shell dotnet helpers; process-tree kill on timeout |
+| **T051** | R6-2 | Strict YAML multiline `run`; **windows-shell** step; `-ExpectedTotal` pinned in **ci.yml** (**111**) |
+| **T052** | R6-3 | **ensure-ci-postgres-55432.ps1** port/data via harness helpers; no **55432** / **ProgramData\\Checkpoint** literals in ensure script |
+| **T053** | N4 | Full mutant RED/GREEN logs in `handoff/c1-r6/mutants/` |
+
+**Harness Pester after R6**: **111** total (**110** pass, **1** skip off-Windows `WinHarnessPwsh` PATH test).

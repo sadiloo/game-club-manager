@@ -53,21 +53,62 @@ function Get-CiWorkflowStepByName {
     return $null
 }
 
+function Test-CiWorkflowStepRunBlockStrict {
+    param([string]$RunText)
+    if ([string]::IsNullOrWhiteSpace($RunText)) { return $true }
+    foreach ($line in ($RunText -split "`n")) {
+        $trim = $line.Trim()
+        if ($trim -match '^\s*exit\s+0\s*(#.*)?$') { return $false }
+        if ($trim -match '\|\|\s*exit\s+0\b') { return $false }
+        if ($trim -match '\|\|\s*true\b') { return $false }
+        if ($trim -match ';\s*exit\s+0\b') { return $false }
+    }
+    return $true
+}
+
+function Test-CiWorkflowStepContinueOnErrorStrict {
+    param($ContinueOnErrorValue)
+    if ($null -eq $ContinueOnErrorValue) { return $true }
+    if ($ContinueOnErrorValue -eq $true) { return $false }
+    $text = [string]$ContinueOnErrorValue
+    if ($text -match '(?i)\$\{\{\s*true\s*\}\}') { return $false }
+    if ($text -eq 'true') { return $false }
+    return $true
+}
+
+function Test-CiWorkflowStepIfStrict {
+    param($IfValue)
+    if ($null -eq $IfValue) { return $true }
+    $text = [string]$IfValue
+    if ($text.Trim() -eq 'false') { return $false }
+    if ($text -match '(?i)\$\{\{\s*false\s*\}\}') { return $false }
+    return $true
+}
+
 function Test-CiWorkflowStepRunsStrict {
     param(
         [object]$Step
     )
     if ($null -eq $Step) { return $false }
-    $coe = $Step.'continue-on-error'
-    if ($coe -eq $true) { return $false }
-    $ifExpr = $Step.if
-    if ($null -ne $ifExpr) {
-        $ifText = [string]$ifExpr
-        if ($ifText.Trim() -eq 'false') { return $false }
+    if (-not (Test-CiWorkflowStepContinueOnErrorStrict -ContinueOnErrorValue $Step.'continue-on-error')) {
+        return $false
     }
-    $runText = [string]$Step.run
-    if ($runText -match ';\s*exit\s+0\s*$' -or $runText -match ';\s*exit\s+0\s*[\r\n]') {
+    if (-not (Test-CiWorkflowStepIfStrict -IfValue $Step.if)) {
+        return $false
+    }
+    if (-not (Test-CiWorkflowStepRunBlockStrict -RunText ([string]$Step.run))) {
         return $false
     }
     return $true
+}
+
+function Get-CiHarnessPesterExpectedTotalFromWorkflow {
+    param([string]$WorkflowPath)
+    $step = Get-CiWorkflowStepByName -WorkflowPath $WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
+    if ($null -eq $step) { return $null }
+    $run = [string]$step.run
+    if ($run -match '-ExpectedTotal\s+(\d+)') {
+        return [int]$Matches[1]
+    }
+    return $null
 }

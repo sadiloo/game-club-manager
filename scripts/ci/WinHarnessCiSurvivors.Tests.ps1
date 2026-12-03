@@ -1,13 +1,13 @@
 #Requires -Modules Pester
 BeforeAll {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-    . (Join-Path $PSScriptRoot "WinHarnessKioskIntegrationInventory.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessInventory.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
-    . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessCiYaml.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessProcessExit.ps1")
     $script:WorkflowPath = Join-Path $repoRoot ".github/workflows/ci.yml"
-    $script:IntegrationSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration.ps1")
+    $script:IntegrationPath = Join-Path $repoRoot "scripts/windows/ci-integration.ps1"
 }
 
 Describe "QA survivor gates (behavioural)" {
@@ -43,14 +43,16 @@ Describe "QA survivor gates (behavioural)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        [string]$step.run | Should -Match 'Assert-WinHarnessPesterSuite'
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
     }
-    It "M8 ci-integration exits FinalExitCode not unconditional exit 0" {
-        if ($script:IntegrationSource -match '(?m)^exit\s+0\s*$') {
-            throw 'M8: ci-integration must not unconditional exit 0'
-        }
-        $script:IntegrationSource | Should -Match 'exit\s+\$script:FinalExitCode'
-        $script:IntegrationSource | Should -Not -Match 'if\s*\(\s*\$true\s*\)\s*\{\s*exit\s+0'
-        Test-CiIntegrationDoesNotForceZeroFinalBeforeExit -IntegrationScriptText $script:IntegrationSource | Should -Be $true
+    It "windows shell integration step is strict YAML" {
+        $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'windows-shell' -StepName 'windows shell integration'
+        $step | Should -Not -BeNullOrEmpty
+        Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
+    }
+    It "M8 ci-integration exits via harness audit helper not unconditional exit 0" {
+        Test-CiHarnessDriverScriptExitUsesFinalResolver -ScriptPath $script:IntegrationPath `
+            -AllowedCommandNames @('Write-CiHarnessIntegrationScriptExitAudit') | Should -Be $true
+        Write-CiHarnessIntegrationScriptExitAudit -FinalExitCode 7 -LogPhase { param($l) } | Should -Be 7
     }
 }

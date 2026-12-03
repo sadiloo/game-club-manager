@@ -1,25 +1,25 @@
 #Requires -Modules Pester
 BeforeAll {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-    . (Join-Path $PSScriptRoot "WinHarnessKioskIntegrationInventory.ps1")
-    $script:IntegrationSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessInventory.ps1")
 }
 
-Describe "Kiosk integration inventory wiring" {
-    It "Invoke-DotNetWithWatchdog asserts phase inventory when tests discovered" {
-        Test-CiIntegrationWatchdogAssertsInventory -IntegrationScriptText $script:IntegrationSource | Should -Be $true
+Describe "Kiosk integration inventory gate wiring (behavioural)" {
+    It "Invoke-CiHarnessPhaseInventoryIfScheduled runs gate for dotnet-test when discovered=0" {
+        {
+            Invoke-CiHarnessPhaseInventoryIfScheduled -PhaseName 'dotnet-test-net10-server' -Discovered 0 `
+                -Executed 0 -Passed 0 -Failed 0 -Skipped 0
+        } | Should -Throw '*discovered=0*'
     }
-    It "F1 call-site uses Test-CiShouldRunPhaseInventoryGate not discovered-only" {
-        Test-CiIntegrationUsesInventoryGateCondition -IntegrationScriptText $script:IntegrationSource | Should -Be $true
+    It "Invoke-CiHarnessPhaseInventoryIfScheduled does not skip inventory assert for zero discovered test phases" {
+        Test-CiShouldRunPhaseInventoryGate -PhaseName 'dotnet-test-pc-internet-firewall-core' -Discovered 0 | Should -Be $true
     }
-    It "every listed test phase provides trx path or console log or trx logger" {
-        $phases = Get-CiKioskIntegrationInventoryPhaseNames
-        $missing = @()
-        foreach ($p in $phases) {
-            if (-not (Test-CiIntegrationPhaseHasInventoryCountSource -IntegrationScriptText $script:IntegrationSource -PhaseName $p)) {
-                $missing += $p
-            }
-        }
-        $missing | Should -BeNullOrEmpty
+    It "inventory path records counts when executed matches discovered" {
+        $hostOut = [System.Collections.Generic.List[string]]::new()
+        {
+            Invoke-CiPhaseInventoryGate -Name 'dotnet-test-net10-server' -Discovered 2 -Executed 2 -Passed 2 -Failed 0 -Skipped 0 `
+                -LogHost { param($l) [void]$hostOut.Add($l) }
+        } | Should -Not -Throw
+        ($hostOut -join "`n") | Should -Match 'PHASE_INVENTORY'
     }
 }

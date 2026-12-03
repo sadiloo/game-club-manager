@@ -15,6 +15,8 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessFirewallConsole.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -332,8 +334,7 @@ function Write-ProcessTree([int]$rootProcId) {
 }
 
 function Stop-ProcessTree([int]$rootProcId) {
-    & taskkill.exe /T /F /PID $rootProcId 2>$null | Out-Null
-    # taskkill on an already-dead PID leaves a non-zero exit code; do not leak it to the GitHub pwsh wrapper.
+    Stop-CiHarnessProcessTree -RootProcessId $rootProcId
     $global:LASTEXITCODE = 0
 }
 
@@ -735,11 +736,9 @@ function Invoke-DotNetWithWatchdog {
     $counts = Get-PhaseVstestResultCounts -ConsoleLogPath $StdOutLog -TrxPath $TrxPath
     $buildOnly = $PhaseName -like "dotnet-build-*"
     $isTestPhase = Test-CiIntegrationTestPhaseName -Name $PhaseName
-    if (Test-CiShouldRunPhaseInventoryGate -PhaseName $PhaseName -Discovered $discovered -BuildPhaseOnly:$buildOnly) {
-        Invoke-CiPhaseInventoryGate -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
-            -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped -BuildPhaseOnly:$buildOnly `
-            -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
-    }
+    Invoke-CiHarnessPhaseInventoryIfScheduled -PhaseName $PhaseName -Discovered $discovered `
+        -Executed $counts.Executed -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped `
+        -BuildPhaseOnly:$buildOnly -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
     return $proc.ExitCode
 }
 
@@ -1303,6 +1302,5 @@ try {
     }
 }
 
-Write-PhaseLog "SCRIPT_EXIT FinalExitCode=$($script:FinalExitCode) LASTEXITCODE=$LASTEXITCODE"
-Write-Host "ci-integration.ps1 completed."
-exit $script:FinalExitCode
+exit (Write-CiHarnessIntegrationScriptExitAudit -FinalExitCode $script:FinalExitCode `
+    -LogPhase { param($l) Write-PhaseLog $l } -LogHost { param($l) Write-Host $l })

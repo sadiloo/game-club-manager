@@ -22,12 +22,6 @@ function Get-CiShellListCountFromInventoryOutput {
     return 0
 }
 
-function Test-CiShellUsesShellInventoryDiscoveryLogs {
-    param([string]$ShellScriptText)
-    if ([string]::IsNullOrWhiteSpace($ShellScriptText)) { return $false }
-    return ($ShellScriptText -match 'Write-CiShellInventoryDiscoveryLogs')
-}
-
 function Write-CiShellInventoryDiscoveryLogs {
     param(
         [string[]]$InventoryOutput,

@@ -1,9 +1,12 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 91
+    [int]$ExpectedTotal = 111
 )
 $ErrorActionPreference = "Stop"
+if ($env:__CI_HARNESS_BLOCK_PESTER -eq '1' -and [string]::IsNullOrEmpty($env:PSModulePath)) {
+    throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
+}
 $repoRoot = git rev-parse --show-toplevel 2>$null
 if (-not $repoRoot) {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path

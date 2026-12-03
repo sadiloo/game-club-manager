@@ -2,9 +2,9 @@
 BeforeAll {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessCiYaml.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessPesterCi.ps1")
     $script:WorkflowPath = Join-Path $repoRoot ".github/workflows/ci.yml"
-    $script:InvokeScript = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
-    $script:AssertScript = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot "Assert-WinHarnessPesterSuite.ps1")
+    $script:AssertScript = Join-Path $PSScriptRoot "Assert-WinHarnessPesterSuite.ps1"
 }
 
 Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
@@ -12,23 +12,29 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        [string]$step.run | Should -Match 'Assert-WinHarnessPesterSuite\.ps1'
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
     }
     It "Invoke-WinHarnessPester fails on wrong test count" {
-        $script:InvokeScript | Should -Match 'ExpectedTotal'
-        $script:InvokeScript | Should -Match 'throw "Invoke-WinHarnessPester'
-        $script:InvokeScript | Should -Not -Match 'Install-Module'
+        Mock Get-ChildItem { return @([pscustomobject]@{ FullName = '/tmp/fake.Tests.ps1' }) }
+        Mock Import-Module { }
+        Mock Invoke-Pester {
+            return [pscustomobject]@{ TotalCount = 2; PassedCount = 2; FailedCount = 0; SkippedCount = 0 }
+        }
+        Mock Get-Module { return @([pscustomobject]@{ Path = 'x'; Version = [version]'5.0.0' }) }
+        {
+            . (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
+            Invoke-WinHarnessPester -ExpectedTotal 111
+        } | Should -Throw '*expected exactly 111*'
     }
     It "N3 missing Pester fails without auto-install" {
         Mock Get-Module { return @() }
         {
-            . $script:InvokeScript
-            Invoke-WinHarnessPester -ExpectedTotal 1
+            . (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
+            Invoke-WinHarnessPester -ExpectedTotal 111
         } | Should -Throw '*Pester module missing*'
     }
-    It "Assert suite delegates to Invoke with ExpectedTotal" {
-        $script:AssertScript | Should -Match 'Invoke-WinHarnessPester\.ps1'
-        $script:AssertScript | Should -Match 'ExpectedTotal'
-        $script:AssertScript | Should -Not -Match 'Install-Module'
+    It "Assert suite child pwsh with empty PSModulePath exits non-zero" {
+        Invoke-CiHarnessPesterChildProcess -ScriptPath $script:AssertScript -ScriptArguments @('-ExpectedTotal', '111') |
+            Should -Not -Be 0
     }
 }

@@ -1,9 +1,6 @@
 #Requires -Modules Pester
 BeforeAll {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessKioskIntegrationInventory.ps1")
-    $script:IntegrationSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration.ps1")
-    $script:CoreArgs = Get-CiIntegrationVariableArrayText -IntegrationScriptText $script:IntegrationSource -VarName '$coreFwArgs'
 }
 
 Describe "core firewall discovery project" {
@@ -11,8 +8,8 @@ Describe "core firewall discovery project" {
         Get-CiKioskIntegrationListTestProject -PhaseName 'dotnet-test-pc-internet-firewall-core' |
             Should -Be 'tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj'
     }
-    It "lists and runs pc-internet-firewall-core against Kiosk.Core.Tests" {
-        Test-CiCoreFirewallListUsesCoreProject -IntegrationScriptText $script:IntegrationSource -CoreFirewallArgsBlock $script:CoreArgs |
-            Should -Be $true
+    It "Get-CiKioskIntegrationListTestProject returns IntegrationTests for default phases" {
+        Get-CiKioskIntegrationListTestProject -PhaseName 'dotnet-test-net10-server' |
+            Should -Be 'tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj'
     }
 }

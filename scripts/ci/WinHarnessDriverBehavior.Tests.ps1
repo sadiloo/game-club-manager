@@ -1,0 +1,137 @@
+#Requires -Modules Pester
+BeforeAll {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+    . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessProcessExit.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessDotNetPhase.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessProcessTree.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessShellList.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessDeadman.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessSchedule.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessPesterCi.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessCiYaml.ps1")
+    $script:IntegrationPath = Join-Path $repoRoot "scripts/windows/ci-integration.ps1"
+    $script:ShellPath = Join-Path $repoRoot "scripts/windows/ci-shell.ps1"
+    $script:AssertPesterPath = Join-Path $PSScriptRoot "Assert-WinHarnessPesterSuite.ps1"
+    $script:WorkflowPath = Join-Path $repoRoot ".github/workflows/ci.yml"
+}
+
+Describe "ci-integration driver behaviour" {
+    It "inventory gate fails when dotnet-test discovered=0 (not skip)" {
+        {
+            Invoke-CiHarnessPhaseInventoryIfScheduled -PhaseName 'dotnet-test-net10-server' -Discovered 0 `
+                -Executed 0 -Passed 0 -Failed 0 -Skipped 0
+        } | Should -Throw '*discovered=0*'
+    }
+    It "skips inventory gate for non-test phases with discovered=0" {
+        {
+            Invoke-CiHarnessPhaseInventoryIfScheduled -PhaseName 'dotnet-build-net10-server' -Discovered 0 `
+                -Executed 0 -Passed 0 -Failed 0 -Skipped 0
+        } | Should -Not -Throw
+    }
+    It "Write-CiHarnessIntegrationScriptExitAudit preserves failing exit code" {
+        $logged = [System.Collections.Generic.List[string]]::new()
+        Write-CiHarnessIntegrationScriptExitAudit -FinalExitCode 124 -LogPhase { param($l) [void]$logged.Add($l) } |
+            Should -Be 124
+        ($logged -join "`n") | Should -Match 'FinalExitCode=124'
+    }
+    It "integration exit statement uses harness exit audit helper" {
+        Test-CiHarnessDriverScriptExitUsesFinalResolver -ScriptPath $script:IntegrationPath `
+            -AllowedCommandNames @('Write-CiHarnessIntegrationScriptExitAudit', 'Get-CiHarnessIntegrationProcessExitCode') |
+            Should -Be $true
+    }
+    It "integration watchdog schedules inventory through Invoke-CiHarnessPhaseInventoryIfScheduled" {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:IntegrationPath, [ref]$tokens, [ref]$parseErrors)
+        $calls = $ast.FindAll({
+            $args[0] -is [System.Management.Automation.Language.CommandAst] -and
+            $args[0].GetCommandName() -eq 'Invoke-CiHarnessPhaseInventoryIfScheduled'
+        }, $true)
+        $calls.Count | Should -BeGreaterThan 0
+    }
+    It "deadman supervisor arms with real Start-CiHarnessDeadmanSupervisor contract" {
+        Mock Start-Process { return [pscustomobject]@{ Id = 4242; Handle = 1 } }
+        $r = Start-CiHarnessDeadmanSupervisor -PwshExe 'pwsh' -ArgumentList @('-File', 'x') -WorkingDirectory (Get-Location).Path
+        Test-CiHarnessDeadmanSupervisorStarted -StartResult $r | Should -Be $true
+    }
+}
+
+Describe "ci-shell driver behaviour" {
+    It "Complete-CiHarnessShellJob propagates failing dotnet phase exit" {
+        Complete-CiHarnessShellJob -TestExitCode 17 -CurrentFinalExitCode 0 | Should -Be 17
+    }
+    It "discarded Invoke-CiHarnessDotNetPhase result still fails shell job" {
+        $phaseExit = 5
+        $final = Complete-CiHarnessShellJob -TestExitCode $phaseExit -CurrentFinalExitCode 0
+        $final | Should -Be $phaseExit
+        $final | Should -Not -Be 0
+    }
+    It "Invoke-CiHarnessShellDotNetTestPhase uses phase cap table not inline ms literal" {
+        $caps = Initialize-CiHarnessPhaseCapTable -StepKey 'shell'
+        $deadline = (Get-Date).AddHours(2)
+        Mock Invoke-CiHarnessDotNetPhase { return 0 }
+        $null = Invoke-CiHarnessShellDotNetTestPhase -PhaseName 'dotnet-test-windows-shell' -ArgumentList @('test') `
+            -PhaseCapTable $caps -GlobalDeadline $deadline -WorkingDirectory $repoRoot `
+            -LogHost { param($l) } -LogPhase { param($l) }
+        Should -Invoke Invoke-CiHarnessDotNetPhase -ParameterFilter {
+            $PhaseCapMs -eq 3184000
+        }
+    }
+    It "shell inventory helper logs phase discovered count" {
+        $hostLog = [System.Collections.Generic.List[string]]::new()
+        $phaseLog = [System.Collections.Generic.List[string]]::new()
+        $out = @('SHELL_LIST_TEST alpha', 'SHELL_LIST_COUNT=2')
+        Write-CiShellInventoryDiscoveryLogs -InventoryOutput $out `
+            -LogHost { param($l) [void]$hostLog.Add($l) } -LogPhase { param($l) [void]$phaseLog.Add($l) } | Should -Be 2
+        $phaseLog | Should -Contain 'SHELL_LIST discovered=2'
+        $hostLog | Should -Contain 'SHELL_LIST_COUNT=2'
+    }
+    It "shell exit uses Complete-CiHarnessShellJob via driver script resolver" {
+        Test-CiHarnessDriverScriptExitUsesFinalResolver -ScriptPath $script:ShellPath `
+            -AllowedCommandNames @('Complete-CiHarnessShellJob', '$script:FinalExitCode') | Should -Be $true
+    }
+}
+
+Describe "dotnet phase timeout behaviour" {
+    It "returns zero effective ms when global deadline has passed" {
+        $deadline = (Get-Date).AddMinutes(-1)
+        Get-CiHarnessGlobalEffectiveTimeoutMs -PhaseCapMs 600000 -GlobalDeadline $deadline | Should -Be 0
+    }
+    It "watchdog kills process tree helper for timeout path" {
+        Mock Stop-CiHarnessProcessTree { param($RootProcessId) $script:TreeKillPid = $RootProcessId }
+        $proc = [pscustomobject]@{
+            Id       = 424242
+            Handle   = 1
+            ExitCode = 0
+        }
+        $proc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param([int]$t) return $false }
+        Mock Start-Process { return $proc }
+        $code = Invoke-CiHarnessDotNetPhase -PhaseName 'dotnet-test-windows-shell' -ArgumentList @('test') `
+            -PhaseCapMs 1000 -GlobalDeadline ((Get-Date).AddHours(1)) -PhaseCapTable @{ 'dotnet-test-windows-shell' = 1 } `
+            -LogHost { param($l) } -LogPhase { param($l) } -WorkingDirectory (Get-Location).Path
+        $code | Should -Be 124
+        Should -Invoke Stop-CiHarnessProcessTree -ParameterFilter { $RootProcessId -eq 424242 }
+    }
+    It "Invoke-CiHarnessDotNetPhase returns 124 on timeout not zero" {
+        $proc = [pscustomobject]@{ Id = 515151; Handle = 1; ExitCode = 0 }
+        $proc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param([int]$t) return $false }
+        Mock Start-Process { return $proc }
+        Mock Stop-CiHarnessProcessTree { }
+        $code = Invoke-CiHarnessDotNetPhase -PhaseName 'dotnet-test-windows-shell' -ArgumentList @('test') `
+            -PhaseCapMs 1000 -GlobalDeadline ((Get-Date).AddHours(1)) -PhaseCapTable @{ 'dotnet-test-windows-shell' = 1 } `
+            -LogHost { param($l) } -LogPhase { param($l) } -WorkingDirectory (Get-Location).Path
+        $code | Should -Be 124
+        $code | Should -Not -Be 0
+    }
+}
+
+Describe "Pester CI child process behaviour" {
+    It "Invoke-WinHarnessPester child fails in pwsh with empty PSModulePath (no auto-install)" {
+        $invokePath = Join-Path $PSScriptRoot 'Invoke-WinHarnessPester.ps1'
+        Invoke-CiHarnessPesterChildProcess -ScriptPath $invokePath -ScriptArguments @('-ExpectedTotal', '111') | Should -Not -Be 0
+    }
+    It "ci.yml ExpectedTotal matches enforcement helper" {
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
+    }
+}

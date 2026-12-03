@@ -1,8 +1,6 @@
 #Requires -Modules Pester
 BeforeAll {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
-    $script:EnsureSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ensure-ci-postgres-55432.ps1")
 }
 
 Describe "Postgres 55432 data directory (H-6, S5, S8)" {
@@ -14,6 +12,7 @@ Describe "Postgres 55432 data directory (H-6, S5, S8)" {
         try {
             $p = Get-CiHarnessPostgres55432DataRoot
             $p | Should -Match ([regex]::Escape($sentinel))
+            Test-CiHarnessPostgresDataRootAllowed -DataRoot $p | Should -Be $true
             $p | Should -Not -Match '\\ProgramData\\Checkpoint'
         }
         finally {
@@ -21,9 +20,11 @@ Describe "Postgres 55432 data directory (H-6, S5, S8)" {
             else { $env:RUNNER_TEMP = $prior }
         }
     }
-    It "ensure-ci-postgres-55432 does not use ProgramData\Checkpoint for PG data" {
-        $script:EnsureSource | Should -Not -Match 'ProgramData\\Checkpoint\\pg55432'
-        $script:EnsureSource | Should -Match 'Get-CiHarnessPostgres55432DataRoot'
+    It "ensure harness port plan uses asserted port helpers not literals" {
+        $port = Assert-CiHarnessPostgresTestPort
+        Get-CiHarnessPostgresConfPortLine -Port $port | Should -Be "port = $port"
+        Get-CiHarnessPostgresPgCtlPortOption -Port $port | Should -Be "-p $port"
+        Test-CiHarnessPostgresDataRootAllowed -DataRoot (Get-CiHarnessPostgres55432DataRoot) | Should -Be $true
     }
     It "S5 policy rejects harness DB on Port=5432" {
         Test-CiGameClubTestDatabasePolicy -ConnectionString 'Host=localhost;Port=5432;Database=gameclub_test_runner;Username=x' |

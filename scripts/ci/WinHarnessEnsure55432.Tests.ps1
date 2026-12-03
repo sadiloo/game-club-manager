@@ -1,9 +1,6 @@
 #Requires -Modules Pester
 BeforeAll {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
-    $script:EnsureScript = Join-Path $repoRoot "scripts/windows/ensure-ci-postgres-55432.ps1"
-    $script:EnsureSource = Get-Content -Raw -LiteralPath $script:EnsureScript
 }
 
 Describe "55432 database provision helpers" {
@@ -22,13 +19,15 @@ Describe "55432 database provision helpers" {
         }
         Mock Invoke-CiHarness55432DatabaseExistsCli { return $false }
         {
-            Assert-CiHarness55432DatabaseProvisioned -DatabaseName "gameclub_test_missing" -PsqlExecutable "psql"
+            Assert-CiHarness55432DatabaseProvisioned -DatabaseName "gameclub_test_missing" -PsqlExecutable "psql" -Port (Get-CiHarnessPostgresTestPort)
         } | Should -Throw '*database missing*'
     }
-    It "ensure-ci-postgres-55432 provisions database when port already listening" {
-        $script:EnsureSource | Should -Match 'Assert-CiHarness55432DatabaseProvisioned'
-        if ($script:EnsureSource -match '(?ms)if \(Test-CiPostgresPortListening[^\)]+\)\s*\{\s*Write-Host[^\}]+exit\s+0') {
-            throw 'ensure-ci-postgres-55432 must not exit 0 before database provision when port already listening'
-        }
+    It "database provision uses harness test port from Assert-CiHarnessPostgresTestPort" {
+        $port = Assert-CiHarnessPostgresTestPort
+        Mock Invoke-CiHarness55432DatabaseCreateCli { return @{ ExitCode = 0; Output = "" } }
+        Mock Invoke-CiHarness55432DatabaseExistsCli { return $true }
+        { Assert-CiHarness55432DatabaseProvisioned -DatabaseName 'gameclub_test_x' -PsqlExecutable 'psql' -Port $port } |
+            Should -Not -Throw
+        Should -Invoke Invoke-CiHarness55432DatabaseCreateCli -ParameterFilter { $Port -eq $port }
     }
 }

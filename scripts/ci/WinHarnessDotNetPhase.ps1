@@ -3,6 +3,9 @@ $ErrorActionPreference = "Stop"
 if (-not (Get-Command -Name Get-CiHarnessPhaseCapMs -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot "WinHarnessSchedule.ps1")
 }
+if (-not (Get-Command -Name Stop-CiHarnessProcessTree -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot "WinHarnessProcessTree.ps1")
+}
 
 function Get-CiHarnessGlobalEffectiveTimeoutMs {
     param(
@@ -12,6 +15,7 @@ function Get-CiHarnessGlobalEffectiveTimeoutMs {
     $remaining = ($GlobalDeadline - (Get-Date)).TotalMilliseconds - 30000
     if ($remaining -lt 0) { $remaining = 0 }
     $cap = [long]$PhaseCapMs
+    if ($remaining -le 0) { return 0 }
     if ($remaining -lt $cap) {
         return [int][Math]::Max(0, [int]$remaining)
     }
@@ -29,6 +33,8 @@ function Invoke-CiHarnessDotNetPhase {
         [scriptblock]$LogPhase,
         [string]$WorkingDirectory
     )
+    if ($null -eq $LogHost) { $LogHost = { param($l) Write-Host $l } }
+    if ($null -eq $LogPhase) { $LogPhase = { param($l) } }
     $PhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName $PhaseName -PhaseCapTable $PhaseCapTable -FallbackMs $PhaseCapMs
     $timeoutMs = Get-CiHarnessGlobalEffectiveTimeoutMs -PhaseCapMs $PhaseCapMs -GlobalDeadline $GlobalDeadline
     if ($timeoutMs -le 0) {
@@ -40,7 +46,7 @@ function Invoke-CiHarnessDotNetPhase {
     $exited = $proc.WaitForExit($timeoutMs)
     if (-not $exited) {
         & $LogPhase "CI_WATCHDOG_TIMEOUT $PhaseName"
-        try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+        Stop-CiHarnessProcessTree -RootProcessId $proc.Id
         return 124
     }
     $code = $proc.ExitCode

@@ -6,11 +6,31 @@ function Get-CiHarnessPostgresTestPort {
 }
 
 function Assert-CiHarnessPostgresTestPort {
+    $expected = 55432
     $port = Get-CiHarnessPostgresTestPort
-    if ($port -ne 55432) {
-        throw "CI_POSTGRES_PORT policy violation port=$port expected=55432"
+    if ($port -ne $expected) {
+        throw "CI_POSTGRES_PORT policy violation port=$port expected=$expected"
     }
     return $port
+}
+
+function Get-CiHarnessPostgresConfPortLine {
+    param([int]$Port)
+    if ($Port -le 0) { $Port = Get-CiHarnessPostgresTestPort }
+    return "port = $Port"
+}
+
+function Get-CiHarnessPostgresPgCtlPortOption {
+    param([int]$Port)
+    if ($Port -le 0) { $Port = Get-CiHarnessPostgresTestPort }
+    return "-p $Port"
+}
+
+function Test-CiHarnessPostgresDataRootAllowed {
+    param([string]$DataRoot)
+    if ([string]::IsNullOrWhiteSpace($DataRoot)) { return $false }
+    if ($DataRoot -match '(?i)ProgramData\\Checkpoint') { return $false }
+    return $true
 }
 
 function Get-CiHarnessPostgres55432DataRoot {
@@ -52,10 +72,10 @@ function Test-CiGameClubTestDatabasePolicy {
     if ([string]::IsNullOrWhiteSpace($ConnectionString)) {
         return $false
     }
-    if ($ConnectionString -match '(?i)Port\s*=\s*5432' -and $ConnectionString -match 'gameclub_test_ci') {
+    if ($ConnectionString -match '(?i)Port\s*=\s*5432(\D|$)') {
         return $false
     }
-    if ($ConnectionString -notmatch '(?i)Port\s*=\s*55432') {
+    if ($ConnectionString -notmatch '(?i)Port\s*=\s*55432(\D|$)') {
         return $false
     }
     if ($ConnectionString -notmatch 'gameclub_test_') {

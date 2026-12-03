@@ -11,6 +11,8 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessShellExit.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessDotNetPhase.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessShellList.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
 Assert-CiTimeoutScheduleValid -StepKey "shell"
 $script:CiPhaseCapTable = Initialize-CiHarnessPhaseCapTable -StepKey "shell"
 Initialize-CiHarnessTestDatabaseEnv
@@ -182,8 +184,8 @@ $shellTestArgs = @(
 )
 $testExitCode = 0
 try {
-    $testExitCode = Invoke-CiHarnessDotNetPhase -PhaseName "dotnet-test-windows-shell" -ArgumentList $shellTestArgs `
-        -PhaseCapMs (3184 * 1000) -GlobalDeadline $script:GlobalDeadline -PhaseCapTable $script:CiPhaseCapTable `
+    $testExitCode = Invoke-CiHarnessShellDotNetTestPhase -PhaseName "dotnet-test-windows-shell" -ArgumentList $shellTestArgs `
+        -GlobalDeadline $script:GlobalDeadline -PhaseCapTable $script:CiPhaseCapTable `
         -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l } -WorkingDirectory $repoRoot
 }
 finally {
@@ -237,7 +239,7 @@ if (Test-Path (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json")) {
     Copy-Item (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json") (Join-Path $artifactDir "window.json") -Force
 }
 
-$script:FinalExitCode = Update-CiHarnessFinalExitCodeFromTest -TestExitCode $testExitCode -CurrentFinal $script:FinalExitCode
+$script:FinalExitCode = Complete-CiHarnessShellJob -TestExitCode $testExitCode -CurrentFinalExitCode $script:FinalExitCode
 if (-not [string]::IsNullOrWhiteSpace($cancelFile)) {
     try { New-Item -Force -Path $cancelFile -ItemType File | Out-Null } catch { }
 }
