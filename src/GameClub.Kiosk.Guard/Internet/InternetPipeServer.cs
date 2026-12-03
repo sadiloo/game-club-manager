@@ -82,13 +82,11 @@ internal sealed class InternetPipeServer
 
     private void RunOffDriftPassLocked()
     {
-        if (!InternetDriftOffPassPolicy.ShouldRunOffDriftRepair(_on) || _config.ServerIps.Length == 0)
-        {
-            return;
-        }
-
         var budgetMs = InternetGuardReconcilePolicy.ResolveApplyMergedBudgetMs();
-        InternetFirewallDriftRepair.RunOffDriftPass(_config, budgetMs);
+        InternetDriftWatchdogDispatch.TryRunOffDriftPass(
+            _on,
+            _config.ServerIps.Length > 0,
+            () => InternetFirewallDriftRepair.RunOffDriftPass(_config, budgetMs));
     }
 
     private void RunWithFirewallGate(string role, Action work)

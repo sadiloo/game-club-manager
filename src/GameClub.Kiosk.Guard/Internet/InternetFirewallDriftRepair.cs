@@ -22,8 +22,8 @@ internal static class InternetFirewallDriftRepair
             config.ExtraAllowPrograms,
             budgetMs,
             runner);
-        var passResult = MapPassResult(result);
-        GuardWatchdogLog.Append($"drift_pass_end elapsed_ms={passSw.ElapsedMilliseconds} result={passResult}");
+        var passResult = InternetFirewallDriftPassLogTokens.MapPassResult(result);
+        GuardWatchdogLog.Append(InternetFirewallDriftPassLogTokens.FormatPassEndLine(passSw.ElapsedMilliseconds, result));
         if (result.Kind == InternetFirewallDriftPassResultKind.Repaired)
         {
             GuardWatchdogLog.Append("drift_repair_ok");
@@ -36,16 +36,6 @@ internal static class InternetFirewallDriftRepair
 
         return new ReconcileResult(true, passResult, passSw.ElapsedMilliseconds);
     }
-
-    private static string MapPassResult(InternetFirewallDriftPassResult result)
-        => result.Kind switch
-        {
-            InternetFirewallDriftPassResultKind.Noop => "noop",
-            InternetFirewallDriftPassResultKind.Repaired => "repaired",
-            InternetFirewallDriftPassResultKind.CommandTooLong => "command_too_long",
-            InternetFirewallDriftPassResultKind.FirewallNotConfigured => "failed",
-            _ => "failed",
-        };
 
     private sealed class GuardDriftScriptRunner : IInternetFirewallDriftScriptRunner
     {

@@ -92,37 +92,48 @@ public static class InternetFirewallOffDriftPass
         }
 
         var ops = new List<InternetFirewallDriftRepairOp>(InternetFirewallDriftCompare.PlanRepair(desired, actualRules));
-        var repairScript = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(
+        var repairSteps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(
             profilesNeedBlock: !profilesMatch,
             ops);
-        if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, out var repairOut, out _))
-        {
-            return FailTooLongOrRun(sw, stepCount);
-        }
-
-        RecordMutatingMarkers(repairScript);
-        var parsedRepair = InternetFirewallDriftOffPassInterpreter.Parse(repairOut, "");
-        if (!parsedRepair.Success)
+        if (repairSteps.Count == 0)
         {
             return new InternetFirewallDriftPassResult(
                 InternetFirewallDriftPassResultKind.Failed,
-                parsedRepair.Outcome,
+                "apply_failed:drift_repair_empty",
                 sw.ElapsedMilliseconds,
                 stepCount);
         }
 
-        var verifyScript = InternetFirewallMergedOffScriptBuilder.BuildDriftVerifyAfterRepairScript();
+        foreach (var repairScript in repairSteps)
+        {
+            if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, out var repairOut, out _))
+            {
+                return FailTooLongOrRun(sw, stepCount);
+            }
+
+            RecordMutatingMarkers(repairScript);
+            var parsedRepair = InternetFirewallDriftOffPassInterpreter.Parse(repairOut, "");
+            if (!parsedRepair.Success)
+            {
+                return new InternetFirewallDriftPassResult(
+                    InternetFirewallDriftPassResultKind.Failed,
+                    parsedRepair.Outcome,
+                    sw.ElapsedMilliseconds,
+                    stepCount);
+            }
+        }
+
+        var verifyScript = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
         if (!TryInvoke(runner, verifyScript, budgetMs, "drift_verify", ref stepCount, out var verifyOut, out _))
         {
             return FailTooLongOrRun(sw, stepCount);
         }
 
-        var parsedVerify = InternetFirewallDriftOffPassInterpreter.Parse(verifyOut, "");
-        if (!parsedVerify.Success)
+        if (!InternetFirewallDriftVerify.TryVerifyCaptureMatchesDesired(verifyOut, desired, out var verifyOutcome))
         {
             return new InternetFirewallDriftPassResult(
                 InternetFirewallDriftPassResultKind.Failed,
-                parsedVerify.Outcome,
+                verifyOutcome,
                 sw.ElapsedMilliseconds,
                 stepCount);
         }

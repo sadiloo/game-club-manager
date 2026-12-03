@@ -24,8 +24,8 @@
 
 ## Phase 1: Implement prep (spec dir only until approved)
 
-- [ ] T001 Create `specs/002-s51-k1-guard-drift/red-green-log.md` scaffold (table: task id, tests, red cmd/output, green cmd/output)
-- [ ] T002 Confirm allowed-path touch list in `plan.md` § Project Structure (no kiosk-pw overlap)
+- [x] T001 Create `specs/002-s51-k1-guard-drift/red-green-log.md` scaffold (table: task id, tests, red cmd/output, green cmd/output)
+- [x] T002 Confirm allowed-path touch list in `plan.md` § Project Structure (no kiosk-pw overlap)
 
 **Checkpoint**: Coordinator token present before T010+ product paths.
 
@@ -35,24 +35,24 @@
 
 ### US1 / R1 foundation — desired + compare
 
-- [ ] T010 **[RED] [US1] [AC-1]** Add failing tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallDriftRepairTests.cs`: `drift_repair_detects_deleted_dhcp_rule_and_plans_add`, `drift_repair_detects_widened_remote_address_and_plans_update_before_any_remove`, duplicate/all-deleted scenarios per spec edge cases. Run: `scripts/agent/test.sh tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj --filter "FullyQualifiedName~InternetFirewallDrift"` — expect failures. Log in `red-green-log.md`.
-- [ ] T011 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Core/Guard/InternetFirewallOffDesiredRules.cs`, `InternetFirewallDriftCompare.cs`, `InternetFirewallCheckpointRuleNames.cs` (if needed). **Rule 2b:** pure domain, no Guard refs.
-- [ ] T012 **[IMPL] [US1]** Green T010 tests; log green in `red-green-log.md`.
+- [x] T010 **[RED] [US1] [AC-1]** Add failing tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallDriftRepairTests.cs`: `drift_repair_detects_deleted_dhcp_rule_and_plans_add`, `drift_repair_detects_widened_remote_address_and_plans_update_before_any_remove`, duplicate/all-deleted scenarios per spec edge cases. Run: `scripts/agent/test.sh tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj --filter "FullyQualifiedName~InternetFirewallDrift"` — expect failures. Log in `red-green-log.md`.
+- [x] T011 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Core/Guard/InternetFirewallOffDesiredRules.cs`, `InternetFirewallDriftCompare.cs`, `InternetFirewallCheckpointRuleNames.cs` (if needed). **Rule 2b:** pure domain, no Guard refs.
+- [x] T012 **[IMPL] [US1]** Green T010 tests; log green in `red-green-log.md`.
 
 ---
 
 ## Phase 3: User Story 1 — Tamper recovery (R1, AC-1)
 
-- [ ] T013 **[RED] [US1] [AC-1]** Add failing capture/repair script tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallMergedOffScriptBuilderTests.cs` for repair emission when plan non-empty.
-- [ ] T014 **[IMPL] [US1]** Extend `src/GameClub.Kiosk.Core/Guard/InternetFirewallMergedOffScriptBuilder.cs`: `BuildDriftCaptureScript`, `BuildDriftRepairScriptBody` with `$ErrorActionPreference = 'Stop'`.
-- [ ] T015 **[IMPL] [US1]** Green T013; log red-green.
+- [x] T013 **[RED] [US1] [AC-1]** Add failing capture/repair script tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallMergedOffScriptBuilderTests.cs` for repair emission when plan non-empty.
+- [x] T014 **[IMPL] [US1]** Extend `src/GameClub.Kiosk.Core/Guard/InternetFirewallMergedOffScriptBuilder.cs`: `BuildDriftCaptureScript`, `BuildDriftRepairScriptBody` with `$ErrorActionPreference = 'Stop'`.
+- [x] T015 **[IMPL] [US1]** Green T013; log red-green.
 
-- [ ] T016 **[RED] [US1] [AC-1]** Add failing orchestration test via pwsh mock: drift pass runs repair+verify when compare detects drift (no full `Apply`).
-- [ ] T017 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Guard/Internet/InternetFirewallDriftRepair.cs` — **capture → compare → (if drift) repair → verify** (Rule 2b: call Core for compare/plan).
-- [ ] T018 **[IMPL] [US1]** Green T016; log red-green.
+- [x] T016 **[RED] [US1] [AC-1]** Add failing orchestration test via pwsh mock: drift pass runs repair+verify when compare detects drift (no full `Apply`).
+- [x] T017 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Guard/Internet/InternetFirewallDriftRepair.cs` — **capture → compare → (if drift) repair → verify** (Rule 2b: call Core for compare/plan).
+- [x] T018 **[IMPL] [US1]** Green T016; log red-green.
 
-- [ ] T019 **[RED] [US1] [AC-1]** Windows: ensure `internet_off_drift_restores_deleted_rule_within_harness_interval` in `tests/GameClub.Kiosk.Windows.IntegrationTests/Guard/WindowsPcInternetGuardPersistenceIntegrationTests.cs` fails against current full-apply drift (red on Windows CI only; document NOT RUN locally).
-- [ ] T091 **[IMPL] [US1] [AC-1]** Wire `InternetPipeServer.RunDriftWatchdog` to drift pass (not `Apply`). Green integration on CI; log.
+- [x] T019 **[RED] [US1] [AC-1]** Windows: ensure `internet_off_drift_restores_deleted_rule_within_harness_interval` in `tests/GameClub.Kiosk.Windows.IntegrationTests/Guard/WindowsPcInternetGuardPersistenceIntegrationTests.cs` fails against current full-apply drift (red on Windows CI only; document NOT RUN locally).
+- [x] T091 **[IMPL] [US1] [AC-1]** Wire `InternetPipeServer.RunDriftWatchdog` to drift pass (not `Apply`). Green integration on CI; log.
 
 **Checkpoint**: AC-1 Core tests green; Windows AC-1 CI only.
 
@@ -60,10 +60,10 @@
 
 ## Phase 4: User Story 2 — Noop / idempotent (R2, AC-2)
 
-- [ ] T020 **[RED] [US2] [AC-2]** Failing: `drift_repair_plans_no_operations_when_rules_match_desired_set` (extend T010 file if not already green).
-- [ ] T021 **[RED] [US2] [AC-2]** Failing: `drift_off_pass_emits_no_mutating_cmdlets_when_compare_clean` — pwsh mock/cmdlet log asserts **zero** `New-NetFirewallRule`/`Remove-NetFirewallRule`/`Set-NetFirewallProfile` on noop path; **no verify script invoked**.
-- [ ] T022 **[IMPL] [US2]** Guard drift orchestration: on clean compare, skip repair and verify; `result=noop`.
-- [ ] T023 **[IMPL] [US2]** Green T020–T021; log red-green.
+- [x] T020 **[RED] [US2] [AC-2]** Failing: `drift_repair_plans_no_operations_when_rules_match_desired_set` (extend T010 file if not already green).
+- [x] T021 **[RED] [US2] [AC-2]** Failing: `drift_off_pass_emits_no_mutating_cmdlets_when_compare_clean` — pwsh mock/cmdlet log asserts **zero** `New-NetFirewallRule`/`Remove-NetFirewallRule`/`Set-NetFirewallProfile` on noop path; **no verify script invoked**.
+- [x] T022 **[IMPL] [US2]** Guard drift orchestration: on clean compare, skip repair and verify; `result=noop`.
+- [x] T023 **[IMPL] [US2]** Green T020–T021; log red-green.
 
 - [ ] T024 **[RED] [US2]** Optional integration: noop does not rewrite rules across two intervals (mock or Windows if in 3–6 budget).
 - [ ] T025 **[IMPL] [US2]** Green T024 or mark N/A in log with reason.
@@ -74,9 +74,9 @@
 
 ## Phase 5: User Story 3 — ON skip under gate (R3, AC-3)
 
-- [ ] T030 **[RED] [US3] [AC-3]** **New test only:** `drift_pass_skips_repair_while_on_under_firewall_gate` in `tests/GameClub.Kiosk.Core.Tests/` (inject server/gate seam). **Do not edit** existing `main` firewall tests.
-- [ ] T031 **[IMPL] [US3]** `InternetPipeServer.cs`: `RunWithFirewallGate("drift", () => { if (_on) return; ... })` (Rule 2b: gate logic in Guard).
-- [ ] T032 **[IMPL] [US3]** Green T030; log red-green.
+- [x] T030 **[RED] [US3] [AC-3]** **New test only:** `drift_pass_skips_repair_while_on_under_firewall_gate` in `tests/GameClub.Kiosk.Core.Tests/` (inject server/gate seam). **Do not edit** existing `main` firewall tests.
+- [x] T031 **[IMPL] [US3]** `InternetPipeServer.cs`: `RunWithFirewallGate("drift", () => { if (_on) return; ... })` (Rule 2b: gate logic in Guard).
+- [x] T032 **[IMPL] [US3]** Green T030; log red-green.
 
 - [ ] T033 **[RED] [US3] [AC-3]** Optional **new** `internet_drift_does_not_mutate_while_on_integration` in Windows suite (CI only).
 - [ ] T034 **[IMPL] [US3]** Green T033 or document waived in log (3–6 cap).
@@ -87,9 +87,9 @@
 
 ## Phase 6: User Story 4 — Disabled profile (R4, AC-4)
 
-- [ ] T040 **[RED] [US4] [AC-4]** Failing: `drift_off_pass_repairs_disabled_public_profile` (Core pwsh mock with profile JSON).
-- [ ] T041 **[IMPL] [US4]** Profile drift in compare/plan + repair script in Core.
-- [ ] T042 **[IMPL] [US4]** Green T040; log red-green.
+- [x] T040 **[RED] [US4] [AC-4]** Failing: `drift_off_pass_repairs_disabled_public_profile` (Core pwsh mock with profile JSON).
+- [x] T041 **[IMPL] [US4]** Profile drift in compare/plan + repair script in Core.
+- [x] T042 **[IMPL] [US4]** Green T040; log red-green.
 
 - [ ] T043 **[RED] [US4]** Windows integration for disabled profile if not covered by T040 (optional).
 - [ ] T044 **[IMPL] [US4]** Green or waive with log.
@@ -100,15 +100,15 @@
 
 ## Phase 7: User Story 5 — Fail-stop + readback (R5, AC-5)
 
-- [ ] T050 **[RED] [US5] [AC-5]** Failing: `drift_generated_fragments_set_error_action_stop` in script builder tests.
-- [ ] T051 **[IMPL] [US5]** Ensure all drift-generated fragments set `$ErrorActionPreference = 'Stop'` (Core builder).
-- [ ] T052 **[IMPL] [US5]** Green T050; log.
+- [x] T050 **[RED] [US5] [AC-5]** Failing: `drift_generated_fragments_set_error_action_stop` in script builder tests.
+- [x] T051 **[IMPL] [US5]** Ensure all drift-generated fragments set `$ErrorActionPreference = 'Stop'` (Core builder).
+- [x] T052 **[IMPL] [US5]** Green T050; log.
 
-- [ ] T053 **[RED] [US5] [AC-5]** Failing: `drift_off_pass_reports_failure_when_readback_missing_marker` — **only on path that ran repair** (not noop).
-- [ ] T054 **[IMPL] [US5]** Verify step + honest failure classification in `InternetFirewallDriftRepair.cs`.
-- [ ] T055 **[IMPL] [US5]** Green T053; log red-green.
+- [x] T053 **[RED] [US5] [AC-5]** Failing: `drift_off_pass_reports_failure_when_readback_missing_marker` — **only on path that ran repair** (not noop).
+- [x] T054 **[IMPL] [US5]** Verify step + honest failure classification in `InternetFirewallDriftRepair.cs`.
+- [x] T055 **[IMPL] [US5]** Green T053; log red-green.
 
-- [ ] T056 **[IMPL] [US5]** Remove drift use of `SilentlyContinue` in any new drift scripts (leave unrelated apply paths untouched unless spec requires).
+- [x] T056 **[IMPL] [US5]** Remove drift use of `SilentlyContinue` in any new drift scripts (leave unrelated apply paths untouched unless spec requires).
 
 **Checkpoint**: AC-5.
 
@@ -116,12 +116,12 @@
 
 ## Phase 8: Command-line budget (R6, AC-6)
 
-- [ ] T060 **[RED] [US6] [AC-6]** Failing: `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` — 10× PR51 path template per clarify.
-- [ ] T061 **[RED] [US6] [AC-6]** Failing: oversized synthetic program list → pass logs `command_too_long` (no truncate/crash).
-- [ ] T062 **[IMPL] [US6]** `InternetPowerShellRunner.cs` (or helper): measure encoded command length before launch; split per step.
-- [ ] T063 **[IMPL] [US6]** Green T060–T061; log red-green.
+- [x] T060 **[RED] [US6] [AC-6]** Failing: `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` — 10× PR51 path template per clarify.
+- [x] T061 **[RED] [US6] [AC-6]** Failing: oversized synthetic program list → pass logs `command_too_long` (no truncate/crash).
+- [x] T062 **[IMPL] [US6]** `InternetPowerShellRunner.cs` (or helper): measure encoded command length before launch; split per step.
+- [x] T063 **[IMPL] [US6]** Green T060–T061; log red-green.
 
-- [ ] T064 **[IMPL] [US6]** Runtime: if single step still &gt; 32,767 at worst case, fail closed + `drift_pass_end result=command_too_long`; if design blocked, **STOP** per plan (no S51-K2 alone).
+- [x] T064 **[IMPL] [US6]** Runtime: if single step still &gt; 32,767 at worst case, fail closed + `drift_pass_end result=command_too_long`; if design blocked, **STOP** per plan (no S51-K2 alone).
 
 **Checkpoint**: AC-6.
 
@@ -129,12 +129,12 @@
 
 ## Phase 9: Logging (R7, AC-7)
 
-- [ ] T070 **[RED] [US7] [AC-7]** Failing: `drift_off_pass_logs_elapsed_and_result_on_watchdog` (Core mock append or log parser test).
-- [ ] T071 **[IMPL] [US7]** Implement `drift_pass_begin` / `drift_pass_end elapsed_ms={n} result={noop|repaired|failed|command_too_long}` per `contracts/drift-pass-logging.md`.
-- [ ] T072 **[IMPL] [US7]** Green T070; log red-green.
+- [x] T070 **[RED] [US7] [AC-7]** Failing: `drift_off_pass_logs_elapsed_and_result_on_watchdog` (Core mock append or log parser test).
+- [x] T071 **[IMPL] [US7]** Implement `drift_pass_begin` / `drift_pass_end elapsed_ms={n} result={noop|repaired|failed|command_too_long}` per `contracts/drift-pass-logging.md`.
+- [x] T072 **[IMPL] [US7]** Green T070; log red-green.
 
-- [ ] T073 **[RED] [US7]** K6: failing call-site test if `RunImmediateReassertBeforeFirstInterval` inversion still possible (`InternetPipeServer` / startup path).
-- [ ] T074 **[IMPL] [US7]** Fix or confirm safe; green T073; AC-M row for K6.
+- [x] T073 **[RED] [US7]** K6: failing call-site test if `RunImmediateReassertBeforeFirstInterval` inversion still possible (`InternetPipeServer` / startup path).
+- [x] T074 **[IMPL] [US7]** Fix or confirm safe; green T073; AC-M row for K6.
 
 **Checkpoint**: AC-7.
 
@@ -142,15 +142,15 @@
 
 ## Phase 10: Docs + integration polish
 
-- [ ] T080 **[IMPL]** Add `docs/specs/S51-k1-pc-internet-guard-drift.md` (R1–R7 numbered rules + worked example); link from feature spec.
-- [ ] T081 **[IMPL]** Review `internet_off_drift_restores_deleted_rule_within_harness_interval` — adjust **only** if product behavior change requires it; any red in **existing** tests needs Rule 1 proof before assert change.
-- [ ] T082 **[P] [IMPL]** Up to 3 additional Windows tests (profile, noop interval, drift pass) within 3–6 cap — all **new** methods.
+- [x] T080 **[IMPL]** Add `docs/specs/S51-k1-pc-internet-guard-drift.md` (R1–R7 numbered rules + worked example); link from feature spec.
+- [x] T081 **[IMPL]** Review `internet_off_drift_restores_deleted_rule_within_harness_interval` — adjust **only** if product behavior change requires it; any red in **existing** tests needs Rule 1 proof before assert change.
+- [x] T082 **[P] [IMPL]** Up to 3 additional Windows tests (profile, noop interval, drift pass) within 3–6 cap — all **new** methods.
 
 ---
 
 ## Phase 11: AC-M mutant verification
 
-- [ ] T095 **[IMPL] [AC-M]** Document mutant table in `red-green-log.md` or feature appendix; manually revert each listed mutant and confirm named AC test fails (compare-before-repair, `_on` outside gate, SilentlyContinue, success without verify after repair, K6 call-site).
+- [x] T095 **[IMPL] [AC-M]** Document mutant table in `red-green-log.md` or feature appendix; manually revert each listed mutant and confirm named AC test fails (compare-before-repair, `_on` outside gate, SilentlyContinue, success without verify after repair, K6 call-site).
 
 ---
 
@@ -173,16 +173,16 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 
 **Checklist**
 
-- [ ] G001 Build Core net10 — 0 errors, 0 warnings
-- [ ] G002 Build Guard net48 — 0 errors, 0 warnings
-- [ ] G003 Server.Tests list-tests = 692
-- [ ] G004 Server.Tests Release/Debug = same pass count, 0 failed (or CI ONLY noted)
-- [ ] G005 PackageRemoval 59/59
-- [ ] G006 Billing 222 passed
-- [ ] G007 Kiosk.Core 228 + N passed
-- [ ] G008 Shell 105 passed
-- [ ] G009 Named AC tests pass (Windows items: CI ONLY)
-- [ ] G010 `red-green-log.md` complete for T010–T095 with code
+- [x] G001 Build Core net10 — 0 errors, 0 warnings
+- [x] G002 Build Guard net48 — 0 errors, 0 warnings
+- [x] G003 Server.Tests list-tests = 692
+- [x] G004 Server.Tests Release/Debug = same pass count, 0 failed (or CI ONLY noted)
+- [x] G005 PackageRemoval 59/59
+- [x] G006 Billing 222 passed
+- [x] G007 Kiosk.Core 228 + N passed
+- [x] G008 Shell 105 passed
+- [x] G009 Named AC tests pass (Windows items: CI ONLY)
+- [x] G010 `red-green-log.md` complete for T010–T095 with code
 
 ---
 

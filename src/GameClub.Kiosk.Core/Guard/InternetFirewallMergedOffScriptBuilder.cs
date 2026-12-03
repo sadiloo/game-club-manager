@@ -136,11 +136,11 @@ $localRules = @(Get-NetFirewallRule -PolicyStore localhost -Group $group -ErrorA
         => $@"
 $ErrorActionPreference = 'Stop'
 $group = '{GroupName}'
-$rules = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)
+$rules = @(Get-NetFirewallRule -Group $group -ErrorAction Stop)
 $out = foreach ($r in $rules) {{
-  $addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
-  $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
-  $app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
+  $addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r -ErrorAction Stop
+  $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $r -ErrorAction Stop
+  $app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $r -ErrorAction Stop
   @{{
     Name = $r.Name
     DisplayName = $r.DisplayName
@@ -174,9 +174,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
 ";
 
     internal static string BuildDriftVerifyAfterRepairScript()
-        => "$ErrorActionPreference = 'Stop'\n"
-            + BuildReadbackEmitScript()
-            + "\n'drift_repair_ok'\n";
+        => BuildDriftCaptureRulesScript();
 
     internal static string BuildDriftRepairScriptBody(
         bool profilesNeedBlock,
@@ -224,6 +222,118 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
 
         sb.AppendLine("'drift_repair_ok'");
         return sb.ToString();
+    }
+
+    internal static IReadOnlyList<string> BuildDriftRepairScriptSteps(
+        bool profilesNeedBlock,
+        IReadOnlyList<InternetFirewallDriftRepairOp> ops)
+    {
+        if (ops.Count == 0 && !profilesNeedBlock)
+        {
+            return [];
+        }
+
+        var steps = new List<string>();
+        var chunk = new StringBuilder();
+        var profilesEmitted = false;
+
+        void FlushChunk()
+        {
+            if (chunk.Length == 0)
+            {
+                return;
+            }
+
+            chunk.AppendLine("'drift_repair_ok'");
+            steps.Add(chunk.ToString());
+            chunk.Clear();
+        }
+
+        void EnsureChunkHeader()
+        {
+            if (chunk.Length > 0)
+            {
+                return;
+            }
+
+            chunk.AppendLine("$ErrorActionPreference = 'Stop'");
+            chunk.AppendLine($"$group = '{GroupName}'");
+            if (profilesNeedBlock && !profilesEmitted)
+            {
+                chunk.AppendLine("foreach ($prof in @('Domain','Private','Public')) {");
+                chunk.AppendLine("  Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop");
+                chunk.AppendLine("}");
+                profilesEmitted = true;
+            }
+        }
+
+        void AppendLine(string line)
+        {
+            EnsureChunkHeader();
+            var probe = chunk.ToString() + line + "\n'drift_repair_ok'\n";
+            if (!InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(probe) && chunk.Length > 0)
+            {
+                FlushChunk();
+                EnsureChunkHeader();
+            }
+
+            chunk.AppendLine(line);
+        }
+
+        foreach (var op in ops)
+        {
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Remove)
+            {
+                var name = op.Rule.Name.Replace("'", "''");
+                AppendLine($"Remove-NetFirewallRule -Name '{name}' -ErrorAction Stop");
+                continue;
+            }
+
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
+                && string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
+            {
+                foreach (var line in BuildInPlaceRuleUpdateLines(op.Rule))
+                {
+                    AppendLine(line);
+                }
+
+                continue;
+            }
+
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
+                && !string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
+            {
+                AppendLine(BuildNewRuleLine(op.Rule));
+                var legacy = op.LegacyRuleNameToRemove!.Replace("'", "''");
+                AppendLine($"Remove-NetFirewallRule -Name '{legacy}' -ErrorAction Stop");
+                continue;
+            }
+
+            AppendLine(BuildNewRuleLine(op.Rule));
+        }
+
+        if (profilesNeedBlock && !profilesEmitted && ops.Count == 0)
+        {
+            EnsureChunkHeader();
+        }
+
+        FlushChunk();
+        return steps;
+    }
+
+    private static IEnumerable<string> BuildInPlaceRuleUpdateLines(InternetFirewallOffRuleSnapshot rule)
+    {
+        var lines = new List<string>();
+        var sb = new StringBuilder();
+        AppendInPlaceRuleUpdate(sb, rule);
+        foreach (var line in sb.ToString().Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            lines.Add(line.TrimEnd('\r'));
+        }
+
+        return lines;
     }
 
     private static string BuildNewRuleLine(InternetFirewallOffRuleSnapshot rule)
