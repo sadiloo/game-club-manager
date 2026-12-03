@@ -12,9 +12,9 @@
 
 **Root cause**: Pending/rejected-only cards omitted from API totals but daily report may still list card ids from a different code path; not aligned in this PR scope.
 
-## F6 — (review item)
+## F6 — ~~(review item)~~ fixed r3 review (N1)
 
-**Root cause**: Close handler still clears `closePreviewSummary` via `textContent = ""` instead of delegating to `refreshClosePreviewSummary()` on null meta (two clearing paths).
+**Resolved**: `resetClosePreviewAfterClose()`; J5 uses close-handler path.
 
 ## F8 — (review item)
 
@@ -23,3 +23,14 @@
 ## T3–T6 — deferred test/doc tasks from gate bundle
 
 **Root cause**: Out of r3 scope per بن 07:12; tracked here for a later docs/QA pass.
+
+## QA LOW (r3 review — docs only; no SHF-11 code in this round)
+
+| ID | Finding | Notes |
+|----|---------|-------|
+| **O1** | C2C without a destination card is accepted | Same as `main`; out of SHF-11 scope |
+| **O2** | Unknown destination card id yields **500** | Same as `main`; should be client error, not server fault |
+| **O3** | Confirm/reject audit trail is thin | Same as `main` |
+| **O4** | Second empty close allowed in working-day mode | Same as `main` |
+| **O5** | Close **report** lists destination cards unsorted | Preview/summary uses ordinal sort (F7); report path still unsorted |
+| **O6** | Mixed Persian/Latin in card list and post-close caption; «C2C 0» segment reads out of visual order; **«کارتخوان»** vs **«کارت‌خوان»** inconsistent between lines | Suggest wrapping Latin fragments (e.g. `C2C`, card ids) in `<bdi>` for RTL; unify spelling in a later UI pass |

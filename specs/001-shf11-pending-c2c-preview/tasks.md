@@ -4,7 +4,7 @@
 
 **Prerequisites**: Baseline on parent `8c188639` measured — Server.Tests **692** Release & Debug; PackageRemoval **59**; Billing **222**; Kiosk.Core **228**.
 
-**r3 reconciliation (v1.0.4-r3)**: Topic tests **N = 17** = original **12** + r3 **5** (`shf11_destination_cards_omit_card_with_only_pending_c2c`, `shf11_destination_cards_sorted_by_card_id_ordinal`, `shf11_x2c_*`, `shf11_x5_*`, `shf11_x3_post_close_*`). Full Server.Tests: **709 = 692 + 17**, Release == Debug. Jsdom script exercises J1–J7, J-multi, J13, J-F7-ordinal, J4, J5 (wrapped by `shf11_close_preview_jsdom_selftest`).
+**r3 reconciliation (v1.0.4-r3)**: Topic tests **N = 18** = original **12** + r3 **6** (see inventory #13–#18). Full Server.Tests: **710 = 692 + 18**, Release == Debug. Jsdom: J1–J7, J-multi, J13, J-F7-ordinal, J4, J5 via `shf11_close_preview_jsdom_selftest`.
 
 **Organization**: TDD (RULE 2a): **RED** tasks must fail on base `8c188639` before their GREEN task (log the red run in `red-green-log.md`). **CHARACTERIZATION** tasks must **pass** on base (honest log). DDD: server logic only in `OperatorShiftCloseService.cs`. UI **ignores** `pendingWalletTopUps` (Q2 A); wallet-pending server list untouched (Q7 A).
 
@@ -115,9 +115,9 @@
 
 ## Phase 6: Verification & handoff (no push)
 
-- [ ] **T024** Run all **17** SHF-11 named tests — **17/17 PASS** (16 API + jsdom wrapper).
+- [ ] **T024** Run all **18** SHF-11 named tests — **18/18 PASS** (17 API + jsdom wrapper).
 
-- [ ] **T025** Full `GameClub.Server.Tests` Release **and** Debug — count **709** (692+17), 0 failed; log must show `bin/Release` / `bin/Debug` output paths; `PackageRemoval*` **59/59**; `GameClub.Billing.Tests` **222**; `GameClub.Kiosk.Core.Tests` **228** unchanged.
+- [ ] **T025** Full `GameClub.Server.Tests` Release **and** Debug — count **710** (692+18), 0 failed; log must show `bin/Release` / `bin/Debug` output paths; `PackageRemoval*` **59/59**; `GameClub.Billing.Tests` **222**; `GameClub.Kiosk.Core.Tests` **228** unchanged.
 
 - [ ] **T026** Apply mutants **M1–M12**, **MF1**, **MF3**, **MF7**, **MX2c**, **MX3**, **MX5** per `mutants.md`; each needs RED log + `*-green.log` under `mutant-logs/` (M12 → J1; MF1 → J13; MF3 → J-multi; MF7 → sort test; MX* → r3 boundary tests).
 
@@ -156,11 +156,12 @@ T001 → T001b → T002
 | 10 | `shf11_void_invoice_c2c_is_excluded_from_cards_and_pending` | RED |
 | 11 | `shf11_shifts_off_destination_cards_exclude_stamped_close_record` | RED |
 | 12 | `shf11_close_preview_jsdom_selftest` | RED (via T020 script; exercised in T023) |
-| 13 | `shf11_destination_cards_omit_card_with_only_pending_c2c` | CHAR (r3) |
-| 14 | `shf11_destination_cards_sorted_by_card_id_ordinal` | RED (r3) |
+| 13 | `shf11_destination_cards_omit_card_with_only_pending_c2c` | RED (r3) |
+| 14 | `shf11_destination_cards_sorted_by_card_id_ordinal` | CHAR (r3) |
 | 15 | `shf11_x2c_wallet_c2c_from_prior_shift_not_in_destination_cards` | CHAR (r3) |
-| 16 | `shf11_x5_invoice_c2c_from_prior_shift_not_in_destination_cards` | RED (r3) |
-| 17 | `shf11_x3_post_close_wallet_ledger_c2c_excluded_from_destination_cards` | RED (r3) |
+| 16 | `shf11_x5_invoice_c2c_from_prior_shift_not_in_destination_cards` | CHAR (r3) |
+| 17 | `shf11_x3_post_close_wallet_ledger_c2c_excluded_from_destination_cards` | CHAR (r3) |
+| 18 | `shf11_destination_cards_omit_net_zero_card_total` | RED (r3 N5) |
 
 ---
 

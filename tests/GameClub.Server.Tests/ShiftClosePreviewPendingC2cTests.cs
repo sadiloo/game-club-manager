@@ -391,6 +391,60 @@ public sealed class ShiftClosePreviewPendingC2cTests(GameClubWebApplicationFacto
     }
 
     [Fact]
+    public async Task shf11_destination_cards_omit_net_zero_card_total()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        var op = await OpAsync();
+        await manager.PutAsJsonAsync("/api/operator/destination-cards/card-zero", new { label = "zero" });
+        await S3TestHelpers.EnableShiftsAsync(manager, true);
+        await S3TestHelpers.OpenShiftAsync(op, 0);
+        var customerId = (await (await op.PostAsJsonAsync("/api/operator/customers", new { name = "z", mobile = "09123330003" }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await op.PostAsJsonAsync($"/api/operator/members/customers/{customerId}/wallet/top-up", new
+        {
+            method = "Cash",
+            amountToman = 1_000L,
+            commandId = Guid.NewGuid(),
+        });
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var openShiftId = await db.Shifts.Where(s => s.Status == ShiftStatus.Open).Select(s => s.Id).SingleAsync();
+            var at = factory.Clock.UtcNow.UtcDateTime;
+            db.WalletLedger.Add(new WalletLedgerEntryEntity
+            {
+                CustomerId = customerId,
+                Kind = WalletLedgerKind.TopUpReal,
+                Method = PaymentMethod.CardToCard,
+                DestinationCardId = "card-zero",
+                RealDeltaToman = 50_000,
+                AtUtc = at,
+                ShiftId = openShiftId,
+            });
+            db.WalletLedger.Add(new WalletLedgerEntryEntity
+            {
+                CustomerId = customerId,
+                Kind = WalletLedgerKind.Correction,
+                Method = PaymentMethod.CardToCard,
+                DestinationCardId = "card-zero",
+                RealDeltaToman = -50_000,
+                AtUtc = at,
+                GiftDeltaToman = 0,
+                ShiftId = openShiftId,
+                IsPostCloseAdjustment = false,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var preview = await op.GetFromJsonAsync<JsonElement>("/api/operator/shift/close/preview");
+        Assert.DoesNotContain(
+            preview.GetProperty("destinationCards").EnumerateArray(),
+            c => c.GetProperty("destinationCardId").GetString() == "card-zero");
+        Assert.Empty(preview.GetProperty("destinationCards").EnumerateArray());
+    }
+
+    [Fact]
     public async Task shf11_destination_cards_omit_card_with_only_pending_c2c()
     {
         await S3TestHelpers.ResetAsync(factory);

@@ -143,7 +143,7 @@ No changes to `BuildExpectedAsync`, `BuildReceivedAsync`, `CloseAsync`, `ShiftIn
 | AC-13 | Trial merge with PR51 tip `17a6aa0d` (**informational only** — record conflict list; not a merge gate; do not resolve PR51 conflicts) | `git merge-tree` vs baseline 7 files |
 | AC-M | Mutants **M1–M12** each kill named tests (M12 = wrong pending caption formatter, killed by J1/J3) | Recorded in handoff |
 
-**Suite delta**: **N = 12** (original) + **5** (r3) = **17** topic tests; GameClub.Server.Tests **base 692 + 17 = 709**, Release == Debug. Named tests:
+**Suite delta**: **N = 12** (original) + **6** (r3) = **18** topic tests; GameClub.Server.Tests **base 692 + 18 = 710**, Release == Debug. Named tests:
 
 1. `shf11_fixture_e_pending_c2c_not_in_destination_card_total`
 2. `shf11_confirmed_c2c_is_included_in_destination_card_total`

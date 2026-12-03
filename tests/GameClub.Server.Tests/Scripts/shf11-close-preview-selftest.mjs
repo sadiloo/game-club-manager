@@ -101,13 +101,13 @@ if (!jOrd.includes(expectedOrdSegment)) {
   process.exit(1);
 }
 
-// J1
+// J1 — invoice pending only; wallet pending must not appear in any caption
 vm.runInContext(
   `closePreviewMeta = ${JSON.stringify({
     expected: { cashExpected: 50_000, cardReaderExpected: 0, cardToCardConfirmedExpected: 40_000, cardToCardPending: 20_000 },
     destinationCards: [{ destinationCardId: "card-1", totalToman: 40_000 }],
     pendingCardToCard: [],
-    pendingWalletTopUps: [],
+    pendingWalletTopUps: [{ amountToman: 99_999, destinationCardId: "wallet-should-ignore" }],
   })};
 closeBaseExpectedCash = 50000;
 refreshClosePreviewSummary();`,
@@ -117,6 +117,13 @@ const pendingCaption = caption("closePreviewPendingCaption");
 if (pendingCaption !== "در انتظار تأیید: 20,000") {
   console.error("J1 mismatch", pendingCaption);
   process.exit(1);
+}
+const j1Captions = ["closePreviewPreviewLine", "closePreviewPendingCaption", "closePreviewReceivedCaption"].map(caption);
+for (const line of j1Captions) {
+  if (line.includes("99,999") || line.includes("99999")) {
+    console.error("J1 wallet pending must not appear in captions", line);
+    process.exit(1);
+  }
 }
 
 // J3
@@ -131,23 +138,23 @@ if (caption("closePreviewPendingCaption") !== "در انتظار تأیید: 0")
   process.exit(1);
 }
 
-// J13 — example_13 received / post-close facts (F1)
+// J13 — distinct non-zero received / gift / post-close fields (F1)
 vm.runInContext(
   `closePreviewMeta = {
     expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 },
     destinationCards: [],
     pendingCardToCard: [],
     pendingWalletTopUps: [],
-    received: { cashReceived: 0, cardReaderReceived: 450000 },
-    postCloseCorrections: { cash: 0, card: 450000, c2c: 0, gift: 0 },
-    giftIssuedToman: 0
+    received: { cashReceived: 111111, cardReaderReceived: 222222 },
+    postCloseCorrections: { cash: 444444, card: 555555, c2c: 666666, gift: 777777 },
+    giftIssuedToman: 333333
   };
 closeBaseExpectedCash = 0;
 refreshClosePreviewSummary();`,
   window
 );
 const j13Golden =
-  "دریافتی: نقد 0 | کارتخوان 450,000 | هدیه داده‌شده 0 | تعدیل اصلاح شارژ (موقت): نقد 0 کارت 450,000 C2C 0 هدیه 0";
+  "دریافتی: نقد 111,111 | کارتخوان 222,222 | هدیه داده‌شده 333,333 | تعدیل اصلاح شارژ (موقت): نقد 444,444 کارت 555,555 C2C 666,666 هدیه 777,777";
 const j13 = caption("closePreviewReceivedCaption");
 if (j13 !== j13Golden) {
   console.error("J13 mismatch", { j13, j13Golden });
@@ -168,7 +175,7 @@ if (!j4.includes(evil) || window.document.querySelector("script")) {
   process.exit(1);
 }
 
-// J5 — refresh with null meta must clear (non-vacuous)
+// J5 — close handler path clears via resetClosePreviewAfterClose (N1 / F6)
 vm.runInContext(
   `closePreviewMeta = { expected: { cashExpected: 1, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [], pendingCardToCard: [], pendingWalletTopUps: [], received: {}, postCloseCorrections: {}, giftIssuedToman: 0 };
 closeBaseExpectedCash = 1;
@@ -179,12 +186,15 @@ if (window.document.getElementById("closePreviewSummary").children.length !== 3)
   console.error("J5 setup expected 3 caption children");
   process.exit(1);
 }
-vm.runInContext("closePreviewMeta = null; refreshClosePreviewSummary();", window);
+vm.runInContext("resetClosePreviewAfterClose();", window);
 if (window.document.getElementById("closePreviewSummary").children.length !== 0) {
-  console.error("J5 closePreviewMeta null must replaceChildren");
+  console.error("J5 resetClosePreviewAfterClose must replaceChildren");
   process.exit(1);
 }
-window.document.getElementById("closePreviewSummary").textContent = "";
+if (vm.runInContext("closePreviewMeta === null ? 'ok' : 'bad'", window) !== "ok") {
+  console.error("J5 closePreviewMeta must be null after resetClosePreviewAfterClose");
+  process.exit(1);
+}
 
 // J7 — caption order (no unit note — F2)
 vm.runInContext(

@@ -1698,6 +1698,11 @@ function closePreviewMutedCaptionLines(meta) {
   return lines;
 }
 
+function resetClosePreviewAfterClose() {
+  closePreviewMeta = null;
+  refreshClosePreviewSummary();
+}
+
 function refreshClosePreviewSummary() {
   const host = document.getElementById("closePreviewSummary");
   if (!host) return;
@@ -1997,7 +2002,7 @@ bindClick("closeShiftBtn", async () => {
     }),
   });
   await refreshShiftState();
-  document.getElementById("closePreviewSummary").textContent = "";
+  resetClosePreviewAfterClose();
   renderCloseSessions([]);
 });
 
