@@ -61,6 +61,7 @@ public sealed class LoginAttemptTrackerTests
         LockAtFifth(tracker, user, t0);
         var after = t0.AddMinutes(LoginAttemptTracker.LockMinutes);
         Assert.False(tracker.GetState(user, after).IsLocked);
+        Assert.Equal(0, tracker.GetState(user, after).FailureCount);
         for (var i = 0; i < 4; i++)
         {
             Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, after.AddSeconds(i)));
@@ -212,7 +213,10 @@ public sealed class LoginAttemptTrackerTests
         Assert.True(tracker.GetState(lockedKey, start.AddMinutes(2)).IsLocked);
         var outcome = tracker.RegisterFailure("cap-mix-overflow", start.AddMinutes(2));
         Assert.NotEqual(LoginAttemptTracker.FailureResult.NotTrackedCapacityFull, outcome);
-        Assert.True(tracker.GetState(lockedKey, start.AddMinutes(2)).IsLocked);
+        var victimState = tracker.GetState(lockedKey, start.AddMinutes(2));
+        Assert.True(victimState.IsLocked);
+        Assert.Equal(LoginAttemptTracker.WrongLimit, victimState.FailureCount);
+        Assert.NotNull(victimState.LockedUntilUtc);
     }
 
     [Fact]

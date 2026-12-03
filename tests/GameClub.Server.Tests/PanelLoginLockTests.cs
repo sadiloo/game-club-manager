@@ -29,8 +29,10 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var ok = await PostLoginAsync(client, username, GoodPin);
         ok.EnsureSuccessStatusCode();
         var again = await PostLoginAsync(client, username, GoodPin);
-        ok.EnsureSuccessStatusCode();
+        again.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        await FailLoginTimesAsync(client, username, 4);
+        (await PostLoginAsync(client, username, GoodPin)).EnsureSuccessStatusCode();
     }
 
     [Fact]
