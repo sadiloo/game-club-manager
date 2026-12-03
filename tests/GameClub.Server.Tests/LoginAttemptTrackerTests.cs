@@ -444,13 +444,20 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
-    public async Task key_gates_are_bounded_and_untrackable_names_create_no_gate()
+    public async Task key_gates_are_bounded_and_long_names_use_hashed_tracking_key()
     {
         var tracker = new LoginAttemptTracker();
         var now = T();
         const string evictedKey = "gate-000000";
         var longName = new string('z', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
         Assert.False(tracker.HasGateForKey(longName));
+        using (await tracker.EnterLoginDecisionAsync(longName, now))
+        {
+            tracker.RegisterFailure(longName, now);
+        }
+
+        Assert.True(tracker.HasGateForKey(longName));
+        Assert.Equal(1, tracker.GetState(longName, now).FailureCount);
 
         for (var i = 0; i < LoginAttemptTracker.MaxEntries + 500; i++)
         {
@@ -465,11 +472,6 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(0, tracker.GetState(evictedKey, now.AddHours(1)).FailureCount);
         Assert.InRange(tracker.KeyGateCountForTests, 1, LoginAttemptTracker.MaxEntries);
         Assert.True(tracker.HasGateForKey($"gate-{(LoginAttemptTracker.MaxEntries + 499):D6}"));
-        for (var j = 0; j < 50; j++)
-        {
-            var untrackable = new string('u', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + j);
-            Assert.False(tracker.HasGateForKey(untrackable));
-        }
     }
 
     [Fact]

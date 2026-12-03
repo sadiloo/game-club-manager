@@ -46,19 +46,6 @@ public sealed class OperatorAuthService(
         var now = clock.UtcNow;
         EnsureClientIpNotLockedOrThrow(remoteIp, now);
 
-        if (!LoginAttemptTracker.IsTrackableKey(username))
-        {
-            VerifyPinHash(DummyUser, DummyPinHash, pin);
-            var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
-            if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-            {
-                await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
-                ThrowLoginLockedForClientIp(remoteIp, now);
-            }
-
-            ThrowInvalidLogin();
-        }
-
         using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
         {
             var reservation = tracker.ReservePinVerifySlot(username, now);

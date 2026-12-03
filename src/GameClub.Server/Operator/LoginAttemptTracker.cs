@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace GameClub.Server.Operator;
 
@@ -45,7 +47,7 @@ public sealed class LoginAttemptTracker
             throw new InvalidOperationException("Untrackable usernames must not enter the login decision gate.");
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (!TryEnsureCapacityForNewKey(key, now))
         {
             throw new InvalidOperationException("Tracker capacity full.");
@@ -73,11 +75,20 @@ public sealed class LoginAttemptTracker
 
     public static string NormalizeKey(string? username) => username ?? string.Empty;
 
-    public static bool IsTrackableKey(string? username)
+    /// <summary>Dictionary key for per-username lock state (bounded for long names).</summary>
+    public static string TrackingKey(string? username)
     {
         var key = NormalizeKey(username);
-        return key.Length <= MaxTrackableUsernameLength;
+        if (key.Length <= MaxTrackableUsernameLength)
+        {
+            return key;
+        }
+
+        var upper = key.ToUpperInvariant();
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(upper)));
     }
+
+    public static bool IsTrackableKey(string? username) => username is not null;
 
     public static string NormalizeClientIp(IPAddress? address)
         => address?.ToString() ?? string.Empty;
@@ -99,7 +110,7 @@ public sealed class LoginAttemptTracker
     internal int ClientIpEntryCountForTests => _byClientIp.Count;
 
     internal bool HasGateForKey(string? username)
-        => _keyGates.ContainsKey(NormalizeKey(username));
+        => _keyGates.ContainsKey(TrackingKey(username));
 
     public LockState GetState(string? username, DateTimeOffset now)
     {
@@ -108,7 +119,7 @@ public sealed class LoginAttemptTracker
             return new LockState(false, null, 0);
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (!_byKey.TryGetValue(key, out var entry))
         {
             return new LockState(false, null, 0);
@@ -130,7 +141,7 @@ public sealed class LoginAttemptTracker
             return VerifyReservation.NotTrackable;
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (!_byKey.TryGetValue(key, out var entry))
         {
             if (_byKey.Count >= MaxEntries && !TryEnsureCapacityForNewKey(key, now))
@@ -165,7 +176,7 @@ public sealed class LoginAttemptTracker
             return FailureResult.NotTrackedUntrackableName;
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (!_byKey.ContainsKey(key) && !TryEnsureCapacityForNewKey(key, now))
         {
             return FailureResult.NotTrackedCapacityFull;
@@ -206,7 +217,7 @@ public sealed class LoginAttemptTracker
             return;
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (_byKey.TryGetValue(key, out var entry))
         {
             lock (entry)
@@ -231,7 +242,7 @@ public sealed class LoginAttemptTracker
             return;
         }
 
-        var key = NormalizeKey(username);
+        var key = TrackingKey(username);
         if (_byKey.TryGetValue(key, out var entry))
         {
             lock (entry)

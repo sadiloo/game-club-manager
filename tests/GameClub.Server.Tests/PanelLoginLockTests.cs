@@ -585,7 +585,7 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
-    public async Task untrackable_login_never_creates_per_username_gate()
+    public async Task long_username_login_creates_hashed_per_username_gate()
     {
         await S3TestHelpers.ResetAsync(factory);
         var client = factory.CreateClient();
@@ -599,14 +599,14 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         {
             var longName = new string('q', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + (i % 5));
             await AssertInvalidLoginAsync(await PostLoginAsync(client, longName, WrongPin));
-            Assert.False(tracker.HasGateForKey(longName));
+            Assert.True(tracker.HasGateForKey(longName));
         }
 
-        Assert.InRange(tracker.KeyGateCountForTests, 0, LoginAttemptTracker.MaxEntries);
+        Assert.InRange(tracker.KeyGateCountForTests, 1, LoginAttemptTracker.MaxEntries);
     }
 
     [Fact]
-    public async Task trackable_username_length_boundary_64_tracked_65_untracked()
+    public async Task trackable_username_length_boundary_64_and_65_both_tracked()
     {
         await S3TestHelpers.ResetAsync(factory);
         var client = factory.CreateClient();
@@ -615,19 +615,15 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         await FailLoginTimesAsync(client, len64, 4);
         await AssertLoginLockedAsync(await PostLoginAsync(client, len64, WrongPin));
 
-        OperatorAuthService.ResetHashVerificationCountersForTests();
-        for (var i = 0; i < 6; i++)
-        {
-            await AssertInvalidLoginAsync(await PostLoginAsync(client, len65, WrongPin));
-            Assert.Equal(1, OperatorAuthService.HashVerificationsInLastLogin);
-        }
+        await FailLoginTimesAsync(client, len65, 4);
+        await AssertLoginLockedAsync(await PostLoginAsync(client, len65, WrongPin));
 
         using var scope = factory.Services.CreateScope();
         var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
         var now = factory.Clock.UtcNow;
         Assert.True(tracker.GetState(len64, now).IsLocked);
-        Assert.Equal(0, tracker.GetState(len65, now).FailureCount);
-        Assert.False(tracker.GetState(len65, now).IsLocked);
+        Assert.True(tracker.GetState(len65, now).IsLocked);
+        Assert.Equal(5, tracker.GetState(len65, now).FailureCount);
     }
 
     [Fact]
