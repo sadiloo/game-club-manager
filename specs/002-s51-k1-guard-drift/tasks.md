@@ -201,6 +201,19 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 - T050 and T060 red tests in parallel once T011 exists (different files).
 - T080 docs can draft in parallel with T070 logging impl (merge same implement commit).
 
+## Phase 15: r6 — review NO-GO fixes (`c259747`)
+
+- [x] T120 **[RED] [B1]** Windows readback round-trip (`Program='Any'`, field norms); SetsMatch no false drift.
+- [x] T121 **[RED] [B2]** Repair script single-quoted literals; injection payloads (`$(...)`, `; cmd`, `$Recycle`, quotes).
+- [x] T122 **[RED] [B3]** `RunEncoded` async stream drain; large stderr does not hang.
+- [x] T123 **[RED] [B4]** Parse fail-closed: missing/non-bool `Enabled`; missing `DisplayName`.
+- [x] T124 **[IMPL] [B5]** Remove dead repair/verify body builders; optional diagnostics recorder (no static script lists).
+- [x] T125 **[RED] [B6]** Mutant killers F/K/R/C + `mutants.md`; tests use `BuildDriftRepairScriptSteps` only.
+- [x] T126 **[RED] [B7/G1-G4]** Pester gate via `Invoke-CheckpointPesterFile.ps1`; fail on skip or wrong count.
+- [x] T127 **[RED]** Wildcard rule names never emitted to `Remove-NetFirewallRule -Name`.
+
+---
+
 ## Phase 14: r5 — real script Pester + pwsh behavior (test-only on `296854c`)
 
 - [x] T110 **[RED] [B6/N4]** Pester executes `BuildDriftCaptureRulesScript()` output with global mocks; pwsh drift pass fails on real capture throw (not injected parse text).

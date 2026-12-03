@@ -1,13 +1,15 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using GameClub.Kiosk.Core.Guard;
 
 namespace GameClub.Kiosk.Core.Tests;
 
-internal sealed record PesterRunResult(int ExitCode, string Stdout, string Stderr, int? ExecutedCount);
+internal sealed record PesterRunResult(int ExitCode, string Stdout, string Stderr, int? ExecutedCount, int? SkippedCount);
 
 internal static class DriftCapturePesterHost
 {
@@ -72,6 +74,113 @@ internal static class DriftCapturePesterHost
         return false;
     }
 
+    internal static string FindCheckpointPesterInvokerScript()
+        => FindRepoFile("scripts", "windows", "Invoke-CheckpointPesterFile.ps1");
+
+    internal static PesterRunResult RunPesterFile(string psExe, string pesterPath, string productScriptPath)
+    {
+        var invoke = FindCheckpointPesterInvokerScript();
+        Environment.SetEnvironmentVariable(ProductScriptEnv, productScriptPath);
+        var psi = new ProcessStartInfo(psExe, $"-NoProfile -File \"{invoke}\" -Path \"{pesterPath}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        return RunWithAsyncDrain(psi);
+    }
+
+    internal static PesterRunResult RunCaptureScriptWithPrependedMocks(string psExe, string captureScript, string prepMocks)
+    {
+        var block = $@"
+$ErrorActionPreference = 'Stop'
+{prepMocks}
+try {{
+{captureScript}
+}} catch {{
+  Write-Output ""CAPTURE_FAILED:$($_.Exception.Message)""
+  exit 1
+}}
+";
+        return RunEncoded(psExe, block);
+    }
+
+    internal static PesterRunResult RunEncoded(string psExe, string script)
+    {
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
+        var psi = new ProcessStartInfo(psExe, $"-NoProfile -NonInteractive -EncodedCommand {encoded}")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        return RunWithAsyncDrain(psi);
+    }
+
+    internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi)
+    {
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(180_000))
+        {
+            try
+            {
+                proc.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            throw new TimeoutException("pwsh process timed out");
+        }
+
+        Task.WaitAll(stdoutTask, stderrTask);
+        var stdout = stdoutTask.Result;
+        var stderr = stderrTask.Result;
+        int? executed = null;
+        int? skipped = null;
+        var m = Regex.Match(stdout, @"total=(\d+)", RegexOptions.Multiline);
+        if (m.Success)
+        {
+            executed = int.Parse(m.Groups[1].Value);
+        }
+
+        var skip = Regex.Match(stdout, @"skipped=(\d+)", RegexOptions.Multiline);
+        if (skip.Success)
+        {
+            skipped = int.Parse(skip.Groups[1].Value);
+        }
+
+        var legacy = Regex.Match(stdout, @"PESTER_EXECUTED_COUNT=(\d+)", RegexOptions.Multiline);
+        if (legacy.Success && executed is null)
+        {
+            executed = int.Parse(legacy.Groups[1].Value);
+        }
+
+        return new PesterRunResult(proc.ExitCode, stdout, stderr, executed, skipped);
+    }
+
+    private static string FindRepoFile(params string[] parts)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray());
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new FileNotFoundException(string.Join('/', parts));
+    }
+
     private static string? FindOnPath(string name)
     {
         var pathEnv = Environment.GetEnvironmentVariable("PATH");
@@ -124,62 +233,5 @@ internal static class DriftCapturePesterHost
         {
             return false;
         }
-    }
-
-    internal static PesterRunResult RunPesterFile(string psExe, string pesterPath, string productScriptPath)
-    {
-        var block = $@"
-$ErrorActionPreference = 'Stop'
-$env:DRIFT_CAPTURE_PRODUCT_SCRIPT = '{productScriptPath.Replace("'", "''")}'
-if (-not (Get-Module -ListAvailable Pester)) {{
-  Write-Output 'Pester module is not installed; install Pester 5+ (e.g. Install-Module Pester -Scope CurrentUser) before running the drift capture Pester gate.'
-  exit 2
-}}
-Import-Module Pester -MinimumVersion 5.0.0 -ErrorAction Stop
-$result = Invoke-Pester -Path '{pesterPath.Replace("'", "''")}' -PassThru
-Write-Output ""PESTER_EXECUTED_COUNT=$($result.TotalCount)""
-if ($result.FailedCount -gt 0) {{ exit 1 }}
-exit 0
-";
-        return RunEncoded(psExe, block);
-    }
-
-    internal static PesterRunResult RunCaptureScriptWithPrependedMocks(string psExe, string captureScript, string prepMocks)
-    {
-        var block = $@"
-$ErrorActionPreference = 'Stop'
-{prepMocks}
-try {{
-{captureScript}
-}} catch {{
-  Write-Output ""CAPTURE_FAILED:$($_.Exception.Message)""
-  exit 1
-}}
-";
-        return RunEncoded(psExe, block);
-    }
-
-    internal static PesterRunResult RunEncoded(string psExe, string script)
-    {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
-        var psi = new ProcessStartInfo(psExe, $"-NoProfile -NonInteractive -EncodedCommand {encoded}")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
-        var stdout = proc.StandardOutput.ReadToEnd();
-        var stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(180_000);
-        int? executed = null;
-        var m = Regex.Match(stdout, @"PESTER_EXECUTED_COUNT=(\d+)", RegexOptions.Multiline);
-        if (m.Success)
-        {
-            executed = int.Parse(m.Groups[1].Value);
-        }
-
-        return new PesterRunResult(proc.ExitCode, stdout, stderr, executed);
     }
 }

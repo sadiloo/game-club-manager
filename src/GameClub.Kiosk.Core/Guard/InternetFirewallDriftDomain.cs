@@ -322,10 +322,12 @@ public static class InternetFirewallDriftCompare
             {
                 foreach (var el in doc.RootElement.EnumerateArray())
                 {
-                    if (TryParseRule(el, out var rule))
+                    if (!TryParseRule(el, out var rule))
                     {
-                        list.Add(rule);
+                        return false;
                     }
+
+                    list.Add(rule);
                 }
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Object
@@ -334,10 +336,12 @@ public static class InternetFirewallDriftCompare
             {
                 foreach (var el in rulesEl.EnumerateArray())
                 {
-                    if (TryParseRule(el, out var rule))
+                    if (!TryParseRule(el, out var rule))
                     {
-                        list.Add(rule);
+                        return false;
                     }
+
+                    list.Add(rule);
                 }
             }
             else
@@ -375,21 +379,21 @@ public static class InternetFirewallDriftCompare
         static string ReadString(JsonElement e, string name)
             => e.TryGetProperty(name, out var p) ? p.GetString() ?? "" : "";
 
-        var enabled = true;
-        if (el.TryGetProperty("Enabled", out var en))
+        if (!TryReadRequiredBool(el, "Enabled", out var enabled))
         {
-            enabled = en.ValueKind switch
-            {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.String => string.Equals(en.GetString(), "True", StringComparison.OrdinalIgnoreCase),
-                _ => true,
-            };
+            return false;
+        }
+
+        var name = ReadString(el, "Name");
+        var displayName = ReadString(el, "DisplayName");
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(displayName))
+        {
+            return false;
         }
 
         rule = new InternetFirewallOffRuleSnapshot(
-            ReadString(el, "Name"),
-            ReadString(el, "DisplayName"),
+            name,
+            displayName,
             ReadString(el, "Direction"),
             ReadString(el, "Action"),
             enabled,
@@ -400,7 +404,43 @@ public static class InternetFirewallDriftCompare
             ReadNullableString(el, "RemotePort"),
             ReadString(el, "RemoteAddress"),
             ReadString(el, "Group"));
-        return !string.IsNullOrWhiteSpace(rule.DisplayName);
+        return true;
+    }
+
+    private static bool TryReadRequiredBool(JsonElement el, string name, out bool value)
+    {
+        value = false;
+        if (!el.TryGetProperty(name, out var en))
+        {
+            return false;
+        }
+
+        switch (en.ValueKind)
+        {
+            case JsonValueKind.True:
+                value = true;
+                return true;
+            case JsonValueKind.False:
+                value = false;
+                return true;
+            case JsonValueKind.String:
+                var s = en.GetString();
+                if (string.Equals(s, "True", StringComparison.OrdinalIgnoreCase))
+                {
+                    value = true;
+                    return true;
+                }
+
+                if (string.Equals(s, "False", StringComparison.OrdinalIgnoreCase))
+                {
+                    value = false;
+                    return true;
+                }
+
+                return false;
+            default:
+                return false;
+        }
     }
 
     private static string? ReadNullableString(JsonElement el, string name)
@@ -417,6 +457,17 @@ public static class InternetFirewallDriftCompare
     internal static string Norm(string? value) => (value ?? "").Trim();
 
     internal static string NormProgram(string? value)
+    {
+        var v = Norm(value);
+        if (string.IsNullOrEmpty(v) || string.Equals(v, "Any", StringComparison.OrdinalIgnoreCase))
+        {
+            return "";
+        }
+
+        return v;
+    }
+
+    internal static string NormProtocol(string? value)
     {
         var v = Norm(value);
         return string.IsNullOrEmpty(v) ? "" : v;
@@ -540,8 +591,8 @@ internal static class InternetFirewallDriftRuleContent
                     StringComparison.OrdinalIgnoreCase);
             case "Protocol":
                 return string.Equals(
-                    InternetFirewallDriftCompare.Norm(desired.Protocol),
-                    InternetFirewallDriftCompare.Norm(actual.Protocol),
+                    InternetFirewallDriftCompare.NormProtocol(desired.Protocol),
+                    InternetFirewallDriftCompare.NormProtocol(actual.Protocol),
                     StringComparison.OrdinalIgnoreCase);
             case "LocalPort":
                 return string.Equals(

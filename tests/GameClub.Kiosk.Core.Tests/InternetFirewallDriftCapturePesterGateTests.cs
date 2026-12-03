@@ -21,8 +21,8 @@ public sealed class InternetFirewallDriftCapturePesterGateTests
         var productPath = DriftCapturePesterHost.WriteProductCaptureScript();
         var result = DriftCapturePesterHost.RunPesterFile(ps, PesterScriptPath, productPath);
         Assert.Equal(0, result.ExitCode);
-        Assert.True(result.ExecutedCount is > 0, "Pester must execute at least one test");
         Assert.Equal(5, result.ExecutedCount);
+        Assert.Equal(0, result.SkippedCount);
     }
 
     [Fact]

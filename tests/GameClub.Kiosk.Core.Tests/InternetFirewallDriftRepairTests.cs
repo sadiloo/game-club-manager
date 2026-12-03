@@ -147,7 +147,7 @@ public sealed class InternetFirewallDriftRepairTests
         var update = Assert.Single(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Update);
         Assert.Equal(legacyGuid, update.LegacyRuleNameToRemove);
         Assert.Equal(InternetFirewallCheckpointRuleNames.Server, update.Rule.Name);
-        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(profilesNeedBlock: false, ops);
+        var script = JoinRepairSteps(profilesNeedBlock: false, ops);
         var addPos = script.IndexOf($"-Name '{InternetFirewallCheckpointRuleNames.Server}'", StringComparison.Ordinal);
         var removePos = script.IndexOf($"Remove-NetFirewallRule -Name '{legacyGuid}'", StringComparison.Ordinal);
         Assert.True(addPos >= 0);
@@ -159,7 +159,7 @@ public sealed class InternetFirewallDriftRepairTests
     {
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
         var ops = InternetFirewallDriftCompare.PlanRepair(desired, []);
-        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(profilesNeedBlock: true, ops);
+        var script = JoinRepairSteps(profilesNeedBlock: true, ops);
         Assert.DoesNotContain("Get-NetFirewallRule -Group $group", script, StringComparison.Ordinal);
         Assert.DoesNotContain("| Remove-NetFirewallRule", script, StringComparison.Ordinal);
         Assert.Contains("New-NetFirewallRule", script, StringComparison.Ordinal);
@@ -296,7 +296,7 @@ public sealed class InternetFirewallDriftRepairTests
         var ops = InternetFirewallDriftCompare.PlanRepair(desired, tampered).ToList();
         var update = Assert.Single(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Update);
         Assert.Equal(InternetFirewallCheckpointRuleNames.Server, update.LegacyRuleNameToRemove);
-        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(false, ops);
+        var script = JoinRepairSteps(false, ops);
         Assert.Contains($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", script, StringComparison.Ordinal);
         Assert.DoesNotContain(
             $"New-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'",
@@ -321,8 +321,8 @@ public sealed class InternetFirewallDriftRepairTests
     {
         var capture = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
-        var repair = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptBody(true, []);
-        var verify = InternetFirewallMergedOffScriptBuilder.BuildDriftVerifyAfterRepairScript();
+        var repair = JoinRepairSteps(true, []);
+        var verify = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
         foreach (var script in new[] { capture, repair, verify })
         {
             Assert.Contains("$ErrorActionPreference = 'Stop'", script, StringComparison.Ordinal);
@@ -332,7 +332,6 @@ public sealed class InternetFirewallDriftRepairTests
     [Fact]
     public void drift_off_pass_emits_no_mutating_cmdlets_when_compare_clean()
     {
-        InternetFirewallOffDriftPass.ResetTestHooks();
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
         var profilesOk = new[]
         {
@@ -342,20 +341,22 @@ public sealed class InternetFirewallDriftRepairTests
         };
         var captureJson = BuildCaptureJson(desired, profilesOk);
         var runner = new FakeDriftRunner(_ => captureJson, _ => ("", ""));
+        var diag = new DriftPassTestDiagnostics();
         var result = InternetFirewallOffDriftPass.Run(
             Group,
             ["203.0.113.10"],
             5225,
             [],
             30_000,
-            runner);
+            runner,
+            diag);
         Assert.Equal(InternetFirewallDriftPassResultKind.Noop, result.Kind);
         Assert.Single(runner.InvokedSteps);
-        var joined = string.Join('\n', runner.InvokedScripts);
+        var joined = string.Join('\n', diag.InvokedScripts);
         Assert.DoesNotContain("New-NetFirewallRule", joined, StringComparison.Ordinal);
         Assert.DoesNotContain("Remove-NetFirewallRule", joined, StringComparison.Ordinal);
         Assert.DoesNotContain("Set-NetFirewallProfile", joined, StringComparison.Ordinal);
-        Assert.Empty(InternetFirewallOffDriftPass.LastMutatingCmdletMarkersForTests);
+        Assert.Empty(diag.MutatingMarkers);
     }
 
     [Fact]
@@ -446,7 +447,7 @@ public sealed class InternetFirewallDriftRepairTests
         foreach (var script in new[]
                  {
                      InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript(),
-                     InternetFirewallMergedOffScriptBuilder.BuildDriftVerifyAfterRepairScript(),
+                     InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript(),
                  }.Concat(InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(true, ops)))
         {
             Assert.True(
@@ -509,10 +510,10 @@ public sealed class InternetFirewallDriftRepairTests
     [Fact]
     public void drift_watchdog_dispatch_runs_pass_when_off_under_gate()
     {
-        InternetFirewallOffDriftPass.ResetTestHooks();
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
         var captureJson = BuildCaptureJson(desired, DefaultProfiles());
         var runner = new FakeDriftRunner(_ => captureJson, _ => ("", ""));
+        var diag = new DriftPassTestDiagnostics();
         var ran = false;
         InternetDriftWatchdogDispatch.TryRunOffDriftPass(
             false,
@@ -520,12 +521,12 @@ public sealed class InternetFirewallDriftRepairTests
             () =>
             {
                 ran = true;
-                InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner);
+                InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner, diag);
             });
         Assert.True(ran);
         Assert.Single(runner.InvokedSteps);
         Assert.Equal("drift_capture", runner.InvokedSteps[0]);
-        var joined = string.Join('\n', runner.InvokedScripts);
+        var joined = string.Join('\n', diag.InvokedScripts);
         Assert.DoesNotContain("New-NetFirewallRule", joined, StringComparison.Ordinal);
     }
 
@@ -550,9 +551,10 @@ public sealed class InternetFirewallDriftRepairTests
         var captureJson = BuildCaptureJson(desired, profiles);
         var verifyJson = BuildCaptureJson(desired, DefaultProfiles());
         var runner = MakeRepairThenVerifyRunner(captureJson, _ => (verifyJson, ""));
-        var result = InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner);
+        var diag = new DriftPassTestDiagnostics();
+        var result = InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner, diag);
         Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
-        Assert.Contains("Set-NetFirewallProfile", string.Join('\n', runner.InvokedScripts), StringComparison.Ordinal);
+        Assert.Contains("Set-NetFirewallProfile", string.Join('\n', diag.InvokedScripts), StringComparison.Ordinal);
     }
 
     private static FakeDriftRunner MakeRepairThenVerifyRunner(
@@ -566,6 +568,9 @@ public sealed class InternetFirewallDriftRepairTests
                 "drift_verify" => verifyStep(step),
                 _ => ("", ""),
             });
+
+    private static string JoinRepairSteps(bool profilesNeedBlock, IReadOnlyList<InternetFirewallDriftRepairOp> ops)
+        => string.Join('\n', InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(profilesNeedBlock, ops));
 
     private static string[] BuildExampleExtraPrograms(int count)
         => Enumerable.Range(0, count)

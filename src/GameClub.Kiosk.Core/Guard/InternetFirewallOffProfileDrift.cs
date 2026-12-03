@@ -95,16 +95,9 @@ public static class InternetFirewallOffProfileDrift
         static string ReadString(JsonElement e, string name)
             => e.TryGetProperty(name, out var p) ? p.GetString() ?? "" : "";
 
-        var enabled = true;
-        if (el.TryGetProperty("Enabled", out var en))
+        if (!TryReadRequiredEnabled(el, out var enabled))
         {
-            enabled = en.ValueKind switch
-            {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.String => string.Equals(en.GetString(), "True", StringComparison.OrdinalIgnoreCase),
-                _ => true,
-            };
+            return false;
         }
 
         var name = ReadString(el, "Name");
@@ -119,5 +112,41 @@ public static class InternetFirewallOffProfileDrift
             ReadString(el, "DefaultOutboundAction"),
             ReadString(el, "AllowLocalFirewallRules"));
         return true;
+    }
+
+    private static bool TryReadRequiredEnabled(JsonElement el, out bool enabled)
+    {
+        enabled = false;
+        if (!el.TryGetProperty("Enabled", out var en))
+        {
+            return false;
+        }
+
+        switch (en.ValueKind)
+        {
+            case JsonValueKind.True:
+                enabled = true;
+                return true;
+            case JsonValueKind.False:
+                enabled = false;
+                return true;
+            case JsonValueKind.String:
+                var s = en.GetString();
+                if (string.Equals(s, "True", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = true;
+                    return true;
+                }
+
+                if (string.Equals(s, "False", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = false;
+                    return true;
+                }
+
+                return false;
+            default:
+                return false;
+        }
     }
 }

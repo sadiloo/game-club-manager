@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Text.Json;
-
 namespace GameClub.Kiosk.Core.Guard;
 
 public enum InternetFirewallDriftPassResultKind
@@ -33,25 +31,23 @@ public interface IInternetFirewallDriftScriptRunner
     bool ValidateStepFitsCommandLine(string script);
 }
 
+public interface IInternetFirewallDriftPassDiagnostics
+{
+    void RecordInvokedScript(string script);
+
+    void RecordMutatingMarker(string marker);
+}
+
 public static class InternetFirewallOffDriftPass
 {
-    internal static readonly IList<string> InvokedScriptsForTests = new List<string>();
-
-    internal static readonly IList<string> LastMutatingCmdletMarkersForTests = new List<string>();
-
-    public static void ResetTestHooks()
-    {
-        InvokedScriptsForTests.Clear();
-        LastMutatingCmdletMarkersForTests.Clear();
-    }
-
     public static InternetFirewallDriftPassResult Run(
         string groupName,
         string[] serverIps,
         int serverPort,
         string[] extraAllowPrograms,
         int budgetMs,
-        IInternetFirewallDriftScriptRunner runner)
+        IInternetFirewallDriftScriptRunner runner,
+        IInternetFirewallDriftPassDiagnostics? diagnostics = null)
     {
         var sw = Stopwatch.StartNew();
         if (serverIps.Length == 0 || serverPort <= 0)
@@ -66,9 +62,9 @@ public static class InternetFirewallOffDriftPass
         var stepCount = 0;
         var desired = InternetFirewallOffDesiredRules.Build(groupName, serverIps, serverPort, extraAllowPrograms);
         var captureScript = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-        if (!TryInvoke(runner, captureScript, budgetMs, "drift_capture", ref stepCount, out var captureOut, out var captureErr, out var captureFailure))
+        if (!TryInvoke(runner, captureScript, budgetMs, "drift_capture", ref stepCount, diagnostics, out var captureOut, out _, out var captureFailure))
         {
-            return captureFailure ?? FailTooLongOrRun(sw, stepCount);
+            return captureFailure ?? FailTooLong(sw, stepCount);
         }
 
         if (!TryParseCapture(captureOut, out var actualRules, out var actualProfiles))
@@ -92,6 +88,15 @@ public static class InternetFirewallOffDriftPass
         }
 
         var ops = new List<InternetFirewallDriftRepairOp>(InternetFirewallDriftCompare.PlanRepair(desired, actualRules));
+        if (ContainsUnsafeRemoveRuleName(ops))
+        {
+            return new InternetFirewallDriftPassResult(
+                InternetFirewallDriftPassResultKind.Failed,
+                "apply_failed:drift_repair_unsafe_rule_name",
+                sw.ElapsedMilliseconds,
+                stepCount);
+        }
+
         var repairSteps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(
             profilesNeedBlock: !profilesMatch,
             ops);
@@ -106,12 +111,12 @@ public static class InternetFirewallOffDriftPass
 
         foreach (var repairScript in repairSteps)
         {
-            if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, out var repairOut, out _, out var repairFailure))
+            if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, diagnostics, out var repairOut, out _, out var repairFailure))
             {
-                return repairFailure ?? FailTooLongOrRun(sw, stepCount);
+                return repairFailure ?? FailTooLong(sw, stepCount);
             }
 
-            RecordMutatingMarkers(repairScript);
+            RecordMutatingMarkers(repairScript, diagnostics);
             var parsedRepair = InternetFirewallDriftOffPassInterpreter.Parse(repairOut, "");
             if (!parsedRepair.Success)
             {
@@ -124,9 +129,9 @@ public static class InternetFirewallOffDriftPass
         }
 
         var verifyScript = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-        if (!TryInvoke(runner, verifyScript, budgetMs, "drift_verify", ref stepCount, out var verifyOut, out _, out var verifyFailure))
+        if (!TryInvoke(runner, verifyScript, budgetMs, "drift_verify", ref stepCount, diagnostics, out var verifyOut, out _, out var verifyFailure))
         {
-            return verifyFailure ?? FailTooLongOrRun(sw, stepCount);
+            return verifyFailure ?? FailTooLong(sw, stepCount);
         }
 
         if (!InternetFirewallDriftVerify.TryVerifyCaptureMatchesDesired(verifyOut, desired, out var verifyOutcome))
@@ -143,6 +148,24 @@ public static class InternetFirewallOffDriftPass
             "repaired",
             sw.ElapsedMilliseconds,
             stepCount);
+    }
+
+    private static bool ContainsUnsafeRemoveRuleName(IReadOnlyList<InternetFirewallDriftRepairOp> ops)
+    {
+        foreach (var op in ops)
+        {
+            if (op.Kind != InternetFirewallDriftRepairOpKind.Remove)
+            {
+                continue;
+            }
+
+            if (!InternetFirewallDriftRuleName.IsSafeForCmdletName(op.Rule.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryParseCapture(
@@ -166,6 +189,7 @@ public static class InternetFirewallOffDriftPass
         int budgetMs,
         string stepName,
         ref int stepCount,
+        IInternetFirewallDriftPassDiagnostics? diagnostics,
         out string stdout,
         out string stderr,
         out InternetFirewallDriftPassResult? failureResult)
@@ -178,7 +202,7 @@ public static class InternetFirewallOffDriftPass
             return false;
         }
 
-        InvokedScriptsForTests.Add(script);
+        diagnostics?.RecordInvokedScript(script);
         stepCount++;
         if (runner.TryRunStep(script, budgetMs, stepName, out stdout, out stderr))
         {
@@ -193,20 +217,25 @@ public static class InternetFirewallOffDriftPass
         return false;
     }
 
-    private static InternetFirewallDriftPassResult FailTooLongOrRun(Stopwatch sw, int stepCount)
+    private static InternetFirewallDriftPassResult FailTooLong(Stopwatch sw, int stepCount)
         => new(
             InternetFirewallDriftPassResultKind.CommandTooLong,
             "command_too_long",
             sw.ElapsedMilliseconds,
             stepCount);
 
-    private static void RecordMutatingMarkers(string script)
+    private static void RecordMutatingMarkers(string script, IInternetFirewallDriftPassDiagnostics? diagnostics)
     {
+        if (diagnostics is null)
+        {
+            return;
+        }
+
         foreach (var marker in new[] { "New-NetFirewallRule", "Remove-NetFirewallRule", "Set-NetFirewallRule", "Set-NetFirewallProfile" })
         {
             if (script.Contains(marker, StringComparison.Ordinal))
             {
-                LastMutatingCmdletMarkersForTests.Add(marker);
+                diagnostics.RecordMutatingMarker(marker);
             }
         }
     }
