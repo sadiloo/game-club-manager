@@ -7,6 +7,12 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 
+. (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessFirewallConsole.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
     $artifactDir = Join-Path $repoRoot "artifacts"
@@ -45,13 +51,15 @@ if ($EntrySmoke) {
     exit 0
 }
 
-if ($PcInternetFirewallOnly) {
-    $script:GlobalDeadline = (Get-Date).AddHours(2)
-    $script:CiIntegrationStepLabel = "firewall"
-} else {
-    $script:GlobalDeadline = (Get-Date).AddMinutes(19)
-    $script:CiIntegrationStepLabel = "main"
+$script:CiHarnessStepKey = if ($PcInternetFirewallOnly) { "firewall" } else { "main" }
+$script:CiIntegrationStepLabel = if ($PcInternetFirewallOnly) { "firewall" } else { "main" }
+if (-not $EntrySmoke) {
+    Assert-CiTimeoutScheduleValid -StepKey $script:CiHarnessStepKey
 }
+$script:CiStepSchedule = Get-CiHarnessStepSchedule -StepKey $script:CiHarnessStepKey
+$script:CiPhaseCapTable = Initialize-CiHarnessPhaseCapTable -StepKey $script:CiHarnessStepKey
+$script:GlobalDeadline = (Get-Date).AddSeconds($script:CiStepSchedule.GlobalS)
+$script:PhaseDiscovered = @{}
 $script:FinalExitCode = 0
 $script:PhaseLogStartOffset = 0
 $script:WatchdogLogStartOffset = 0
@@ -65,14 +73,8 @@ if (Test-Path $watchdogAtStart) {
 $script:NightLineVstestPhases = @{}
 $nightLineToken = "wpf_remaining_time_matches_funded_session_special_band_night_line"
 
-function Assert-TestPhaseExit([string]$PhaseName, [int]$Exit) {
-    if ($Exit -eq 124) {
-        throw "$PhaseName watchdog"
-    }
-
-    if ($Exit -ne 0) {
-        throw "$PhaseName failed with exit code $Exit"
-    }
+function Assert-TestPhaseExit([string]$PhaseName, [int]$Exit, [string]$ConsoleLogPath = "") {
+    Assert-TestPhaseExitWithConsole -PhaseName $PhaseName -Exit $Exit -ConsoleLogPath $ConsoleLogPath
 }
 
 function Get-VstestConsoleResultCounts {
@@ -594,6 +596,7 @@ function Write-VstestPhaseList([string]$phaseName, [string]$framework, [string]$
     )
     $listOut = & dotnet @listArgs 2>&1
     $names = @($listOut | Where-Object { $_ -match '^\s+GameClub\.Kiosk\.Windows\.IntegrationTests\.' })
+    $script:PhaseDiscovered[$phaseName] = $names.Count
     Write-PhaseLog "VSTEST_LIST phase=$phaseName framework=$framework count=$($names.Count) filter=$filterExpr"
   $hasNightLine = $false
     foreach ($name in $names) {
@@ -675,10 +678,11 @@ function Invoke-DotNetWithWatchdog {
         [string]$StdOutLog = "",
         [string]$StdErrLog = ""
     )
+    $PhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName $PhaseName -PhaseCapTable $script:CiPhaseCapTable -FallbackMs $PhaseCapMs
     $timeoutMs = Get-EffectiveTimeoutMs -phaseCapMs $PhaseCapMs
     if ($timeoutMs -le 0) {
         $sec = 0
-        $msg = "WATCHDOG TIMEOUT $PhaseName after ${sec}s (no time left on global deadline)"
+        $msg = "CI_GLOBAL_DEADLINE $PhaseName after ${sec}s (no time left on global deadline)"
         Write-TimeoutLine $msg
         Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
         $script:FinalExitCode = 124
@@ -708,7 +712,7 @@ function Invoke-DotNetWithWatchdog {
     $exited = $proc.WaitForExit($timeoutMs)
     if (-not $exited) {
         $elapsedSec = [int]($timeoutMs / 1000)
-        $msg = "WATCHDOG TIMEOUT $PhaseName after ${elapsedSec}s"
+        $msg = "CI_WATCHDOG_TIMEOUT $PhaseName after ${elapsedSec}s"
         Write-TimeoutLine $msg
         Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
         Write-ProcessTree -rootProcId $proc.Id
@@ -722,13 +726,26 @@ function Invoke-DotNetWithWatchdog {
     if ($proc.ExitCode -ne 0) {
         if ($script:FinalExitCode -eq 0) { $script:FinalExitCode = $proc.ExitCode }
     }
+    $discovered = if ($script:PhaseDiscovered.ContainsKey($PhaseName)) { $script:PhaseDiscovered[$PhaseName] } else { 0 }
+    $counts = Get-VstestConsoleResultCounts -ConsoleLogPath $StdOutLog
+    if ($discovered -gt 0) {
+        Write-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
+            -Passed ($counts.Executed - $counts.Failed) -Failed $counts.Failed -Skipped 0 `
+            -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
+        $buildOnly = $PhaseName -like "dotnet-build-*"
+        Assert-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed -BuildPhaseOnly:$buildOnly
+    }
     return $proc.ExitCode
 }
 
-if (-not $env:GAMECLUB_TEST_DATABASE) {
-    $env:GAMECLUB_TEST_DATABASE = "Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable"
-    $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
+if (-not $env:GAMECLUB_API_KEY) {
     $env:GAMECLUB_API_KEY = "ci-test-key"
+}
+if (-not $EntrySmoke) {
+    Initialize-CiHarnessTestDatabaseEnv
+    if ($env:GITHUB_ACTIONS -eq "true") {
+        Assert-CiPostgresHarnessPort
+    }
 }
 
 $script:ServerPcBandArgs = @('--pc-band', 'day')
@@ -798,7 +815,7 @@ Save-CiFirewallInitialState -LogDir $logDir | Out-Null
 Write-PhaseLog "START phase=script-entry"
 
 $scriptStartUtc = (Get-Date).ToUniversalTime()
-$deadmanDeadlineUtc = $scriptStartUtc.AddMinutes(18).ToString("o")
+$deadmanDeadlineUtc = $scriptStartUtc.AddSeconds($script:CiStepSchedule.DeadmanS).ToString("o")
 $deadmanLog = Join-Path $logDir "deadman.supervisor.log"
 Remove-StaleDeadmanCancelFile -Reason "before-deadman-arm"
 $deadmanScript = Join-Path $PSScriptRoot "ci-integration-deadman.ps1"
@@ -813,7 +830,9 @@ $deadmanArgs = @(
     "-LogDir", $logDir,
     "-RepoRoot", $repoRoot
 )
-$supervisorProc = Start-Process -FilePath "pwsh" -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
+$ciPwshExe = Get-CiWindowsPwshExe
+Write-CiPwshResolvedOnce
+$supervisorProc = Start-Process -FilePath $ciPwshExe -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
 $null = $supervisorProc.Handle
 $deadmanLabel = if ($PcInternetFirewallOnly) { "firewall-step" } else { "main-integration" }
 Write-PhaseLog "CI_DEADMAN armed step=$deadmanLabel pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc cancelFile=$cancelFile"
@@ -902,7 +921,7 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         $fwTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall" -ArgumentList $fwTestArgs -PhaseCapMs $fwEffectiveCapMs -StdOutLog $fwConsoleLog
         Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-pc-internet-firewall" -TrxPath $fwTrxPath
         Write-CiPhaseFirewallProbe -label "after-dotnet-test-pc-internet-firewall"
-        Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall" -Exit $fwTestExit
+        Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall" -Exit $fwTestExit -ConsoleLogPath $fwConsoleLog
         Assert-FirewallPhaseTestsExecuted -TrxPath $fwTrxPath -DiscoveredCount $fwDiscoveredNames.Count
     }
     finally {

@@ -16,8 +16,8 @@
 
 ## Phase 1: Setup
 
-- [ ] **T001** Create `specs/001-s51-c1-win-harness/red-green-log.md` (Rule 2a ledger; links each task RED/GREEN evidence).
-- [ ] **T002** [P] Add `scripts/ci/Invoke-WinHarnessPester.ps1` runner (pattern: `scripts/windows/Test-CheckpointPesterRunner.ps1`) for harness `*.Tests.ps1` under `scripts/ci/`.
+- [x] **T001** Create `specs/001-s51-c1-win-harness/red-green-log.md` (Rule 2a ledger; links each task RED/GREEN evidence).
+- [x] **T002** [P] Add `scripts/ci/Invoke-WinHarnessPester.ps1` runner (pattern: `scripts/windows/Test-CheckpointPesterRunner.ps1`) for harness `*.Tests.ps1` under `scripts/ci/`.
 
 **Checkpoint**: Pester runner exits non-zero on first failure.
 
@@ -29,12 +29,12 @@
 
 ### Tests FIRST (RED)
 
-- [ ] **T003** [US2] **RED** Add `scripts/ci/WinHarnessSchedule.Tests.ps1` — **12** Pester cases: main chain (sum **4935** → deadman **5160** → global **5220** → step **5280** → **88** min), firewall chain (**2726** → **2940** → **3000** → **3060** → **51** min), shell chain (**4384** → **4620** → **4680** → **4740** → **79** min), kiosk job budget **161**, shell job **91**, fail when `deadman_s ≤ sum+180`, pass equalities only. **FR-R2, AC-2.**
+- [x] **T003** [US2] **RED** Add `scripts/ci/WinHarnessSchedule.Tests.ps1` — **12** Pester cases: main chain (sum **4935** → deadman **5160** → global **5220** → step **5280** → **88** min), firewall chain (**2726** → **2940** → **3000** → **3060** → **51** min), shell chain (**4384** → **4620** → **4680** → **4740** → **79** min), kiosk job budget **161**, shell job **91**, fail when `deadman_s ≤ sum+180`, pass equalities only. **FR-R2, AC-2.**
 
 ### Implementation (GREEN)
 
-- [ ] **T004** [US2] **GREEN** Add `scripts/ci/WinHarnessSchedule.ps1`: embedded cap table from `plan.md`, `Assert-CiTimeoutScheduleValid`, export main/firewall/shell constants above. **FR-R2, AC-2.**
-- [ ] **T005** [US2] **GREEN** Dot-source schedule module from `scripts/windows/ci-integration.ps1` (main + firewall-only modes) and assert before arming deadman; throw `CI_DEADMAN_SCHEDULE_INVALID` when invalid. **FR-R2, AC-2, US2-2.**
+- [x] **T004** [US2] **GREEN** Add `scripts/ci/WinHarnessSchedule.ps1`: embedded cap table from `plan.md`, `Assert-CiTimeoutScheduleValid`, export main/firewall/shell constants above. **FR-R2, AC-2.**
+- [x] **T005** [US2] **GREEN** Dot-source schedule module from `scripts/windows/ci-integration.ps1` (main + firewall-only modes) and assert before arming deadman; throw `CI_DEADMAN_SCHEDULE_INVALID` when invalid. **FR-R2, AC-2, US2-2.**
 
 **Checkpoint**: `Invoke-WinHarnessPester.ps1` → **12** schedule tests PASS.
 
@@ -44,15 +44,15 @@
 
 ### R1 pwsh (AC-1)
 
-- [ ] **T006** [US2] **RED** `scripts/ci/WinHarnessPwsh.Tests.ps1` — **3** tests: prefers `pwsh.exe` via `;` PATH on Windows path list; honors `CI_PWSH_PATH`; fails clear when missing. **FR-R1, AC-1.**
-- [ ] **T007** [US2] **GREEN** `scripts/ci/WinHarnessCommon.ps1` — `Get-CiWindowsPwshExe` (Windows `;` split); log resolved path once. **FR-R1, AC-1.**
-- [ ] **T008** [US2] **GREEN** `ci-integration.ps1`, `ci-integration-deadman.ps1`, `ci-shell.ps1` use `Get-CiWindowsPwshExe` instead of bare `pwsh`. **FR-R1, AC-1.**
+- [x] **T006** [US2] **RED** `scripts/ci/WinHarnessPwsh.Tests.ps1` — **3** tests: prefers `pwsh.exe` via `;` PATH on Windows path list; honors `CI_PWSH_PATH`; fails clear when missing. **FR-R1, AC-1.**
+- [x] **T007** [US2] **GREEN** `scripts/ci/WinHarnessCommon.ps1` — `Get-CiWindowsPwshExe` (Windows `;` split); log resolved path once. **FR-R1, AC-1.**
+- [x] **T008** [US2] **GREEN** `ci-integration.ps1`, `ci-integration-deadman.ps1`, `ci-shell.ps1` use `Get-CiWindowsPwshExe` instead of bare `pwsh`. **FR-R1, AC-1.**
 
 ### R2 distinct timeout labels (AC-2)
 
-- [ ] **T009** [US2] **RED** `scripts/ci/WinHarnessTimeoutLabels.Tests.ps1` — **3** dry-run/parse tests: strings `CI_WALL_DEADMAN`, `CI_WATCHDOG_TIMEOUT`, `CI_GLOBAL_DEADLINE` distinct and include phase context. **FR-R2, AC-2.**
-- [ ] **T010** [US2] **GREEN** Update `ci-integration.ps1` / deadman supervisor: deadman **5160**s (main) from schedule module; emit distinct labels on each failure path; set GlobalDeadline **5220**s, step watchdog **5280**s for main step. **FR-R2, AC-2.**
-- [ ] **T011** [US2] **GREEN** Firewall-only step: deadman **2940** → global **3000** → step **3060** (**51** min) from schedule module. **FR-R2, AC-2.**
+- [x] **T009** [US2] **RED** `scripts/ci/WinHarnessTimeoutLabels.Tests.ps1` — **3** dry-run/parse tests: strings `CI_WALL_DEADMAN`, `CI_WATCHDOG_TIMEOUT`, `CI_GLOBAL_DEADLINE` distinct and include phase context. **FR-R2, AC-2.**
+- [x] **T010** [US2] **GREEN** Update `ci-integration.ps1` / deadman supervisor: deadman **5160**s (main) from schedule module; emit distinct labels on each failure path; set GlobalDeadline **5220**s, step watchdog **5280**s for main step. **FR-R2, AC-2.**
+- [x] **T011** [US2] **GREEN** Firewall-only step: deadman **2940** → global **3000** → step **3060** (**51** min) from schedule module. **FR-R2, AC-2.**
 
 **Checkpoint**: Harness Pester **18** tests PASS (schedule + pwsh + labels).
 
@@ -62,13 +62,13 @@
 
 ### R3 firewall console (AC-3)
 
-- [ ] **T012** [US1] **RED** `scripts/ci/WinHarnessFirewallConsole.Tests.ps1` — **2** tests: simulated non-zero exit must print failing test identity + message to stdout (fixture trx/console). **FR-R3, AC-3.**
-- [ ] **T013** [US1] **GREEN** `ci-integration.ps1` `Assert-TestPhaseExit` / firewall path: echo vstest failure lines to console before throw. **FR-R3, AC-3.**
+- [x] **T012** [US1] **RED** `scripts/ci/WinHarnessFirewallConsole.Tests.ps1` — **2** tests: simulated non-zero exit must print failing test identity + message to stdout (fixture trx/console). **FR-R3, AC-3.**
+- [x] **T013** [US1] **GREEN** `ci-integration.ps1` `Assert-TestPhaseExit` / firewall path: echo vstest failure lines to console before throw. **FR-R3, AC-3.**
 
 ### R6 inventory (AC-6)
 
-- [ ] **T014** [US1] **RED** `scripts/ci/WinHarnessInventory.Tests.ps1` — **4** tests: `PHASE_INVENTORY` line format; fail on `executed=0`; fail on `executed < discovered`; builds log-only. **FR-R6, AC-6.**
-- [ ] **T015** [US1] **GREEN** Implement `Write-PhaseInventory` usage for every phase in spec table across `ci-integration.ps1` and `ci-shell.ps1`; trx/console reconciliation per clarify C. **FR-R6, AC-6.**
+- [x] **T014** [US1] **RED** `scripts/ci/WinHarnessInventory.Tests.ps1` — **4** tests: `PHASE_INVENTORY` line format; fail on `executed=0`; fail on `executed < discovered`; builds log-only. **FR-R6, AC-6.**
+- [x] **T015** [US1] **GREEN** Implement `Write-PhaseInventory` usage for every phase in spec table across `ci-integration.ps1` and `ci-shell.ps1`; trx/console reconciliation per clarify C. **FR-R6, AC-6.**
 
 **Checkpoint**: Harness Pester **24** tests PASS (+6).
 
@@ -78,13 +78,13 @@
 
 ### R4 port (AC-4) + T27
 
-- [ ] **T016** [US3] **RED** `scripts/ci/WinHarnessPostgresPort.Tests.ps1` — **2** tests: collision throws with port hint; pass when 55432 listener is intended. **FR-R4, AC-4.**
-- [ ] **T017** [US3] **GREEN** Port preflight in `ci-integration.ps1` / workflow helpers; update `ci-integration-wpf-stability.ps1` to 55432 policy (no shared 5432 test default). **FR-R4, AC-4, R1-scope T27.**
+- [x] **T016** [US3] **RED** `scripts/ci/WinHarnessPostgresPort.Tests.ps1` — **2** tests: collision throws with port hint; pass when 55432 listener is intended. **FR-R4, AC-4.**
+- [x] **T017** [US3] **GREEN** Port preflight in `ci-integration.ps1` / workflow helpers; update `ci-integration-wpf-stability.ps1` to 55432 policy (no shared 5432 test default). **FR-R4, AC-4, R1-scope T27.**
 
 ### R5 OOP DB (AC-5)
 
-- [ ] **T018** [US3] **RED** `scripts/ci/WinHarnessOopDb.Tests.ps1` — **2** tests: unique `gameclub_test_*` env; no silent `gameclub_test_ci` on 5432 for OOP paths. **FR-R5, AC-5.**
-- [ ] **T019** [US3] **GREEN** `.github/workflows/ci.yml` env `GAMECLUB_TEST_DATABASE` for kiosk + shell + wpf-stability; harness drop DB on teardown; OOP child inherits env. **FR-R5, AC-5, clarify B.**
+- [x] **T018** [US3] **RED** `scripts/ci/WinHarnessOopDb.Tests.ps1` — **2** tests: unique `gameclub_test_*` env; no silent `gameclub_test_ci` on 5432 for OOP paths. **FR-R5, AC-5.**
+- [x] **T019** [US3] **GREEN** `.github/workflows/ci.yml` env `GAMECLUB_TEST_DATABASE` for kiosk + shell + wpf-stability; harness drop DB on teardown; OOP child inherits env. **FR-R5, AC-5, clarify B.**
 
 **Checkpoint**: Harness Pester **28** tests PASS (+4).
 
@@ -92,16 +92,16 @@
 
 ## Phase 6: Workflow timeouts & shell harness (cross-cutting)
 
-- [ ] **T020** [US2] **GREEN** `.github/workflows/ci.yml` — kiosk job: step `windows kiosk integration` **88** min; `pc internet firewall integration` **51** min; job **161** min. **FR-R2, plan per-job table.**
-- [ ] **T021** [US2] **GREEN** `.github/workflows/ci.yml` — shell job: step **79** min; job **91** min. **FR-R2, plan per-job table.**
-- [ ] **T022** [US3] **GREEN** `scripts/windows/ci-shell.ps1`: dot-source `WinHarnessSchedule.ps1` + port/DB policy (55432); shell step chain **79** min. **FR-R2, FR-R4, FR-R5, clarify 16:25 (b).**
+- [x] **T020** [US2] **GREEN** `.github/workflows/ci.yml` — kiosk job: step `windows kiosk integration` **88** min; `pc internet firewall integration` **51** min; job **161** min. **FR-R2, plan per-job table.**
+- [x] **T021** [US2] **GREEN** `.github/workflows/ci.yml` — shell job: step **79** min; job **91** min. **FR-R2, plan per-job table.**
+- [x] **T022** [US3] **GREEN** `scripts/windows/ci-shell.ps1`: dot-source `WinHarnessSchedule.ps1` + port/DB policy (55432); shell step chain **79** min. **FR-R2, FR-R4, FR-R5, clarify 16:25 (b).**
 
 ---
 
 ## Phase 7: Documentation & revert tests
 
-- [ ] **T023** [P] **GREEN** `docs/ci/windows-kiosk-integration.md` — markers, timeout strings, 55432 rule; link from README or `AGENTS.md` per clarify B. **FR-R2–R6, SC-001.**
-- [ ] **T024** [P] **RED→GRN** For each AC-1…AC-6, add one revert note in `red-green-log.md` (Pester or documented dry-run that fails if behaviour removed). **AC-M.**
+- [x] **T023** [P] **GREEN** `docs/ci/windows-kiosk-integration.md` — markers, timeout strings, 55432 rule; link from README or `AGENTS.md` per clarify B. **FR-R2–R6, SC-001.**
+- [x] **T024** [P] **RED→GRN** For each AC-1…AC-6, add one revert note in `red-green-log.md` (Pester or documented dry-run that fails if behaviour removed). **AC-M.**
 
 ---
 
@@ -116,8 +116,8 @@
 | Shell | `scripts/agent/test.sh tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj` | **105** passed |
 | Harness Pester | `pwsh scripts/ci/Invoke-WinHarnessPester.ps1` | **28** passed |
 
-- [ ] **T025** Run full `scripts/agent/test.sh all` once; all counts above PASS.
-- [ ] **T026** Run `Invoke-WinHarnessPester.ps1`; **28** harness tests PASS.
+- [x] **T025** Run full `scripts/agent/test.sh all` once; all counts above PASS.
+- [x] **T026** Run `Invoke-WinHarnessPester.ps1`; **28** harness tests PASS.
 
 ---
 

@@ -33,6 +33,7 @@ Keep replies and PR text short; do not restate tool output.
 - Test while iterating: scripts/agent/test.sh <tests.csproj> --filter "<expr>"
 - Full test run, once at the end: scripts/agent/test.sh all
 - Linux runs net10.0 only, like CI (`dotnet test GameClub.slnx -c Release -f net10.0`). Windows CI runs net48 as well.
+- Windows integration harness markers and ports: [docs/ci/windows-kiosk-integration.md](docs/ci/windows-kiosk-integration.md).
 - Scripts print a short summary and the path of the full log in /tmp.
   Read the log only if the summary is not enough.
 

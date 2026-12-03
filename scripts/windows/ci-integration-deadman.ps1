@@ -83,7 +83,7 @@ while ($true) {
 
     if ((Get-Date).ToUniversalTime() -ge $deadlineUtc) {
         $lastPhase = Get-LastLineOfFile -path $PhaseLogPath
-        $markerMsg = "DEADMAN fired $(Get-Date -Format u) lastPhase=$lastPhase"
+        $markerMsg = "CI_WALL_DEADMAN fired $(Get-Date -Format u) lastPhase=$lastPhase"
         Write-SupervisorLog $markerMsg
         try { Add-Content -Path $MarkerPath -Value $markerMsg -Encoding UTF8 } catch { }
         try { Add-Content -Path $PhaseLogPath -Value $markerMsg -Encoding UTF8 } catch { }

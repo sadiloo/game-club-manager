@@ -2,6 +2,16 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 
+. (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
+Assert-CiTimeoutScheduleValid -StepKey "shell"
+Initialize-CiHarnessTestDatabaseEnv
+if ($env:GITHUB_ACTIONS -eq "true") {
+    Assert-CiPostgresHarnessPort
+}
+Write-CiPwshResolvedOnce
+
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
     $artifactDir = Join-Path $repoRoot "artifacts"
@@ -10,7 +20,9 @@ New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 $logDir = Join-Path $artifactDir "shell-windows-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
-$env:GAMECLUB_DATABASE = $env:GAMECLUB_DATABASE ?? "Host=127.0.0.1;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable"
+if (-not $env:GAMECLUB_DATABASE) {
+    $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
+}
 $env:GAMECLUB_API_KEY = $env:GAMECLUB_API_KEY ?? "ci-test-key"
 $env:OperatorSessionSecret = $env:OperatorSessionSecret ?? "ci-operator-secret-r11"
 $env:CHECKPOINT_SERVER_URL = "http://127.0.0.1:5000"

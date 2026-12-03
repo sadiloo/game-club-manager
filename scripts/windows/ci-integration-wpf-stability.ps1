@@ -2,10 +2,8 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 
-if (-not $env:GAMECLUB_TEST_DATABASE) {
-    $env:GAMECLUB_TEST_DATABASE = "Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable"
-    $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
-}
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+Initialize-CiHarnessTestDatabaseEnv
 if (-not $env:GAMECLUB_API_KEY) { $env:GAMECLUB_API_KEY = "ci-test-key" }
 if (-not $env:CHECKPOINT_SERVER_URL) { $env:CHECKPOINT_SERVER_URL = "http://127.0.0.1:5225" }
 if (-not $env:OperatorSessionSecret) { $env:OperatorSessionSecret = "ci-operator-secret-r11" }

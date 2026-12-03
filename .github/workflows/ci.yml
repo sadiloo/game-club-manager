@@ -154,11 +154,11 @@ jobs:
     name: windows-2022 kiosk integration
     # Job budget: run 44785725466 measured 43m47s with firewall phase cut at 780s; +5 min for full 1080s phase
     # ≈49 min; +10% headroom => 54 min.
-    timeout-minutes: 54
+    timeout-minutes: 161
     runs-on: windows-2022
     env:
-      GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
-      GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
+      GAMECLUB_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_win;Username=gameclub;Password=gameclub;SSL Mode=Disable
+      GAMECLUB_TEST_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_win;Username=gameclub;Password=gameclub;SSL Mode=Disable
       GAMECLUB_API_KEY: ci-test-key
       OperatorSessionSecret: ci-operator-secret-r11
       CHECKPOINT_SERVER_URL: http://127.0.0.1:5225
@@ -191,15 +191,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'postgresql service not ready' }
           $exists = & $psql -h 127.0.0.1 -U postgres -c "SELECT 1 FROM pg_database WHERE datname='gameclub_test_ci'" -tA 2>$null
           if (-not $exists) { & $psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE gameclub_test_ci;" }
+      - name: ensure postgresql test port 55432
+        shell: pwsh
+        run: ./scripts/windows/ensure-ci-postgres-55432.ps1
       - name: windows kiosk integration
-        # Run 44740272933: main kiosk phase ~12 min; 2× headroom so a hang fails visibly.
-        timeout-minutes: 25
+        timeout-minutes: 88
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1
       - name: pc internet firewall integration
         if: ${{ success() || failure() }}
-        # REF runs 601s and 695s complete phases; cap 1080s + ~90s teardown needs 22 min step budget.
-        timeout-minutes: 22
+        timeout-minutes: 51
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1 -PcInternetFirewallOnly
       - name: reset kiosk ci firewall and probe egress
@@ -344,11 +345,11 @@ jobs:
 
   windows-shell:
     name: windows-2022 shell
-    timeout-minutes: 45
+    timeout-minutes: 91
     runs-on: windows-2022
     env:
-      GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
-      GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
+      GAMECLUB_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_shell;Username=gameclub;Password=gameclub;SSL Mode=Disable
+      GAMECLUB_TEST_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_shell;Username=gameclub;Password=gameclub;SSL Mode=Disable
       GAMECLUB_API_KEY: ci-test-key
       OperatorSessionSecret: ci-operator-secret-r11
     steps:
@@ -372,7 +373,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'postgresql service not ready' }
           $exists = & $psql -h 127.0.0.1 -U postgres -c "SELECT 1 FROM pg_database WHERE datname='gameclub_test_ci'" -tA 2>$null
           if (-not $exists) { & $psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE gameclub_test_ci;" }
+      - name: ensure postgresql test port 55432
+        shell: pwsh
+        run: ./scripts/windows/ensure-ci-postgres-55432.ps1
       - name: windows shell integration
+        timeout-minutes: 79
         shell: pwsh
         run: ./scripts/windows/ci-shell.ps1
       - name: upload shell integration artifacts
