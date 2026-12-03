@@ -161,7 +161,7 @@ T001 → T001b → T002
 | 15 | `shf11_x2c_wallet_c2c_from_prior_shift_not_in_destination_cards` | CHAR (r3) |
 | 16 | `shf11_x5_invoice_c2c_from_prior_shift_not_in_destination_cards` | CHAR (r3) |
 | 17 | `shf11_x3_post_close_wallet_ledger_c2c_excluded_from_destination_cards` | CHAR (r3) |
-| 18 | `shf11_destination_cards_omit_net_zero_card_total` | RED (r3 N5) |
+| 18 | `shf11_destination_cards_omit_net_zero_card_total` | CHAR (r3 N5; passes on base without wallet union; killed by **MN5** removing `> 0`) |
 
 ---
 

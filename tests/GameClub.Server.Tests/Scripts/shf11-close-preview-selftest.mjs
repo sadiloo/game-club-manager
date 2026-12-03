@@ -7,20 +7,53 @@ import { JSDOM } from "jsdom";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appJs = path.resolve(here, "../../../src/GameClub.Server/wwwroot/operator/app.js");
 const js = fs.readFileSync(appJs, "utf8");
-const start = js.indexOf("let closeBaseExpectedCash");
-const end = js.indexOf("async function jalaliToGregorian", start);
-if (start < 0 || end < 0) {
-  console.error("Could not locate shift-close preview helpers in app.js");
-  process.exit(2);
+
+function extractBetween(markerStart, markerEndExclusive) {
+  const start = js.indexOf(markerStart);
+  const end = js.indexOf(markerEndExclusive, start);
+  if (start < 0 || end < 0) return "";
+  return js.slice(start, end);
 }
 
 const dom = new JSDOM(
-  `<!DOCTYPE html><html dir="rtl"><body><div id="closePreviewSummary"></div></body></html>`,
+  `<!DOCTYPE html><html dir="rtl"><body>
+<div id="closePreviewSummary"></div>
+<div id="closeSessionList"></div>
+<div id="shiftState"></div>
+<input id="closeJy" value="1405" />
+<input id="closeJm" value="9" />
+<input id="closeJd" value="13" />
+<input id="closeCash" value="0" />
+<input id="closeReader" value="0" />
+<input id="closeExpl" value="" />
+<button type="button" id="closeShiftBtn">close</button>
+</body></html>`,
   { url: "http://panel.test/" }
 );
 const { window } = dom;
 vm.createContext(window);
-vm.runInContext(js.slice(start, end), window);
+
+const harness = `
+async function api(path, options = {}) {
+  if (path === "/api/operator/shift/close") return {};
+  if (path.startsWith("/api/operator/shift/jalali/")) return { year: 2026, month: 9, day: 13 };
+  if (path === "/api/operator/shift/state") return { shiftsEnabled: true, openShift: null };
+  throw new Error("unexpected api " + path);
+}
+function showError(msg) {}
+const bindClick = (id, fn) => {
+  const el = document.getElementById(id);
+  if (el) el.onclick = fn;
+};
+`;
+
+const sliceRefresh = extractBetween("async function refreshShiftState", 'bindClick("openShiftBtn"');
+const slicePreview = extractBetween("let closeBaseExpectedCash", "async function jalaliToGregorian");
+const sliceJalali = extractBetween("async function jalaliToGregorian", "async function gregorianToJalali").split("\n").slice(0, 3).join("\n");
+const sliceClose = extractBetween("function renderCloseSessions", 'bindClick("closePreviewBtn"');
+const sliceBindClose = extractBetween('bindClick("closeShiftBtn"', 'bindClick("saveCafeSettingsBtn"');
+
+vm.runInContext([harness, sliceRefresh, slicePreview, sliceJalali, sliceClose, sliceBindClose].join("\n"), window);
 
 function caption(id) {
   return window.document.getElementById(id)?.textContent ?? "";
@@ -175,9 +208,17 @@ if (!j4.includes(evil) || window.document.querySelector("script")) {
   process.exit(1);
 }
 
-// J5 — close handler path clears via resetClosePreviewAfterClose (N1 / F6)
+// J5 — real closeShiftBtn handler after successful close (N1)
 vm.runInContext(
-  `closePreviewMeta = { expected: { cashExpected: 1, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [], pendingCardToCard: [], pendingWalletTopUps: [], received: {}, postCloseCorrections: {}, giftIssuedToman: 0 };
+  `closePreviewMeta = {
+    expected: { cashExpected: 1, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 42_000 },
+    destinationCards: [{ destinationCardId: "card-x", totalToman: 1 }],
+    pendingCardToCard: [{ amountToman: 42_000 }],
+    pendingWalletTopUps: [],
+    received: { cashReceived: 0, cardReaderReceived: 0 },
+    postCloseCorrections: { cash: 0, card: 0, c2c: 0, gift: 0 },
+    giftIssuedToman: 0
+  };
 closeBaseExpectedCash = 1;
 refreshClosePreviewSummary();`,
   window
@@ -186,13 +227,22 @@ if (window.document.getElementById("closePreviewSummary").children.length !== 3)
   console.error("J5 setup expected 3 caption children");
   process.exit(1);
 }
-vm.runInContext("resetClosePreviewAfterClose();", window);
+const stalePending = caption("closePreviewPendingCaption");
+if (!stalePending.includes("42,000")) {
+  console.error("J5 setup pending caption", stalePending);
+  process.exit(1);
+}
+await window.document.getElementById("closeShiftBtn").onclick();
 if (window.document.getElementById("closePreviewSummary").children.length !== 0) {
-  console.error("J5 resetClosePreviewAfterClose must replaceChildren");
+  console.error("J5 closeShiftBtn must clear preview children");
   process.exit(1);
 }
 if (vm.runInContext("closePreviewMeta === null ? 'ok' : 'bad'", window) !== "ok") {
-  console.error("J5 closePreviewMeta must be null after resetClosePreviewAfterClose");
+  console.error("J5 closePreviewMeta must be null after closeShiftBtn");
+  process.exit(1);
+}
+if (caption("closePreviewPendingCaption")) {
+  console.error("J5 stale pending caption after close", caption("closePreviewPendingCaption"));
   process.exit(1);
 }
 

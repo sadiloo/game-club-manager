@@ -14,7 +14,7 @@
 
 ## F6 — ~~(review item)~~ fixed r3 review (N1)
 
-**Resolved**: `resetClosePreviewAfterClose()`; J5 uses close-handler path.
+**Resolved**: `resetClosePreviewAfterClose()` from `closeShiftBtn`; jsdom J5 clicks `closeShiftBtn` (r3b harness).
 
 ## F8 — (review item)
 
@@ -34,3 +34,14 @@
 | **O4** | Second empty close allowed in working-day mode | Same as `main` |
 | **O5** | Close **report** lists destination cards unsorted | Preview/summary uses ordinal sort (F7); report path still unsorted |
 | **O6** | Mixed Persian/Latin in card list and post-close caption; «C2C 0» segment reads out of visual order; **«کارتخوان»** vs **«کارت‌خوان»** inconsistent between lines | Suggest wrapping Latin fragments (e.g. `C2C`, card ids) in `<bdi>` for RTL; unify spelling in a later UI pass |
+
+## N7–N10 — r2 review REPORT.md nits (out of scope)
+
+Source: `/workspace/review-notes/shf11-close-preview/r2/REPORT.md` (box gate on `f9fc41f` / `79392da`).
+
+| ID | Finding | Disposition |
+|----|---------|-------------|
+| **N7** | Spec named-test / suite-delta lines lagged tasks when r3 added net-zero test (#18) | Docs synced in r3b |
+| **N8** | In-repo mutant runner `scripts/agent/shf11-mutant-evidence.py` (rewrites prod in place) | Removed in 79392da (N2); evidence stays in Agent Store handoff only |
+| **N9** | Jsdom J5 called `resetClosePreviewAfterClose()` directly — close handler not exercised | Fixed r3b: harness loads `closeShiftBtn`; J5 awaits real click |
+| **N10** | `pendingWalletTopUps` still returned on preview API; no later-PR removal in this branch | Unchanged baseline at `OperatorShiftCloseService.cs:179,221,720`; wallet-pending list UI out of scope |
