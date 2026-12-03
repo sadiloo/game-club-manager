@@ -481,10 +481,10 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         const long invariant = confirmedToman + pendingToman;
 
         await S3TestHelpers.ResetAsync(factory);
-        var coordinator = factory.Services.GetRequiredService<IncomeMonthDayTableBuildCoordinator>();
+        var buildBarrier = factory.Services.GetRequiredService<IncomeMonthDayBuildBarrierGate>();
         var buildReachedBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseBuild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        coordinator.AfterMonthlyBeforePending = async _ =>
+        buildBarrier.AfterMonthlyBeforePending = async _ =>
         {
             buildReachedBarrier.SetResult();
             await releaseBuild.Task;
@@ -542,8 +542,92 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         }
         finally
         {
-            coordinator.AfterMonthlyBeforePending = null;
+            buildBarrier.AfterMonthlyBeforePending = null;
         }
+    }
+
+    [Fact]
+    public async Task im11a_t16_first_and_last_jalali_day_settled_and_pending_c2c_invoice_matrix()
+    {
+        const long day1Settled = 40_000;
+        const long day1Pending = 20_000;
+        const long day30Settled = 40_000;
+        const long day30Pending = 20_000;
+        const long totalPending = day1Pending + day30Pending;
+
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        var op = await OpAsync();
+        await manager.PutAsJsonAsync("/api/operator/destination-cards/im11a-card", new { label = "IM11A" });
+        await S3TestHelpers.EnableShiftsAsync(manager, false);
+        await SeedC2cInvoiceDayAsync(op, 2026, 10, 23, day1Settled, day1Pending, "t16d1p");
+        factory.Clock.SetTehran(2026, 11, 8, 13, 0);
+        await SeedC2cInvoiceDayAsync(op, 2026, 11, 21, day30Settled, day30Pending, "t16d30p");
+
+        var body = await manager.GetFromJsonAsync<JsonElement>(
+            "/api/operator/reports/income/monthly-days?year=1405&month=8");
+        Assert.Equal(30, body.GetProperty("daysInMonth").GetInt32());
+        for (var d = 1; d <= 30; d++)
+        {
+            var row = RowForJalaliDay(body, d);
+            if (d == 1)
+            {
+                Assert.Equal(day1Settled, row.GetProperty("receivedCardToCardToman").GetInt64());
+                Assert.Equal(day1Pending, row.GetProperty("pendingCardToCardToman").GetInt64());
+                Assert.Equal(day1Settled, row.GetProperty("receivedMoneyToman").GetInt64());
+            }
+            else if (d == 30)
+            {
+                Assert.Equal(day30Settled, row.GetProperty("receivedCardToCardToman").GetInt64());
+                Assert.Equal(day30Pending, row.GetProperty("pendingCardToCardToman").GetInt64());
+                Assert.Equal(day30Settled, row.GetProperty("receivedMoneyToman").GetInt64());
+            }
+            else
+            {
+                Assert.Equal(0, row.GetProperty("pendingCardToCardToman").GetInt64());
+                Assert.Equal(0, row.GetProperty("receivedCardToCardToman").GetInt64());
+            }
+        }
+
+        var total = body.GetProperty("total");
+        Assert.Equal(totalPending, total.GetProperty("pendingCardToCardToman").GetInt64());
+        Assert.Equal(day1Settled + day30Settled, total.GetProperty("receivedCardToCardToman").GetInt64());
+        Assert.Equal(totalPending, SumRows(body, "pendingCardToCardToman"));
+        Assert.Equal(day1Settled + day30Settled, SumRows(body, "receivedCardToCardToman"));
+    }
+
+    private async Task SeedC2cInvoiceDayAsync(
+        HttpClient op,
+        int workingYear,
+        int workingMonth,
+        int workingDay,
+        long settledToman,
+        long pendingToman,
+        string pendingReference)
+    {
+        factory.Clock.SetTehran(2026, 11, 7, 13, 0);
+        await BuffetOnlyPayAsync(op, settledToman, "CardToCard", "im11a-card", pendingReference + "-settled");
+        long settledLineId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            settledLineId = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .PaymentLines.Where(p => p.Reference == pendingReference + "-settled")
+                .Select(p => p.Id)
+                .SingleAsync();
+        }
+
+        await op.PostAsync($"/api/operator/payments/{settledLineId}/confirm", null);
+        if (pendingToman > 0)
+        {
+            await BuffetOnlyPayAsync(op, pendingToman, "CardToCard", "im11a-card", "im11a");
+        }
+
+        (await op.PostAsJsonAsync("/api/operator/shift/close", new
+        {
+            workingDay = new { year = workingYear, month = workingMonth, day = workingDay },
+            actualCashToman = 0L,
+            actualCardReaderToman = 0L,
+        })).EnsureSuccessStatusCode();
     }
 
     [Theory]

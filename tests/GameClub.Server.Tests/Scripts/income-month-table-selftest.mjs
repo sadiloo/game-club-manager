@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
@@ -31,7 +30,11 @@ window.console = console;
 vm.createContext(window);
 const sharedChunk = js.slice(sharedStart, summaryEnd);
 const tableChunk = js.slice(start, end + endMark.length);
-vm.runInContext(`${sharedChunk}\n${tableChunk}`, window);
+const apiSlice = js.slice(js.indexOf("function showError(msg)"), js.indexOf("async function loadCatalog()"));
+vm.runInContext(
+  `${apiSlice}\n${sharedChunk}\n${tableChunk}\nwindow.api = api;\nwindow.showError = showError;`,
+  window
+);
 
 function makeFixture(dayCount, nonZeroDay, amount) {
   const rows = [];
@@ -198,16 +201,10 @@ window.im11aAppendIncomeMonthDayTable(host, {
 });
 assertTextCellNoHtmlInjection(host, "xss");
 
-const repoRoot = path.resolve(here, "../../..");
-const mainApp = execSync("git show 9caeffe:src/GameClub.Server/wwwroot/operator/app.js", { cwd: repoRoot }).toString();
-const mainAggMark = "function aggregateIncomeBreakdowns(body)";
-const mainSumMark = "function renderIncomeSummary(body)";
-const mainAggStart = mainApp.indexOf(mainAggMark);
-const mainSumStart = mainApp.indexOf(mainSumMark);
-const mainEnd = mainApp.indexOf("const historyTableHeaders", mainSumStart);
+const mainFixture = path.resolve(here, "../Fixtures/render-income-summary-main-9caeffe.js");
 const mainDom = new JSDOM(`<!DOCTYPE html><html><body></body></html>`, { url: "http://main.test/" });
 vm.createContext(mainDom.window);
-vm.runInContext(mainApp.slice(mainAggStart, mainEnd), mainDom.window);
+vm.runInContext(fs.readFileSync(mainFixture, "utf8"), mainDom.window);
 const mainRender = mainDom.window.renderIncomeSummary;
 const emptyBreakdowns = { byStation: [], byOperator: [], destinationCards: [] };
 for (const [label, body] of [
@@ -274,9 +271,6 @@ for (const [label, body] of [
 }
 
 let errShown = "";
-window.showError = (msg) => {
-  errShown = msg || "";
-};
 
 const reportsOutErr = window.document.createElement("div");
 reportsOutErr.id = "reportsOut";
@@ -311,10 +305,6 @@ if (reportsOutErr.querySelector(".im11a-income-month-wrap")) {
   throw new Error("error path must not leave stale day table");
 }
 
-let resolveMonth9Days;
-const month9DaysP = new Promise((resolve) => {
-  resolveMonth9Days = resolve;
-});
 function makeMonthMarker(month, amount) {
   const rows = [];
   for (let d = 1; d <= 30; d++) {
@@ -385,10 +375,6 @@ if (!monthlyHtml.includes("1,234,567")) {
   throw new Error("monthly view must comma-format summary amounts");
 }
 
-const reportsOutStale = window.document.createElement("div");
-reportsOutStale.id = "reportsOut";
-window.document.body.appendChild(reportsOutStale);
-const originalGet = window.document.getElementById.bind(window.document);
 function makeMonthPayload(month, amount) {
   const body = makeMonthMarker(month, amount);
   return {
@@ -408,42 +394,156 @@ function makeMonthPayload(month, amount) {
     },
   };
 }
-const fakeApiStale = async (path) => {
-  if (path.includes("monthly-days") && path.includes("month=9")) {
-    return month9DaysP;
+
+for (const id of ["reportsOut", "error", "repJy", "repJm"]) {
+  window.document.querySelectorAll(`#${id}`).forEach((el) => el.remove());
+}
+const f3Host = window.document.createElement("div");
+f3Host.innerHTML = `
+<div id="error"></div>
+<input id="repJy" value="1405" />
+<input id="repJm" value="9" />
+<div id="reportsOut"></div>`;
+window.document.body.appendChild(f3Host);
+
+let releaseMonth9Late500;
+const month9Late500 = new Promise((resolve) => {
+  releaseMonth9Late500 = resolve;
+});
+const month10Payload = makeMonthPayload(10, 10_000);
+const month9ErrMsg = "month 9 server fault";
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("monthly-days") && url.includes("month=9")) {
+    await month9Late500;
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: month9ErrMsg, code: "server_error" }),
+    };
   }
-  if (path.includes("monthly-days") && path.includes("month=10")) {
-    return makeMonthPayload(10, 10_000);
+  if (url.includes("monthly-days") && url.includes("month=10")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(month10Payload) };
   }
-  throw new Error(`unexpected stale-test path ${path}`);
+  throw new Error(`F3/N6 unexpected fetch ${url}`);
 };
-const loadMonth = (jm) =>
-  window.im11aLoadMonthlyIncomeReports({
-    api: fakeApiStale,
-    getElementById: (id) => {
-      if (id === "repJy") return { value: "1405" };
-      if (id === "repJm") return { value: String(jm) };
-      if (id === "reportsOut") return reportsOutStale;
-      return originalGet(id);
-    },
-    renderIncomeSummary: window.renderIncomeSummary,
-    im11aAppendIncomeMonthDayTable: window.im11aAppendIncomeMonthDayTable,
-    showError: () => {},
-  });
-const p9 = loadMonth(9);
-const p10 = loadMonth(10);
-await p10;
-resolveMonth9Days(makeMonthPayload(9, 9_000));
-await p9;
-const firstBodyRow = reportsOutStale.querySelector(".im11a-income-month-wrap tbody tr");
+
+window.document.getElementById("repJm").value = "9";
+const f3Month9 = window.im11aLoadMonthlyIncomeReports();
+window.document.getElementById("repJm").value = "10";
+const f3Month10 = window.im11aLoadMonthlyIncomeReports();
+await f3Month10;
+releaseMonth9Late500();
+await f3Month9.catch(() => {});
+
+const errorBanner = window.document.getElementById("error");
+if (errorBanner.textContent) {
+  throw new Error(
+    `F3/N6: stale month-9 HTTP 500 must not paint #error over month-10 table, got ${JSON.stringify(errorBanner.textContent)}`
+  );
+}
+const reportsOutF3 = window.document.getElementById("reportsOut");
+const firstBodyRow = reportsOutF3.querySelector(".im11a-income-month-wrap tbody tr");
 const cashCell = firstBodyRow?.querySelectorAll("td")[9];
 if (!cashCell || cashCell.textContent !== "10,000") {
   throw new Error(
-    `stale monthly-days response must be dropped; expected month 10 table cash 10,000 got ${cashCell?.textContent}`
+    `F3/N6: stale response dropped; expected month 10 table cash 10,000 got ${cashCell?.textContent}`
   );
 }
-if (!reportsOutStale.innerHTML.includes("10,000")) {
-  throw new Error("summary must reflect latest month-10 response, not month 9");
+if (!reportsOutF3.innerHTML.includes("10,000")) {
+  throw new Error("F3/N6: summary must reflect latest month-10 response, not month 9");
+}
+
+const summaryMarker = 9_876_543;
+const incomeBody = {
+  playToman: 0,
+  buffetToman: summaryMarker,
+  servicesToman: 0,
+  roundingToman: 0,
+  surchargeToman: 0,
+  giftIssuedToman: 0,
+  walletTopUpToman: 0,
+  receivedMoneyToman: summaryMarker,
+  receivedCashToman: summaryMarker,
+  receivedCardReaderToman: 0,
+  receivedCardToCardToman: 0,
+  byStation: [],
+  byOperator: [],
+  destinationCards: [],
+};
+const btnDomHtml = `<!DOCTYPE html><html><body>
+<div id="error"></div>
+<input id="repJy" value="1405" />
+<input id="repJm" value="8" />
+<input id="repJd" value="16" />
+<div id="reportsOut"></div>
+<button id="dailyIncomeBtn" type="button"></button>
+<button id="monthlyIncomeBtn" type="button"></button>
+<button id="yearlyIncomeBtn" type="button"></button>
+</body></html>`;
+const btnDom = new JSDOM(btnDomHtml, { url: "http://buttons.test/" });
+const btnWindow = btnDom.window;
+btnWindow.console = console;
+vm.createContext(btnWindow);
+vm.runInContext(
+  `${apiSlice}\n${sharedChunk}\n${tableChunk}\nwindow.api = api;\nwindow.showError = showError;`,
+  btnWindow
+);
+const sliceBind = (mark) => {
+  const i = js.indexOf(`bindClick("${mark}"`);
+  if (i < 0) throw new Error(`T-B: missing bindClick(${mark}) in app.js`);
+  const end = js.indexOf("});", i);
+  if (end < 0) throw new Error(`T-B: unterminated bindClick(${mark})`);
+  return `${js.slice(i, end + 3)}\n`;
+};
+const incomeButtonBinds =
+  sliceBind("dailyIncomeBtn") + sliceBind("monthlyIncomeBtn") + sliceBind("yearlyIncomeBtn");
+vm.runInContext(
+  `const bindClick = (id, fn) => { document.getElementById(id).onclick = fn; };\n${incomeButtonBinds}`,
+  btnWindow
+);
+btnWindow.jalaliToGregorian = async () => ({ year: 2026, month: 11, day: 7 });
+const monthBtnPayload = {
+  ...makeMonthPayload(8, 50_000),
+  monthlyIncome: incomeBody,
+};
+btnWindow.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/income/daily") || url.includes("/income/yearly")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(incomeBody) };
+  }
+  if (url.includes("monthly-days")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(monthBtnPayload) };
+  }
+  throw new Error(`T-B unexpected fetch ${url}`);
+};
+await btnWindow.document.getElementById("dailyIncomeBtn").onclick();
+const dailyOut = btnWindow.document.getElementById("reportsOut").innerHTML;
+if (dailyOut.includes("9,876,543")) {
+  throw new Error("dailyIncomeBtn must keep default renderIncomeSummary without commas (S4)");
+}
+await btnWindow.document.getElementById("yearlyIncomeBtn").onclick();
+const yearlyOut = btnWindow.document.getElementById("reportsOut").innerHTML;
+if (yearlyOut.includes("9,876,543")) {
+  throw new Error("yearlyIncomeBtn must keep default renderIncomeSummary without commas (S5)");
+}
+await btnWindow.document.getElementById("monthlyIncomeBtn").onclick();
+const reportsOutBtn = btnWindow.document.getElementById("reportsOut");
+const monthWrap = reportsOutBtn.querySelector(".im11a-income-month-wrap");
+const monthOut = reportsOutBtn.innerHTML;
+const summaryHtml = monthWrap
+  ? monthOut.slice(0, monthOut.indexOf(monthWrap.outerHTML))
+  : monthOut;
+if (!summaryHtml.includes("9,876,543")) {
+  throw new Error("monthlyIncomeBtn must comma-format month summary (S6)");
+}
+if (summaryHtml.includes("9876543")) {
+  throw new Error("monthlyIncomeBtn summary must not show raw unformatted S6 marker");
+}
+const monthTableCash = monthWrap?.querySelector("tbody tr td:nth-child(10)")?.textContent;
+if (monthTableCash !== "50,000") {
+  throw new Error(`monthlyIncomeBtn table must use im11aLatNum, got ${monthTableCash}`);
 }
 
 console.log("income-month-table-selftest: ok");
+process.exit(0);

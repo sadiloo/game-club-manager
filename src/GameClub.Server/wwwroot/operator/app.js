@@ -128,7 +128,9 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است.";
     }
-    showError(msg);
+    if (!isBackground) {
+      showError(msg);
+    }
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
@@ -1756,59 +1758,33 @@ function renderIncomeSummary(body, formatAmount) {
     byOperator: body.byOperator?.length ? body.byOperator : rollup.byOperator,
     destinationCards: body.destinationCards?.length ? body.destinationCards : rollup.destinationCards,
   };
-  if (!formatAmount) {
-    const categories = renderReportsTable(
-      "ستون‌های درآمد",
-      ["بازی", "بوفه", "خدمات", "گرد کردن", "خدمت ویژه", "هدیه داده‌شده", "شارژ کیف", "دریافتی", "نقد", "کارتخوان", "کارت‌به‌کارت"],
-      [
-        [
-          merged.playToman ?? 0,
-          merged.buffetToman ?? 0,
-          merged.servicesToman ?? 0,
-          merged.roundingToman ?? 0,
-          merged.surchargeToman ?? 0,
-          merged.giftIssuedToman ?? 0,
-          merged.walletTopUpToman ?? 0,
-          merged.receivedMoneyToman ?? 0,
-          merged.receivedCashToman ?? 0,
-          merged.receivedCardReaderToman ?? 0,
-          merged.receivedCardToCardToman ?? 0,
-        ],
-      ]
-    );
-    const byStation = (merged.byStation || []).map((s) => [s.stationId, s.receivedMoneyToman]);
-    const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, o.receivedMoneyToman]);
-    const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, d.totalToman]);
-    return (
-      categories +
-      renderReportsTable("بر اساس ایستگاه", ["ایستگاه", "دریافتی"], byStation.length ? byStation : [["—", 0]]) +
-      renderReportsTable("بر اساس اپراتور", ["اپراتور", "دریافتی"], byOperator.length ? byOperator : [["—", 0]]) +
-      renderReportsTable("کارت مقصد", ["کارت", "جمع"], dest.length ? dest : [["—", 0]])
-    );
-  }
-  const amount = formatAmount;
+  const categoryCell = (n) => {
+    const v = n ?? 0;
+    return formatAmount ? formatAmount(v) : v;
+  };
+  const breakdownCell = (n) => (formatAmount ? formatAmount(n) : n);
   const categories = renderReportsTable(
     "ستون‌های درآمد",
     ["بازی", "بوفه", "خدمات", "گرد کردن", "خدمت ویژه", "هدیه داده‌شده", "شارژ کیف", "دریافتی", "نقد", "کارتخوان", "کارت‌به‌کارت"],
     [
       [
-        amount(merged.playToman ?? 0),
-        amount(merged.buffetToman ?? 0),
-        amount(merged.servicesToman ?? 0),
-        amount(merged.roundingToman ?? 0),
-        amount(merged.surchargeToman ?? 0),
-        amount(merged.giftIssuedToman ?? 0),
-        amount(merged.walletTopUpToman ?? 0),
-        amount(merged.receivedMoneyToman ?? 0),
-        amount(merged.receivedCashToman ?? 0),
-        amount(merged.receivedCardReaderToman ?? 0),
-        amount(merged.receivedCardToCardToman ?? 0),
+        categoryCell(merged.playToman),
+        categoryCell(merged.buffetToman),
+        categoryCell(merged.servicesToman),
+        categoryCell(merged.roundingToman),
+        categoryCell(merged.surchargeToman),
+        categoryCell(merged.giftIssuedToman),
+        categoryCell(merged.walletTopUpToman),
+        categoryCell(merged.receivedMoneyToman),
+        categoryCell(merged.receivedCashToman),
+        categoryCell(merged.receivedCardReaderToman),
+        categoryCell(merged.receivedCardToCardToman),
       ],
     ]
   );
-  const byStation = (merged.byStation || []).map((s) => [s.stationId, amount(s.receivedMoneyToman)]);
-  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, amount(o.receivedMoneyToman)]);
-  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, amount(d.totalToman)]);
+  const byStation = (merged.byStation || []).map((s) => [s.stationId, breakdownCell(s.receivedMoneyToman)]);
+  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, breakdownCell(o.receivedMoneyToman)]);
+  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, breakdownCell(d.totalToman)]);
   return (
     categories +
     renderReportsTable("بر اساس ایستگاه", ["ایستگاه", "دریافتی"], byStation.length ? byStation : [["—", 0]]) +
@@ -2017,25 +1993,23 @@ bindClick("dailyIncomeBtn", async () => {
   document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
 });
 // --- income month day table ---
-function im11aFmtToman(n) {
+function im11aFmtAmount(n) {
   if (n == null || n === "") return "0";
   const num = Number(n);
   if (!Number.isFinite(num)) return String(n);
   return num.toLocaleString("en-US");
 }
 
-function im11aLatNum(n) {
-  if (n == null || n === "") return "0";
-  const num = Number(n);
-  if (!Number.isFinite(num)) return String(n);
-  return num.toLocaleString("en-US");
-}
+var im11aFmtToman = im11aFmtAmount;
+var im11aLatNum = im11aFmtAmount;
 
 var im11aMonthlyIncomeLoadSeq = 0;
 
 async function im11aLoadMonthlyIncomeReports(deps) {
   const getEl = deps?.getElementById ?? ((id) => document.getElementById(id));
-  const apiFn = deps?.api ?? api;
+  const apiFn =
+    deps?.api ??
+    ((path, options) => api(path, { ...options, background: true }));
   const renderSummary = deps?.renderIncomeSummary ?? renderIncomeSummary;
   const appendTable = deps?.im11aAppendIncomeMonthDayTable ?? im11aAppendIncomeMonthDayTable;
   const onError = deps?.showError ?? showError;
@@ -2044,7 +2018,10 @@ async function im11aLoadMonthlyIncomeReports(deps) {
   const seq = ++im11aMonthlyIncomeLoadSeq;
   const host = getEl("reportsOut");
   try {
-    const daysBody = await apiFn(`/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`);
+    const daysBody = await apiFn(
+      `/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`,
+      { background: true }
+    );
     if (seq !== im11aMonthlyIncomeLoadSeq) return;
     const summaryBody = daysBody.monthlyIncome ?? daysBody;
     host.innerHTML = renderSummary(summaryBody, im11aFmtToman);

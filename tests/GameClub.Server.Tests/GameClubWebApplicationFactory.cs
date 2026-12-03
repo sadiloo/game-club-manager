@@ -134,6 +134,10 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
             {
                 services.AddSingleton<IStartupFilter>(new NonLoopbackRemoteIpStartupFilter(SimulatedRemoteIpAddress));
             }
+
+            services.AddSingleton<IncomeMonthDayBuildBarrierGate>();
+            services.RemoveAll<IIncomeMonthDayTableBuildCoordinator>();
+            services.AddSingleton<IIncomeMonthDayTableBuildCoordinator, IncomeMonthDayBuildBarrierCoordinator>();
         });
 
         if (FailSelectOneProbe)

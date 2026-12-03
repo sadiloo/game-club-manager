@@ -17,7 +17,7 @@ public sealed class IncomeMonthDayPending(AppDbContext db)
         return (firstG.Year, firstG.Month, firstG.Day, lastG.Year, lastG.Month, lastG.Day);
     }
 
-    public static string ExplainBoundedMonthQuerySql(AppDbContext db, int jalaliYear, int jalaliMonth)
+    internal static string ExplainBoundedMonthQuerySql(AppDbContext db, int jalaliYear, int jalaliMonth)
         => BoundedMonthLines(db, jalaliYear, jalaliMonth).ToQueryString();
 
     internal static IQueryable<PaymentLineEntity> BoundedMonthLines(AppDbContext db, int jalaliYear, int jalaliMonth)
