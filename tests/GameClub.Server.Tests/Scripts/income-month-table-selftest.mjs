@@ -75,6 +75,12 @@ for (const [label, dayCount] of [
   window.im11aAppendIncomeMonthDayTable(host, payload);
   const wrap = host.querySelector(".im11a-income-month-wrap");
   if (!wrap) throw new Error(`${label}: missing table wrap`);
+  if (wrap.children.length !== 2) {
+    throw new Error(`${label}: wrap must contain only title (h3) and table (m8 innerHTML guard), got ${wrap.children.length}`);
+  }
+  if (wrap.firstElementChild?.tagName !== "H3") {
+    throw new Error(`${label}: first wrap child must be h3 from createElement, not innerHTML debris`);
+  }
   if (window.getComputedStyle(wrap).overflowX !== "auto") {
     throw new Error(`${label}: expected horizontal scroll`);
   }
