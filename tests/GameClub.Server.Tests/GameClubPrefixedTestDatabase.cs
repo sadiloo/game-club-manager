@@ -100,7 +100,7 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         }
 
         return new NpgsqlConnectionStringBuilder(
-            "Host=localhost;Port=55432;Database=postgres;Username=gameclub;Password=gameclub");
+            "Host=localhost;Database=postgres;Username=gameclub;Password=gameclub");
     }
 
     public static string ResolveDedicatedConnectionStringOrCreate(GameClubPrefixedTestDatabase database)
