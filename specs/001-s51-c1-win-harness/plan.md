@@ -2,131 +2,119 @@
 
 **Branch**: `cursor/s51-c1-win-harness-9ec0` → staging `cursor/s51-c1-win-harness-staging` | **Date**: 2026-12-03 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Clarifications (بن, technical, 2026-12-03 16:05) and plan review (بن, technical, 2026-12-03 16:25) in spec § Clarifications.
-
 ## Summary
 
-Make `windows-2022` kiosk and shell CI logs **trustworthy** through **additive harness-only** changes: resolve `pwsh.exe` on Windows; route **all** integration DB traffic (kiosk + shell + wpf-stability) to **55432** with unique `gameclub_test_<id>` (5432 install/health only); enforce per-job timeout schedule **sum(caps)+2m < deadman < GlobalDeadline < step timeout** from measured green runs; distinct failure strings; per–dotnet-test-phase inventory; console failure text; document in [docs/ci/windows-kiosk-integration.md](../../docs/ci/windows-kiosk-integration.md) (linked from README or AGENTS).
+Trustworthy Windows CI harness (kiosk + shell): **55432** + unique DBs; **strict** per-step schedule; distinct timeout strings; full dotnet-test inventory; console failures; [docs/ci/windows-kiosk-integration.md](../../docs/ci/windows-kiosk-integration.md).
 
-## Technical Context
+## Cap formulas (clarifications 16:05 + 16:42)
 
-| Item | Value |
-| --- | --- |
-| **Stack** | .NET 10 + net48; PowerShell 7; PostgreSQL 16 (5432) + test listener 55432 |
-| **Harness scripts** | `ci-integration.ps1`, `ci-integration-deadman.ps1`, `ci-integration-wpf-stability.ps1`, **`ci-shell.ps1`**, `ps-entry-smoke.ps1` |
-| **Workflow jobs** | `windows-2022 kiosk integration` (two integration steps), **`windows-2022 shell`** |
-| **Constraints** | No `src/**`; no assert edits; no idle deadman; Rule 2a red-green |
+| Context | n green runs | Cap (seconds) |
+| --- | ---: | --- |
+| Kiosk **main** integration step | **9** | `max(ceil(longest × 1.5), longest + 120)` |
+| Kiosk **firewall-only** step | **3** | `max(longest × 2, longest + 300)` |
+| Shell job (each in-script phase) | **1** | `max(longest × 2, longest + 300)` |
 
-## Constitution Check
+Host / server waits: duration = adjacent `START` → next `START` in `ci-phase.log` when no `END` (same PhaseLabel).
 
-**Pass** — harness-only; apply KERNEL-SK + brief hard rules.
+## Schedule invariant (strict)
 
-## Clarifications → design decisions
+For each workflow **step** that runs a harness script:
 
-| # | Decision | Plan implication |
-| --- | --- | --- |
-| **1 B + (b)** | 55432 for kiosk, shell, stability | Workflow + all four scripts; `ci-shell.ps1` loses 5432 fallback |
-| **(a)** | Per-job cap table from GH Actions; raise deadman/global/step when sum > legacy 18m | See **Measured phase caps** below; workflow step `timeout-minutes` increases |
-| **3 C** | Inventory on all dotnet test phases; builds log only | Includes `dotnet-test-windows-shell` after harness labels phases |
-| **4 B** | `docs/ci/windows-kiosk-integration.md` | Runbook + link |
+1. `sum_cap_s` = sum of phase caps in that step (every phase the script runs).
+2. `deadman_s` = `ceil((sum_cap_s + 180) / 60) × 60`  *(strictly > sum + 3 min)*.
+3. `global_s` = `deadman_s + 60`.
+4. `step_s` = `global_s + 60` → workflow **`timeout-minutes`** = `ceil(step_s / 60)`.
 
-## Measured phase caps (GitHub Actions, `main`, 2026-12-03)
+**Job** `timeout-minutes` ≥ sum of that job’s step timeouts + measured setup (non-integration steps) + **2 min** buffer.
 
-**Method**: Download artifact `kiosk-windows-integration` → `kiosk-windows-logs/ci-phase.log`; pair `START`/`END` lines (UTC). Cap formula: `max(longest_s × 1.5, longest_s + 120)`. Job/step wall times corroborated via `gh api …/actions/runs/{id}/jobs`.
+Labels: `CI_WALL_DEADMAN` | `CI_WATCHDOG_TIMEOUT` | `CI_GLOBAL_DEADLINE`.
 
-**Sample coverage**
+## Sample sizes (honest)
 
-| Job / step | Green runs requested | Green runs used | Source |
-| --- | ---: | ---: | --- |
-| `windows kiosk integration` | 10 | **9** | ci-phase.log per run; run ids below |
-| `pc internet firewall integration` | 10 | **3** (artifact phases) + 9 step durations | ci-phase.log `START mode=pc-internet-firewall-only` section |
-| `windows shell integration` | 10 | **1** | Only run `46634524717` has green `windows-2022 shell` on `main`; step wall time until harness emits phase logs |
+| Job / step | n | Run ids used | Notes |
+| --- | ---: | --- | --- |
+| Kiosk **main** step phases | **9** | 46634524717, 45346177783, 45277374945, 45234218284, 44757796383, 44276759016, 44061140758, 44002537356, 43610135397 | Full green population with `windows-2022 kiosk integration` on `main` (e.g. 42470498781 has no kiosk job). Artifact `ci-phase.log` for all 9. |
+| Kiosk **firewall-only** step phases | **3** | 46634524717, 45346177783, 45277374945 | Small-sample caps; only these runs log `START mode=pc-internet-firewall-only` in artifact. |
+| Shell **in-script** phases | **1** | 46634524717 | Only green `windows-2022 shell` on `main` to date. Four phases lack START/END until harness lands (n=1 placeholders below). |
 
-**Main integration step** — longest seconds and proposed cap (selected phases; full watchdog set in implementation):
+**Source**: `gh run download … -n kiosk-windows-integration` → `kiosk-windows-logs/ci-phase.log`; `gh api …/actions/runs/{id}/jobs` for setup and shell step wall time (run **46634524717**).
 
-| Phase | Run ids (sample) | Longest (s) | New cap (s) |
-| --- | --- | ---: | ---: |
-| `dotnet-build-1` … `dotnet-build-6` | 46634524717–43610135397 | 107 (b1) | 227 + 123×5 (per-build caps) |
-| `dotnet-test-net10-server` | 46634524717–43610135397 | 195 | 315 |
-| `dotnet-test-net48-live-checkpoint` | 46634524717, 45346177783, 45277374945 | 86 | 206 |
-| `dotnet-test-net48-wpf-night` | same | 18 | 138 |
-| `dotnet-test-net48-host-timer-fail` | same | 73 | 193 |
-| `dotnet-test-net48-guard-wpf-host-timers` | same | 10 | 130 |
-| `dotnet-test-net48-guard-wpf-wpf-server` | same | 56 | 176 |
-| `dotnet-test-pc-special-band-oracle` | same | 2 | 122 |
-| `day-post-net10` / `day-post-night-wpf` (host wait) | 46634524717 | 29 each | 130 each |
+## Measured phase caps — main step (`windows kiosk integration`, n=9 job)
 
-**Per-job schedule (rebalanced — clarify a)**
+| Phase | n | Run ids | Longest (s) | Cap (s) |
+| --- | ---: | --- | ---: | ---: |
+| phase=script-entry | 9 | (all 9) | 8 | 128 |
+| dotnet-build-1 | 9 | (all 9) | 107 | 227 |
+| dotnet-build-2 | 9 | (all 9) | 3 | 123 |
+| dotnet-build-3 | 9 | (all 9) | 3 | 123 |
+| dotnet-build-4 | 9 | (all 9) | 3 | 123 |
+| dotnet-build-5 | 9 | (all 9) | 4 | 124 |
+| dotnet-build-6 | 9 | (all 9) | 5 | 125 |
+| dotnet-build-7 | 3 | 45277374945, 45346177783, 46634524717 | 5 | 125 |
+| day-initial | 3 | 45277374945, 45346177783, 46634524717 | 31 | 149 |
+| dotnet-test-net10-server | 9 | (all 9) | 195 | 315 |
+| dotnet-test-net48-live-checkpoint | 3 | 45277374945, 45346177783, 46634524717 | 86 | 206 |
+| day-post-net10 | 3 | same | 29 | 149 |
+| night-wpf | 3 | same | 30 | 150 |
+| dotnet-test-net48-wpf-night | 3 | same | 18 | 138 |
+| day-post-night-wpf | 3 | same | 7 | 127 |
+| dotnet-test-net48-host-timer-fail | 3 | same | 73 | 193 |
+| dotnet-test-net48-guard-wpf-host-timers | 3 | same | 10 | 130 |
+| dotnet-test-net48-guard-wpf-wpf-server | 3 | same | 56 | 176 |
+| dotnet-test-pc-special-band-oracle | 3 | same | 2 | 122 |
 
-| GitHub job | Workflow step | Sum caps (s) | Deadman (s) | GlobalDeadline (s) | Proposed step timeout (min) | Prior step timeout (min) | Why raised |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| windows-2022 kiosk integration | windows kiosk integration | 2385 | 2505 | 2565 | **44** | 25 | Measured sum ≈39.8m >> legacy 18m deadman / 19m global (T21) |
-| windows-2022 kiosk integration | pc internet firewall integration | 1610 | 1730 | 1790 | **31** | 22 | `dotnet-test-pc-internet-firewall` longest 905s in runs 46634524717, 45346177783, 45277374945 |
-| windows-2022 shell | windows shell integration | 2388 | 2508 | 2568 | **44** | 45 (job) | Single-step wall 1592s on 46634524717; split phases in impl; job timeout may need +2 min vs 45 |
+**sum_cap_s** = **3201** → deadman **3420** → global **3480** → step **3540** → **`timeout-minutes: 59`** (was 25).
 
-Invariant each row: `sum + 120s < deadman < global + 60s < step + 60s` (≥1 min between layers).
+## Measured phase caps — firewall-only step (`pc internet firewall integration`, n=3)
 
-**Firewall-only step phase detail** (artifact-backed)
+| Phase | n | Run ids | Longest (s) | Cap (s) |
+| --- | ---: | --- | ---: | ---: |
+| phase=script-entry | 3 | 46634524717, 45346177783, 45277374945 | 7 | 307 |
+| firewall-only | 3 | same | 7 | 307 |
+| dotnet-test-pc-internet-firewall-core | 3 | same | 2 | 302 |
+| dotnet-test-pc-internet-firewall | 3 | same | 905 | 1810 |
 
-| Phase | Run ids | Longest (s) | New cap (s) |
-| --- | --- | ---: | ---: |
-| `firewall-only-server-start` | 46634524717, 45346177783, 45277374945 | 7 | 130 |
-| `dotnet-test-pc-internet-firewall-core` | same | 2 | 122 |
-| `dotnet-test-pc-internet-firewall` | same | 905 | 1358 |
+**sum_cap_s** = **2726** → deadman **2940** → global **3000** → step **3060** → **`timeout-minutes: 51`** (was 22).
 
-**Shell** (until phased logging lands): cap from step wall time run **46634524717** = 1592s → **2388s**; implementation adds explicit `dotnet build` / `dotnet test` phase caps + inventory labels.
+## Measured phase caps — shell step (`windows shell integration`, n=1)
 
-## Project Structure (this feature)
+| Phase | n | Run ids | Longest (s) | Cap (s) |
+| --- | ---: | --- | ---: | ---: |
+| dotnet-publish-server | 1 | 46634524717 | 0† | 300 |
+| dotnet-build-shell | 1 | 46634524717 | 0† | 300 |
+| dotnet-build-shell-integration-tests | 1 | 46634524717 | 0† | 300 |
+| shell-windowshell-inventory | 1 | 46634524717 | 0† | 300 |
+| dotnet-test-windows-shell | 1 | 46634524717 | 1592 | 3184 |
 
-```text
-scripts/windows/ci-shell.ps1            # 55432, schedule assert, inventory
-scripts/windows/ci-integration*.ps1
-docs/ci/windows-kiosk-integration.md
-```
+† No START/END in `ci-shell.ps1` today; cap uses small-sample rule on longest=0 until harness logs phases (follow-up re-measure).
 
-## Workstreams
+**sum_cap_s** = **4384** → deadman **4620** → global **4680** → step **4740** → **`timeout-minutes: 79`** for the integration step.
 
-### WS1 — Postgres 55432 + unique DBs (R4, R5, clarify 1 + b)
+## Per-job schedule (proposed)
 
-- Kiosk workflow, `ci-integration.ps1`, `ci-integration-wpf-stability.ps1`, **`ci-shell.ps1`**, orphan check: **55432** + `gameclub_test_<id>`; 5432 health/install only; loud fail if 55432 not listening; **no 5432 test fallback**.
-- OOP live server inherits minted env.
+| GitHub job | Step | sum (s) | deadman (s) | global (s) | step (s) | step (min) | setup (s) | setup run ids | job timeout (min) | prior job (min) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| windows-2022 kiosk integration | windows kiosk integration | 3201 | 3420 | 3480 | 3540 | 59 | — | — | — | 25 |
+| windows-2022 kiosk integration | pc internet firewall integration | 2726 | 2940 | 3000 | 3060 | 51 | — | — | — | 22 |
+| windows-2022 kiosk integration | *(job setup)* | — | — | — | — | — | **1172** max | 45346177783 (max); measured 581–1172 on all 9 kiosk runs | **132** | 54 |
+| windows-2022 shell | windows shell integration | 4384 | 4620 | 4680 | 4740 | 79 | **595** | 46634524717 (checkout+dotnet+postgres; excl. integration step) | **90** | 45 |
 
-### WS2 — pwsh resolution (R1)
+Job timeout check (kiosk): `59 + 51 + ceil(1172/60) + 2` ≈ **132** min. Job timeout check (shell): `79 + ceil(595/60) + 2` ≈ **90** min.
 
-- `Resolve-CiPwshExecutable` (`;` PATH, `pwsh.exe`, `CI_PWSH_PATH`); use for deadman spawn.
+## Workstreams (abbrev.)
 
-### WS3 — Per-job timeout schedule (R2, clarify a) — **replaces idle / wall-only wording**
+- **WS1**: 55432 + unique DB — kiosk, wpf-stability, **shell**; no 5432 test fallback.
+- **WS2**: `pwsh.exe` + `;` PATH.
+- **WS3**: Embed cap table; `Assert-CiTimeoutScheduleValid`; distinct strings; **no idle deadman**.
+- **WS4**: Inventory all dotnet test phases (kiosk + shell); build log-only.
+- **WS5**: Console `CI_TEST_FAIL` / `FW_TEST_FAIL`.
+- **WS6**: `docs/ci/windows-kiosk-integration.md` + link.
 
-1. **Per job** (main integration step, firewall-only step, shell step): load phase caps from committed table (above) or generated companion in repo; never below measured `max(1.5×longest, longest+2m)`.
-2. **`Assert-CiTimeoutScheduleValid`** at harness start for that job:
-   - `sum(phaseCapsSeconds) + 120 < deadmanSeconds < globalDeadlineSeconds < stepTimeoutSeconds`
-   - Adjacent gaps ≥ 60s; else `CI_DEADMAN_SCHEDULE_INVALID` (no supervisor armed).
-3. Set **deadman** `DeadlineUtcIso` from `deadmanSeconds` (not fixed 18m); set **`GlobalDeadline`** from `globalDeadlineSeconds`; update workflow **`timeout-minutes`** on the step to `ceil(stepTimeoutSeconds/60)` per table (main 44, firewall 31, shell TBD).
-4. **Distinct failure strings** (no idle detection):
-   - `CI_WALL_DEADMAN fired … lastPhase=…` (`ci-integration-deadman.ps1`)
-   - `CI_WATCHDOG_TIMEOUT phase=… after …s` (`Invoke-DotNetWithWatchdog`)
-   - `CI_GLOBAL_DEADLINE exhausted phase=…` (`Get-EffectiveTimeoutMs` / global clamp)
-5. **Reject clarify 2-C**: do not use idle-only supervisor; wall deadman remains backstop **after** sum(caps)+2m.
+## Follow-ups
 
-**Verify**: AC-2; T21 regression — firewall phase cap must fire before wall deadman on schedule-valid runs.
-
-### WS4 — Phase inventory (R6, clarify 3 + b)
-
-- Shared `Assert-PhaseTestInventory` on **every dotnet test phase** in `ci-integration.ps1` **and** `ci-shell.ps1` (`dotnet-test-windows-shell` or split builds/tests).
-- Build phases: log-only inventory.
-
-### WS5 — Console failure text (R3)
-
-- `CI_TEST_FAIL` / `FW_TEST_FAIL` lines on phase failure (all dotnet test phases).
-
-### WS6 — Documentation (clarify 4)
-
-- `docs/ci/windows-kiosk-integration.md`: 55432 rule, schedule table reference, markers, shell job; link from README or AGENTS; feature dir links only.
-
-## Out of scope (reconfirmed)
-
-Product Guard behaviour, assert changes, **idle deadman** (follow-ups in spec), `runs-on` changes.
+- Re-measure shell sub-phases when **n ≥ 5** greens and START/END exist.
+- Re-measure firewall host rows if still n &lt; 5 after more greens.
 
 ## Next phase
 
-**P5** tasks + analyze → STOP until `APPROVED: implement specs/001-s51-c1-win-harness`.
+**P5** tasks + analyze → `APPROVED: implement specs/001-s51-c1-win-harness`.
