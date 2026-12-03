@@ -596,6 +596,118 @@ if (n6ErrorEl().textContent !== gridFault) {
   throw new Error(`N6/r6c-3: grid background HTTP 500 must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`);
 }
 
+// --- F4 / r7: clear #error on current monthly success only ---
+const invalidMonthMsg = "ماه نامعتبر است";
+const f4Month10Fault = "month 10 current fault F4-3";
+const f4ReportsOut = window.document.getElementById("reportsOut");
+
+// (1) Invalid month 13 error, then valid month 10: table + empty #error.
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("monthly-days") && url.includes("month=13")) {
+    return {
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ message: invalidMonthMsg }),
+    };
+  }
+  if (url.includes("monthly-days") && url.includes("month=10")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(month10Payload) };
+  }
+  throw new Error(`F4/r7-1 unexpected fetch ${url}`);
+};
+n6ErrorEl().textContent = "";
+window.document.getElementById("repJm").value = "13";
+await window.im11aLoadMonthlyIncomeReports().catch(() => {});
+if (n6ErrorEl().textContent !== invalidMonthMsg) {
+  throw new Error(
+    `F4/r7-1: month 13 must paint error first, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+window.document.getElementById("repJm").value = "10";
+await window.im11aLoadMonthlyIncomeReports();
+if (n6ErrorEl().textContent) {
+  throw new Error(
+    `F4/r7-1: successful month 10 must clear prior error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+if (!f4ReportsOut.querySelector(".im11a-income-month-wrap")) {
+  throw new Error("F4/r7-1: month 10 success must render income month-day table");
+}
+
+// (2) Daily-report error, then successful monthly load clears #error.
+const dailyReportFault = "daily report fault F4-2";
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/income/daily")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: dailyReportFault }),
+    };
+  }
+  if (url.includes("monthly-days") && url.includes("month=10")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(month10Payload) };
+  }
+  throw new Error(`F4/r7-2 unexpected fetch ${url}`);
+};
+n6ErrorEl().textContent = "";
+await window
+  .api("/api/operator/reports/income/daily?year=2026&month=11&day=7")
+  .catch(() => {});
+if (n6ErrorEl().textContent !== dailyReportFault) {
+  throw new Error(
+    `F4/r7-2: daily report failure must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+window.document.getElementById("repJm").value = "10";
+await window.im11aLoadMonthlyIncomeReports();
+if (n6ErrorEl().textContent) {
+  throw new Error(
+    `F4/r7-2: successful monthly load must clear daily error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
+// (3) Stale month-9 success must not clear a current month-10 error banner.
+n6ErrorEl().textContent = "";
+resetLateMonth9Gate();
+const month9OkPayload = makeMonthPayload(9, 3_000);
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("monthly-days") && url.includes("month=9")) {
+    await lateMonth9Gate;
+    return { ok: true, status: 200, text: async () => JSON.stringify(month9OkPayload) };
+  }
+  if (url.includes("monthly-days") && url.includes("month=10")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: f4Month10Fault }),
+    };
+  }
+  throw new Error(`F4/r7-3 unexpected fetch ${url}`);
+};
+window.document.getElementById("repJm").value = "9";
+const f4Stale9 = window.im11aLoadMonthlyIncomeReports();
+window.document.getElementById("repJm").value = "10";
+const f4Month10Fail = window.im11aLoadMonthlyIncomeReports();
+await f4Month10Fail.catch(() => {});
+if (n6ErrorEl().textContent !== f4Month10Fault) {
+  throw new Error(
+    `F4/r7-3: month 10 failure must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+releaseLateMonth9();
+await f4Stale9;
+if (n6ErrorEl().textContent !== f4Month10Fault) {
+  throw new Error(
+    `F4/r7-3: stale month-9 success must not clear month-10 error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
+// (4) Stale month-9 failure must not paint over current month-10 success (also N6/F3).
+// Re-assert after prior tests disturbed fetch: covered by F3 block above when run in order.
+
 const summaryMarker = 9_876_543;
 const incomeBody = {
   playToman: 0,

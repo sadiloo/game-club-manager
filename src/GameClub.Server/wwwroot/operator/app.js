@@ -2024,6 +2024,7 @@ async function im11aLoadMonthlyIncomeReports(deps) {
       { background: true, suppressError: true }
     );
     if (seq !== im11aMonthlyIncomeLoadSeq) return;
+    onError("");
     const summaryBody = daysBody.monthlyIncome ?? daysBody;
     host.innerHTML = renderSummary(summaryBody, im11aFmtToman);
     appendTable(host, daysBody);
