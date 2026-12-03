@@ -1989,8 +1989,121 @@ bindClick("monthlyIncomeBtn", async () => {
   const jy = Number(document.getElementById("repJy").value);
   const jm = Number(document.getElementById("repJm").value);
   const body = await api(`/api/operator/reports/income/monthly?year=${jy}&month=${jm}`);
-  document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
+  const host = document.getElementById("reportsOut");
+  host.innerHTML = renderIncomeSummary(body);
+  try {
+    const daysBody = await api(`/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`);
+    im11aAppendIncomeMonthDayTable(host, daysBody);
+  } catch (e) {
+    showError(String(e.message || e));
+  }
 });
+// --- income month day table ---
+var im11aIncomeColumnHeaders = [
+  "بازی",
+  "بوفه",
+  "خدمات",
+  "گرد کردن",
+  "خدمت ویژه",
+  "هدیه داده‌شده",
+  "شارژ کیف",
+  "دریافتی",
+  "نقد",
+  "کارتخوان",
+  "کارت‌به‌کارت",
+  "کارت‌به‌کارت در انتظار",
+];
+
+function latNum(n) {
+  if (n == null || n === "") return "0";
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n);
+  return num.toLocaleString("en-US");
+}
+
+function im11aFmtJalaliDate(jy, jm, jd) {
+  return `${jy}/${jm}/${jd}`;
+}
+
+function im11aIncomeRowAmountCells(row) {
+  const r = row || {};
+  return [
+    r.playToman ?? 0,
+    r.buffetToman ?? 0,
+    r.servicesToman ?? 0,
+    r.roundingToman ?? 0,
+    r.surchargeToman ?? 0,
+    r.giftIssuedToman ?? 0,
+    r.walletTopUpToman ?? 0,
+    r.receivedMoneyToman ?? 0,
+    r.receivedCashToman ?? 0,
+    r.receivedCardReaderToman ?? 0,
+    r.receivedCardToCardToman ?? 0,
+    r.pendingCardToCardToman ?? 0,
+  ];
+}
+
+function im11aRenderIncomeMonthDayTable(body) {
+  const safeBody = body || {};
+  const wrap = document.createElement("div");
+  wrap.className = "im11a-income-month-wrap";
+  wrap.style.overflowX = "auto";
+  const title = document.createElement("h3");
+  title.textContent = "درآمد روزبه‌روز ماه";
+  wrap.appendChild(title);
+
+  const table = document.createElement("table");
+  table.dir = "rtl";
+  table.border = "1";
+  table.cellPadding = "4";
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  const headers = ["روز", ...im11aIncomeColumnHeaders];
+  for (const h of headers) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of safeBody.rows || []) {
+    const tr = document.createElement("tr");
+    const dayCell = document.createElement("td");
+    dayCell.textContent = im11aFmtJalaliDate(row.jalaliYear, row.jalaliMonth, row.jalaliDay);
+    tr.appendChild(dayCell);
+    for (const amount of im11aIncomeRowAmountCells(row)) {
+      const td = document.createElement("td");
+      td.textContent = latNum(amount);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+
+  const total = safeBody.total || {};
+  const totalRow = document.createElement("tr");
+  const totalLabel = document.createElement("td");
+  totalLabel.textContent = "جمع";
+  totalRow.appendChild(totalLabel);
+  for (const amount of im11aIncomeRowAmountCells(total)) {
+    const td = document.createElement("td");
+    td.textContent = latNum(amount);
+    totalRow.appendChild(td);
+  }
+  tbody.appendChild(totalRow);
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function im11aAppendIncomeMonthDayTable(host, body) {
+  const existing = host.querySelector(".im11a-income-month-wrap");
+  if (existing) existing.remove();
+  host.appendChild(im11aRenderIncomeMonthDayTable(body));
+}
+// --- end income month day table ---
 bindClick("yearlyIncomeBtn", async () => {
   const jy = Number(document.getElementById("repJy").value);
   const body = await api(`/api/operator/reports/income/yearly?year=${jy}`);
