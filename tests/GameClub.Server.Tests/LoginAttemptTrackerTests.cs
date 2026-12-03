@@ -1,3 +1,4 @@
+using System.Net;
 using GameClub.Server.Operator;
 
 namespace GameClub.Server.Tests;
@@ -532,6 +533,32 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, lockedUntil));
         Assert.False(tracker.GetState(user, lockedUntil).IsLocked);
         Assert.Equal(1, tracker.GetState(user, lockedUntil).FailureCount);
+    }
+
+    [Fact]
+    public void client_ip_cap_never_evicts_an_active_lock_when_full()
+    {
+        var tracker = new LoginAttemptTracker();
+        var start = T();
+        var lockedIp = IPAddress.Parse("198.18.250.1");
+        for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries - 1; i++)
+        {
+            var ip = IPAddress.Parse($"198.18.{i / 256}.{i % 256}");
+            tracker.RegisterClientIpFailure(ip, start.AddMilliseconds(i));
+        }
+
+        for (var j = 0; j < LoginAttemptTracker.ClientIpWrongLimit - 1; j++)
+        {
+            tracker.RegisterClientIpFailure(lockedIp, start.AddMilliseconds(10_000 + j));
+        }
+
+        Assert.Equal(
+            LoginAttemptTracker.FailureResult.NewlyLocked,
+            tracker.RegisterClientIpFailure(lockedIp, start.AddMilliseconds(20_000)));
+        var newcomer = IPAddress.Parse("198.19.0.0");
+        var outcome = tracker.RegisterClientIpFailure(newcomer, start.AddMilliseconds(30_000));
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.True(tracker.GetClientIpState(lockedIp, start.AddMilliseconds(30_000)).IsLocked);
     }
 
     [Fact]

@@ -862,6 +862,24 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "M17Loopback")]
+    public async Task loopback_client_ip_does_not_trip_ip_limit()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Loopback;
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit + 5; i++)
+        {
+            await AssertInvalidLoginAsync(
+                await PostLoginAsync(client, $"loop-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        Assert.Equal(0, tracker.GetClientIpState(IPAddress.Loopback, factory.Clock.UtcNow).FailureCount);
+    }
+
+    [Fact]
     public async Task login_uses_connection_remote_ip_not_x_forwarded_for_header()
     {
         await S3TestHelpers.ResetAsync(factory);
