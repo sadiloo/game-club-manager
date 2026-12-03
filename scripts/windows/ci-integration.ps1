@@ -77,18 +77,6 @@ function Assert-TestPhaseExit([string]$PhaseName, [int]$Exit, [string]$ConsoleLo
     Assert-TestPhaseExitWithConsole -PhaseName $PhaseName -Exit $Exit -ConsoleLogPath $ConsoleLogPath
 }
 
-function Get-VstestConsoleResultCounts {
-    param([string]$ConsoleLogPath)
-
-    if ([string]::IsNullOrWhiteSpace($ConsoleLogPath) -or -not (Test-Path -LiteralPath $ConsoleLogPath)) {
-        return @{ Executed = 0; Failed = 0 }
-    }
-
-    $passed = @(Select-String -Path $ConsoleLogPath -Pattern '(?m)^\s*Passed\s+' -ErrorAction SilentlyContinue).Count
-    $failed = @(Select-String -Path $ConsoleLogPath -Pattern '(?m)^\s*Failed\s+' -ErrorAction SilentlyContinue).Count
-    return @{ Executed = $passed + $failed; Failed = $failed }
-}
-
 function Test-CiGitHubRunnerReachable([string]$label) {
     $ts = (Get-Date).ToUniversalTime().ToString("o")
     $ok = $false

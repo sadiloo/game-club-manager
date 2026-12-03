@@ -15,21 +15,77 @@ function Get-CiKioskIntegrationInventoryPhaseNames {
     )
 }
 
+function Get-CiIntegrationPhaseArgumentListVariableName {
+    param(
+        [string]$IntegrationScriptText,
+        [string]$PhaseName
+    )
+    $pattern = "Invoke-DotNetWithWatchdog\s+-PhaseName\s+`"$([regex]::Escape($PhaseName))`""
+    $m = [regex]::Match($IntegrationScriptText, $pattern)
+    if (-not $m.Success) { return "" }
+    $tailLen = [Math]::Min(900, $IntegrationScriptText.Length - $m.Index)
+    $tail = $IntegrationScriptText.Substring($m.Index, $tailLen)
+    if ($tail -match '-ArgumentList\s+(\$\w+)') {
+        return $Matches[1]
+    }
+    return ""
+}
+
+function Get-CiIntegrationVariableArrayText {
+    param(
+        [string]$IntegrationScriptText,
+        [string]$VarName
+    )
+    if (-not $VarName.StartsWith('$')) {
+        $VarName = "`$$VarName"
+    }
+    $needle = "$VarName = @("
+    $start = $IntegrationScriptText.IndexOf($needle)
+    if ($start -lt 0) { return "" }
+    $i = $start + $needle.Length
+    $depth = 1
+    while ($i -lt $IntegrationScriptText.Length -and $depth -gt 0) {
+        $c = $IntegrationScriptText[$i]
+        if ($c -eq '(') { $depth++ }
+        elseif ($c -eq ')') { $depth-- }
+        $i++
+    }
+    if ($depth -ne 0) { return "" }
+    return $IntegrationScriptText.Substring($start, $i - $start)
+}
+
+function Test-CiIntegrationArgumentArrayIncludesTrxLogger {
+    param([string]$ArrayText)
+    if ([string]::IsNullOrWhiteSpace($ArrayText)) { return $false }
+    if ($ArrayText -notmatch 'trx;LogFileName=[^\s";]+\.trx') { return $false }
+    if ($ArrayText -notmatch '--results-directory') { return $false }
+    return $true
+}
+
+function Test-CiIntegrationNet10ServerArgsIncludeTrxLogger {
+    param([string]$IntegrationScriptText)
+    $varName = Get-CiIntegrationPhaseArgumentListVariableName -IntegrationScriptText $IntegrationScriptText -PhaseName 'dotnet-test-net10-server'
+    if ($varName -ne '$serverTestArgs') { return $false }
+    $arrayText = Get-CiIntegrationVariableArrayText -IntegrationScriptText $IntegrationScriptText -VarName $varName
+    if (-not (Test-CiIntegrationArgumentArrayIncludesTrxLogger -ArrayText $arrayText)) { return $false }
+    return $arrayText -match 'LogFileName=kiosk-windows-server\.trx'
+}
+
 function Test-CiIntegrationPhaseHasInventoryCountSource {
     param(
         [string]$IntegrationScriptText,
         [string]$PhaseName
     )
-    $pattern = "(?s)Invoke-DotNetWithWatchdog\s+-PhaseName\s+`"$([regex]::Escape($PhaseName))`"[^;`r`n]*"
+    $pattern = "Invoke-DotNetWithWatchdog\s+-PhaseName\s+`"$([regex]::Escape($PhaseName))`""
     $m = [regex]::Match($IntegrationScriptText, $pattern)
     if (-not $m.Success) { return $false }
-    $call = $m.Value
-    if ($call -match '-TrxPath|-StdOutLog') { return $true }
-    $start = [Math]::Max(0, $m.Index - 2500)
-    $len = [Math]::Min(2600, $IntegrationScriptText.Length - $start)
-    $context = $IntegrationScriptText.Substring($start, $len)
-    if ($context -match 'LogFileName=[^\s";]+\.trx') { return $true }
-    return $false
+    $tailLen = [Math]::Min(900, $IntegrationScriptText.Length - $m.Index)
+    $invokeRegion = $IntegrationScriptText.Substring($m.Index, $tailLen)
+    if ($invokeRegion -match '-StdOutLog') { return $true }
+    $varName = Get-CiIntegrationPhaseArgumentListVariableName -IntegrationScriptText $IntegrationScriptText -PhaseName $PhaseName
+    if ([string]::IsNullOrWhiteSpace($varName)) { return $false }
+    $arrayText = Get-CiIntegrationVariableArrayText -IntegrationScriptText $IntegrationScriptText -VarName $varName
+    return (Test-CiIntegrationArgumentArrayIncludesTrxLogger -ArrayText $arrayText)
 }
 
 function Test-CiIntegrationWatchdogAssertsInventory {

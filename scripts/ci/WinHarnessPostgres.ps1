@@ -63,3 +63,93 @@ function Initialize-CiHarnessTestDatabaseEnv {
     }
     Write-Host "CI_HARNESS_DB $($env:GAMECLUB_TEST_DATABASE)"
 }
+
+function Get-CiHarnessDatabaseNameFromConnectionEnv {
+    foreach ($key in @('GAMECLUB_TEST_DATABASE', 'GAMECLUB_DATABASE')) {
+        $val = [Environment]::GetEnvironmentVariable($key)
+        if (-not [string]::IsNullOrWhiteSpace($val) -and $val -match 'Database=([^;]+)') {
+            return $Matches[1].Trim()
+        }
+    }
+    return $null
+}
+
+function Test-CiHarness55432CreateDatabaseOutputAcceptable {
+    param(
+        [string]$Output,
+        [int]$ExitCode
+    )
+    if ($ExitCode -eq 0) { return $true }
+    $out = [string]$Output
+    return $out -match 'already exists'
+}
+
+function Test-CiHarness55432DatabaseExistsQueryResult {
+    param(
+        [string]$QueryOutput,
+        [int]$ExitCode
+    )
+    if ($ExitCode -ne 0) { return $false }
+    return ($QueryOutput.Trim() -eq '1')
+}
+
+function Invoke-CiHarness55432DatabaseCreateCli {
+    param(
+        [string]$DatabaseName,
+        [string]$PsqlExecutable,
+        [int]$Port = 55432,
+        [string]$DbHost = "127.0.0.1",
+        [string]$User = "gameclub"
+    )
+    $prev = $env:PGPASSWORD
+    $env:PGPASSWORD = "gameclub"
+    try {
+        $createOut = & $PsqlExecutable -h $DbHost -p $Port -U $User -d postgres -c "CREATE DATABASE `"$DatabaseName`";" 2>&1
+        $outText = ($createOut | Out-String).Trim()
+        return @{ ExitCode = $LASTEXITCODE; Output = $outText }
+    }
+    finally {
+        if ($null -ne $prev) { $env:PGPASSWORD = $prev } else { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-CiHarness55432DatabaseExistsCli {
+    param(
+        [string]$DatabaseName,
+        [string]$PsqlExecutable,
+        [int]$Port = 55432,
+        [string]$DbHost = "127.0.0.1",
+        [string]$User = "gameclub"
+    )
+    $safeName = $DatabaseName -replace "'", "''"
+    $prev = $env:PGPASSWORD
+    $env:PGPASSWORD = "gameclub"
+    try {
+        $existsOut = & $PsqlExecutable -h $DbHost -p $Port -U $User -d postgres -c "SELECT 1 FROM pg_database WHERE datname='$safeName'" -tA 2>&1
+        $outText = ($existsOut | Out-String).Trim()
+        return (Test-CiHarness55432DatabaseExistsQueryResult -QueryOutput $outText -ExitCode $LASTEXITCODE)
+    }
+    finally {
+        if ($null -ne $prev) { $env:PGPASSWORD = $prev } else { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    }
+}
+
+function Assert-CiHarness55432DatabaseProvisioned {
+    param(
+        [string]$DatabaseName,
+        [string]$PsqlExecutable,
+        [int]$Port = 55432
+    )
+    if ([string]::IsNullOrWhiteSpace($DatabaseName)) { return }
+    if ([string]::IsNullOrWhiteSpace($PsqlExecutable)) {
+        throw "CI_POSTGRES_55432 psql executable path required"
+    }
+    $create = Invoke-CiHarness55432DatabaseCreateCli -DatabaseName $DatabaseName -PsqlExecutable $PsqlExecutable -Port $Port
+    if (-not (Test-CiHarness55432CreateDatabaseOutputAcceptable -Output $create.Output -ExitCode $create.ExitCode)) {
+        throw "CI_POSTGRES_55432 CREATE DATABASE failed exit=$($create.ExitCode) db=$DatabaseName output=$($create.Output)"
+    }
+    if (-not (Invoke-CiHarness55432DatabaseExistsCli -DatabaseName $DatabaseName -PsqlExecutable $PsqlExecutable -Port $Port)) {
+        throw "CI_POSTGRES_55432 database missing after provision db=$DatabaseName"
+    }
+    Write-Host "CI_POSTGRES_55432 database ready db=$DatabaseName"
+}

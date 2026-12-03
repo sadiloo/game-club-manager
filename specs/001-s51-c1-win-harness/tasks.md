@@ -161,3 +161,16 @@ T025–T026 last
 | **T032** | — | Handoff `c1-impl-r2/` |
 
 **Harness Pester after R2**: **36** total (**35** pass, **1** skip off-Windows).
+
+---
+
+## Phase R3 — Gate r3 (5292e52)
+
+| Task | FR/AC | Description |
+| --- | --- | --- |
+| **T033** | B-1 | **RED/GREEN** DROPLOG — `WinHarnessNet10ServerTrxLogger.Tests.ps1` binds trx logger to `$serverTestArgs` |
+| **T034** | R2 | **RED/GREEN** Shell job `ci.yml` vs plan (**91**, **79**, **55432**) |
+| **T035** | R4 | **GREEN** `Assert-CiHarness55432DatabaseProvisioned` — no silent skip when port up |
+| **T036** | — | Harness Pester count **exactly 45**; remove shadow `Get-VstestConsoleResultCounts` |
+
+**Harness Pester after R3**: **45** total (**44** pass, **1** skip off-Windows PATH).

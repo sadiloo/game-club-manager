@@ -5,6 +5,12 @@ BeforeAll {
     $script:CiYaml = Get-Content -Raw -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml")
     $main = Get-CiHarnessStepSchedule -StepKey 'main'
     $fw = Get-CiHarnessStepSchedule -StepKey 'firewall'
+    $script:ShellSched = Get-CiHarnessStepSchedule -StepKey 'shell'
+    if ($script:CiYaml -match '(?ms)  windows-shell:.*') {
+        $script:ShellYamlBlock = $Matches[0]
+    } else {
+        $script:ShellYamlBlock = ""
+    }
 }
 
 Describe "ci.yml kiosk job vs plan schedule" {
@@ -24,5 +30,24 @@ Describe "ci.yml kiosk job vs plan schedule" {
         $block = if ($script:CiYaml -match '(?ms)windows-kiosk-integration:.*?windows-shell:') { $Matches[0] } else { $script:CiYaml }
         $block | Should -Match 'Port=55432'
         $block | Should -Not -Match 'Port=5432;Database=gameclub_test_ci'
+    }
+}
+
+Describe "ci.yml shell job vs plan schedule" {
+    It "windows shell job timeout-minutes matches plan 91" {
+        if ($script:ShellYamlBlock -notmatch 'timeout-minutes:\s*(\d+)') {
+            throw 'ci.yml: windows-shell job timeout not found'
+        }
+        [int]$Matches[1] | Should -Be $script:ShellSched.JobTimeoutMinutes
+    }
+    It "windows shell integration step timeout matches plan 79" {
+        if ($script:ShellYamlBlock -notmatch '(?ms)- name: windows shell integration\s+timeout-minutes:\s*(\d+)') {
+            throw 'ci.yml: windows shell integration step not found'
+        }
+        [int]$Matches[1] | Should -Be $script:ShellSched.StepTimeoutMinutes
+    }
+    It "shell job env uses Port=55432 not 5432 gameclub_test_ci" {
+        $script:ShellYamlBlock | Should -Match 'Port=55432'
+        $script:ShellYamlBlock | Should -Not -Match 'Port=5432;Database=gameclub_test_ci'
     }
 }

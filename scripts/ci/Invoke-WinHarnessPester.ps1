@@ -1,4 +1,4 @@
-# Runs all WinHarness *.Tests.ps1 under scripts/ci (28 tests; 1 may Skip off Windows).
+# Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: 44 pass + 1 skip = 45 total).
 param(
     [string[]]$ExtraPath
 )
@@ -31,7 +31,8 @@ Write-Host "Invoke-WinHarnessPester: $summary"
 if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
     throw "Invoke-WinHarnessPester: FAILED $summary"
 }
-if ($r.TotalCount -lt 28) {
-    throw "Invoke-WinHarnessPester: expected at least 28 tests, got $($r.TotalCount)"
+$expectedTotal = 45
+if ($r.TotalCount -ne $expectedTotal) {
+    throw "Invoke-WinHarnessPester: expected exactly $expectedTotal tests, got $($r.TotalCount)"
 }
 Write-Host "Invoke-WinHarnessPester: ok"
