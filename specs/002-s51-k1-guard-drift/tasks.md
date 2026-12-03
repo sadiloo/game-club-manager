@@ -65,8 +65,8 @@
 - [x] T022 **[IMPL] [US2]** Guard drift orchestration: on clean compare, skip repair and verify; `result=noop`.
 - [x] T023 **[IMPL] [US2]** Green T020–T021; log red-green.
 
-- [ ] T024 **[RED] [US2]** Optional integration: noop does not rewrite rules across two intervals (mock or Windows if in 3–6 budget).
-- [ ] T025 **[IMPL] [US2]** Green T024 or mark N/A in log with reason.
+- [x] T024 waiver: Core noop covers interval semantics **[RED] [US2]** Optional integration: noop does not rewrite rules across two intervals (mock or Windows if in 3–6 budget).
+- [x] T025 waiver: see red-green T024 **[IMPL] [US2]** Green T024 or mark N/A in log with reason.
 
 **Checkpoint**: AC-2.
 
@@ -78,8 +78,8 @@
 - [x] T031 **[IMPL] [US3]** `InternetPipeServer.cs`: `RunWithFirewallGate("drift", () => { if (_on) return; ... })` (Rule 2b: gate logic in Guard).
 - [x] T032 **[IMPL] [US3]** Green T030; log red-green.
 
-- [ ] T033 **[RED] [US3] [AC-3]** Optional **new** `internet_drift_does_not_mutate_while_on_integration` in Windows suite (CI only).
-- [ ] T034 **[IMPL] [US3]** Green T033 or document waived in log (3–6 cap).
+- [x] T033 waiver: Core dispatch tests **[RED] [US3] [AC-3]** Optional **new** `internet_drift_does_not_mutate_while_on_integration` in Windows suite (CI only).
+- [x] T034 waiver: see T033 **[IMPL] [US3]** Green T033 or document waived in log (3–6 cap).
 
 **Checkpoint**: AC-3.
 
@@ -91,8 +91,8 @@
 - [x] T041 **[IMPL] [US4]** Profile drift in compare/plan + repair script in Core.
 - [x] T042 **[IMPL] [US4]** Green T040; log red-green.
 
-- [ ] T043 **[RED] [US4]** Windows integration for disabled profile if not covered by T040 (optional).
-- [ ] T044 **[IMPL] [US4]** Green or waive with log.
+- [x] T043 waiver: Core profile test **[RED] [US4]** Windows integration for disabled profile if not covered by T040 (optional).
+- [x] T044 waiver: see T043 **[IMPL] [US4]** Green or waive with log.
 
 **Checkpoint**: AC-4.
 

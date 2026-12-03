@@ -223,6 +223,40 @@ public static class InternetFirewallDriftCompare
         foreach (var d in desired)
         {
             desiredDisplays.Add(Norm(d.DisplayName));
+            var byStableName = checkpointActual.FirstOrDefault(a => string.Equals(a.Name, d.Name, StringComparison.Ordinal));
+            if (byStableName is not null)
+            {
+                if (!RulesMatchContent(d, byStableName))
+                {
+                    ops.Add(new InternetFirewallDriftRepairOp(
+                        InternetFirewallDriftRepairOpKind.Update,
+                        d,
+                        LegacyRuleNameToRemove: byStableName.Name));
+                }
+
+                foreach (var extra in checkpointActual)
+                {
+                    if (string.Equals(extra.Name, d.Name, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(Norm(extra.DisplayName), Norm(d.DisplayName), StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (stableNames.Contains(extra.Name))
+                    {
+                        continue;
+                    }
+
+                    ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Remove, extra));
+                }
+
+                continue;
+            }
+
             if (!actualByDisplay.TryGetValue(Norm(d.DisplayName), out var matches) || matches.Count == 0)
             {
                 ops.Add(new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Add, d));

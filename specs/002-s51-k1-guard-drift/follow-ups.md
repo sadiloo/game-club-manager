@@ -1,13 +1,13 @@
-# S51-K1 follow-ups (r2 proof)
+# S51-K1 follow-ups (r3)
 
-## Display-name collision (stable name, altered display name)
+## Display-name / stable name (B9 — fixed r3)
 
-`PlanRepair` keys rules by stable `Name` (`InternetFirewallCheckpointRuleNames`) for update/remove; `SetsMatch` compares full rule content including `DisplayName`. A tampered display name on the stable-named row is repaired via **Update** (`Set-NetFirewallRule` / in-place path), not a second `New-NetFirewallRule` with the same stable name. Duplicate-wide-remote rules are removed by `Remove` on non-stable names. **Proof:** `drift_repair_detects_widened_remote_address_and_plans_update_before_any_remove`, duplicate scenarios, and verify re-capture compare would still fail if display name drift remained. **No follow-up code required** unless Windows CI shows a collision the model cannot express.
+`PlanRepair` now matches desired rules by **stable `Name` first**; a renamed `DisplayName` on an existing stable row yields **Update** (`Set-NetFirewallRule`), not `New-NetFirewallRule -Name <stable>`. Test: `drift_repair_plans_update_not_add_when_stable_name_kept_but_display_renamed`.
 
 ## Malformed capture JSON
 
-`TryParseCaptureJson` fail-closed → `apply_failed:drift_capture_parse` / `apply_failed:drift_verify_parse`. Negative cases covered in Core: `drift_off_pass_reports_failure_when_verify_capture_errors`, `drift_repair_parses_empty_rules_json_as_full_drift_and_plans_adds`. Additional fuzz tests deferred here.
+`TryParseCaptureJson` fail-closed → `apply_failed:drift_capture_parse` / `apply_failed:drift_verify_parse`. Negative cases: `drift_off_pass_reports_failure_when_verify_capture_errors`, `drift_repair_parses_empty_rules_json_as_full_drift_and_plans_adds`.
 
 ## Encoder duplication
 
-`InternetPowerShellEncodedCommandBudget` is the single measure/encode helper for drift; Guard runner calls the same `FitsWindowsLimit`. No second encoder in drift path; consolidation of legacy apply encoding out of K1 scope.
+Single `InternetPowerShellEncodedCommandBudget` for drift measure/split; Guard runner reuses it.

@@ -117,9 +117,9 @@ Each AC maps 1:1 to R*. Tests are **new or updated** in this PR; names are contr
 |----|-------------|-------------------------|
 | **AC-1** | R1 | `drift_repair_detects_deleted_dhcp_rule_and_plans_add`; `drift_repair_detects_widened_remote_address_and_plans_update_before_any_remove`; `internet_off_drift_restores_deleted_rule_within_harness_interval` (Windows) |
 | **AC-2** | R2 | `drift_repair_plans_no_operations_when_rules_match_desired_set`; `drift_off_pass_emits_no_mutating_cmdlets_when_compare_clean` (Core pwsh mock) |
-| **AC-3** | R3 | **New tests only:** `drift_pass_skips_repair_while_on_under_firewall_gate`; optional `internet_drift_does_not_mutate_while_on_integration`. Do not modify existing `main` tests (PR51 gate/drift assert names are not on `main`); assert changes need Rule 1 TEST proof. |
+| **AC-3** | R3 | **New tests only:** `drift_watchdog_dispatch_skips_pass_when_on_without_powershell`; `drift_watchdog_dispatch_runs_pass_when_off_under_gate`. Optional Windows ON skip: waived (Core dispatch). |
 | **AC-4** | R4 | `drift_off_pass_repairs_disabled_public_profile` |
-| **AC-5** | R5 | `drift_off_pass_reports_failure_when_readback_missing_marker`; `drift_generated_fragments_set_error_action_stop` |
+| **AC-5** | R5 | `drift_off_pass_reports_failure_when_verify_capture_errors`; `drift_off_pass_fails_repair_when_drift_repair_ok_marker_missing_from_repair_output`; `drift_generated_fragments_set_error_action_stop` |
 | **AC-6** | R6 | `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` (count documented in plan) |
 | **AC-7** | R7 | `drift_off_pass_logs_elapsed_and_result_on_watchdog` |
 

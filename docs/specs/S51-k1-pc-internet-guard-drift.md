@@ -13,7 +13,7 @@ When internet is OFF, periodic drift compares firewall state to desired, repairs
 3. **R3 Gate + ON skip** — Given `_on` true under `_firewallGate`, when drift interval fires then no repair runs (`InternetDriftOffPassPolicy`).
 4. **R4 Profiles** — Given profile disabled while OFF, when drift runs then repair enables and blocks outbound.
 5. **R5 Fail-stop** — Generated scripts use `$ErrorActionPreference = 'Stop'`; failed verify yields `result=failed`, not success.
-6. **R6 Command budget** — Each step’s `-EncodedCommand` line &lt; 32,767 at worst case 10 synthetic extra paths; else `command_too_long`.
+6. **R6 Command budget** — Measure each drift step before launch; split repair into multiple steps when needed; static check uses 10 synthetic extra paths; fail closed with `command_too_long` when any single step still exceeds 32,767 after splitting.
 7. **R7 Logging** — Each pass logs `drift_pass_begin` and `drift_pass_end elapsed_ms={n} result={noop|repaired|failed|command_too_long}` (tokens from Core); repaired also logs `drift_repair_ok` after re-capture verify matches desired.
 
 ## Acceptance tests

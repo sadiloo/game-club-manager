@@ -186,6 +186,105 @@ public sealed class InternetFirewallDriftRepairTests
     }
 
     [Fact]
+    public void drift_repair_plans_update_not_add_when_stable_name_kept_but_display_renamed()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var server = desired.Single(r => r.DisplayName.Contains("Server", StringComparison.Ordinal));
+        var renamed = server with { DisplayName = "Tampered server label" };
+        var actual = desired.Select(r => r.DisplayName.Contains("Server", StringComparison.Ordinal) ? renamed : r).ToList();
+        var ops = InternetFirewallDriftCompare.PlanRepair(desired, actual).ToList();
+        Assert.DoesNotContain(
+            ops,
+            o => o.Kind == InternetFirewallDriftRepairOpKind.Add
+                && o.Rule.Name == InternetFirewallCheckpointRuleNames.Server);
+        Assert.Contains(
+            ops,
+            o => o.Kind == InternetFirewallDriftRepairOpKind.Update
+                && o.Rule.Name == InternetFirewallCheckpointRuleNames.Server);
+        var steps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, ops);
+        var joined = string.Join('\n', steps);
+        Assert.DoesNotContain(
+            $"New-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'",
+            joined,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_capture_script_handles_object_not_found_and_uses_stop_on_group_query()
+    {
+        var script = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+        Assert.Contains("Get-NetFirewallRule -Group $group -ErrorAction Stop", script, StringComparison.Ordinal);
+        Assert.Contains("ObjectNotFound", script, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue",
+            script,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_off_pass_repairs_when_capture_returns_empty_rules_array()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var emptyCapture = BuildCaptureJson([], DefaultProfiles());
+        var verifyJson = BuildCaptureJson(desired, DefaultProfiles());
+        var runner = MakeRepairThenVerifyRunner(emptyCapture, _ => (verifyJson, ""));
+        var result = InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner);
+        Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
+    }
+
+    [Fact]
+    public void drift_off_pass_fails_closed_when_runner_returns_false()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var captureJson = BuildCaptureJson(desired, DefaultProfiles());
+        var runner = new FailStepRunner(captureJson, failStepName: "drift_capture");
+        var result = InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner);
+        Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
+        Assert.Equal("apply_failed:drift_step_runner", result.Outcome);
+    }
+
+    [Fact]
+    public void drift_off_pass_fails_command_too_long_without_verify_when_later_repair_chunk_exceeds_limit()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(
+            Group,
+            ["203.0.113.10"],
+            5225,
+            BuildExampleExtraPrograms(50));
+        var emptyCapture = BuildCaptureJson([], DefaultProfiles());
+        var runner = new PartialRepairBudgetRunner(emptyCapture);
+        var result = InternetFirewallOffDriftPass.Run(
+            Group,
+            ["203.0.113.10"],
+            5225,
+            BuildExampleExtraPrograms(50),
+            30_000,
+            runner);
+        Assert.Equal(InternetFirewallDriftPassResultKind.CommandTooLong, result.Kind);
+        Assert.DoesNotContain(runner.InvokedSteps, s => s == "drift_verify");
+        Assert.True(runner.InvokedSteps.Count(s => s == "drift_repair") >= 1);
+    }
+
+    [Fact]
+    public void drift_off_pass_fails_repair_when_drift_repair_ok_marker_missing_from_repair_output()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var drifted = desired[0] with { RemoteAddress = "Any" };
+        var captureJson = BuildCaptureJson([drifted], DefaultProfiles());
+        var runner = new FakeDriftRunner(
+            _ => captureJson,
+            step => step switch
+            {
+                "drift_repair" => ("", ""),
+                _ => ("", ""),
+            });
+        var result = InternetFirewallOffDriftPass.Run(Group, ["203.0.113.10"], 5225, [], 30_000, runner);
+        Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
+        Assert.Contains("drift_repair_failed", result.Outcome, StringComparison.Ordinal);
+        Assert.DoesNotContain(runner.InvokedSteps, s => s == "drift_verify");
+    }
+
+    [Fact]
     public void drift_repair_restores_stable_named_tampered_rule_using_set_netfirewall_rule()
     {
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
@@ -527,6 +626,70 @@ public sealed class InternetFirewallDriftRepairTests
             ops,
             o => o.Kind == InternetFirewallDriftRepairOpKind.Remove
                 && o.Rule.Name == InternetFirewallCheckpointRuleNames.Server);
+    }
+
+    private sealed class FailStepRunner : IInternetFirewallDriftScriptRunner
+    {
+        private readonly string _capture;
+        private readonly string _failStepName;
+
+        internal FailStepRunner(string capture, string failStepName)
+        {
+            _capture = capture;
+            _failStepName = failStepName;
+        }
+
+        public bool ValidateStepFitsCommandLine(string script) => true;
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            if (stepName == _failStepName)
+            {
+                stdout = "";
+                stderr = "";
+                return false;
+            }
+
+            stdout = stepName == "drift_capture" ? _capture : "";
+            stderr = "";
+            return true;
+        }
+    }
+
+    private sealed class PartialRepairBudgetRunner : IInternetFirewallDriftScriptRunner
+    {
+        private readonly string _capture;
+        private readonly List<string> _invokedSteps = [];
+        private int _repairCount;
+
+        internal PartialRepairBudgetRunner(string capture) => _capture = capture;
+
+        internal IReadOnlyList<string> InvokedSteps => _invokedSteps;
+
+        public bool ValidateStepFitsCommandLine(string script)
+        {
+            if (script.Contains("New-NetFirewallRule", StringComparison.Ordinal))
+            {
+                _repairCount++;
+                return _repairCount <= 1
+                    && InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
+            }
+
+            return InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
+        }
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            _invokedSteps.Add(stepName);
+            stdout = stepName switch
+            {
+                "drift_capture" => _capture,
+                "drift_repair" => "drift_repair_ok\n",
+                _ => "",
+            };
+            stderr = "";
+            return true;
+        }
     }
 
     private sealed class RejectCommandLineRunner : IInternetFirewallDriftScriptRunner

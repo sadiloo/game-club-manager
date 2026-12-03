@@ -136,7 +136,15 @@ $localRules = @(Get-NetFirewallRule -PolicyStore localhost -Group $group -ErrorA
         => $@"
 $ErrorActionPreference = 'Stop'
 $group = '{GroupName}'
-$rules = @(Get-NetFirewallRule -Group $group -ErrorAction Stop)
+try {{
+  $rules = @(Get-NetFirewallRule -Group $group -ErrorAction Stop)
+}} catch {{
+  if ($_.CategoryInfo.Category -eq 'ObjectNotFound' -or $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') {{
+    $rules = @()
+  }} else {{
+    throw
+  }}
+}}
 $out = foreach ($r in $rules) {{
   $addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r -ErrorAction Stop
   $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $r -ErrorAction Stop

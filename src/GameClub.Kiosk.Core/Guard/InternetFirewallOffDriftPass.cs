@@ -66,9 +66,9 @@ public static class InternetFirewallOffDriftPass
         var stepCount = 0;
         var desired = InternetFirewallOffDesiredRules.Build(groupName, serverIps, serverPort, extraAllowPrograms);
         var captureScript = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-        if (!TryInvoke(runner, captureScript, budgetMs, "drift_capture", ref stepCount, out var captureOut, out var captureErr))
+        if (!TryInvoke(runner, captureScript, budgetMs, "drift_capture", ref stepCount, out var captureOut, out var captureErr, out var captureFailure))
         {
-            return FailTooLongOrRun(sw, stepCount);
+            return captureFailure ?? FailTooLongOrRun(sw, stepCount);
         }
 
         if (!TryParseCapture(captureOut, out var actualRules, out var actualProfiles))
@@ -106,9 +106,9 @@ public static class InternetFirewallOffDriftPass
 
         foreach (var repairScript in repairSteps)
         {
-            if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, out var repairOut, out _))
+            if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, out var repairOut, out _, out var repairFailure))
             {
-                return FailTooLongOrRun(sw, stepCount);
+                return repairFailure ?? FailTooLongOrRun(sw, stepCount);
             }
 
             RecordMutatingMarkers(repairScript);
@@ -124,9 +124,9 @@ public static class InternetFirewallOffDriftPass
         }
 
         var verifyScript = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-        if (!TryInvoke(runner, verifyScript, budgetMs, "drift_verify", ref stepCount, out var verifyOut, out _))
+        if (!TryInvoke(runner, verifyScript, budgetMs, "drift_verify", ref stepCount, out var verifyOut, out _, out var verifyFailure))
         {
-            return FailTooLongOrRun(sw, stepCount);
+            return verifyFailure ?? FailTooLongOrRun(sw, stepCount);
         }
 
         if (!InternetFirewallDriftVerify.TryVerifyCaptureMatchesDesired(verifyOut, desired, out var verifyOutcome))
@@ -167,10 +167,12 @@ public static class InternetFirewallOffDriftPass
         string stepName,
         ref int stepCount,
         out string stdout,
-        out string stderr)
+        out string stderr,
+        out InternetFirewallDriftPassResult? failureResult)
     {
         stdout = "";
         stderr = "";
+        failureResult = null;
         if (!runner.ValidateStepFitsCommandLine(script))
         {
             return false;
@@ -178,7 +180,17 @@ public static class InternetFirewallOffDriftPass
 
         InvokedScriptsForTests.Add(script);
         stepCount++;
-        return runner.TryRunStep(script, budgetMs, stepName, out stdout, out stderr);
+        if (runner.TryRunStep(script, budgetMs, stepName, out stdout, out stderr))
+        {
+            return true;
+        }
+
+        failureResult = new InternetFirewallDriftPassResult(
+            InternetFirewallDriftPassResultKind.Failed,
+            "apply_failed:drift_step_runner",
+            0,
+            stepCount);
+        return false;
     }
 
     private static InternetFirewallDriftPassResult FailTooLongOrRun(Stopwatch sw, int stepCount)

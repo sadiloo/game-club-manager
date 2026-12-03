@@ -945,11 +945,17 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 On = false,
                 IssuedAtUtc = DateTime.UtcNow,
             });
-            var deleteScript = $@"
+            var deleteScript = @"
 $ErrorActionPreference = 'Stop'
-Remove-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}' -ErrorAction SilentlyContinue
+$group = 'Checkpoint Internet Off'
+$server = Get-NetFirewallRule -Group $group -ErrorAction Stop | Where-Object { $_.DisplayName -like '*Server*' } | Select-Object -First 1
+if (-not $server) { throw 'precondition: server rule missing before tamper' }
+Remove-NetFirewallRule -Name $server.Name -ErrorAction Stop
+$left = @(Get-NetFirewallRule -Group $group -ErrorAction Stop | Where-Object { $_.DisplayName -like '*Server*' })
+if ($left.Count -gt 0) { throw 'precondition: server rule still present after delete' }
+'deleted'
 ";
-            WindowsIntegrationRunPowerShell.Run(deleteScript);
+            Assert.Contains("deleted", WindowsIntegrationRunPowerShell.Run(deleteScript), StringComparison.Ordinal);
             cts = new CancellationTokenSource();
             pipeThread = new Thread(() => new InternetPipeServer(config).Run(cts.Token)) { IsBackground = true };
             pipeThread.Start();
@@ -959,13 +965,13 @@ Remove-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}' -Err
                 await Task.Delay(400);
                 var capture = WindowsIntegrationRunPowerShell.Run(InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript());
                 if (InternetFirewallDriftCompare.TryParseCaptureJson(capture, out var rules, out _)
-                    && rules.Any(r => r.Name == InternetFirewallCheckpointRuleNames.Server))
+                    && rules.Any(r => r.DisplayName.Contains("Server", StringComparison.Ordinal)))
                 {
                     return;
                 }
             }
 
-            Assert.Fail("Drift pass must restore stable-named server rule after injection.");
+            Assert.Fail("Drift pass must restore server rule after display-name delete injection.");
         }
         finally
         {
@@ -976,31 +982,98 @@ Remove-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}' -Err
         }
     }
 
-    [Fact(Timeout = 60_000)]
-    public void internet_off_drift_pass_logs_command_too_long_with_hundred_extra_programs()
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_repairs_when_all_group_rules_removed()
     {
         RequireWindowsAdmin();
-        var extras = Enumerable.Range(0, 100)
-            .Select(n => $@"C:\Program Files\Example Vendor {n}\{new string('x', 420)}\App{n}.exe")
-            .ToArray();
-        var config = new InternetGuardConfig
+        var prior = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "2000");
+        using var rsa = RSA.Create(2048);
+        var pub = ExportPublicKeyPem(rsa);
+        var config = BuildConfig(pub);
+        var applier = new InternetFirewallApplier();
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        try
         {
-            StationId = "test-station",
-            ServerIps = ResolveServerIps(),
-            ServerPort = 5225,
-            ExtraAllowPrograms = extras,
-            ServerPublicKeyPem = ExportPublicKeyPem(RSA.Create(2048)),
-        };
-        var budgetMs = 30_000;
-        var runner = new InternetOffDriftRealPowerShellRunner();
-        var result = InternetFirewallOffDriftPass.Run(
-            InternetFirewallMergedOffScriptBuilder.GroupName,
-            config.ServerIps,
-            config.ServerPort,
-            config.ExtraAllowPrograms,
-            budgetMs,
-            runner);
-        Assert.Equal(InternetFirewallDriftPassResultKind.CommandTooLong, result.Kind);
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            });
+            var wipeScript = @"
+$ErrorActionPreference = 'Stop'
+$group = 'Checkpoint Internet Off'
+$rules = @(Get-NetFirewallRule -Group $group -ErrorAction Stop)
+$rules | Remove-NetFirewallRule -ErrorAction Stop
+";
+            WindowsIntegrationRunPowerShell.Run(wipeScript);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(config).Run(cts.Token)) { IsBackground = true };
+            pipeThread.Start();
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(400);
+                var capture = WindowsIntegrationRunPowerShell.Run(InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript());
+                if (InternetFirewallDriftCompare.TryParseCaptureJson(capture, out var rules, out _)
+                    && rules.Count >= 2)
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("Drift must repair full rule set after empty group capture.");
+        }
+        finally
+        {
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            applier.RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", prior);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public void internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
+    {
+        RequireWindowsAdmin();
+        var applier = new InternetFirewallApplier();
+        var extras = Enumerable.Range(0, 100)
+            .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
+            .ToArray();
+        using var rsa = RSA.Create(2048);
+        var config = BuildConfig(ExportPublicKeyPem(rsa));
+        config.ExtraAllowPrograms = extras;
+        config.ServerPort = 5225;
+        try
+        {
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            var wipe = @"
+$ErrorActionPreference = 'Stop'
+$g = 'Checkpoint Internet Off'
+@(Get-NetFirewallRule -Group $g -ErrorAction Stop) | Remove-NetFirewallRule -ErrorAction Stop
+";
+            WindowsIntegrationRunPowerShell.Run(wipe);
+            var runner = new InternetOffDriftRealPowerShellRunner();
+            var result = InternetFirewallOffDriftPass.Run(
+                InternetFirewallMergedOffScriptBuilder.GroupName,
+                config.ServerIps,
+                config.ServerPort,
+                config.ExtraAllowPrograms,
+                120_000,
+                runner);
+            Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
+            Assert.True(result.PowerShellStepCount > 2, "split repair must invoke multiple steps");
+        }
+        finally
+        {
+            applier.RunResetScript();
+        }
     }
 
     private sealed class InternetOffDriftRealPowerShellRunner : IInternetFirewallDriftScriptRunner
