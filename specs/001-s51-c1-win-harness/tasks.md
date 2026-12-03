@@ -199,7 +199,9 @@ T025–T026 last
 | **T043** | S1–S5 | Behavioural gates: inventory condition, deadman, final exit, PG **55432**, DB policy |
 | **T044** | S6–S8 | Parse **ci.yml** YAML (PyYAML): firewall + harness Pester steps; **RUNNER_TEMP** data root |
 | **T045** | N1–N2 | **ci-shell.ps1** per-phase caps + **GlobalDeadline** watchdog; log **SHELL_LIST_TEST** lines |
-| **T046** | N3 | **Assert-WinHarnessPesterSuite.ps1** in CI; missing Pester fails (no auto-install); exact **89** |
+| **T046** | N3 | **Assert-WinHarnessPesterSuite.ps1** in CI; missing Pester fails (no auto-install); exact **91** |
 | **T047** | N4 | `mutants.md` — all families with RED / GREEN-after-revert logs |
+| **T048** | — | Pin **python3-yaml** in linux CI; `Assert-CiHarnessWorkflowYamlPrereq` fails if PyYAML missing |
+| **T049** | N4 | Full **32×2** RED/GREEN logs in `handoff/c1-r5b/mutants/` |
 
-**Harness Pester after R5**: **89** total (**88** pass, **1** skip off-Windows PATH).
+**Harness Pester after R5**: **91** total (**90** pass, **1** skip off-Windows PATH off-Windows `WinHarnessPwsh` PATH test).
