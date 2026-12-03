@@ -9,6 +9,9 @@ Describe "Kiosk integration inventory wiring" {
     It "Invoke-DotNetWithWatchdog asserts phase inventory when tests discovered" {
         Test-CiIntegrationWatchdogAssertsInventory -IntegrationScriptText $script:IntegrationSource | Should -Be $true
     }
+    It "F1 call-site uses Test-CiShouldRunPhaseInventoryGate not discovered-only" {
+        Test-CiIntegrationUsesInventoryGateCondition -IntegrationScriptText $script:IntegrationSource | Should -Be $true
+    }
     It "every listed test phase provides trx path or console log or trx logger" {
         $phases = Get-CiKioskIntegrationInventoryPhaseNames
         $missing = @()

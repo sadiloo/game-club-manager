@@ -21,6 +21,12 @@ function Start-CiHarnessDeadmanSupervisor {
     }
 }
 
+function Test-CiShellScriptArmsDeadmanSupervisor {
+    param([string]$ShellScriptText)
+    if ([string]::IsNullOrWhiteSpace($ShellScriptText)) { return $false }
+    return ($ShellScriptText -match 'Start-CiHarnessDeadmanSupervisor')
+}
+
 function Test-CiHarnessDeadmanSupervisorStarted {
     param([hashtable]$StartResult)
     if ($null -eq $StartResult) { return $false }

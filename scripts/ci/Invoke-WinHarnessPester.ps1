@@ -1,7 +1,7 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 89
+    [int]$ExpectedTotal = 91
 )
 $ErrorActionPreference = "Stop"
 $repoRoot = git rev-parse --show-toplevel 2>$null

@@ -116,3 +116,8 @@ function Test-CiIntegrationWatchdogAssertsInventory {
     param([string]$IntegrationScriptText)
     return ($IntegrationScriptText -match 'Invoke-CiPhaseInventoryGate' -or $IntegrationScriptText -match 'Assert-PhaseInventory')
 }
+
+function Test-CiIntegrationUsesInventoryGateCondition {
+    param([string]$IntegrationScriptText)
+    return ($IntegrationScriptText -match 'Test-CiShouldRunPhaseInventoryGate\s+-PhaseName\s+\$PhaseName')
+}

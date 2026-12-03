@@ -47,6 +47,14 @@ jobs:
       - name: powershell parse check
         shell: pwsh
         run: ./scripts/ci/ps-parse-check.ps1
+      - name: pin python3 PyYAML for harness workflow parse
+        run: |
+          set -euo pipefail
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends python3-yaml
+          fi
+          python3 -c 'import yaml'
       - name: win harness pester self-tests
         shell: pwsh
         run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1

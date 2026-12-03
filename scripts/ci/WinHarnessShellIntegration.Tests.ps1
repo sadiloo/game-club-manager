@@ -1,10 +1,12 @@
 #Requires -Modules Pester
 BeforeAll {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessSchedule.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessDeadman.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessShellExit.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessDotNetPhase.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessShellList.ps1")
+    $script:ShellSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-shell.ps1")
 }
 
 Describe "ci-shell harness integration (F2, N1 behavioural)" {
@@ -13,6 +15,27 @@ Describe "ci-shell harness integration (F2, N1 behavioural)" {
         $sched = Get-CiHarnessStepSchedule -StepKey 'shell'
         $caps = Get-CiHarnessShellPhaseCapsS
         (Get-CiHarnessSumCapS -PhaseCaps $caps) | Should -Be $sched.SumCapS
+    }
+    It "Get-CiHarnessGlobalEffectiveTimeoutMs clamps to global deadline" {
+        $deadline = (Get-Date).AddMinutes(5)
+        $cap = 60 * 60 * 1000
+        $eff = Get-CiHarnessGlobalEffectiveTimeoutMs -PhaseCapMs $cap -GlobalDeadline $deadline
+        $eff | Should -BeLessThan $cap
+        $eff | Should -BeGreaterThan 0
+    }
+    It "shell phase cap table includes dotnet-test-windows-shell" {
+        $caps = Get-CiHarnessShellPhaseCapsS
+        $caps.Contains('dotnet-test-windows-shell') | Should -Be $true
+        Get-CiHarnessPhaseCapMs -PhaseName 'dotnet-test-windows-shell' -PhaseCapTable $caps -FallbackMs 999 | Should -Be 3184000
+    }
+    It "F2 ci-shell arms deadman via Start-CiHarnessDeadmanSupervisor" {
+        Test-CiShellScriptArmsDeadmanSupervisor -ShellScriptText $script:ShellSource | Should -Be $true
+    }
+    It "F2 ci-shell propagates test exit via Update-CiHarnessFinalExitCodeFromTest" {
+        Test-CiShellPropagatesTestExit -ShellScriptText $script:ShellSource | Should -Be $true
+    }
+    It "F2 ci-shell logs inventory via Write-CiShellInventoryDiscoveryLogs" {
+        Test-CiShellUsesShellInventoryDiscoveryLogs -ShellScriptText $script:ShellSource | Should -Be $true
     }
     It "deadman supervisor behavioural contract" {
         Mock Start-Process { return [pscustomobject]@{ Id = 4242; Handle = 1 } }

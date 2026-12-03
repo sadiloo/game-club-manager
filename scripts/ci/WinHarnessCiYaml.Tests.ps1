@@ -1,0 +1,37 @@
+#Requires -Modules Pester
+BeforeAll {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+    . (Join-Path $PSScriptRoot "WinHarnessCiYaml.ps1")
+    $script:WorkflowPath = Join-Path $repoRoot ".github/workflows/ci.yml"
+}
+
+Describe "CI workflow YAML parse (PyYAML)" {
+    It "Assert-CiHarnessWorkflowYamlPrereq requires python3 and PyYAML (fail not skip)" {
+        { Assert-CiHarnessWorkflowYamlPrereq } | Should -Not -Throw
+    }
+    It "parses linux harness Pester step from ci.yml" {
+        $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
+        $step | Should -Not -BeNullOrEmpty
+        [string]$step.run | Should -Match 'Assert-WinHarnessPesterSuite'
+    }
+    It "M7 Test-CiWorkflowStepRunsStrict rejects continue-on-error" {
+        Test-CiWorkflowStepRunsStrict -Step @{
+            name                  = 'x'
+            'continue-on-error'   = $true
+            run                   = 'echo ok'
+        } | Should -Be $false
+    }
+    It "M7 Test-CiWorkflowStepRunsStrict rejects if false" {
+        Test-CiWorkflowStepRunsStrict -Step @{
+            name = 'x'
+            if   = 'false'
+            run  = 'echo ok'
+        } | Should -Be $false
+    }
+    It "M7 Test-CiWorkflowStepRunsStrict rejects trailing semicolon exit 0" {
+        Test-CiWorkflowStepRunsStrict -Step @{
+            name = 'x'
+            run  = "./scripts/ci/foo.ps1; exit 0"
+        } | Should -Be $false
+    }
+}

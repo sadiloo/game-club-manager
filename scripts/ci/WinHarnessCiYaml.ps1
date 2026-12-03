@@ -1,6 +1,16 @@
 # Parse .github/workflows/ci.yml steps (PyYAML); no grep on step bodies.
 $ErrorActionPreference = "Stop"
 
+function Assert-CiHarnessWorkflowYamlPrereq {
+    if (-not (Get-Command -Name python3 -ErrorAction SilentlyContinue)) {
+        throw "CI_WORKFLOW_YAML python3 missing (install in ci.yml)"
+    }
+    $probe = & python3 -c "import yaml" 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "CI_WORKFLOW_YAML PyYAML missing (ci.yml must pin python3-yaml): $probe"
+    }
+}
+
 function Invoke-CiWorkflowYamlToJobStepsJson {
     param(
         [string]$WorkflowPath,
@@ -9,6 +19,7 @@ function Invoke-CiWorkflowYamlToJobStepsJson {
     if (-not (Test-Path -LiteralPath $WorkflowPath)) {
         throw "CI_WORKFLOW_YAML missing path=$WorkflowPath"
     }
+    Assert-CiHarnessWorkflowYamlPrereq
     $py = @'
 import json, sys, yaml
 path, job = sys.argv[1], sys.argv[2]
