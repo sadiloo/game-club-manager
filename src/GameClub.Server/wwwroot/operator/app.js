@@ -106,8 +106,9 @@ function cashTendered() {
 }
 
 async function api(path, options = {}) {
-  const { background, ...fetchOptions } = options;
+  const { background, suppressError, ...fetchOptions } = options;
   const isBackground = background === true;
+  const skipErrorPaint = suppressError === true;
   if (!isBackground) {
     showError("");
   }
@@ -128,7 +129,9 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است.";
     }
-    showError(msg);
+    if (!skipErrorPaint) {
+      showError(msg);
+    }
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
@@ -2007,7 +2010,7 @@ async function im11aLoadMonthlyIncomeReports(deps) {
   const getEl = deps?.getElementById ?? ((id) => document.getElementById(id));
   const apiFn =
     deps?.api ??
-    ((path, options) => api(path, { ...options, background: true }));
+    ((path, options) => api(path, { background: true, ...options }));
   const renderSummary = deps?.renderIncomeSummary ?? renderIncomeSummary;
   const appendTable = deps?.im11aAppendIncomeMonthDayTable ?? im11aAppendIncomeMonthDayTable;
   const onError = deps?.showError ?? showError;
@@ -2018,7 +2021,7 @@ async function im11aLoadMonthlyIncomeReports(deps) {
   try {
     const daysBody = await apiFn(
       `/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`,
-      { background: true }
+      { background: true, suppressError: true }
     );
     if (seq !== im11aMonthlyIncomeLoadSeq) return;
     const summaryBody = daysBody.monthlyIncome ?? daysBody;

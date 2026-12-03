@@ -454,12 +454,67 @@ if (!reportsOutF3.innerHTML.includes("10,000")) {
   throw new Error("F3/N6: summary must reflect latest month-10 response, not month 9");
 }
 
-const errHost = window.document.createElement("div");
-errHost.innerHTML = `<div id="error"></div>`;
-window.document.body.appendChild(errHost);
 const n6ErrorEl = () => window.document.getElementById("error");
 
+let releaseLateMonth9;
+let lateMonth9Gate = Promise.resolve();
+function resetLateMonth9Gate() {
+  lateMonth9Gate = new Promise((resolve) => {
+    releaseLateMonth9 = resolve;
+  });
+}
+function installMonthlyFetch({ month9Late, month10FailMsg, month10OkPayload }) {
+  window.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("monthly-days") && url.includes("month=9")) {
+      if (month9Late) await lateMonth9Gate;
+      return {
+        ok: false,
+        status: 500,
+        text: async () => JSON.stringify({ message: month9ErrMsg, code: "server_error" }),
+      };
+    }
+    if (url.includes("monthly-days") && url.includes("month=10")) {
+      if (month10FailMsg) {
+        return {
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ message: month10FailMsg, code: "server_error" }),
+        };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(month10OkPayload) };
+    }
+    throw new Error(`N6/r6c unexpected monthly fetch ${url}`);
+  };
+}
+
+// (1b) Current month 10 fails; stale month 9 must not replace that banner.
+n6ErrorEl().textContent = "";
+resetLateMonth9Gate();
+const month10CurrentFault = "month 10 current fault";
+installMonthlyFetch({ month9Late: true, month10FailMsg: month10CurrentFault, month10OkPayload: month10Payload });
+window.document.getElementById("repJm").value = "9";
+const n6bMonth9 = window.im11aLoadMonthlyIncomeReports();
+window.document.getElementById("repJm").value = "10";
+const n6bMonth10 = window.im11aLoadMonthlyIncomeReports();
+await n6bMonth10.catch(() => {});
+if (n6ErrorEl().textContent !== month10CurrentFault) {
+  throw new Error(
+    `N6/r6c-1b: month 10 current failure must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+releaseLateMonth9();
+await n6bMonth9.catch(() => {});
+if (n6ErrorEl().textContent !== month10CurrentFault) {
+  throw new Error(
+    `N6/r6c-1b: stale month-9 must leave month-10 error unchanged, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
+// (1c) Grid error must survive a late stale month-9 load (month 9 was in flight, then superseded).
 const gridFault = "grid background fault";
+n6ErrorEl().textContent = "";
+resetLateMonth9Gate();
 window.fetch = async (input) => {
   const url = String(input);
   if (url.includes("/api/operator/grid")) {
@@ -469,42 +524,76 @@ window.fetch = async (input) => {
       text: async () => JSON.stringify({ message: gridFault, code: "server_error" }),
     };
   }
-  throw new Error(`N6/r6b unexpected fetch ${url}`);
-};
-n6ErrorEl().textContent = "";
-await window.api("/api/operator/grid", { background: true }).catch(() => {});
-if (!n6ErrorEl().textContent) {
-  throw new Error("N6/r6b: background /api/operator/grid HTTP 500 must paint #error");
-}
-if (!String(n6ErrorEl().textContent).includes(gridFault)) {
-  throw new Error(
-    `N6/r6b: grid error banner must show server message, got ${JSON.stringify(n6ErrorEl().textContent)}`
-  );
-}
-
-const currentMonthFault = "current monthly-days fault";
-window.fetch = async (input) => {
-  const url = String(input);
-  if (url.includes("/api/operator/reports/income/monthly-days")) {
+  if (url.includes("monthly-days") && url.includes("month=9")) {
+    await lateMonth9Gate;
     return {
       ok: false,
       status: 500,
-      text: async () => JSON.stringify({ message: currentMonthFault, code: "server_error" }),
+      text: async () => JSON.stringify({ message: month9ErrMsg, code: "server_error" }),
     };
   }
-  throw new Error(`N6/r6b unexpected fetch ${url}`);
+  if (url.includes("monthly-days") && url.includes("month=10")) {
+    return { ok: true, status: 200, text: async () => JSON.stringify(month10Payload) };
+  }
+  throw new Error(`N6/r6c-1c unexpected fetch ${url}`);
+};
+window.document.getElementById("repJm").value = "9";
+const n6cMonth9 = window.im11aLoadMonthlyIncomeReports();
+window.document.getElementById("repJm").value = "10";
+const n6cMonth10 = window.im11aLoadMonthlyIncomeReports();
+await n6cMonth10;
+await window.api("/api/operator/grid", { background: true }).catch(() => {});
+if (n6ErrorEl().textContent !== gridFault) {
+  throw new Error(
+    `N6/r6c-1c: grid HTTP 500 must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+releaseLateMonth9();
+await n6cMonth9.catch(() => {});
+if (n6ErrorEl().textContent !== gridFault) {
+  throw new Error(
+    `N6/r6c-1c: stale month-9 must leave grid #error unchanged, got ${JSON.stringify(n6ErrorEl().textContent)}`
+  );
+}
+
+// (2) Current monthly-days load (via im11aLoad) paints #error on failure.
+const currentMonthlyFault = "current monthly-days im11a load fault";
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/api/operator/reports/income/monthly-days") && url.includes("month=8")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: currentMonthlyFault, code: "server_error" }),
+    };
+  }
+  throw new Error(`N6/r6c-2 unexpected fetch ${url}`);
 };
 n6ErrorEl().textContent = "";
-await window
-  .api("/api/operator/reports/income/monthly-days?year=1405&month=8", { background: true })
-  .catch(() => {});
-if (!n6ErrorEl().textContent) {
-  throw new Error("N6/r6b: current background monthly-days HTTP 500 must paint #error via api()");
-}
-if (!String(n6ErrorEl().textContent).includes(currentMonthFault)) {
+window.document.getElementById("repJm").value = "8";
+await window.im11aLoadMonthlyIncomeReports().catch(() => {});
+if (n6ErrorEl().textContent !== currentMonthlyFault) {
   throw new Error(
-    `N6/r6b: monthly-days error banner must show server message, got ${JSON.stringify(n6ErrorEl().textContent)}`
+    `N6/r6c-2: current monthly-days load must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`
   );
+}
+
+// (3) Grid background failure paints #error via default api().
+window.fetch = async (input) => {
+  const url = String(input);
+  if (url.includes("/api/operator/grid")) {
+    return {
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ message: gridFault, code: "server_error" }),
+    };
+  }
+  throw new Error(`N6/r6c-3 unexpected fetch ${url}`);
+};
+n6ErrorEl().textContent = "";
+await window.api("/api/operator/grid", { background: true }).catch(() => {});
+if (n6ErrorEl().textContent !== gridFault) {
+  throw new Error(`N6/r6c-3: grid background HTTP 500 must paint #error, got ${JSON.stringify(n6ErrorEl().textContent)}`);
 }
 
 const summaryMarker = 9_876_543;
