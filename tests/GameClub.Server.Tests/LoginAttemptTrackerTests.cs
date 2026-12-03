@@ -401,11 +401,51 @@ public sealed class LoginAttemptTrackerTests
             var tracker = new LoginAttemptTracker();
             var user = $"x7-{round}";
             var now = T().AddMinutes(round);
-            var results = new LoginAttemptTracker.FailureResult[5];
-            Parallel.For(0, results.Length, i => results[i] = tracker.RegisterFailure(user, now));
-            Assert.Equal(5, tracker.GetState(user, now).FailureCount);
-            Assert.True(tracker.GetState(user, now).IsLocked);
+            var results = new LoginAttemptTracker.FailureResult[96];
+            Parallel.For(0, results.Length, i => results[i] = tracker.RegisterFailure(user, now.AddMicroseconds(i)));
+            var state = tracker.GetState(user, now.AddSeconds(1));
+            Assert.Equal(5, state.FailureCount);
+            Assert.True(state.IsLocked);
+            Assert.InRange(state.FailureCount, 5, 5);
             Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.NewlyLocked));
+            Assert.True(results.Count(r => r == LoginAttemptTracker.FailureResult.Counted) <= 4);
+        }
+    }
+
+    [Fact]
+    public async Task key_gates_are_bounded_and_untrackable_names_create_no_gate()
+    {
+        var tracker = new LoginAttemptTracker();
+        var now = T();
+        var longName = new string('z', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
+        Assert.False(tracker.HasGateForKey(longName));
+        var tasks = new List<Task>();
+        for (var i = 0; i < LoginAttemptTracker.MaxEntries + 200; i++)
+        {
+            var name = i % 3 == 0
+                ? new string('x', LoginAttemptTracker.MaxTrackableUsernameLength)
+                : $"gate-cap-{i}";
+            if (name.Length > LoginAttemptTracker.MaxTrackableUsernameLength)
+            {
+                continue;
+            }
+
+            tasks.Add(Task.Run(async () =>
+            {
+                using (await tracker.EnterLoginDecisionAsync(name, now))
+                {
+                    tracker.RegisterFailure(name, now);
+                }
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+        Assert.False(tracker.HasGateForKey(longName));
+        Assert.InRange(tracker.KeyGateCountForTests, 1, LoginAttemptTracker.MaxEntries);
+        for (var j = 0; j < 50; j++)
+        {
+            var untrackable = new string('u', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + j);
+            Assert.False(tracker.HasGateForKey(untrackable));
         }
     }
 

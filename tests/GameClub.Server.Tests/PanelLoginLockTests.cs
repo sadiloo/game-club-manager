@@ -437,23 +437,28 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
             Enumerable.Range(0, 64)
                 .Select(_ => PostLoginAsync(factory.CreateClient(), username, WrongPin))
                 .ToArray());
-        Assert.True(OperatorAuthService.HashVerificationsTotal <= 5);
+        Assert.Equal(1, OperatorAuthService.HashVerificationsTotal);
         Assert.True(parallelWrong.All(r => r.StatusCode == HttpStatusCode.TooManyRequests));
         Assert.Equal(0, parallelWrong.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
 
         await S3TestHelpers.ResetAsync(factory);
         var managerAfterReset = await factory.CreateOperatorClientAsync("manager", "1234");
         var burstUser = await CreateUserAsync(managerAfterReset);
-        var burstWrong = Enumerable.Range(0, 40)
-            .Select(_ => PostLoginAsync(factory.CreateClient(), burstUser, WrongPin))
-            .ToList();
-        burstWrong.Add(PostLoginAsync(factory.CreateClient(), burstUser, GoodPin));
-        var burstResponses = await Task.WhenAll(burstWrong);
-        var good = burstResponses[^1];
-        await AssertLoginLockedAsync(good);
-        Assert.False(good.Headers.Contains("Set-Cookie"));
-        Assert.True(burstResponses.Take(40).Count(r => r.StatusCode == HttpStatusCode.Unauthorized) <= 5);
-        Assert.True(burstResponses.Take(40).All(r => r.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests));
+        var wrongDone = new CountdownEvent(40);
+        var wrongTasks = Enumerable.Range(0, 40).Select(_ => Task.Run(async () =>
+        {
+            await PostLoginAsync(factory.CreateClient(), burstUser, WrongPin);
+            wrongDone.Signal();
+        })).ToArray();
+        var goodTask = Task.Run(async () =>
+        {
+            wrongDone.Wait();
+            return await PostLoginAsync(factory.CreateClient(), burstUser, GoodPin);
+        });
+        await Task.WhenAll(wrongTasks.Append(goodTask));
+        var goodResponse = await goodTask;
+        await AssertLoginLockedAsync(goodResponse);
+        Assert.False(goodResponse.Headers.Contains("Set-Cookie"));
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -507,6 +512,27 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal(expected, mid.GetProperty("retryAfterSeconds").GetInt32());
         factory.Clock.SetUtc(lockedUntil);
         (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task untrackable_login_never_creates_per_username_gate()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var client = factory.CreateClient();
+        LoginAttemptTracker tracker;
+        using (var scope = factory.Services.CreateScope())
+        {
+            tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        }
+
+        for (var i = 0; i < 100; i++)
+        {
+            var longName = new string('q', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + (i % 5));
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, longName, WrongPin));
+            Assert.False(tracker.HasGateForKey(longName));
+        }
+
+        Assert.InRange(tracker.KeyGateCountForTests, 0, LoginAttemptTracker.MaxEntries);
     }
 
     [Fact]

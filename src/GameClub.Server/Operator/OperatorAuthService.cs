@@ -42,15 +42,15 @@ public sealed class OperatorAuthService(
     public async Task<OperatorUserEntity> LoginAsync(string username, string pin, CancellationToken ct)
     {
         HashVerificationsInLastLogin = 0;
-        using (await tracker.EnterLoginDecisionAsync(username, ct).ConfigureAwait(false))
+        if (!LoginAttemptTracker.IsTrackableKey(username))
         {
-            var now = clock.UtcNow;
-            if (!LoginAttemptTracker.IsTrackableKey(username))
-            {
-                VerifyPinHash(DummyUser, DummyPinHash, pin);
-                ThrowInvalidLogin();
-            }
+            VerifyPinHash(DummyUser, DummyPinHash, pin);
+            ThrowInvalidLogin();
+        }
 
+        var now = clock.UtcNow;
+        using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
+        {
             var reservation = tracker.ReservePinVerifySlot(username, now);
             if (reservation is LoginAttemptTracker.VerifyReservation.AlreadyLocked)
             {

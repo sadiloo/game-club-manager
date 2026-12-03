@@ -18,22 +18,48 @@ public sealed class LoginAttemptTracker
         public DateTimeOffset? LockedUntilUtc;
     }
 
+    private sealed class GateRef
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+        public int HoldCount;
+    }
+
     private readonly ConcurrentDictionary<string, Entry> _byKey = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _keyGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GateRef> _keyGates = new(StringComparer.Ordinal);
     private readonly object _evictionGate = new();
 
     /// <summary>Serializes check, verify, and record for one username (D1/B1 atomicity).</summary>
-    public async Task<IDisposable> EnterLoginDecisionAsync(string? username, CancellationToken ct = default)
+    public async Task<IDisposable> EnterLoginDecisionAsync(string? username, DateTimeOffset now, CancellationToken ct = default)
     {
+        if (!IsTrackableKey(username))
+        {
+            throw new InvalidOperationException("Untrackable usernames must not enter the login decision gate.");
+        }
+
         var key = NormalizeKey(username);
-        var gate = _keyGates.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        return new KeyGate(gate);
+        if (!TryEnsureCapacityForNewKey(key, now))
+        {
+            throw new InvalidOperationException("Tracker capacity full.");
+        }
+
+        if (!TryEnsureGateCapacity(key, now))
+        {
+            throw new InvalidOperationException("Tracker gate capacity full.");
+        }
+
+        var gateRef = _keyGates.GetOrAdd(key, static _ => new GateRef());
+        await gateRef.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+        Interlocked.Increment(ref gateRef.HoldCount);
+        return new KeyGate(gateRef);
     }
 
-    private sealed class KeyGate(SemaphoreSlim gate) : IDisposable
+    private sealed class KeyGate(GateRef gateRef) : IDisposable
     {
-        public void Dispose() => gate.Release();
+        public void Dispose()
+        {
+            Interlocked.Decrement(ref gateRef.HoldCount);
+            gateRef.Semaphore.Release();
+        }
     }
 
     public static string NormalizeKey(string? username) => username ?? string.Empty;
@@ -43,6 +69,11 @@ public sealed class LoginAttemptTracker
         var key = NormalizeKey(username);
         return key.Length <= MaxTrackableUsernameLength;
     }
+
+    internal int KeyGateCountForTests => _keyGates.Count;
+
+    internal bool HasGateForKey(string? username)
+        => _keyGates.ContainsKey(NormalizeKey(username));
 
     public LockState GetState(string? username, DateTimeOffset now)
     {
@@ -189,6 +220,38 @@ public sealed class LoginAttemptTracker
     public static int RetryAfterSeconds(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
         => Math.Max(1, (int)Math.Ceiling((lockedUntilUtc - now).TotalSeconds));
 
+    private bool TryEnsureGateCapacity(string key, DateTimeOffset now)
+    {
+        if (_keyGates.ContainsKey(key))
+        {
+            return true;
+        }
+
+        lock (_evictionGate)
+        {
+            if (_keyGates.ContainsKey(key))
+            {
+                return true;
+            }
+
+            while (_keyGates.Count >= MaxEntries)
+            {
+                var oldestKey = FindOldestEvictableKey(now);
+                if (oldestKey is null)
+                {
+                    return false;
+                }
+
+                if (!TryEvictEntryAndIdleGate(oldestKey, now))
+                {
+                    continue;
+                }
+            }
+
+            return _keyGates.Count < MaxEntries;
+        }
+    }
+
     private bool TryEnsureCapacityForNewKey(string key, DateTimeOffset now)
     {
         if (_byKey.ContainsKey(key))
@@ -211,7 +274,7 @@ public sealed class LoginAttemptTracker
                     return false;
                 }
 
-                if (!_byKey.TryRemove(oldestKey, out _))
+                if (!TryEvictEntryAndIdleGate(oldestKey, now))
                 {
                     continue;
                 }
@@ -221,12 +284,50 @@ public sealed class LoginAttemptTracker
         }
     }
 
+    private bool TryEvictEntryAndIdleGate(string oldestKey, DateTimeOffset now)
+    {
+        if (_keyGates.TryGetValue(oldestKey, out var gateRef))
+        {
+            if (gateRef.HoldCount > 0 || gateRef.Semaphore.CurrentCount == 0)
+            {
+                return false;
+            }
+        }
+
+        if (_byKey.TryGetValue(oldestKey, out var candidate))
+        {
+            lock (candidate)
+            {
+                if (IsActivelyLocked(candidate, now))
+                {
+                    return false;
+                }
+            }
+        }
+
+        var removedEntry = _byKey.TryRemove(oldestKey, out _);
+        if (_keyGates.TryGetValue(oldestKey, out gateRef)
+            && gateRef.HoldCount == 0
+            && gateRef.Semaphore.CurrentCount >= 1)
+        {
+            _keyGates.TryRemove(oldestKey, out _);
+        }
+
+        return removedEntry || !_byKey.ContainsKey(oldestKey);
+    }
+
     private string? FindOldestEvictableKey(DateTimeOffset now)
     {
         string? oldestKey = null;
         DateTimeOffset oldestAt = DateTimeOffset.MaxValue;
         foreach (var (candidateKey, candidate) in _byKey)
         {
+            if (_keyGates.TryGetValue(candidateKey, out var gateRef)
+                && (gateRef.HoldCount > 0 || gateRef.Semaphore.CurrentCount == 0))
+            {
+                continue;
+            }
+
             lock (candidate)
             {
                 ExpireLockIfNeeded(candidate, now);

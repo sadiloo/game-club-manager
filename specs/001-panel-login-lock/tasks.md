@@ -25,8 +25,18 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 
 ## Gate
 
-- Server.Tests Release/Debug: **752/752** (747 +5, R==D)
+- Server.Tests Release/Debug: **754/754** (747 +5 r3, +2 r3b; R==D)
 - PackageRemoval: **59/59**
 - Billing: **222/222**
 - Kiosk.Core: **228/228**
-- Topic: **60/60** (24 tracker + 36 HTTP)
+- Topic: **62/62** (25 tracker + 37 HTTP)
+
+## r3b (2026-12-03 بن GO 08:06)
+
+| ID | Status | Notes |
+|----|--------|-------|
+| Gate before login decision | done | `>64` → dummy hash + 401, no gate |
+| Bounded `_keyGates` | done | evicted with entry when idle; never while held/active lock |
+| concurrent verify exact | done | 64 parallel → exactly 1 hash after 4 failures |
+| Burst ordering | done | `CountdownEvent(40)` then correct PIN |
+| X7 test | done | 96-way parallel; count must stay 5 |
