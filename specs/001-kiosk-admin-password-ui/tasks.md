@@ -203,7 +203,7 @@ T050 after all phases
 | | Count |
 |---|--:|
 | r2 measured Release (handoff r2) | **719** |
-| **r3d target** | **733** |
+| **r3e target** | **735** |
 
 **Added** (`KioskPasswordUiContractTests.cs` unless noted — no removals/renames):
 
@@ -216,9 +216,12 @@ T050 after all phases
 7. `kiosk_credential_advisory_lock_id_is_stable_per_role` (+1, r3d, `KioskCredentialOldPasswordLockTrackerTests.cs`)
 8. `oldpw_s1_*` (+5, r3d S-1)
 9. `oldpw_new_same_as_current_rejected_400_before_first_time_set_unchanged` (+1, r3d Q7)
-10. `old_password_lock_map_evicts_at_max_entries_without_dropping_active_lock` (+1, r3d)
+10. `old_password_lock_map_evicts_at_256_without_dropping_active_lock` (+1, r3d/r3e)
+11. `oldpw_s1_still_locked_at_14_minutes_unlocks_at_15_without_sleep` (replaces coarse unlock test, r3e)
+12. `oldpw_owner_new_same_as_current_returns_400_without_requiring_old_password` (+1, r3e Q7)
+13. `oldpw_s1_owner_put_succeeds_while_manager_credential_locked` (+1, r3e S-1)
 
-**719 + 14 = 733** (theory rows unchanged).
+**719 + 16 = 735** (theory rows unchanged).
 
 ### Shell.Tests
 

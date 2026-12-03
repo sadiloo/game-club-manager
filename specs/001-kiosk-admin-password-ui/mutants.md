@@ -1,6 +1,6 @@
-# AC-M mutants (slice A, r3b handoff)
+# AC-M mutants (slice A + r3d/r3e)
 
-Recorded on agent VM against **r3c head** `92db884` (parent `481ef8c` → `9216e95` → `26c03a5`). Each row: inject → **RED** (filtered killing test, behavioral) → revert → **GREEN**. Logs and injector diffs: `handoff/kioskpw-a-r3c/mutant-logs/` and aggregated `handoff/kioskpw-a-r3c/logs/mutants-run.log`.
+**r3c baseline:** agent VM **r3c** `92db884`. **r3d/r3e S-1/Q7:** head **`578ddd1`** → r3e handoff; each inject → **RED** (behavioral killing test) → revert → **GREEN**. Logs: `handoff/kioskpw-a-r3e/mutant-logs/` (S-1/Q7 rows) and `handoff/kioskpw-a-r3c/mutant-logs/` (earlier rows).
 
 ## Server (`KioskCredentialService`)
 
@@ -19,8 +19,14 @@ Recorded on agent VM against **r3c head** `92db884` (parent `481ef8c` → `9216e
 | S1-off-by-one | `WrongLimit = 4` | `oldpw_s1_four_wrong_*`, `oldpw_s1_fifth_*` | — |
 | S1-no-reset | Skip `RegisterSuccess` | `oldpw_s1_successful_change_resets_wrong_count` | — |
 | S1-global-key | Single shared tracker key | `oldpw_s1_manager_lock_does_not_block_operator_role` | — |
-| S1-unbounded | `MaxEntries = 9_999` | `old_password_lock_map_evicts_*` | — |
-| Q7-skip-same | Remove new==current check | `oldpw_new_same_as_current_*` | — |
+| S1-lock-1min | `LockMinutes = 1` | `oldpw_s1_still_locked_at_14_minutes_unlocks_at_15_*` | — |
+| S1-lock-10min | `LockMinutes = 10` | `oldpw_s1_still_locked_at_14_minutes_unlocks_at_15_*` | — |
+| S1-max-9999 | `MaxEntries = 9999` (eviction disabled in practice) | `old_password_lock_map_evicts_at_256_*` | — |
+| S1-evict-locked | Evict actively locked entry | `old_password_lock_map_evicts_at_256_*` | — |
+| Q7-skip-same | Remove new==current guard (service) | `oldpw_new_same_as_current_*`, `oldpw_owner_new_same_*` | — |
+| S1-owner-lock | `ThrowIfLocked` on Owner path | `oldpw_s1_owner_put_succeeds_while_manager_credential_locked` | — |
+
+**Note:** `S1-max-9999` is killed only when the test uses the literal **256** cap (not `MaxEntries` in the test loop). A test that iterates `MaxEntries` times does **not** kill that mutant.
 
 ## Shell mappers / service
 
