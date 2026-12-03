@@ -142,7 +142,7 @@ Functional requirements map 1:1 to brief rules R1–R10.
 
 ### Out of scope
 
-- Panel UI (`wwwroot/**`), kiosk lock, migrations, per-IP limits, `Retry-After`, loopback unlock, session expiry, change-PIN, PR51 conflict resolution.
+- Panel UI (`wwwroot/**`), kiosk lock, migrations, `Retry-After`, loopback unlock, session expiry, change-PIN, PR51 conflict resolution.
 
 ### Layering (Rule 2b)
 
@@ -172,6 +172,7 @@ Functional requirements map 1:1 to brief rules R1–R10.
 2. **Cap full — untracked username (Q2):** When all 10,000 tracker entries are actively locked, a new untracked name is never locked — only `401 invalid_login`, no throw; accepted technical DoS bound. *(بن ruling 2026-12-03 04:55 Tehran)*
 3. **Eviction “oldest” (Q3):** Among non-locked entries at capacity, “oldest” means smallest `lastFailureAt`; ties break by ordinal key compare (`StringComparer.Ordinal`). *(بن ruling 2026-12-03 04:55 Tehran)*
 4. **Login decision atomicity (D1):** `LoginAsync` must hold a per-key gate for the full check → verify → record/success sequence so no in-flight correct PIN succeeds after the fifth failure is recorded; `RegisterSuccess` must not clear an active lock set by a concurrent failure. *(بن technical ruling 2026-12-03 06:40 Tehran)*
+5. **Per-IP failure limit (Q-b):** Same window, lock duration, and failure limit as per-username, keyed by `HttpContext.Connection.RemoteIpAddress` only (must not trust `X-Forwarded-For` or other headers); loopback addresses are not tracked; bounded map with the same `MaxEntries` eviction rules as usernames. *(صادق ruling 2026-12-03 15:43 Tehran — verbatim: «۲) برای هر دستگاه (IP) هم محدودیت باشد»; technical details by بن)*
 
 ---
 

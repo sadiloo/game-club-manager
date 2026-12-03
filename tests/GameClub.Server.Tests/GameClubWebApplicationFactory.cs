@@ -130,10 +130,7 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
             services.AddHostedService<TestDeadPcSweepBackgroundService>();
             SaveTitleSecondSaveFaultInjectionRegistration.Register(services);
             KioskProfileInsertRaceInjectionRegistration.Register(services);
-            if (SimulatedRemoteIpAddress is not null)
-            {
-                services.AddSingleton<IStartupFilter>(new NonLoopbackRemoteIpStartupFilter(SimulatedRemoteIpAddress));
-            }
+            services.AddSingleton<IStartupFilter>(new MutableRemoteIpStartupFilter());
         });
 
         if (FailSelectOneProbe)
@@ -223,6 +220,7 @@ internal static class S3TestHelpers
 
     public static async Task ResetAsync(GameClubWebApplicationFactory factory)
     {
+        factory.SimulatedRemoteIpAddress = null;
         factory.DeadPcBackgroundSweepEnabled = false;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 
 namespace GameClub.Server.Operator;
 
@@ -11,8 +12,11 @@ public sealed class LoginAttemptTracker
     public const int MaxEntries = 10_000;
     public const int MaxTrackableUsernameLength = 64;
 
-    /// <summary>Test-only: rendezvous inside <see cref="RegisterFailure"/> (releases entry monitor during invoke).</summary>
-    internal static Action? FailureIncrementSyncForTests;
+    public const int ClientIpWrongLimit = WrongLimit;
+    public const int ClientIpLockMinutes = LockMinutes;
+    public static readonly TimeSpan ClientIpFailureWindow = FailureWindow;
+    public const int MaxClientIpEntries = MaxEntries;
+
 
     private sealed class Entry
     {
@@ -29,7 +33,9 @@ public sealed class LoginAttemptTracker
 
     private readonly ConcurrentDictionary<string, Entry> _byKey = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, GateRef> _keyGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Entry> _byClientIp = new(StringComparer.Ordinal);
     private readonly object _evictionGate = new();
+    private readonly object _clientIpEvictionGate = new();
 
     /// <summary>Serializes check, verify, and record for one username (D1/B1 atomicity).</summary>
     public async Task<IDisposable> EnterLoginDecisionAsync(string? username, DateTimeOffset now, CancellationToken ct = default)
@@ -73,7 +79,24 @@ public sealed class LoginAttemptTracker
         return key.Length <= MaxTrackableUsernameLength;
     }
 
+    public static string NormalizeClientIp(IPAddress? address)
+        => address?.ToString() ?? string.Empty;
+
+    public static bool IsTrackableClientIp(IPAddress? address)
+    {
+        if (address is null)
+        {
+            return false;
+        }
+
+        return !IPAddress.IsLoopback(address);
+    }
+
+    public static string FormatClientIp(IPAddress? address) => NormalizeClientIp(address);
+
     internal int KeyGateCountForTests => _keyGates.Count;
+
+    internal int ClientIpEntryCountForTests => _byClientIp.Count;
 
     internal bool HasGateForKey(string? username)
         => _keyGates.ContainsKey(NormalizeKey(username));
@@ -149,8 +172,7 @@ public sealed class LoginAttemptTracker
         }
 
         var entry = _byKey.GetOrAdd(key, _ => new Entry());
-        Monitor.Enter(entry);
-        try
+        lock (entry)
         {
             if (IsActivelyLocked(entry, now))
             {
@@ -164,24 +186,6 @@ public sealed class LoginAttemptTracker
                 entry.FailureCount = 0;
             }
 
-            if (FailureIncrementSyncForTests is not null)
-            {
-                Monitor.Exit(entry);
-                try
-                {
-                    FailureIncrementSyncForTests.Invoke();
-                }
-                finally
-                {
-                    Monitor.Enter(entry);
-                }
-
-                if (IsActivelyLocked(entry, now))
-                {
-                    return FailureResult.IgnoredWhileLocked;
-                }
-            }
-
             entry.FailureCount++;
             entry.LastFailureAt = now;
 
@@ -192,10 +196,6 @@ public sealed class LoginAttemptTracker
             }
 
             return FailureResult.Counted;
-        }
-        finally
-        {
-            Monitor.Exit(entry);
         }
     }
 
@@ -236,6 +236,93 @@ public sealed class LoginAttemptTracker
         {
             lock (entry)
             {
+                entry.FailureCount = 0;
+                entry.LastFailureAt = default;
+                entry.LockedUntilUtc = null;
+            }
+        }
+    }
+
+    public LockState GetClientIpState(IPAddress? clientIp, DateTimeOffset now)
+    {
+        if (!IsTrackableClientIp(clientIp))
+        {
+            return new LockState(false, null, 0);
+        }
+
+        var key = NormalizeClientIp(clientIp);
+        if (!_byClientIp.TryGetValue(key, out var entry))
+        {
+            return new LockState(false, null, 0);
+        }
+
+        lock (entry)
+        {
+            ExpireLockIfNeeded(entry, now);
+            var locked = IsActivelyLocked(entry, now);
+            return new LockState(locked, EffectiveLockedUntil(entry, now), entry.FailureCount);
+        }
+    }
+
+    public FailureResult RegisterClientIpFailure(IPAddress? clientIp, DateTimeOffset now)
+    {
+        if (!IsTrackableClientIp(clientIp))
+        {
+            return FailureResult.NotTrackedUntrackableName;
+        }
+
+        var key = NormalizeClientIp(clientIp);
+        if (!_byClientIp.ContainsKey(key) && !TryEnsureClientIpCapacityForNewKey(key, now))
+        {
+            return FailureResult.NotTrackedCapacityFull;
+        }
+
+        var entry = _byClientIp.GetOrAdd(key, _ => new Entry());
+        lock (entry)
+        {
+            if (IsActivelyLocked(entry, now))
+            {
+                return FailureResult.IgnoredWhileLocked;
+            }
+
+            ExpireLockIfNeeded(entry, now);
+
+            if (entry.LastFailureAt != default && now - entry.LastFailureAt >= ClientIpFailureWindow)
+            {
+                entry.FailureCount = 0;
+            }
+
+            entry.FailureCount++;
+            entry.LastFailureAt = now;
+
+            if (entry.FailureCount >= ClientIpWrongLimit)
+            {
+                entry.LockedUntilUtc = now.AddMinutes(ClientIpLockMinutes);
+                return FailureResult.NewlyLocked;
+            }
+
+            return FailureResult.Counted;
+        }
+    }
+
+    public void RegisterClientIpSuccess(IPAddress? clientIp, DateTimeOffset now)
+    {
+        if (!IsTrackableClientIp(clientIp))
+        {
+            return;
+        }
+
+        var key = NormalizeClientIp(clientIp);
+        if (_byClientIp.TryGetValue(key, out var entry))
+        {
+            lock (entry)
+            {
+                ExpireLockIfNeeded(entry, now);
+                if (IsActivelyLocked(entry, now))
+                {
+                    return;
+                }
+
                 entry.FailureCount = 0;
                 entry.LastFailureAt = default;
                 entry.LockedUntilUtc = null;
@@ -354,6 +441,84 @@ public sealed class LoginAttemptTracker
                 continue;
             }
 
+            lock (candidate)
+            {
+                ExpireLockIfNeeded(candidate, now);
+                if (IsActivelyLocked(candidate, now))
+                {
+                    continue;
+                }
+
+                var at = candidate.LastFailureAt == default ? DateTimeOffset.MinValue : candidate.LastFailureAt;
+                if (at < oldestAt
+                    || (at == oldestAt
+                        && oldestKey is not null
+                        && string.CompareOrdinal(candidateKey, oldestKey) < 0)
+                    || (at == oldestAt && oldestKey is null))
+                {
+                    oldestAt = at;
+                    oldestKey = candidateKey;
+                }
+            }
+        }
+
+        return oldestKey;
+    }
+
+    private bool TryEnsureClientIpCapacityForNewKey(string key, DateTimeOffset now)
+    {
+        if (_byClientIp.ContainsKey(key))
+        {
+            return true;
+        }
+
+        lock (_clientIpEvictionGate)
+        {
+            if (_byClientIp.ContainsKey(key))
+            {
+                return true;
+            }
+
+            while (_byClientIp.Count >= MaxClientIpEntries)
+            {
+                var oldestKey = FindOldestEvictableClientIp(now);
+                if (oldestKey is null)
+                {
+                    return false;
+                }
+
+                if (!TryEvictClientIpEntry(oldestKey, now))
+                {
+                    continue;
+                }
+            }
+
+            return _byClientIp.Count < MaxClientIpEntries;
+        }
+    }
+
+    private bool TryEvictClientIpEntry(string oldestKey, DateTimeOffset now)
+    {
+        if (_byClientIp.TryGetValue(oldestKey, out var candidate))
+        {
+            lock (candidate)
+            {
+                if (IsActivelyLocked(candidate, now))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return _byClientIp.TryRemove(oldestKey, out _);
+    }
+
+    private string? FindOldestEvictableClientIp(DateTimeOffset now)
+    {
+        string? oldestKey = null;
+        DateTimeOffset oldestAt = DateTimeOffset.MaxValue;
+        foreach (var (candidateKey, candidate) in _byClientIp)
+        {
             lock (candidate)
             {
                 ExpireLockIfNeeded(candidate, now);

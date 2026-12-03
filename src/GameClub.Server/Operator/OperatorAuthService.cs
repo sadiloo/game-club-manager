@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -39,16 +40,25 @@ public sealed class OperatorAuthService(
         Interlocked.Exchange(ref _hashVerificationsTotal, 0);
     }
 
-    public async Task<OperatorUserEntity> LoginAsync(string username, string pin, CancellationToken ct)
+    public async Task<OperatorUserEntity> LoginAsync(string username, string pin, IPAddress? remoteIp, CancellationToken ct)
     {
         HashVerificationsInLastLogin = 0;
+        var now = clock.UtcNow;
+        EnsureClientIpNotLockedOrThrow(remoteIp, now);
+
         if (!LoginAttemptTracker.IsTrackableKey(username))
         {
             VerifyPinHash(DummyUser, DummyPinHash, pin);
+            var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
+            if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+            {
+                await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
+                ThrowLoginLockedForClientIp(remoteIp, now);
+            }
+
             ThrowInvalidLogin();
         }
 
-        var now = clock.UtcNow;
         using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
         {
             var reservation = tracker.ReservePinVerifySlot(username, now);
@@ -64,19 +74,16 @@ public sealed class OperatorAuthService(
             }
 
             EnsureNotLockedOrThrow(username, now);
+            EnsureClientIpNotLockedOrThrow(remoteIp, now);
 
             var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == username && u.IsActive, ct);
 
             if (user is null)
             {
                 VerifyPinHash(DummyUser, DummyPinHash, pin);
-                var outcome = tracker.RegisterFailure(username, now);
-                if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-                {
-                    ThrowLoginLockedForKey(username, now);
-                }
-
+                await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
                 EnsureNotLockedOrThrow(username, now);
+                EnsureClientIpNotLockedOrThrow(remoteIp, now);
                 ThrowInvalidLogin();
             }
 
@@ -88,27 +95,16 @@ public sealed class OperatorAuthService(
             var result = VerifyPinHash(user, user.PinHash, pin);
             if (result == PasswordVerificationResult.Failed)
             {
-                var outcome = tracker.RegisterFailure(username, now);
-                if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-                {
-                    await audit.AppendAsync(
-                        "user.login_locked",
-                        new
-                        {
-                            userId = user.Id,
-                            username = user.Username,
-                            lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
-                        },
-                        ct);
-                    ThrowLoginLockedForKey(username, now);
-                }
-
+                await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
                 EnsureNotLockedOrThrow(username, now);
+                EnsureClientIpNotLockedOrThrow(remoteIp, now);
                 ThrowInvalidLogin();
             }
 
             EnsureNotLockedOrThrow(username, now);
+            EnsureClientIpNotLockedOrThrow(remoteIp, now);
             tracker.RegisterSuccess(username, now);
+            tracker.RegisterClientIpSuccess(remoteIp, now);
             EnsureNotLockedOrThrow(username, now);
             context.UserId = user.Id;
             context.Role = user.Role;
@@ -132,6 +128,73 @@ public sealed class OperatorAuthService(
         {
             ThrowLoginLocked(now, after.LockedUntilUtc.Value);
         }
+    }
+
+    private void EnsureClientIpNotLockedOrThrow(IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var lockState = tracker.GetClientIpState(remoteIp, now);
+        if (lockState.IsLocked && lockState.LockedUntilUtc is not null)
+        {
+            ThrowLoginLocked(now, lockState.LockedUntilUtc.Value);
+        }
+    }
+
+    private void ThrowLoginLockedForClientIp(IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var after = tracker.GetClientIpState(remoteIp, now);
+        if (after.LockedUntilUtc is not null)
+        {
+            ThrowLoginLocked(now, after.LockedUntilUtc.Value);
+        }
+    }
+
+    private async Task RecordFailuresAfterWrongPinAsync(
+        OperatorUserEntity? user,
+        string username,
+        IPAddress? remoteIp,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var userOutcome = tracker.RegisterFailure(username, now);
+        var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
+
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked && user is not null)
+        {
+            await audit.AppendAsync(
+                "user.login_locked",
+                new
+                {
+                    userId = user.Id,
+                    username = user.Username,
+                    lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                },
+                ct).ConfigureAwait(false);
+            ThrowLoginLockedForKey(username, now);
+        }
+
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        {
+            ThrowLoginLockedForKey(username, now);
+        }
+
+        if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        {
+            await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
+            ThrowLoginLockedForClientIp(remoteIp, now);
+        }
+    }
+
+    private async Task AppendClientIpLoginLockedAuditAsync(IPAddress? remoteIp, DateTimeOffset now, CancellationToken ct)
+    {
+        var lockedUntil = tracker.GetClientIpState(remoteIp, now).LockedUntilUtc!.Value.UtcDateTime;
+        await audit.AppendAsync(
+            "user.login_locked",
+            new
+            {
+                clientIp = LoginAttemptTracker.FormatClientIp(remoteIp),
+                lockedUntilUtc = lockedUntil,
+            },
+            ct).ConfigureAwait(false);
     }
 
     private PasswordVerificationResult VerifyPinHash(OperatorUserEntity userEntity, string storedHash, string pin)

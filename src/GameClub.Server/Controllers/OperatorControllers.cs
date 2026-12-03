@@ -18,7 +18,7 @@ public sealed class OperatorAuthController(OperatorAuthService auth) : Controlle
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest body, CancellationToken ct)
     {
-        var user = await auth.LoginAsync(body.Username, body.Pin, ct);
+        var user = await auth.LoginAsync(body.Username, body.Pin, HttpContext.Connection.RemoteIpAddress, ct);
         var secret = HttpContext.RequestServices.GetRequiredService<IConfiguration>()["OperatorSessionSecret"] ?? "dev-operator-secret";
         var token = OperatorAuthService.CreateSessionToken(user.Id, secret);
         Response.Cookies.Append(

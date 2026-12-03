@@ -21,15 +21,15 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | X7 | done | Unit parallel fifth-failure lock |
 | R-1 | done | `e2e_ss4_fix_r1_stale_version_transfer` 20×: base **0/20** fail, head **0/20** fail (`r-1-e2e-ss4.log`); not reproduced on this gate |
 | Q-a | done | `per-test-red-r3.md` |
-| Q-b | n/a | No per-IP limiting |
+| Q-b | done | Per-IP limit (`RemoteIpAddress` only; no XFF); same constants/window as username; bounded `_byClientIp`; loopback not tracked |
 
 ## Gate
 
-- Server.Tests Release/Debug: **754/754** (747 +5 r3, +2 r3b; R==D)
+- Server.Tests Release/Debug: **763/763** (+6 IP HTTP + 1 IP unit + X7 tweak; R==D)
 - PackageRemoval: **59/59**
 - Billing: **222/222**
 - Kiosk.Core: **228/228**
-- Topic: **62/62** (25 tracker + 37 HTTP)
+- Topic: **71/71** (26 tracker + 44 HTTP +1 X7)
 
 ## r3b (2026-12-03 بن GO 08:06)
 

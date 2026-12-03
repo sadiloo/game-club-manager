@@ -297,6 +297,10 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(15, LoginAttemptTracker.LockMinutes);
         Assert.Equal(TimeSpan.FromMinutes(5), LoginAttemptTracker.FailureWindow);
         Assert.Equal(10_000, LoginAttemptTracker.MaxEntries);
+        Assert.Equal(LoginAttemptTracker.WrongLimit, LoginAttemptTracker.ClientIpWrongLimit);
+        Assert.Equal(LoginAttemptTracker.LockMinutes, LoginAttemptTracker.ClientIpLockMinutes);
+        Assert.Equal(LoginAttemptTracker.FailureWindow, LoginAttemptTracker.ClientIpFailureWindow);
+        Assert.Equal(LoginAttemptTracker.MaxEntries, LoginAttemptTracker.MaxClientIpEntries);
         Assert.Equal(64, LoginAttemptTracker.MaxTrackableUsernameLength);
         Assert.Equal("GameClub.Server.Operator", typeof(LoginAttemptTracker).Namespace);
         Assert.DoesNotContain("Kiosk", typeof(LoginAttemptTracker).FullName!, StringComparison.Ordinal);
@@ -396,32 +400,43 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void register_failure_parallel_exactly_five_then_locked_x7()
     {
-        var tracker = new LoginAttemptTracker();
-        var user = "u-x7-barrier";
-        var now = T();
-        for (var i = 0; i < 4; i++)
+        const int waves = 32;
+        const int contestants = 2;
+        for (var wave = 0; wave < waves; wave++)
         {
-            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, now.AddMicroseconds(i)));
-        }
+            var tracker = new LoginAttemptTracker();
+            var user = $"x7-{wave}";
+            var now = T().AddMinutes(wave % 60);
+            var startGate = new Barrier(contestants);
+            for (var i = 0; i < 4; i++)
+            {
+                Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, now.AddMicroseconds(i)));
+            }
 
-        var align = new Barrier(3);
-        LoginAttemptTracker.FailureIncrementSyncForTests = () => align.SignalAndWait();
-        try
-        {
-            var results = new LoginAttemptTracker.FailureResult[3];
-            Parallel.Invoke(
-                () => results[0] = tracker.RegisterFailure(user, now.AddSeconds(1)),
-                () => results[1] = tracker.RegisterFailure(user, now.AddSeconds(1)),
-                () => results[2] = tracker.RegisterFailure(user, now.AddSeconds(1)));
-            var state = tracker.GetState(user, now.AddSeconds(1));
+            var results = new LoginAttemptTracker.FailureResult[contestants];
+            var threads = new Thread[contestants];
+            for (var t = 0; t < contestants; t++)
+            {
+                var index = t;
+                threads[t] = new Thread(() =>
+                {
+                    startGate.SignalAndWait();
+                    results[index] = tracker.RegisterFailure(user, now.AddSeconds(1));
+                });
+                threads[t].Start();
+            }
+
+            foreach (var thread in threads)
+            {
+                thread.Join();
+            }
+            var probeAt = now.AddSeconds(2);
+            var state = tracker.GetState(user, probeAt);
             Assert.Equal(5, state.FailureCount);
             Assert.True(state.IsLocked);
             Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.NewlyLocked));
-            Assert.Equal(2, results.Count(r => r == LoginAttemptTracker.FailureResult.IgnoredWhileLocked));
-        }
-        finally
-        {
-            LoginAttemptTracker.FailureIncrementSyncForTests = null;
+            Assert.Equal(0, results.Count(r => r == LoginAttemptTracker.FailureResult.Counted));
+            Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.IgnoredWhileLocked));
         }
     }
 
@@ -465,6 +480,27 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, lockedUntil));
         Assert.False(tracker.GetState(user, lockedUntil).IsLocked);
         Assert.Equal(1, tracker.GetState(user, lockedUntil).FailureCount);
+    }
+
+    [Fact]
+    public void client_ip_map_bounded_at_max_entries()
+    {
+        var tracker = new LoginAttemptTracker();
+        var start = T();
+        for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries; i++)
+        {
+            var ip = System.Net.IPAddress.Parse($"198.18.{i / 256}.{i % 256}");
+            tracker.RegisterClientIpFailure(ip, start.AddMilliseconds(i));
+        }
+
+        var oldestIp = System.Net.IPAddress.Parse("198.18.0.0");
+        Assert.True(tracker.GetClientIpState(oldestIp, start.AddHours(1)).FailureCount > 0);
+        var newcomer = System.Net.IPAddress.Parse("198.19.0.0");
+        var outcome = tracker.RegisterClientIpFailure(newcomer, start.AddHours(1));
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.Equal(0, tracker.GetClientIpState(oldestIp, start.AddHours(1)).FailureCount);
+        Assert.Equal(1, tracker.GetClientIpState(newcomer, start.AddHours(1)).FailureCount);
+        Assert.InRange(tracker.ClientIpEntryCountForTests, 1, LoginAttemptTracker.MaxClientIpEntries);
     }
 
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)

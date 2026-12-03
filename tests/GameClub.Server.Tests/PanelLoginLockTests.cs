@@ -696,6 +696,107 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task distinct_usernames_from_one_client_ip_trip_ip_limit_with_audit()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.44");
+        var client = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            var name = $"ip-a-{i}-{Guid.NewGuid():N}"[..20];
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, name, WrongPin));
+        }
+
+        var fifth = $"ip-a-4-{Guid.NewGuid():N}"[..20];
+        await AssertLoginLockedAsync(await PostLoginAsync(client, fifth, WrongPin));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "user.login_locked");
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        Assert.Equal("203.0.113.44", doc.RootElement.GetProperty("clientIp").GetString());
+        Assert.False(doc.RootElement.TryGetProperty("userId", out _));
+    }
+
+    [Fact]
+    public async Task client_ip_lock_does_not_block_other_client_ip()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = null;
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.45");
+        var clientA = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(clientA, $"ip-b-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
+        }
+
+        await AssertLoginLockedAsync(await PostLoginAsync(clientA, $"ip-b-4-{Guid.NewGuid():N}"[..18], WrongPin));
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.46");
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task client_ip_success_does_not_reset_other_client_ip_failures()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = null;
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var userA = await CreateUserAsync(manager);
+        var userB = await CreateUserAsync(manager);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.47");
+        await FailLoginTimesAsync(factory.CreateClient(), userA, 2);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.48");
+        await FailLoginTimesAsync(factory.CreateClient(), userB, 2);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.47");
+        (await PostLoginAsync(factory.CreateClient(), userA, GoodPin)).EnsureSuccessStatusCode();
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.48");
+        await FailLoginTimesAsync(factory.CreateClient(), userB, 2);
+        await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), userB, WrongPin));
+    }
+
+    [Fact]
+    public async Task per_username_lock_still_works_when_client_ip_under_its_limit()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = null;
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var target = await CreateUserAsync(manager);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.49");
+        var client = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            var spread = $"ip-spread-{i}-{Guid.NewGuid():N}"[..16];
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, spread, WrongPin));
+        }
+
+        await FailLoginTimesAsync(client, target, 4);
+        await AssertLoginLockedAsync(await PostLoginAsync(client, target, WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), target, GoodPin));
+    }
+
+    [Fact]
+    public async Task login_uses_connection_remote_ip_not_x_forwarded_for_header()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.50");
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "198.51.100.99");
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, $"xff-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
+        }
+
+        await AssertLoginLockedAsync(await PostLoginAsync(client, $"xff-4-{Guid.NewGuid():N}"[..18], WrongPin));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "user.login_locked");
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        Assert.Equal("203.0.113.50", doc.RootElement.GetProperty("clientIp").GetString());
+    }
+
+    [Fact]
     public async Task lock_is_cleared_by_a_server_restart_by_design()
     {
         await using var hostA = new GameClubWebApplicationFactory();
