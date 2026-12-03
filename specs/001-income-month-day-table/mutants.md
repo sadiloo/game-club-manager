@@ -36,3 +36,7 @@
 | m12 | duplicate `rows.Add` for filled day | `im11a_t5c_shifts_off_duplicate` | 1 | 0 | KILLED |
 
 Logs: `mutant-runs-r3.log`, `mutant-runs-r4.log` (m10a/b/c; failed test names in log body).
+
+## r5 / r5b (`mutant-runs-r5.log`)
+
+See [mutants-r5-x-table.md](./mutants-r5-x-table.md) for the full X-row table, injector summaries, and **X4 equivalence** proof. Forbidden paths (money/billing/`ShiftIncomeMath`, `OperatorReportingService.cs`) were not mutated in r5b.

@@ -109,6 +109,19 @@ If the base SHA changes, **re-measure** the base on that parent and keep **base 
 
 **Grand total N = 35 + 18 + 1 = 54.** Mutants m1–m12 map to the rows above (per brief T10); no extra xUnit cases beyond this inventory.
 
+### r4 + r5 reconciliation (measured Release R==D, parent `9caeffe`)
+
+| Milestone | Server.Tests total | `IncomeMonthDay*` topic |
+|-----------|-------------------|-------------------------|
+| Gate (plan above) | 746 | 54 |
+| r4 (`plan-delta-note.md`) | **748** (+2: `im11a_t10a_*`, `im11a_t10b_*`) | **56** |
+| r5 (QA display + review steer) | **756** (+8) | **64** |
+| r5b (box gate + rulings) | **757** total, **756** pass (VM); **+`im11a_t17`,`im11a_t18`** | **65** `im11a_*` |
+
+**r5 +8 rows:** `im11a_t11_*` (F1 race); `im11a_t6_operator_invalid_month_*` ×2 (F6); `im11a_t12_*` ×2 (F3); `im11a_t13_*` (`monthlyIncome`, F8); `im11a_t14_*` / `im11a_t15_*` (F4 + RP2). Jsdom selftest extended (stale generation, pending header, total row, summary commas) under existing `im11a_t9_*` wrapper — no extra xUnit case.
+
+PackageRemoval **59**, Billing **222**, KC **228** unchanged.
+
 ## Constitution Check
 
 `.specify/memory/constitution.md` is an unfilled template — no ratified gates. This plan follows root `AGENTS.md`, `src/GameClub.Server/AGENTS.md`, and KERNEL-SK v2.2 Rules 1–2b from the task prompt.

@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md), [plan.md](./plan.md)  
 **Branch**: `cursor/income-11a-staging` · **Base**: `8c188639a340530af7aeb06aa47bce0a35dc2eed`  
-**Handoff test target**: `GameClub.Server.Tests` **746** / **746**, 0 failed (692 base + **54** new); Release == Debug; PackageRemoval **59**; Billing **222**; Kiosk.Core **228**
+**Handoff test target**: `GameClub.Server.Tests` **756** / **757** Release (parent gate 756 + r5b `t17`/`t18` − one `t12` case); topic **65** `im11a_*`; PackageRemoval **59**; Billing **222**; Kiosk.Core **228**
 
 **TDD log**: `specs/001-income-month-day-table/red-green-log.md` (every RED/CHARACTERIZATION/BASE_ABSENT entry before GREEN).
 

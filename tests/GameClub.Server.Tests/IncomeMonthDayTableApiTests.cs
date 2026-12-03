@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GameClub.Billing;
 using GameClub.Server.Data;
+using GameClub.Server.Operator;
 using GameClub.Server.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -405,6 +406,21 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         var monthly = await anon.GetAsync("/api/operator/reports/income/monthly?year=1405&month=8");
         var monthlyDays = await anon.GetAsync("/api/operator/reports/income/monthly-days?year=1405&month=8");
         Assert.Equal(monthly.StatusCode, monthlyDays.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, monthlyDays.StatusCode);
+        Assert.NotEqual(HttpStatusCode.NotFound, monthlyDays.StatusCode);
+    }
+
+    [Fact]
+    public async Task im11a_t13_monthly_days_response_includes_monthly_income_rollup()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        var body = await manager.GetFromJsonAsync<JsonElement>(
+            "/api/operator/reports/income/monthly-days?year=1405&month=8");
+        Assert.True(body.TryGetProperty("monthlyIncome", out var monthlyIncome));
+        Assert.Equal(
+            body.GetProperty("total").GetProperty("receivedMoneyToman").GetInt64(),
+            monthlyIncome.GetProperty("receivedMoneyToman").GetInt64());
     }
 
     [Theory]
@@ -416,6 +432,19 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         var client = await factory.CreateOperatorClientAsync(user, pin);
         var response = await client.GetAsync("/api/operator/reports/income/monthly-days?year=1405&month=8");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(9378, 10)]
+    public async Task im11a_t12_extreme_jalali_year_month_returns_400_not_500(int year, int month)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        var response = await manager.GetAsync($"/api/operator/reports/income/monthly-days?year={year}&month={month}");
+        Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_month", json.GetProperty("code").GetString());
     }
 
     [Theory]
@@ -431,6 +460,90 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("invalid_month", json.GetProperty("code").GetString());
         Assert.Equal("ماه نامعتبر است", json.GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [InlineData(1405, 0)]
+    [InlineData(1405, 13)]
+    public async Task im11a_t6_operator_invalid_month_returns_403_before_validation(int year, int month)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await OpAsync();
+        var response = await op.GetAsync($"/api/operator/reports/income/monthly-days?year={year}&month={month}");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task im11a_t11_confirm_interleaved_between_reads_keeps_received_plus_pending_invariant()
+    {
+        const long confirmedToman = 295_000;
+        const long pendingToman = 5_000;
+        const long invariant = confirmedToman + pendingToman;
+
+        await S3TestHelpers.ResetAsync(factory);
+        var coordinator = factory.Services.GetRequiredService<IncomeMonthDayTableBuildCoordinator>();
+        var buildReachedBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBuild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coordinator.AfterMonthlyBeforePending = async _ =>
+        {
+            buildReachedBarrier.SetResult();
+            await releaseBuild.Task;
+        };
+
+        try
+        {
+            var manager = await ManagerAsync();
+            var op = await OpAsync();
+            await manager.PutAsJsonAsync("/api/operator/destination-cards/im11a-card", new { label = "IM11A" });
+            await S3TestHelpers.EnableShiftsAsync(manager, false);
+            factory.Clock.SetTehran(2026, 11, 7, 13, 0);
+            await BuffetOnlyPayAsync(op, confirmedToman, "CardToCard", "im11a-card", "im11a-t11-confirmed");
+            long confirmedLineId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                confirmedLineId = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                    .PaymentLines.Where(p => p.Reference == "im11a-t11-confirmed").Select(p => p.Id).SingleAsync();
+            }
+
+            await op.PostAsync($"/api/operator/payments/{confirmedLineId}/confirm", null);
+            await BuffetOnlyPayAsync(op, pendingToman, "CardToCard", "im11a-card", "im11a-t11-pending");
+            long pendingLineId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                pendingLineId = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                    .PaymentLines.Where(p => p.Reference == "im11a-t11-pending").Select(p => p.Id).SingleAsync();
+            }
+
+            await op.PostAsJsonAsync("/api/operator/shift/close", new
+            {
+                workingDay = new { year = 2026, month = 11, day = 7 },
+                actualCashToman = 0L,
+                actualCardReaderToman = 0L,
+            });
+
+            var buildTask = manager.GetFromJsonAsync<JsonElement>(
+                "/api/operator/reports/income/monthly-days?year=1405&month=8");
+            await buildReachedBarrier.Task;
+            await op.PostAsync($"/api/operator/payments/{pendingLineId}/confirm", null);
+            releaseBuild.SetResult();
+            var body = await buildTask;
+
+            var total = body.GetProperty("total");
+            var receivedPlusPending = MoneyMath.CheckedAdd(
+                total.GetProperty("receivedCardToCardToman").GetInt64(),
+                total.GetProperty("pendingCardToCardToman").GetInt64());
+            Assert.Equal(invariant, receivedPlusPending);
+
+            var row16 = RowForJalaliDay(body, 16);
+            var rowSum = MoneyMath.CheckedAdd(
+                row16.GetProperty("receivedCardToCardToman").GetInt64(),
+                row16.GetProperty("pendingCardToCardToman").GetInt64());
+            Assert.Equal(invariant, rowSum);
+        }
+        finally
+        {
+            coordinator.AfterMonthlyBeforePending = null;
+        }
     }
 
     [Theory]

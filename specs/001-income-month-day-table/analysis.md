@@ -6,7 +6,7 @@
 
 ## Executive summary
 
-Clarifications resolved **H1** (AC-8/AC-9 split). Spec, plan, and tasks are aligned on **N = 54**, target **746** Server tests, DDD orchestrator pattern, synthesized `workingDay` on zero rows, and docs layout. **0 CRITICAL**, **0 HIGH**.
+Clarifications resolved **H1** (AC-8/AC-9 split). Spec, plan, and tasks are aligned on DDD orchestrator pattern, synthesized `workingDay` on zero rows, and docs layout. **r5 reconciliation:** Server **756** (748+8), income topic **64** (56+8); see `plan.md` and `red-green-r5.md`. **0 CRITICAL**, **0 HIGH**.
 
 ---
 

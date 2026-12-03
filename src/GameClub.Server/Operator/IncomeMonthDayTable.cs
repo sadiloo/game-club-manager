@@ -1,11 +1,20 @@
+using System.Data;
 using System.Text.Json;
 using GameClub.Billing;
+using GameClub.Server.Data;
+using GameClub.Server.Data.Entities;
 using GameClub.Server.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace GameClub.Server.Operator;
 
-public sealed class IncomeMonthDayTable(OperatorReportingService reports, IncomeMonthDayPending pending)
+public sealed class IncomeMonthDayTable(
+    OperatorReportingService reports,
+    IncomeMonthDayPending pending,
+    AppDbContext db,
+    OperatorContext operatorContext,
+    IIncomeMonthDayTableBuildCoordinator buildCoordinator)
 {
     private static readonly string[] AmountPropertyNames =
     [
@@ -38,6 +47,17 @@ public sealed class IncomeMonthDayTable(OperatorReportingService reports, Income
         return JalaliCalendar.IsLeapYear(jalaliYear) ? 30 : 29;
     }
 
+    private void EnsureAggregateReportAccess()
+    {
+        if (operatorContext.Role == UserRole.Operator)
+        {
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "forbidden",
+                "Operators cannot view aggregate financial reports.");
+        }
+    }
+
     public static void ValidateJalaliMonth(int jalaliYear, int jalaliMonth)
     {
         if (jalaliMonth is < 1 or > 12)
@@ -48,6 +68,8 @@ public sealed class IncomeMonthDayTable(OperatorReportingService reports, Income
         try
         {
             JalaliCalendar.EnsureExists(jalaliYear, jalaliMonth, 1);
+            var lastDay = jalaliMonth <= 6 ? 31 : jalaliMonth <= 11 ? 30 : JalaliCalendar.IsLeapYear(jalaliYear) ? 30 : 29;
+            JalaliCalendar.EnsureExists(jalaliYear, jalaliMonth, lastDay);
         }
         catch (BillingException)
         {
@@ -57,10 +79,15 @@ public sealed class IncomeMonthDayTable(OperatorReportingService reports, Income
 
     public async Task<object> BuildAsync(int jalaliYear, int jalaliMonth, CancellationToken ct)
     {
+        EnsureAggregateReportAccess();
         ValidateJalaliMonth(jalaliYear, jalaliMonth);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var monthly = await reports.MonthlyIncomeAsync(jalaliYear, jalaliMonth, ct);
+        await buildCoordinator.AfterMonthlyBeforePendingAsync(ct);
         var monthPending = await pending.QueryMonthAsync(jalaliYear, jalaliMonth, ct);
-        return Project(monthly, monthPending, jalaliYear, jalaliMonth);
+        await tx.CommitAsync(ct);
+        var projected = Project(monthly, monthPending, jalaliYear, jalaliMonth);
+        return projected;
     }
 
     public static object Project(object monthlyResponse, IncomeMonthDayPending.MonthPending pending, int jalaliYear, int jalaliMonth)
@@ -140,6 +167,7 @@ public sealed class IncomeMonthDayTable(OperatorReportingService reports, Income
             daysInMonth,
             rows,
             total,
+            monthlyIncome = monthlyResponse,
         };
     }
 
@@ -163,17 +191,6 @@ public sealed class IncomeMonthDayTable(OperatorReportingService reports, Income
             receivedCardToCardToman = 0L,
             pendingCardToCardToman = pendingToman,
         };
-
-    public static long SumRows(IReadOnlyList<JsonElement> rows, string property)
-    {
-        long sum = 0;
-        foreach (var row in rows)
-        {
-            sum = MoneyMath.CheckedAdd(sum, ReadLong(row, property));
-        }
-
-        return sum;
-    }
 
     private static long ReadLong(JsonElement el, string name)
         => el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt64() : 0L;
