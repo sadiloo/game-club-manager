@@ -27,7 +27,7 @@
 - [ ] **T011** **[RED]** Add `im11a_proj_month_length_months_7_through_11_are_30` — `[Theory]` × **5** `InlineData` (months 7–11). Log **RED** before T020.
 - [ ] **T012** **[RED]** Add `im11a_proj_esfand_1403_is_30_days` — `[Fact]` × 1. Log **RED** before T020.
 - [ ] **T013** **[RED]** Add `im11a_proj_esfand_1404_and_1405_are_29_days` — `[Theory]` × **2** `InlineData` (1404; 1405). Log **RED** before T020.
-- [ ] **T014** **[RED]** Add `im11a_proj_zero_fill_produces_twelve_zero_amounts` — `[Fact]` × 1. Log **RED** before T020.
+- [ ] **T014** **[RED]** Add `im11a_proj_zero_fill_produces_twelve_zero_amounts` — `[Fact]` × 1; assert zero amounts **and** `workingDay` = `JalaliCalendar.ToGregorian` for that Jalali day (Q3). Log **RED** before T020.
 - [ ] **T015** **[RED]** Add `im11a_proj_rows_ordered_jalali_day_1_through_n` — `[Fact]` × 1. Log **RED** before T020.
 - [ ] **T016** **[RED]** Add `im11a_proj_total_rollup_copies_eleven_fields_from_monthly` — `[Fact]` × 1. Log **RED** before T020.
 - [ ] **T017** **[RED]** Add `im11a_proj_total_twelve_fields_equal_sum_of_rows` — `[Fact]` × 1. Log **RED** before T020.
@@ -44,8 +44,8 @@
 
 - [ ] **T030** **[RED]** Add `im11a_t1_monthly_days_row_count_matches_jalali_month_length` — `[Theory]` × **8** `InlineData` (1405/01→31; 1405/06→31; 1405/07→30; 1405/08→30; 1405/11→30; 1403/12→30; 1404/12→29; 1405/12→29). Log **RED** before T050–T052.
 - [ ] **T031** **[RED]** Add `im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup` — `[Fact]` × 1. Log **RED**.
-- [ ] **T032** **[RED]** Add `im11a_t3_missing_days_are_zero_rows` — `[Fact]` × 1. Log **RED**.
-- [ ] **T033** **[RED]** Add `im11a_t3_empty_month_all_zero_rows_and_total` — `[Fact]` × 1. Log **RED**.
+- [ ] **T032** **[RED]** Add `im11a_t3_missing_days_are_zero_rows` — `[Fact]` × 1; every row includes synthesized `workingDay` triple (Q3). Log **RED**.
+- [ ] **T033** **[RED]** Add `im11a_t3_empty_month_all_zero_rows_and_total` — `[Fact]` × 1; same full row shape on all days (Q3). Log **RED**.
 - [ ] **T034** **[RED]** Add `im11a_t4_day_1405_08_16_hand_oracle_cash_and_reader` — `[Fact]` × 1. Log **RED**.
 - [ ] **T035** **[RED]** Add `im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion` — `[Fact]` × 1. Log **RED**.
 - [ ] **T036** **[RED]** Add `im11a_t5b_shifts_off_picked_working_day_and_open_income_absent` — `[Fact]` × 1. Log **RED**.
@@ -63,8 +63,8 @@
 ### Implementation (order: pending service → orchestration → HTTP mapper)
 
 - [ ] **T050** **[GREEN]** Implement `src/GameClub.Server/Operator/IncomeMonthDayPending.cs` (invoice payment lines only; per-day + grouped total; no `PendingWalletTopUps`). Re-run API tests that need pending (T035+); log **GREEN** steps.
-- [ ] **T051** **[GREEN]** Extend `IncomeMonthDayTable.cs` to compose `MonthlyIncomeAsync` JSON + pending map + invalid month validation (domain). Re-run API filter; log **GREEN**.
-- [ ] **T052** **[GREEN]** Implement `src/GameClub.Server/Controllers/OperatorIncomeMonthDaysController.cs` — HTTP only: parse `year`/`month`, invoke services, map role/`invalid_month` to status (no month/day/total logic in controller). Re-run full `IncomeMonthDayTableApiTests`; log **GREEN** for T030–T046.
+- [ ] **T051** **[GREEN]** Extend `IncomeMonthDayTable.cs` orchestrator: call **`MonthlyIncomeAsync` exactly once** (role + monthly JSON), compose pending map, invalid month validation, zero-fill with synthesized `workingDay` (Q3–Q4). Re-run API filter; log **GREEN**.
+- [ ] **T052** **[GREEN]** Implement `src/GameClub.Server/Controllers/OperatorIncomeMonthDaysController.cs` — HTTP only: parse `year`/`month`, **forward to orchestrator only**; map status/body. Explicit: **`MonthlyIncomeAsync` is not called in the controller** (role via orchestrator’s single monthly call). No month/day/total logic in controller. Re-run full `IncomeMonthDayTableApiTests`; log **GREEN** for T030–T046.
 
 ---
 
@@ -78,7 +78,7 @@
 
 ## Phase 5: Documentation (FR-008, AC-10)
 
-- [ ] **T070** **[GREEN]** Add `docs/specs/income-month-day-table.md` (endpoint, response shape, UI behavior; point to FR IDs). Same commit as code (implementation phase).
+- [ ] **T070** **[GREEN]** Add `docs/specs/income-month-day-table.md` (endpoint, response shape, synthesized `workingDay`, UI behavior; FR IDs). Add **one-line link** in `docs/specs/S3-operator-panel.md` (Q2). Same commit as code (implementation phase).
 
 ---
 

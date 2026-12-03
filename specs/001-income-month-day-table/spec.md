@@ -4,11 +4,11 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft (Spec Kit gate — awaiting plan/tasks approval)
+**Status**: Clarified (Spec Kit — tasks approved; awaiting implement token)
 
 **Input**: income-11a-brief.md (coordinator input SHA256SUMS verified); design reference `11-reports.r8.js` (r8, not edited in this topic).
 
-**Product rules source of truth**: `docs/specs/` section to be added in the implementation commit (`docs/specs/income-month-day-table.md` or appended section in operator reports doc). This file records feature intent and traceability only; binding business rulings are in the approved brief (section 7 / 7A, all CLOSED).
+**Product rules source of truth**: `docs/specs/income-month-day-table.md` (standalone) plus a one-line link from `docs/specs/S3-operator-panel.md` (FR-008, same commit as code). This file records feature intent and traceability only; binding business rulings are in the approved brief (section 7 / 7A, all CLOSED).
 
 **QA oracle**: catalog row RPT-05 — monthly API exposes `days[]`; manager panel does not yet render a per-day table.
 
@@ -67,9 +67,9 @@ For each closed working day, pending card-to-card **invoice payment** amounts ap
 
 Product IDs from the task prompt; implement only after Spec Kit approval token.
 
-- **FR-001 (R1)**: `GET /api/operator/reports/income/monthly-days?year=<jalali>&month=<1..12>`, Manager and Owner only. Operator → 403 via existing `EnsureReportRole` path (call registered `OperatorReportingService.MonthlyIncomeAsync` for role; do not duplicate role check logic in the controller).
-- **FR-002 (R2)**: Response shape: `daysInMonth`, `rows[]` (exactly `daysInMonth` entries, Jalali day order 1..N), `total`. Each row: `jalaliYear`, `jalaliMonth`, `jalaliDay`, `workingDay{year,month,day}`, eleven income amount fields aligned with monthly income, plus `pendingCardToCardToman`.
-- **FR-003 (R3)**: `daysInMonth` from `JalaliCalendar` (months 1–6 → 31, 7–11 → 30, month 12 → 29 or 30 by `IsLeapYear`). Missing days in monthly `days[]` → zero-filled row.
+- **FR-001 (R1)**: `GET /api/operator/reports/income/monthly-days?year=<jalali>&month=<1..12>`, Manager and Owner only. Operator → 403 via existing `EnsureReportRole` path. **`OperatorReportingService.MonthlyIncomeAsync` is invoked exactly once** inside the application orchestrator (`IncomeMonthDayTable` or equivalent); the controller **only forwards** (parse query, call orchestrator, map status/body).
+- **FR-002 (R2)**: Response shape: `daysInMonth`, `rows[]` (exactly `daysInMonth` entries, Jalali day order 1..N), `total`. Each row always includes `jalaliYear`, `jalaliMonth`, `jalaliDay`, `workingDay{year,month,day}` (Gregorian triple), eleven income amount fields aligned with monthly income, plus `pendingCardToCardToman`. **Zero-fill rows use the same shape:** `workingDay` is synthesized with `JalaliCalendar.ToGregorian(jalaliYear, jalaliMonth, jalaliDay)` (not null, not omitted).
+- **FR-003 (R3)**: `daysInMonth` from `JalaliCalendar` (months 1–6 → 31, 7–11 → 30, month 12 → 29 or 30 by `IsLeapYear`). Missing days in monthly `days[]` → zero-filled row with synthesized `workingDay` per FR-002.
 - **FR-004 (R4)**: Working day = operator-picked close date (shifts on/off). `total` for the eleven income fields equals monthly roll-up from existing monthly response; `total` equals sum of `rows` for all twelve amount fields (eleven income + pending).
 - **FR-005 (R5)**: No new money math except `pendingCardToCardToman` from invoice payment lines (`ConfirmationStatus == Pending`, non-void, working day in month). Do not read `PendingWalletTopUps`. Do not edit `IsReceivedPaymentLine` or existing reporting services.
 - **FR-006 (R6)**: Invalid month → HTTP 400, `invalid_month`, «ماه نامعتبر است».
@@ -94,9 +94,9 @@ Product IDs from the task prompt; implement only after Spec Kit approval token.
 | AC-4 | Hand-oracle day 1405/08/16 | T4 |
 | AC-5 | Totals = row sums; cols 1–12 = monthly roll-up | T2, T8 |
 | AC-6 | Pending C2C column isolation and lifecycle | T5 |
-| AC-7 | Jalali/Gregorian boundaries | T7 |
-| AC-8 | UI shape, headers, formatting, text safety | T9 (mjs selftest) |
-| AC-9 | Diff stat allow-list; trial merge with PR51 staging, no `app.js` conflict | git commands in handoff |
+| AC-7 | Jalali/Gregorian boundaries (T7); UI shape, headers, formatting, text safety (T9) | T7, T9 |
+| AC-8 | Allow-list: `git diff --stat` vs base; only allowed paths touched (**gate**) | T082 |
+| AC-9 | Trial merge-tree vs PR51 staging; record `app.js` outcome (**informational only**; never blocking) | T081 |
 | AC-10 | Docs in same commit | file list |
 | AC-11 | Picked working day; open income absent | T5b |
 | AC-12 | Duplicate-date close merges | T5c |
@@ -110,7 +110,7 @@ Product IDs from the task prompt; implement only after Spec Kit approval token.
 
 **Forbidden**: `OperatorReportingService.cs`, `ShiftIncomeMath.cs`, `OperatorShiftControllers.cs`, billing/money paths, `index.html`, PR51 files except allowed `app.js` hunks, etc.
 
-**Architecture (Rule 2b)**: Month length, zero-fill, totals, and pending projection in `IncomeMonthDayTable.cs` and `IncomeMonthDayPending.cs`; `OperatorIncomeMonthDaysController` maps HTTP only.
+**Architecture (Rule 2b)**: Month length, zero-fill (with synthesized `workingDay`), totals, pending projection, and the single `MonthlyIncomeAsync` call live in `IncomeMonthDayTable.cs` (orchestrator) and `IncomeMonthDayPending.cs`; `OperatorIncomeMonthDaysController` forwards only.
 
 **Tests**: `GAMECLUB_TEST_DATABASE=Host=localhost;Port=55432;Database=gameclub_test_<unique>;Username=gameclub;Password=gameclub`. Hand oracles T1–T9, T5b, T5c; mutant table m1–m12. TDD evidence in `red-green-log.md` at handoff.
 
@@ -120,8 +120,22 @@ Product IDs from the task prompt; implement only after Spec Kit approval token.
 
 1. Base commit `8c188639a340530af7aeb06aa47bce0a35dc2eed` on `main` remains the implementation parent until handoff.
 2. PostgreSQL for server tests is available on port **55432** (never 5432) with user `gameclub` / password `gameclub`.
-3. PR51 merges after this topic; AC-9 trial merge uses `origin/cursor/pr51-r5-staging` at coordinator gate.
-4. `docs/specs/income-month-day-table.md` (or equivalent single section) will be created during implementation (FR-008); not required for spec gate content beyond this reference.
+3. PR51 merge-tree uses `origin/cursor/pr51-r5-staging` for **AC-9 informational** recording only (not a gate).
+4. FR-008 delivers `docs/specs/income-month-day-table.md` and a one-line link in `docs/specs/S3-operator-panel.md`.
+
+---
+
+## Clarifications
+
+1. **Q1 (AC-8 / AC-9 split).** بن technical ruling 2026-12-03 04:55 Tehran (no business question). **Option C:** AC-8 = allow-list diffstat (**gate**); AC-9 = merge-tree with PR51 (**informational only**, never blocking). Success Criteria table updated accordingly.
+
+2. **Q2 (docs placement).** بن technical ruling 2026-12-03 04:55 Tehran (no business question). **Option C:** Standalone `docs/specs/income-month-day-table.md` plus a one-line link from `docs/specs/S3-operator-panel.md` (FR-008).
+
+3. **Q3 (`workingDay` on zero-fill rows).** بن technical ruling 2026-12-03 04:55 Tehran (no business question). **Option A:** Every row including zero-fill carries the full date triple; `workingDay` = `JalaliCalendar.ToGregorian(jalaliYear, jalaliMonth, jalaliDay)`; one contract shape.
+
+4. **Q4 (FR-001 role / `MonthlyIncomeAsync`).** بن technical ruling 2026-12-03 04:55 Tehran (no business question). **Option C:** `MonthlyIncomeAsync` called **once** inside the application orchestrator; controller **forwards only** (DDD).
+
+5. **Q5 (AC ID source).** بن technical ruling 2026-12-03 04:55 Tehran (no business question). **Option A:** This spec’s Success Criteria table is the **only** AC ID source for tests and handoff.
 
 ---
 

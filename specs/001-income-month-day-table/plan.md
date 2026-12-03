@@ -127,7 +127,8 @@ specs/001-income-month-day-table/
 └── tasks.md             # Phase P5 (next gate, not yet written)
 
 docs/specs/
-└── income-month-day-table.md   # FR-008, same commit as code
+├── income-month-day-table.md   # FR-008, standalone
+└── S3-operator-panel.md        # one-line link only (FR-008)
 ```
 
 ### Source Code (this feature)
@@ -155,15 +156,15 @@ tests/GameClub.Server.Tests/
 ### HTTP
 
 - Route: `GET /api/operator/reports/income/monthly-days?year=&month=`
-- Controller: parse query, invoke services, map `EnsureReportRole` outcome via existing monthly income call pattern (R1).
-- Invalid month/year: 400, body `invalid_month`, message «ماه نامعتبر است».
+- **Orchestrator** (`IncomeMonthDayTable.cs`): calls `MonthlyIncomeAsync` **once** (role + monthly JSON); invalid month/year → 400, `invalid_month`, «ماه نامعتبر است».
+- **Controller**: parse query, forward to orchestrator, map status/body only (no role/month/day/total logic).
 
 ### Domain (`IncomeMonthDayTable.cs`)
 
 1. Validate Jalali month via `JalaliCalendar.EnsureExists` / month range.
 2. Call `MonthlyIncomeAsync` → parse `daysInMonth` from calendar; build map keyed by Jalali day from `days[]`.
 3. Call `IncomeMonthDayPending` for per-working-day pending sums + month grouped total.
-4. Emit `rows[1..N]` zero-filled; attach pending per row; set `total` — eleven fields from monthly roll-up, pending from pending service (not summed into income).
+4. Emit `rows[1..N]` zero-filled; each row’s `workingDay` = `JalaliCalendar.ToGregorian(jalaliYear, jalaliMonth, jalaliDay)` even when amounts are zero; attach pending per row; set `total` — eleven fields from monthly roll-up, pending from pending service (not summed into income).
 
 ### Pending (`IncomeMonthDayPending.cs`)
 
@@ -180,7 +181,8 @@ tests/GameClub.Server.Tests/
 
 ### Docs
 
-- New `docs/specs/income-month-day-table.md` (or designated section): request/response JSON shape, role rules, UI behavior — references FR IDs, does not duplicate brief rulings.
+- `docs/specs/income-month-day-table.md` (standalone): request/response JSON shape, synthesized `workingDay` on zero rows, role rules, UI behavior — references FR IDs.
+- One-line link from `docs/specs/S3-operator-panel.md` to that file (FR-008; same commit).
 
 ## Phase 0 — Research (complete)
 
@@ -200,7 +202,7 @@ No unresolved research items.
 ### Data model (API)
 
 - **Response**: `{ daysInMonth, rows[], total }` — see FR-002 in spec.md.
-- **Row**: jalali triple, `workingDay`, 11 income tomans, `pendingCardToCardToman`.
+- **Row**: jalali triple; `workingDay` Gregorian triple (synthesized for zero-fill rows); 11 income tomans; `pendingCardToCardToman`.
 
 ### Contracts
 
