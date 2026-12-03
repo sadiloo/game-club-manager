@@ -1,0 +1,594 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GameClub.Server.Data;
+using GameClub.Server.Data.Entities;
+using GameClub.Server.Operator;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GameClub.Server.Tests;
+
+[Collection("server")]
+public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
+{
+    private const string InterimLockMessage =
+        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است. مدیر می‌تواند قفل را باز کند.";
+
+    private const string WrongPin = "0000";
+    private const string GoodPin = "2468";
+
+    [Fact]
+    public async Task real_login_after_four_wrong_pins_succeeds_and_resets_count()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, username, 4);
+        var ok = await PostLoginAsync(client, username, GoodPin);
+        ok.EnsureSuccessStatusCode();
+        var again = await PostLoginAsync(client, username, GoodPin);
+        ok.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task four_wrong_pins_return_401_invalid_login_body_unchanged()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+        }
+    }
+
+    [Fact]
+    public async Task fifth_wrong_pin_returns_429_login_locked_with_ruled_message_and_extras()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, username, 4);
+        var locked = await PostLoginAsync(client, username, WrongPin);
+        var body = await AssertLoginLockedAsync(locked);
+        var expectedUntil = factory.Clock.UtcNow.AddMinutes(LoginAttemptTracker.LockMinutes).UtcDateTime.ToString("O");
+        Assert.Equal(expectedUntil, body.GetProperty("lockedUntilUtc").GetString());
+        Assert.True(body.GetProperty("retryAfterSeconds").GetInt32() >= 1);
+    }
+
+    [Fact]
+    public async Task right_pin_during_lock_returns_429_and_no_cookie()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        var res = await PostLoginAsync(client, username, GoodPin);
+        await AssertLoginLockedAsync(res);
+        Assert.False(res.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task lock_ends_after_15_minutes_on_test_clock()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        await LockUserAsync(client, username);
+        factory.Clock.SetUtc(t0.AddMinutes(14).AddSeconds(59));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, GoodPin));
+        factory.Clock.SetUtc(t0.AddMinutes(15));
+        var ok = await PostLoginAsync(client, username, GoodPin);
+        ok.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task three_wrong_then_one_15_minutes_later_returns_401_not_429()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        await FailLoginTimesAsync(client, username, 3);
+        factory.Clock.SetUtc(t0.AddMinutes(15));
+        await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+    }
+
+    [Fact]
+    public async Task three_wrong_then_one_at_exactly_5_minutes_returns_401_and_count_restarts()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        await FailLoginTimesAsync(client, username, 3);
+        factory.Clock.SetUtc(t0.Add(LoginAttemptTracker.FailureWindow));
+        await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+        await FailLoginTimesAsync(client, username, 2);
+        await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+    }
+
+    [Fact]
+    public async Task fifth_wrong_at_4m59s_returns_429()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        DateTimeOffset last = t0;
+        for (var i = 0; i < 4; i++)
+        {
+            last = t0.AddSeconds(i);
+            factory.Clock.SetUtc(last);
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+        }
+
+        factory.Clock.SetUtc(last.Add(LoginAttemptTracker.FailureWindow - TimeSpan.FromSeconds(1)));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+    }
+
+    [Fact]
+    public async Task login_locked_audit_has_user_id_no_actor_no_pin()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "user.login_locked");
+        Assert.Null(row.ActorUserId);
+        Assert.DoesNotContain("pin", row.DetailsJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hash", row.DetailsJson, StringComparison.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        Assert.Equal(userId, doc.RootElement.GetProperty("userId").GetGuid());
+        Assert.Equal(username, doc.RootElement.GetProperty("username").GetString());
+        Assert.True(doc.RootElement.TryGetProperty("lockedUntilUtc", out _));
+    }
+
+    [Fact]
+    public async Task unknown_user_and_wrong_pin_each_verify_exactly_one_hash()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var client = factory.CreateClient();
+        await PostLoginAsync(client, $"unknown-{Guid.NewGuid():N}", WrongPin);
+        Assert.Equal(1, OperatorAuthService.HashVerificationsInLastLogin);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var anon = factory.CreateClient();
+        await PostLoginAsync(anon, username, WrongPin);
+        Assert.Equal(1, OperatorAuthService.HashVerificationsInLastLogin);
+    }
+
+    [Fact]
+    public async Task locked_attempt_verifies_no_hash()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        await PostLoginAsync(client, username, GoodPin);
+        Assert.Equal(0, OperatorAuthService.HashVerificationsInLastLogin);
+    }
+
+    [Fact]
+    public async Task manager_unlocks_operator_then_right_pin_logs_in_at_once()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        var unlock = await manager.PostAsync($"/api/operator/users/{userId}/unlock", null);
+        unlock.EnsureSuccessStatusCode();
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task other_manager_unlocks_locked_manager()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        await owner.PostAsJsonAsync("/api/operator/users", new { username = "mgr2", pin = "3333", role = "Manager" });
+        var client = factory.CreateClient();
+        await LockUserAsync(client, "manager");
+        var mgr2 = await factory.CreateOperatorClientAsync("mgr2", "3333");
+        var managerId = await FindUserIdAsync("manager");
+        (await mgr2.PostAsync($"/api/operator/users/{managerId}/unlock", null)).EnsureSuccessStatusCode();
+        (await PostLoginAsync(factory.CreateClient(), "manager", "1234")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task owner_unlocks_locked_manager_and_manager_unlocks_locked_owner()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var anon = factory.CreateClient();
+        await LockUserAsync(anon, "manager");
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        var managerId = await FindUserIdAsync("manager");
+        (await owner.PostAsync($"/api/operator/users/{managerId}/unlock", null)).EnsureSuccessStatusCode();
+
+        await LockUserAsync(factory.CreateClient(), "owner");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var ownerId = await FindUserIdAsync("owner");
+        (await manager.PostAsync($"/api/operator/users/{ownerId}/unlock", null)).EnsureSuccessStatusCode();
+        (await PostLoginAsync(factory.CreateClient(), "owner", "5678")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task manager_cannot_unlock_own_id_403_self_unlock_forbidden()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var bootstrap = await factory.CreateOperatorClientAsync("manager", "1234");
+        var mgrUser = $"self-{Guid.NewGuid():N}"[..12];
+        await bootstrap.PostAsJsonAsync("/api/operator/users", new { username = mgrUser, pin = GoodPin, role = "Manager" });
+        var manager = await factory.CreateOperatorClientAsync(mgrUser, GoodPin);
+        await LockUserAsync(factory.CreateClient(), mgrUser);
+        var managerId = await FindUserIdAsync(mgrUser);
+        var res = await manager.PostAsync($"/api/operator/users/{managerId}/unlock", null);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("self_unlock_forbidden", body.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task operator_unlock_returns_403_and_lock_stays()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        await LockUserAsync(factory.CreateClient(), username);
+        var op = await factory.CreateOperatorClientAsync();
+        var res = await op.PostAsync($"/api/operator/users/{userId}/unlock", null);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal("forbidden", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), username, GoodPin));
+    }
+
+    [Fact]
+    public async Task operator_unlock_of_own_id_returns_403_forbidden_not_self_unlock()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await factory.CreateOperatorClientAsync();
+        var opId = await FindUserIdAsync("operator");
+        var res = await op.PostAsync($"/api/operator/users/{opId}/unlock", null);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal("forbidden", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task anonymous_unlock_returns_401()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var res = await factory.CreateClient().PostAsync($"/api/operator/users/{Guid.NewGuid()}/unlock", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task unlock_unknown_id_returns_404_not_found()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await manager.PostAsync($"/api/operator/users/{Guid.NewGuid()}/unlock", null);
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        Assert.Equal("not_found", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task unlock_when_not_locked_returns_204_and_audits_noop()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        var res = await manager.PostAsync($"/api/operator/users/{userId}/unlock", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "user.unlock_noop");
+        Assert.NotNull(row.ActorUserId);
+    }
+
+    [Fact]
+    public async Task after_unlock_five_more_wrong_pins_are_needed()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        (await manager.PostAsync($"/api/operator/users/{userId}/unlock", null)).EnsureSuccessStatusCode();
+        await FailLoginTimesAsync(client, username, 3);
+        await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+    }
+
+    [Fact]
+    public async Task unlock_clears_lock_and_count()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        await LockUserAsync(factory.CreateClient(), username);
+        (await manager.PostAsync($"/api/operator/users/{userId}/unlock", null)).EnsureSuccessStatusCode();
+        var list = await manager.GetFromJsonAsync<JsonElement[]>("/api/operator/users");
+        var row = list!.Single(u => u.GetProperty("username").GetString() == username);
+        Assert.False(row.GetProperty("isLocked").GetBoolean());
+        Assert.True(row.GetProperty("lockedUntilUtc").ValueKind is JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task users_list_shows_is_locked_and_locked_until_then_false_and_null()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        await LockUserAsync(factory.CreateClient(), username);
+        var list = await manager.GetFromJsonAsync<JsonElement[]>("/api/operator/users");
+        var locked = list!.Single(u => u.GetProperty("username").GetString() == username);
+        Assert.True(locked.GetProperty("isLocked").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(locked.GetProperty("lockedUntilUtc").GetString()));
+        var userId = locked.GetProperty("id").GetGuid();
+        (await manager.PostAsync($"/api/operator/users/{userId}/unlock", null)).EnsureSuccessStatusCode();
+        list = await manager.GetFromJsonAsync<JsonElement[]>("/api/operator/users");
+        var open = list!.Single(u => u.GetProperty("username").GetString() == username);
+        Assert.False(open.GetProperty("isLocked").GetBoolean());
+        Assert.True(open.GetProperty("lockedUntilUtc").ValueKind is JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task unlock_audit_has_actor_and_target_and_no_pin()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var userId = await FindUserIdAsync(username);
+        await LockUserAsync(factory.CreateClient(), username);
+        (await manager.PostAsync($"/api/operator/users/{userId}/unlock", null)).EnsureSuccessStatusCode();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "user.unlocked");
+        Assert.NotNull(row.ActorUserId);
+        Assert.DoesNotContain("pin", row.DetailsJson, StringComparison.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        Assert.Equal(userId, doc.RootElement.GetProperty("targetUserId").GetGuid());
+        Assert.Equal(username, doc.RootElement.GetProperty("username").GetString());
+    }
+
+    [Fact]
+    public async Task failed_attempts_and_unknown_names_write_no_audit_rows()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, username, 4);
+        await PostLoginAsync(client, $"ghost-{Guid.NewGuid():N}", WrongPin);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.AuditLog.Where(a => a.Action.StartsWith("user.login")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task concurrent_wrong_pins_lock_once_and_audit_once()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, username, 4);
+        var tasks = Enumerable.Range(0, 8)
+            .Select(_ => PostLoginAsync(factory.CreateClient(), username, WrongPin))
+            .ToArray();
+        var responses = await Task.WhenAll(tasks);
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await db.AuditLog.CountAsync(a => a.Action == "user.login_locked"));
+    }
+
+    [Fact]
+    public async Task five_failed_attempts_as_upper_case_name_do_not_lock_the_real_account()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, "OPERATOR", 5);
+        await AssertLoginLockedAsync(await PostLoginAsync(client, "OPERATOR", WrongPin));
+        (await PostLoginAsync(factory.CreateClient(), "operator", "1111")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task leading_space_name_has_its_own_key_and_does_not_lock_the_real_account()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, " " + username);
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task unknown_username_locks_with_same_status_and_body_shape()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var unknown = $"unknown-{Guid.NewGuid():N}";
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, unknown, 4);
+        var body = await AssertLoginLockedAsync(await PostLoginAsync(client, unknown, WrongPin));
+        Assert.True(body.TryGetProperty("retryAfterSeconds", out _));
+        Assert.True(body.TryGetProperty("lockedUntilUtc", out _));
+    }
+
+    [Fact]
+    public async Task inactive_user_counts_like_unknown_and_never_logs_in()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.OperatorUsers.SingleAsync(u => u.Username == username);
+            user.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+        var res = await PostLoginAsync(client, username, GoodPin);
+        Assert.Equal(HttpStatusCode.TooManyRequests, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task lock_applies_to_operator_manager_and_owner()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var admin = await factory.CreateOperatorClientAsync("manager", "1234");
+        var operatorUser = await CreateUserAsync(admin);
+        var managerUser = $"mgr-{Guid.NewGuid():N}"[..14];
+        await admin.PostAsJsonAsync("/api/operator/users", new { username = managerUser, pin = GoodPin, role = "Manager" });
+        var ownerUser = $"own-{Guid.NewGuid():N}"[..14];
+        await admin.PostAsJsonAsync("/api/operator/users", new { username = ownerUser, pin = GoodPin, role = "Owner" });
+        var client = factory.CreateClient();
+        foreach (var name in new[] { operatorUser, managerUser, ownerUser })
+        {
+            await LockUserAsync(factory.CreateClient(), name);
+            await AssertLoginLockedAsync(await PostLoginAsync(client, name, GoodPin));
+        }
+    }
+
+    [Fact]
+    public async Task existing_cookie_survives_a_lock()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var login = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
+        login.EnsureSuccessStatusCode();
+        var cookie = login.Headers.GetValues("Set-Cookie").First().Split(';')[0];
+        await LockUserAsync(factory.CreateClient(), username);
+        var authed = factory.CreateClient();
+        authed.DefaultRequestHeaders.Add("Cookie", cookie);
+        var list = await authed.GetAsync("/api/operator/users");
+        list.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task panel_lock_and_kiosk_setup_lock_do_not_affect_each_other()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        await LockUserAsync(factory.CreateClient(), username);
+
+        (await manager.PutAsJsonAsync("/api/operator/kiosk-credentials/manager", new { newPassword = "KioskM1" })).EnsureSuccessStatusCode();
+        (await manager.PutAsJsonAsync("/api/operator/kiosk-credentials/operator", new { newPassword = "KioskO2" })).EnsureSuccessStatusCode();
+        var kiosk = factory.CreateClient();
+        kiosk.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.99");
+        await kiosk.PostAsJsonAsync("/api/kiosk/setup/verify-admin-password", new { password = "wrong1" });
+        await kiosk.PostAsJsonAsync("/api/kiosk/setup/verify-admin-password", new { password = "wrong2" });
+        var kioskLock = await kiosk.PostAsJsonAsync("/api/kiosk/setup/verify-admin-password", new { password = "KioskM1" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, kioskLock.StatusCode);
+        var body = await kioskLock.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("kiosk_locked", body.GetProperty("code").GetString());
+
+        await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), username, GoodPin));
+    }
+
+    [Fact]
+    public async Task lock_is_cleared_by_a_server_restart_by_design()
+    {
+        await using var hostA = new GameClubWebApplicationFactory();
+        await S3TestHelpers.ResetAsync(hostA);
+        var manager = await hostA.CreateOperatorClientAsync("manager", "1234");
+        var username = $"restart-{Guid.NewGuid():N}"[..20];
+        await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role = "Operator" });
+        await LockUserOnFactoryAsync(hostA, username);
+        var cs = hostA.ConnectionString;
+        await using var hostB = new GameClubWebApplicationFactory
+        {
+            ConnectionStringOverride = cs,
+            PreserveDatabaseOnBootstrap = true,
+        };
+        (await PostLoginOnFactoryAsync(hostB, username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    private static Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string username, string pin)
+        => client.PostAsJsonAsync("/api/operator/auth/login", new { username, pin });
+
+    private static Task<HttpResponseMessage> PostLoginOnFactoryAsync(GameClubWebApplicationFactory f, string username, string pin)
+        => PostLoginAsync(f.CreateClient(), username, pin);
+
+    private async Task<string> CreateUserAsync(HttpClient manager, string? username = null)
+    {
+        username ??= $"pll-{Guid.NewGuid():N}"[..16];
+        var res = await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role = "Operator" });
+        res.EnsureSuccessStatusCode();
+        return username;
+    }
+
+    private static async Task FailLoginTimesAsync(HttpClient client, string username, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await PostLoginAsync(client, username, WrongPin);
+        }
+    }
+
+    private static async Task LockUserAsync(HttpClient client, string username)
+    {
+        await FailLoginTimesAsync(client, username, 4);
+        await PostLoginAsync(client, username, WrongPin);
+    }
+
+    private static async Task LockUserOnFactoryAsync(GameClubWebApplicationFactory f, string username)
+        => await LockUserAsync(f.CreateClient(), username);
+
+    private async Task<Guid> FindUserIdAsync(string username)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.OperatorUsers.Where(u => u.Username == username).Select(u => u.Id).SingleAsync();
+    }
+
+    private static async Task AssertInvalidLoginAsync(HttpResponseMessage res)
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_login", body.GetProperty("code").GetString());
+        Assert.Equal("Invalid username or PIN.", body.GetProperty("message").GetString());
+        Assert.Equal("invalid_login", body.GetProperty("error").GetString());
+    }
+
+    private static async Task<JsonElement> AssertLoginLockedAsync(HttpResponseMessage res)
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("login_locked", body.GetProperty("code").GetString());
+        Assert.Equal(InterimLockMessage, body.GetProperty("message").GetString());
+        Assert.Equal("login_locked", body.GetProperty("error").GetString());
+        Assert.True(body.GetProperty("retryAfterSeconds").GetInt32() >= 1);
+        Assert.True(body.TryGetProperty("lockedUntilUtc", out var until));
+        Assert.False(string.IsNullOrWhiteSpace(until.GetString()));
+        return body;
+    }
+}

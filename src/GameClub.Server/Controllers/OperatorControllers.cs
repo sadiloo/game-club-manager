@@ -536,7 +536,24 @@ public sealed class OperatorPanelController(
 
     [HttpGet("users")]
     public async Task<IActionResult> ListUsers(CancellationToken ct)
-        => Ok((await users.ListAsync(ct)).Select(u => new { u.Id, u.Username, role = u.Role.ToString() }));
+    {
+        var rows = users.ListWithLockState(await users.ListAsync(ct));
+        return Ok(rows.Select(u => new
+        {
+            u.Id,
+            u.Username,
+            role = u.Role.ToString(),
+            isLocked = u.IsLocked,
+            lockedUntilUtc = u.LockedUntilUtc,
+        }));
+    }
+
+    [HttpPost("users/{id:guid}/unlock")]
+    public async Task<IActionResult> UnlockUser(Guid id, CancellationToken ct)
+    {
+        await users.UnlockAsync(id, ct);
+        return NoContent();
+    }
 
     public sealed record CreateUserRequest(string Username, string Pin, string Role);
 

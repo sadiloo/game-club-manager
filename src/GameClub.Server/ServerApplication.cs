@@ -167,6 +167,7 @@ public static class ServerApplication
         builder.Services.AddScoped<OperatorGridService>();
         builder.Services.AddScoped<OperatorInvoiceService>();
         builder.Services.AddScoped<ManualSettleQueueService>();
+        builder.Services.AddSingleton<LoginAttemptTracker>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
         builder.Services.AddScoped<DestinationCardService>();
