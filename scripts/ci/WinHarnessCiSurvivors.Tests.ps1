@@ -3,19 +3,19 @@ BeforeAll {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessInventory.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
-    $script:CiYaml = Get-Content -Raw -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml")
+    . (Join-Path $PSScriptRoot "WinHarnessCiYaml.ps1")
+    $script:WorkflowPath = Join-Path $repoRoot ".github/workflows/ci.yml"
     $script:IntegrationSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration.ps1")
 }
 
-Describe "QA survivor gates" {
+Describe "QA survivor gates (behavioural)" {
     It "M3 Assert-PhaseInventory rejects executed=0 for test phases" {
         { Assert-PhaseInventory -Name 'dotnet-test-x' -Discovered 3 -Executed 0 } | Should -Throw '*executed=0*'
     }
-    It "M7 firewall integration step has no continue-on-error" {
-        if ($script:CiYaml -match '(?ms)name: pc internet firewall integration[^\n]*\n\s+continue-on-error:\s*true') {
-            throw 'M7: firewall step must not use continue-on-error'
-        }
-        $true | Should -Be $true
+    It "M7 firewall integration step is strict YAML" {
+        $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'windows-kiosk-integration' -StepName 'pc internet firewall integration'
+        $step | Should -Not -BeNullOrEmpty
+        Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
     }
     It "M8 ci-integration exits FinalExitCode not unconditional exit 0" {
         if ($script:IntegrationSource -match '(?m)^exit\s+0\s*$') {

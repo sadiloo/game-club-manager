@@ -4,6 +4,15 @@ BeforeAll {
     . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
 }
 
+Describe "Test-CiShouldRunPhaseInventoryGate (S1)" {
+    It "runs gate for dotnet-test when discovered=0" {
+        Test-CiShouldRunPhaseInventoryGate -PhaseName 'dotnet-test-net10-server' -Discovered 0 | Should -Be $true
+    }
+    It "skips unrelated phases with discovered=0" {
+        Test-CiShouldRunPhaseInventoryGate -PhaseName 'random-phase' -Discovered 0 | Should -Be $false
+    }
+}
+
 Describe "Invoke-CiPhaseInventoryGate" {
     It "fails when dotnet-test phase has discovered=0" {
         {

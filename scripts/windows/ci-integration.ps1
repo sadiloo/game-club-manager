@@ -14,6 +14,7 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessFirewallConsole.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -734,7 +735,7 @@ function Invoke-DotNetWithWatchdog {
     $counts = Get-PhaseVstestResultCounts -ConsoleLogPath $StdOutLog -TrxPath $TrxPath
     $buildOnly = $PhaseName -like "dotnet-build-*"
     $isTestPhase = Test-CiIntegrationTestPhaseName -Name $PhaseName
-    if ($isTestPhase -or $discovered -gt 0 -or $buildOnly) {
+    if (Test-CiShouldRunPhaseInventoryGate -PhaseName $PhaseName -Discovered $discovered -BuildPhaseOnly:$buildOnly) {
         Invoke-CiPhaseInventoryGate -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
             -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped -BuildPhaseOnly:$buildOnly `
             -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
@@ -836,11 +837,14 @@ $deadmanArgs = @(
 )
 $ciPwshExe = Get-CiWindowsPwshExe
 Write-CiPwshResolvedOnce
-$supervisorProc = Start-Process -FilePath $ciPwshExe -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
-$null = $supervisorProc.Handle
+$deadmanStart = Start-CiHarnessDeadmanSupervisor -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot
+if (-not (Test-CiHarnessDeadmanSupervisorStarted -StartResult $deadmanStart)) {
+    $failLabel = if ($PcInternetFirewallOnly) { "firewall-step" } else { "main-integration" }
+    throw "CI_DEADMAN arm failed step=$failLabel"
+}
 $deadmanLabel = if ($PcInternetFirewallOnly) { "firewall-step" } else { "main-integration" }
-Write-PhaseLog "CI_DEADMAN armed step=$deadmanLabel pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc cancelFile=$cancelFile"
-Write-Host "CI_DEADMAN armed step=$deadmanLabel pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
+Write-PhaseLog "CI_DEADMAN armed step=$deadmanLabel pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc cancelFile=$cancelFile"
+Write-Host "CI_DEADMAN armed step=$deadmanLabel pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
 
 Write-CiPhaseFirewallProbe -label "pre-integration"
 

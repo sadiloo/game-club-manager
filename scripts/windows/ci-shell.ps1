@@ -7,7 +7,12 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessShellExit.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDotNetPhase.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessShellList.ps1")
 Assert-CiTimeoutScheduleValid -StepKey "shell"
+$script:CiPhaseCapTable = Initialize-CiHarnessPhaseCapTable -StepKey "shell"
 Initialize-CiHarnessTestDatabaseEnv
 if ($env:GITHUB_ACTIONS -eq "true") {
     Assert-CiPostgresHarnessPort
@@ -51,10 +56,12 @@ $deadmanArgs = @(
     "-RepoRoot", $repoRoot
 )
 $ciPwshExe = Get-CiWindowsPwshExe
-$supervisorProc = Start-Process -FilePath $ciPwshExe -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
-$null = $supervisorProc.Handle
-Write-PhaseLog "CI_DEADMAN armed step=shell-integration pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
-Write-Host "CI_DEADMAN armed step=shell-integration pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
+$deadmanStart = Start-CiHarnessDeadmanSupervisor -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot
+if (-not (Test-CiHarnessDeadmanSupervisorStarted -StartResult $deadmanStart)) {
+    throw "CI_DEADMAN arm failed step=shell-integration"
+}
+Write-PhaseLog "CI_DEADMAN armed step=shell-integration pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
+Write-Host "CI_DEADMAN armed step=shell-integration pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
 
 if (-not $env:GAMECLUB_DATABASE) {
     $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
@@ -160,28 +167,24 @@ if (-not $wv2) {
 
 dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 --nologo
 $shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell)
-$shellDiscovered = 0
-foreach ($invLine in $shellInventoryOut) {
-    if ($invLine -match '^SHELL_LIST_COUNT=(\d+)$') {
-        $shellDiscovered = [int]$Matches[1]
-    }
-}
+$shellDiscovered = Write-CiShellInventoryDiscoveryLogs -InventoryOutput $shellInventoryOut `
+    -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
 $script:PhaseDiscovered["dotnet-test-windows-shell"] = $shellDiscovered
-Write-PhaseLog "SHELL_LIST discovered=$shellDiscovered"
-Write-Host "SHELL_LIST_COUNT=$shellDiscovered"
 
 $shellTrx = Join-Path $artifactDir "shell-windows.trx"
+$shellTestArgs = @(
+    "test", "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj",
+    "-c", "Release", "-f", "net48", "--no-build", "--nologo",
+    "--filter", "Category=WindowsShell",
+    "--logger", "console;verbosity=normal",
+    "--results-directory", $artifactDir,
+    "--logger", "trx;LogFileName=shell-windows.trx"
+)
 $testExitCode = 0
 try {
-    dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
-      -c Release -f net48 --no-build --nologo `
-      --filter "Category=WindowsShell" `
-      --logger "console;verbosity=normal" `
-      --results-directory $artifactDir `
-      --logger "trx;LogFileName=shell-windows.trx"
-    if ($LASTEXITCODE -ne 0) {
-        $testExitCode = $LASTEXITCODE
-    }
+    $testExitCode = Invoke-CiHarnessDotNetPhase -PhaseName "dotnet-test-windows-shell" -ArgumentList $shellTestArgs `
+        -PhaseCapMs (3184 * 1000) -GlobalDeadline $script:GlobalDeadline -PhaseCapTable $script:CiPhaseCapTable `
+        -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l } -WorkingDirectory $repoRoot
 }
 finally {
     $shellCounts = Get-PhaseVstestResultCounts -ConsoleLogPath "" -TrxPath $shellTrx
@@ -234,9 +237,7 @@ if (Test-Path (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json")) {
     Copy-Item (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json") (Join-Path $artifactDir "window.json") -Force
 }
 
-if ($testExitCode -ne 0) {
-    $script:FinalExitCode = $testExitCode
-}
+$script:FinalExitCode = Update-CiHarnessFinalExitCodeFromTest -TestExitCode $testExitCode -CurrentFinal $script:FinalExitCode
 if (-not [string]::IsNullOrWhiteSpace($cancelFile)) {
     try { New-Item -Force -Path $cancelFile -ItemType File | Out-Null } catch { }
 }

@@ -7,6 +7,16 @@ function Test-CiIntegrationTestPhaseName {
     return $Name -like 'dotnet-test-*'
 }
 
+function Test-CiShouldRunPhaseInventoryGate {
+    param(
+        [string]$PhaseName,
+        [int]$Discovered,
+        [switch]$BuildPhaseOnly
+    )
+    $isTestPhase = Test-CiIntegrationTestPhaseName -Name $PhaseName
+    return ($isTestPhase -or $Discovered -gt 0 -or $BuildPhaseOnly)
+}
+
 function Invoke-CiPhaseInventoryGate {
     param(
         [string]$Name,

@@ -1,6 +1,7 @@
 # Ensures PostgreSQL listens on 55432 for harness test traffic (5432 remains service install port).
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "../ci/WinHarnessPostgres.ps1")
+Assert-CiHarnessPostgresTestPort | Out-Null
 
 $pgRoot = "C:\Program Files\PostgreSQL\16"
 $bin = Join-Path $pgRoot "bin"

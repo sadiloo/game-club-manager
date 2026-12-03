@@ -1,6 +1,7 @@
-# Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: 65 pass + 1 skip = 66 total).
+# Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
-    [string[]]$ExtraPath
+    [string[]]$ExtraPath,
+    [int]$ExpectedTotal = 89
 )
 $ErrorActionPreference = "Stop"
 $repoRoot = git rev-parse --show-toplevel 2>$null
@@ -14,8 +15,7 @@ if ($tests.Count -eq 0) { throw "Invoke-WinHarnessPester: no WinHarness*.Tests.p
 $pester = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [Version]"5.0.0" } |
     Sort-Object Version -Descending | Select-Object -First 1
 if ($null -eq $pester) {
-    Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
-    $pester = Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1
+    throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
 }
 Import-Module $pester.Path -Force
 
@@ -31,8 +31,7 @@ Write-Host "Invoke-WinHarnessPester: $summary"
 if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
     throw "Invoke-WinHarnessPester: FAILED $summary"
 }
-$expectedTotal = 66
-if ($r.TotalCount -ne $expectedTotal) {
-    throw "Invoke-WinHarnessPester: expected exactly $expectedTotal tests, got $($r.TotalCount)"
+if ($r.TotalCount -ne $ExpectedTotal) {
+    throw "Invoke-WinHarnessPester: expected exactly $ExpectedTotal tests, got $($r.TotalCount)"
 }
 Write-Host "Invoke-WinHarnessPester: ok"

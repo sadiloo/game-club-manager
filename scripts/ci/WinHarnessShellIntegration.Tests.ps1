@@ -1,24 +1,31 @@
 #Requires -Modules Pester
 BeforeAll {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-    $script:ShellSource = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-shell.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessSchedule.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessDeadman.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessShellExit.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessDotNetPhase.ps1")
+    . (Join-Path $PSScriptRoot "WinHarnessShellList.ps1")
 }
 
-Describe "ci-shell harness integration (F2)" {
-    It "dot-sources WinHarnessInventory and phase inventory gate" {
-        $script:ShellSource | Should -Match 'WinHarnessInventory\.ps1'
-        $script:ShellSource | Should -Match 'WinHarnessPhaseInventoryGate\.ps1'
+Describe "ci-shell harness integration (F2, N1 behavioural)" {
+    It "shell schedule cap table matches Assert-CiTimeoutScheduleValid sum" {
+        { Assert-CiTimeoutScheduleValid -StepKey 'shell' } | Should -Not -Throw
+        $sched = Get-CiHarnessStepSchedule -StepKey 'shell'
+        $caps = Get-CiHarnessShellPhaseCapsS
+        (Get-CiHarnessSumCapS -PhaseCaps $caps) | Should -Be $sched.SumCapS
     }
-    It "arms CI_DEADMAN for shell schedule" {
-        $script:ShellSource | Should -Match 'CI_DEADMAN armed'
-        $script:ShellSource | Should -Match 'ci-integration-deadman\.ps1'
+    It "deadman supervisor behavioural contract" {
+        Mock Start-Process { return [pscustomobject]@{ Id = 4242; Handle = 1 } }
+        $r = Start-CiHarnessDeadmanSupervisor -PwshExe 'pwsh' -ArgumentList @('-File', 'x') -WorkingDirectory (Get-Location).Path
+        Test-CiHarnessDeadmanSupervisorStarted -StartResult $r | Should -Be $true
     }
-    It "records dotnet-test-windows-shell discovery and emits PHASE_INVENTORY" {
-        $script:ShellSource | Should -Match 'dotnet-test-windows-shell'
-        $script:ShellSource | Should -Match 'PHASE_INVENTORY|Invoke-CiPhaseInventoryGate'
-        $script:ShellSource | Should -Match 'SHELL_LIST_COUNT'
+    It "final exit maps failing test code (S3)" {
+        Update-CiHarnessFinalExitCodeFromTest -TestExitCode 3 -CurrentFinal 0 | Should -Be 3
     }
-    It "exits FinalExitCode" {
-        $script:ShellSource | Should -Match 'exit\s+\$script:FinalExitCode'
+    It "shell list helper emits per-test lines (N2)" {
+        $out = @('SHELL_LIST_TEST one', 'SHELL_LIST_COUNT=1')
+        $logged = [System.Collections.Generic.List[string]]::new()
+        Write-CiShellInventoryDiscoveryLogs -InventoryOutput $out -LogHost { param($l) [void]$logged.Add($l) } | Should -Be 1
+        $logged | Should -Contain 'SHELL_LIST_TEST one'
     }
 }

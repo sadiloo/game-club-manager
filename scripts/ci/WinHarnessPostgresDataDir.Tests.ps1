@@ -7,9 +7,19 @@ BeforeAll {
 
 Describe "Postgres 55432 data directory (H-6)" {
     It "Get-CiHarnessPostgres55432DataRoot is not under ProgramData\Checkpoint" {
-        $p = Get-CiHarnessPostgres55432DataRoot
-        $p | Should -Not -Match '\\ProgramData\\Checkpoint'
-        $p | Should -Match 'pg55432|gcm-ci-pg55432'
+        $prior = $env:RUNNER_TEMP
+        $sentinel = Join-Path ([IO.Path]::GetTempPath()) "gcm-ci-h6-sentinel"
+        New-Item -ItemType Directory -Force -Path $sentinel | Out-Null
+        $env:RUNNER_TEMP = $sentinel
+        try {
+            $p = Get-CiHarnessPostgres55432DataRoot
+            $p | Should -Match ([regex]::Escape($sentinel))
+            $p | Should -Not -Match '\\ProgramData\\Checkpoint'
+        }
+        finally {
+            if ($null -eq $prior) { Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue }
+            else { $env:RUNNER_TEMP = $prior }
+        }
     }
     It "ensure-ci-postgres-55432 does not use ProgramData\Checkpoint for PG data" {
         $script:EnsureSource | Should -Not -Match 'ProgramData\\Checkpoint\\pg55432'

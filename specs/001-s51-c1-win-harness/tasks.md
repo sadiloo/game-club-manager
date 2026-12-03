@@ -189,3 +189,17 @@ T025–T026 last
 | **T042** | — | `WinHarnessCiSurvivors.Tests.ps1` (M3/M4/M5/M7/M8); doc EOF newlines |
 
 **Harness Pester after R4**: **66** total (**65** pass, **1** skip off-Windows PATH).
+
+---
+
+## Phase R5 — Gate r5 (behavioural survivors + shell caps)
+
+| Task | ID | Description |
+| --- | --- | --- |
+| **T043** | S1–S5 | Behavioural gates: inventory condition, deadman, final exit, PG **55432**, DB policy |
+| **T044** | S6–S8 | Parse **ci.yml** YAML (PyYAML): firewall + harness Pester steps; **RUNNER_TEMP** data root |
+| **T045** | N1–N2 | **ci-shell.ps1** per-phase caps + **GlobalDeadline** watchdog; log **SHELL_LIST_TEST** lines |
+| **T046** | N3 | **Assert-WinHarnessPesterSuite.ps1** in CI; missing Pester fails (no auto-install); exact **89** |
+| **T047** | N4 | `mutants.md` — all families with RED / GREEN-after-revert logs |
+
+**Harness Pester after R5**: **89** total (**88** pass, **1** skip off-Windows PATH).

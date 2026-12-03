@@ -5,6 +5,14 @@ function Get-CiHarnessPostgresTestPort {
     return 55432
 }
 
+function Assert-CiHarnessPostgresTestPort {
+    $port = Get-CiHarnessPostgresTestPort
+    if ($port -ne 55432) {
+        throw "CI_POSTGRES_PORT policy violation port=$port expected=55432"
+    }
+    return $port
+}
+
 function Get-CiHarnessPostgres55432DataRoot {
     if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
         return Join-Path $env:RUNNER_TEMP 'gcm-ci-pg55432'
