@@ -11,4 +11,4 @@
 
 **Why a production seam worked in r3d:** `Monitor.Exit(entry)` at a rendezvous **inside** `RegisterFailure` forced multiple threads into the increment path concurrently. That is exactly what an external `Barrier` cannot guarantee without releasing or removing the entry lock inside production code.
 
-**بن ruling (2026-12-03 16:54):** Accept X7 survivor as follow-up (`follow-ups.md`). Production keeps `lock (entry)`; smoke test `register_failure_parallel_smoke_x7_not_killed` is **not** an X7 behavioral kill.
+**بن ruling (2026-12-03 16:54):** X7 mutant stays **out of the kill batch**; smoke test `register_failure_parallel_smoke_x7_not_killed` uses **exact** concurrency asserts and is **not counted as a kill** (weak kill only — mutant may SURVIVE). Do not weaken asserts.

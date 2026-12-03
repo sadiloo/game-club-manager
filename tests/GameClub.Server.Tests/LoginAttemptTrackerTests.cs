@@ -435,10 +435,11 @@ public sealed class LoginAttemptTrackerTests
             }
             var probeAt = now.AddSeconds(2);
             var state = tracker.GetState(user, probeAt);
+            Assert.Equal(5, state.FailureCount);
             Assert.True(state.IsLocked);
-            Assert.True(state.FailureCount >= LoginAttemptTracker.WrongLimit);
-            Assert.Contains(LoginAttemptTracker.FailureResult.NewlyLocked, results);
-            Assert.DoesNotContain(LoginAttemptTracker.FailureResult.NotTrackedCapacityFull, results);
+            Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.NewlyLocked));
+            Assert.Equal(0, results.Count(r => r == LoginAttemptTracker.FailureResult.Counted));
+            Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.IgnoredWhileLocked));
         }
     }
 

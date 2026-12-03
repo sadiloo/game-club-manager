@@ -18,7 +18,7 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | m1 | done | Eviction tie-break ordinal |
 | m2 | done | Removed GetState count rewrite |
 | m3 | done | Eviction under `_evictionGate` |
-| X7 | follow-up | smoke test present; mutant SURVIVES (`follow-ups.md`, `X7-BLOCKER.md`) |
+| X7 | follow-up | smoke test present; exact asserts; not a kill count (`follow-ups.md`; mutant SURVIVES — weak kill only) |
 | R-1 | done | `e2e_ss4_fix_r1_stale_version_transfer` 20×: base **0/20** fail, head **0/20** fail (`r-1-e2e-ss4.log`); not reproduced on this gate |
 | Q-a | done | `per-test-red-r3.md` |
 | Q-b | done | Per-IP limit (`RemoteIpAddress` only; no XFF); same constants/window as username; bounded `_byClientIp`; loopback not tracked |
@@ -39,4 +39,4 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | Bounded `_keyGates` | done | evicted with entry when idle; never while held/active lock |
 | concurrent verify exact | done | 64 parallel → exactly 1 hash after 4 failures |
 | Burst ordering | done | `CountdownEvent(40)` then correct PIN |
-| X7 smoke | done | smoke test present; mutant SURVIVES; 32 waves × 2 dedicated threads (`register_failure_parallel_smoke_x7_not_killed`) |
+| X7 smoke | done | 32 waves × 2 threads; exact asserts; not counted as kill (بن 16:54) |
