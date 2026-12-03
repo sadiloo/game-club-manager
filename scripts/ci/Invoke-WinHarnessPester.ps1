@@ -1,40 +1,51 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 111
+    [int]$ExpectedTotal = 112
 )
-$ErrorActionPreference = "Stop"
-if ($env:__CI_HARNESS_BLOCK_PESTER -eq '1' -and [string]::IsNullOrEmpty($env:PSModulePath)) {
-    throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
-}
-$repoRoot = git rev-parse --show-toplevel 2>$null
-if (-not $repoRoot) {
-    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-}
-$tests = @(Get-ChildItem -Path $PSScriptRoot -Filter "WinHarness*.Tests.ps1" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-if ($ExtraPath) { $tests += @($ExtraPath) }
-if ($tests.Count -eq 0) { throw "Invoke-WinHarnessPester: no WinHarness*.Tests.ps1 found" }
 
-$pester = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [Version]"5.0.0" } |
-    Sort-Object Version -Descending | Select-Object -First 1
-if ($null -eq $pester) {
-    throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
-}
-Import-Module $pester.Path -Force
+function Invoke-WinHarnessPester {
+    param(
+        [string[]]$ExtraPath,
+        [int]$ExpectedTotal = 112
+    )
+    $ErrorActionPreference = "Stop"
+    if ($env:__CI_HARNESS_BLOCK_PESTER -eq '1' -and [string]::IsNullOrEmpty($env:PSModulePath)) {
+        throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
+    }
+    $repoRoot = git rev-parse --show-toplevel 2>$null
+    if (-not $repoRoot) {
+        $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+    }
+    $tests = @(Get-ChildItem -Path $PSScriptRoot -Filter "WinHarness*.Tests.ps1" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+    if ($ExtraPath) { $tests += @($ExtraPath) }
+    if ($tests.Count -eq 0) { throw "Invoke-WinHarnessPester: no WinHarness*.Tests.ps1 found" }
 
-$cfg = New-PesterConfiguration
-$cfg.Run.Path = $tests
-$cfg.Run.PassThru = $true
-$cfg.Run.Exit = $false
-$cfg.Output.Verbosity = "Normal"
-$r = Invoke-Pester -Configuration $cfg
+    $pester = Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [Version]"5.0.0" } |
+        Sort-Object Version -Descending | Select-Object -First 1
+    if ($null -eq $pester) {
+        throw "Invoke-WinHarnessPester: Pester module missing (no auto-install)"
+    }
+    Import-Module $pester.Path -Force
 
-$summary = "total=$($r.TotalCount) passed=$($r.PassedCount) failed=$($r.FailedCount) skipped=$($r.SkippedCount)"
-Write-Host "Invoke-WinHarnessPester: $summary"
-if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
-    throw "Invoke-WinHarnessPester: FAILED $summary"
+    $cfg = New-PesterConfiguration
+    $cfg.Run.Path = $tests
+    $cfg.Run.PassThru = $true
+    $cfg.Run.Exit = $false
+    $cfg.Output.Verbosity = "Normal"
+    $r = Invoke-Pester -Configuration $cfg
+
+    $summary = "total=$($r.TotalCount) passed=$($r.PassedCount) failed=$($r.FailedCount) skipped=$($r.SkippedCount)"
+    Write-Host "Invoke-WinHarnessPester: $summary"
+    if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
+        throw "Invoke-WinHarnessPester: FAILED $summary"
+    }
+    if ($r.TotalCount -ne $ExpectedTotal) {
+        throw "Invoke-WinHarnessPester: expected exactly $ExpectedTotal tests, got $($r.TotalCount)"
+    }
+    Write-Host "Invoke-WinHarnessPester: ok"
 }
-if ($r.TotalCount -ne $ExpectedTotal) {
-    throw "Invoke-WinHarnessPester: expected exactly $ExpectedTotal tests, got $($r.TotalCount)"
+
+if ($MyInvocation.InvocationName -ne '.') {
+    Invoke-WinHarnessPester -ExtraPath $ExtraPath -ExpectedTotal $ExpectedTotal
 }
-Write-Host "Invoke-WinHarnessPester: ok"

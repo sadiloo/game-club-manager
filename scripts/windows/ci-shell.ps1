@@ -58,12 +58,10 @@ $deadmanArgs = @(
     "-RepoRoot", $repoRoot
 )
 $ciPwshExe = Get-CiWindowsPwshExe
-$deadmanStart = Start-CiHarnessDeadmanSupervisor -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot
-if (-not (Test-CiHarnessDeadmanSupervisorStarted -StartResult $deadmanStart)) {
-    throw "CI_DEADMAN arm failed step=shell-integration"
-}
-Write-PhaseLog "CI_DEADMAN armed step=shell-integration pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
-Write-Host "CI_DEADMAN armed step=shell-integration pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
+$null = Invoke-CiHarnessShellDeadmanArm -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot `
+    -LogPhase { param($l) Write-PhaseLog $l } -StepLabel 'shell-integration'
+Write-PhaseLog "CI_DEADMAN deadline=$deadmanDeadlineUtc"
+Write-Host "CI_DEADMAN deadline=$deadmanDeadlineUtc"
 
 if (-not $env:GAMECLUB_DATABASE) {
     $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
