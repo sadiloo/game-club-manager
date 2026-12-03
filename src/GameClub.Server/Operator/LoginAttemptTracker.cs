@@ -5,16 +5,16 @@ namespace GameClub.Server.Operator;
 /// <summary>Panel operator login PIN failures; not shared with kiosk setup lock (t657u).</summary>
 public sealed class LoginAttemptTracker
 {
-    public const int WrongLimit = 5;
-    public const int LockMinutes = 15;
-    public static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(5);
-    public const int MaxEntries = 10_000;
+    public const int WrongLimit = PanelLoginLockPolicy.AccountWrongLimit;
+    public const int LockMinutes = PanelLoginLockPolicy.AccountLockMinutes;
+    public static readonly TimeSpan FailureWindow = PanelLoginLockPolicy.AccountFailureWindow;
+    public const int MaxEntries = PanelLoginLockPolicy.MaxTrackerEntries;
     public const int MaxTrackableUsernameLength = 64;
 
-    public const int ClientIpWrongLimit = WrongLimit;
-    public const int ClientIpLockMinutes = LockMinutes;
-    public static readonly TimeSpan ClientIpFailureWindow = FailureWindow;
-    public const int MaxClientIpEntries = MaxEntries;
+    public const int ClientIpWrongLimit = PanelLoginLockPolicy.ClientIpWrongLimit;
+    public const int ClientIpLockMinutes = PanelLoginLockPolicy.ClientIpLockMinutes;
+    public static readonly TimeSpan ClientIpFailureWindow = PanelLoginLockPolicy.ClientIpFailureWindow;
+    public const int MaxClientIpEntries = PanelLoginLockPolicy.MaxTrackerEntries;
 
 
     private sealed class Entry
@@ -33,6 +33,7 @@ public sealed class LoginAttemptTracker
     private readonly ConcurrentDictionary<string, Entry> _byKey = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, GateRef> _keyGates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Entry> _byClientIp = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GateRef> _clientIpGates = new(StringComparer.Ordinal);
     private readonly object _evictionGate = new();
     private readonly object _clientIpEvictionGate = new();
 
@@ -45,28 +46,74 @@ public sealed class LoginAttemptTracker
         }
 
         var key = TrackingKey(username);
-        if (!TryEnsureCapacityForNewKey(key, now))
-        {
-            throw new InvalidOperationException("Tracker capacity full.");
-        }
-
-        if (!TryEnsureGateCapacity(key, now))
-        {
-            throw new InvalidOperationException("Tracker gate capacity full.");
-        }
+        EnsureUsernameMapCapacity(key, now);
+        EnsureUsernameGateCapacity(key, now);
 
         var gateRef = _keyGates.GetOrAdd(key, static _ => new GateRef());
-        await gateRef.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await gateRef.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryRemoveIdleUsernameGate(key);
+            throw;
+        }
+
         Interlocked.Increment(ref gateRef.HoldCount);
-        return new KeyGate(gateRef);
+        return new KeyGate(this, key, gateRef);
     }
 
-    private sealed class KeyGate(GateRef gateRef) : IDisposable
+    /// <summary>Serializes check, verify, and record for one client IP (D3/IP atomicity).</summary>
+    public async Task<IDisposable> EnterClientIpDecisionAsync(IPAddress? clientIp, DateTimeOffset now, CancellationToken ct = default)
+    {
+        if (!IsTrackableClientIp(clientIp))
+        {
+            return NullGate.Instance;
+        }
+
+        var key = NormalizeClientIp(clientIp);
+        EnsureClientIpMapCapacity(key, now);
+        EnsureClientIpGateCapacity(key, now);
+
+        var gateRef = _clientIpGates.GetOrAdd(key, static _ => new GateRef());
+        try
+        {
+            await gateRef.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            TryRemoveIdleClientIpGate(key);
+            throw;
+        }
+
+        Interlocked.Increment(ref gateRef.HoldCount);
+        return new ClientIpGate(this, key, gateRef);
+    }
+
+    private sealed class NullGate : IDisposable
+    {
+        public static readonly NullGate Instance = new();
+        public void Dispose() { }
+    }
+
+    private sealed class KeyGate(LoginAttemptTracker tracker, string key, GateRef gateRef) : IDisposable
     {
         public void Dispose()
         {
             Interlocked.Decrement(ref gateRef.HoldCount);
             gateRef.Semaphore.Release();
+            tracker.TryRemoveIdleUsernameGate(key);
+        }
+    }
+
+    private sealed class ClientIpGate(LoginAttemptTracker tracker, string key, GateRef gateRef) : IDisposable
+    {
+        public void Dispose()
+        {
+            Interlocked.Decrement(ref gateRef.HoldCount);
+            gateRef.Semaphore.Release();
+            tracker.TryRemoveIdleClientIpGate(key);
         }
     }
 
@@ -131,7 +178,8 @@ public sealed class LoginAttemptTracker
         var key = TrackingKey(username);
         if (!_byKey.TryGetValue(key, out var entry))
         {
-            if (_byKey.Count >= MaxEntries && !TryEnsureCapacityForNewKey(key, now))
+            EnsureUsernameMapCapacity(key, now);
+            if (_byKey.Count >= MaxEntries && !_byKey.ContainsKey(key))
             {
                 return VerifyReservation.NotTrackableCapacityFull;
             }
@@ -164,9 +212,13 @@ public sealed class LoginAttemptTracker
         }
 
         var key = TrackingKey(username);
-        if (!_byKey.ContainsKey(key) && !TryEnsureCapacityForNewKey(key, now))
+        if (!_byKey.ContainsKey(key))
         {
-            return FailureResult.NotTrackedCapacityFull;
+            EnsureUsernameMapCapacity(key, now);
+            if (_byKey.Count >= MaxEntries && !_byKey.ContainsKey(key))
+            {
+                return FailureResult.NotTrackedCapacityFull;
+            }
         }
 
         var entry = _byKey.GetOrAdd(key, _ => new Entry());
@@ -270,10 +322,7 @@ public sealed class LoginAttemptTracker
         }
 
         var key = NormalizeClientIp(clientIp);
-        if (!_byClientIp.ContainsKey(key) && !TryEnsureClientIpCapacityForNewKey(key, now))
-        {
-            return FailureResult.NotTrackedCapacityFull;
-        }
+        EnsureClientIpMapCapacity(key, now);
 
         var entry = _byClientIp.GetOrAdd(key, _ => new Entry());
         lock (entry)
@@ -331,68 +380,216 @@ public sealed class LoginAttemptTracker
     public static int RetryAfterSeconds(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
         => Math.Max(1, (int)Math.Ceiling((lockedUntilUtc - now).TotalSeconds));
 
-    private bool TryEnsureGateCapacity(string key, DateTimeOffset now)
-    {
-        if (_keyGates.ContainsKey(key))
-        {
-            return true;
-        }
-
-        lock (_evictionGate)
-        {
-            if (_keyGates.ContainsKey(key))
-            {
-                return true;
-            }
-
-            while (_keyGates.Count >= MaxEntries)
-            {
-                var oldestKey = FindOldestEvictableKey(now);
-                if (oldestKey is null)
-                {
-                    return false;
-                }
-
-                if (!TryEvictEntryAndIdleGate(oldestKey, now))
-                {
-                    continue;
-                }
-            }
-
-            return _keyGates.Count < MaxEntries;
-        }
-    }
-
-    private bool TryEnsureCapacityForNewKey(string key, DateTimeOffset now)
+    private void EnsureUsernameMapCapacity(string key, DateTimeOffset now)
     {
         if (_byKey.ContainsKey(key))
         {
-            return true;
+            return;
         }
 
         lock (_evictionGate)
         {
-            if (_byKey.ContainsKey(key))
+            var guard = 0;
+            while (_byKey.Count >= MaxEntries && !_byKey.ContainsKey(key))
             {
-                return true;
-            }
-
-            while (_byKey.Count >= MaxEntries)
-            {
-                var oldestKey = FindOldestEvictableKey(now);
-                if (oldestKey is null)
+                if (guard++ > MaxEntries + 50)
                 {
-                    return false;
+                    break;
                 }
 
-                if (!TryEvictEntryAndIdleGate(oldestKey, now))
+                if (TryEvictIdleUsernameGateOnly(now) || TryEvictOldestUsernameEntry(now))
                 {
                     continue;
                 }
+
+                break;
+            }
+        }
+    }
+
+    private void EnsureUsernameGateCapacity(string key, DateTimeOffset now)
+    {
+        if (_keyGates.ContainsKey(key))
+        {
+            return;
+        }
+
+        lock (_evictionGate)
+        {
+            var guard = 0;
+            while (_keyGates.Count >= MaxEntries && !_keyGates.ContainsKey(key))
+            {
+                if (guard++ > MaxEntries + 50)
+                {
+                    break;
+                }
+
+                if (TryEvictIdleUsernameGateOnly(now) || TryEvictOldestUsernameEntry(now))
+                {
+                    continue;
+                }
+
+                break;
+            }
+        }
+    }
+
+    private bool TryEvictOldestUsernameEntry(DateTimeOffset now)
+    {
+        var oldestKey = FindOldestEvictableKey(now);
+        return oldestKey is not null && TryEvictEntryAndIdleGate(oldestKey, now);
+    }
+
+    private bool TryEvictIdleUsernameGateOnly(DateTimeOffset now)
+    {
+        foreach (var (candidateKey, gateRef) in _keyGates)
+        {
+            if (gateRef.HoldCount > 0 || gateRef.Semaphore.CurrentCount == 0)
+            {
+                continue;
             }
 
-            return _byKey.Count < MaxEntries;
+            if (_byKey.TryGetValue(candidateKey, out var entry))
+            {
+                lock (entry)
+                {
+                    ExpireLockIfNeeded(entry, now);
+                    if (IsActivelyLocked(entry, now))
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            if (!_byKey.ContainsKey(candidateKey))
+            {
+                return _keyGates.TryRemove(candidateKey, out _);
+            }
         }
+
+        return false;
+    }
+
+    internal void TryRemoveIdleUsernameGate(string key)
+    {
+        if (_keyGates.TryGetValue(key, out var gateRef)
+            && gateRef.HoldCount <= 0
+            && gateRef.Semaphore.CurrentCount >= 1
+            && !_byKey.ContainsKey(key))
+        {
+            _keyGates.TryRemove(key, out _);
+        }
+    }
+
+    private void EnsureClientIpMapCapacity(string key, DateTimeOffset now)
+    {
+        if (_byClientIp.ContainsKey(key))
+        {
+            return;
+        }
+
+        lock (_clientIpEvictionGate)
+        {
+            var guard = 0;
+            while (_byClientIp.Count >= MaxClientIpEntries && !_byClientIp.ContainsKey(key))
+            {
+                if (guard++ > MaxClientIpEntries + 50)
+                {
+                    break;
+                }
+
+                if (TryEvictIdleClientIpGateOnly(now) || TryEvictOldestClientIpEntry(now))
+                {
+                    continue;
+                }
+
+                break;
+            }
+        }
+    }
+
+    private void EnsureClientIpGateCapacity(string key, DateTimeOffset now)
+    {
+        if (_clientIpGates.ContainsKey(key))
+        {
+            return;
+        }
+
+        lock (_clientIpEvictionGate)
+        {
+            var guard = 0;
+            while (_clientIpGates.Count >= MaxClientIpEntries && !_clientIpGates.ContainsKey(key))
+            {
+                if (guard++ > MaxClientIpEntries + 50)
+                {
+                    break;
+                }
+
+                if (TryEvictIdleClientIpGateOnly(now) || TryEvictOldestClientIpEntry(now))
+                {
+                    continue;
+                }
+
+                break;
+            }
+        }
+    }
+
+    private bool TryEvictOldestClientIpEntry(DateTimeOffset now)
+    {
+        var oldestKey = FindOldestEvictableClientIp(now);
+        return oldestKey is not null && TryEvictClientIpEntry(oldestKey, now);
+    }
+
+    private bool TryEvictIdleClientIpGateOnly(DateTimeOffset now)
+    {
+        foreach (var (candidateKey, gateRef) in _clientIpGates)
+        {
+            if (gateRef.HoldCount > 0 || gateRef.Semaphore.CurrentCount == 0)
+            {
+                continue;
+            }
+
+            if (_byClientIp.TryGetValue(candidateKey, out var entry))
+            {
+                lock (entry)
+                {
+                    ExpireLockIfNeeded(entry, now);
+                    if (IsActivelyLocked(entry, now))
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            if (!_byClientIp.ContainsKey(candidateKey))
+            {
+                return _clientIpGates.TryRemove(candidateKey, out _);
+            }
+        }
+
+        return false;
+    }
+
+    private void TryRemoveIdleClientIpGate(string key)
+    {
+        if (_clientIpGates.TryGetValue(key, out var gateRef)
+            && gateRef.HoldCount <= 0
+            && gateRef.Semaphore.CurrentCount >= 1
+            && !_byClientIp.ContainsKey(key))
+        {
+            _clientIpGates.TryRemove(key, out _);
+        }
+    }
+
+    internal int ClientIpGateCountForTests => _clientIpGates.Count;
+
+    internal void ClearAllForTests()
+    {
+        _byKey.Clear();
+        _keyGates.Clear();
+        _byClientIp.Clear();
+        _clientIpGates.Clear();
     }
 
     private bool TryEvictEntryAndIdleGate(string oldestKey, DateTimeOffset now)
@@ -463,38 +660,6 @@ public sealed class LoginAttemptTracker
         return oldestKey;
     }
 
-    private bool TryEnsureClientIpCapacityForNewKey(string key, DateTimeOffset now)
-    {
-        if (_byClientIp.ContainsKey(key))
-        {
-            return true;
-        }
-
-        lock (_clientIpEvictionGate)
-        {
-            if (_byClientIp.ContainsKey(key))
-            {
-                return true;
-            }
-
-            while (_byClientIp.Count >= MaxClientIpEntries)
-            {
-                var oldestKey = FindOldestEvictableClientIp(now);
-                if (oldestKey is null)
-                {
-                    return false;
-                }
-
-                if (!TryEvictClientIpEntry(oldestKey, now))
-                {
-                    continue;
-                }
-            }
-
-            return _byClientIp.Count < MaxClientIpEntries;
-        }
-    }
-
     private bool TryEvictClientIpEntry(string oldestKey, DateTimeOffset now)
     {
         if (_byClientIp.TryGetValue(oldestKey, out var candidate))
@@ -508,7 +673,13 @@ public sealed class LoginAttemptTracker
             }
         }
 
-        return _byClientIp.TryRemove(oldestKey, out _);
+        var removed = _byClientIp.TryRemove(oldestKey, out _);
+        if (removed)
+        {
+            TryRemoveIdleClientIpGate(oldestKey);
+        }
+
+        return removed;
     }
 
     private string? FindOldestEvictableClientIp(DateTimeOffset now)
@@ -517,6 +688,12 @@ public sealed class LoginAttemptTracker
         DateTimeOffset oldestAt = DateTimeOffset.MaxValue;
         foreach (var (candidateKey, candidate) in _byClientIp)
         {
+            if (_clientIpGates.TryGetValue(candidateKey, out var gateRef)
+                && (gateRef.HoldCount > 0 || gateRef.Semaphore.CurrentCount == 0))
+            {
+                continue;
+            }
+
             lock (candidate)
             {
                 ExpireLockIfNeeded(candidate, now);

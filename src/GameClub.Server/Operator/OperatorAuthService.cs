@@ -19,8 +19,7 @@ public sealed class OperatorAuthService(
     IClock clock,
     AuditService audit)
 {
-    private const string InterimLockMessage =
-        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است. مدیر می‌تواند قفل را باز کند.";
+    private const string InterimLockMessage = PanelLoginLockPolicy.InterimLockMessage;
 
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
     private static readonly OperatorUserEntity DummyUser = new() { Id = Guid.Empty, Username = "__dummy__" };
@@ -44,8 +43,9 @@ public sealed class OperatorAuthService(
     {
         HashVerificationsInLastLogin = 0;
         var now = clock.UtcNow;
-        EnsureClientIpNotLockedOrThrow(remoteIp, now);
 
+        using var clientIpScope = await tracker.EnterClientIpDecisionAsync(remoteIp, now, ct).ConfigureAwait(false);
+        EnsureClientIpNotLockedOrThrow(remoteIp, now);
         using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
         {
             var reservation = tracker.ReservePinVerifySlot(username, now);
@@ -92,7 +92,6 @@ public sealed class OperatorAuthService(
             EnsureNotLockedOrThrow(username, now);
             EnsureClientIpNotLockedOrThrow(remoteIp, now);
             tracker.RegisterSuccess(username, now);
-            tracker.RegisterClientIpSuccess(remoteIp, now);
             EnsureNotLockedOrThrow(username, now);
             context.UserId = user.Id;
             context.Role = user.Role;
@@ -146,18 +145,36 @@ public sealed class OperatorAuthService(
         var userOutcome = tracker.RegisterFailure(username, now);
         var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
 
-        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked && user is not null)
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
         {
-            await audit.AppendAsync(
-                "user.login_locked",
-                new
-                {
-                    userId = user.Id,
-                    username = user.Username,
-                    lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
-                },
-                ct).ConfigureAwait(false);
-            ThrowLoginLockedForKey(username, now);
+            if (user is not null)
+            {
+                await audit.AppendAsync(
+                    "user.login_locked",
+                    new
+                    {
+                        userId = user.Id,
+                        username = user.Username,
+                        lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await audit.AppendAsync(
+                    "user.login_locked",
+                    new
+                    {
+                        username,
+                        lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                    },
+                    ct).ConfigureAwait(false);
+            }
+        }
+
+        if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        {
+            await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
         }
 
         if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
@@ -167,7 +184,6 @@ public sealed class OperatorAuthService(
 
         if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
         {
-            await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
             ThrowLoginLockedForClientIp(remoteIp, now);
         }
     }

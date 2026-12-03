@@ -14,8 +14,7 @@ namespace GameClub.Server.Tests;
 [Collection("server")]
 public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 {
-    private const string InterimLockMessage =
-        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است. مدیر می‌تواند قفل را باز کند.";
+    private const string InterimLockMessage = PanelLoginLockPolicy.InterimLockMessage;
 
     private const string WrongPin = "0000";
     private const string GoodPin = "2468";
@@ -756,14 +755,14 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         await S3TestHelpers.ResetAsync(factory);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.44");
         var client = factory.CreateClient();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
         {
             var name = $"ip-a-{i}-{Guid.NewGuid():N}"[..20];
             await AssertInvalidLoginAsync(await PostLoginAsync(client, name, WrongPin));
         }
 
-        var fifth = $"ip-a-4-{Guid.NewGuid():N}"[..20];
-        await AssertLoginLockedAsync(await PostLoginAsync(client, fifth, WrongPin));
+        var last = $"ip-a-{PanelLoginLockPolicy.ClientIpWrongLimit}-{Guid.NewGuid():N}"[..20];
+        await AssertLoginLockedAsync(await PostLoginAsync(client, last, WrongPin));
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.AuditLog.SingleAsync(a => a.Action == "user.login_locked");
@@ -781,12 +780,12 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var username = await CreateUserAsync(manager);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.45");
         var clientA = factory.CreateClient();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
         {
             await AssertInvalidLoginAsync(await PostLoginAsync(clientA, $"ip-b-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
         }
 
-        await AssertLoginLockedAsync(await PostLoginAsync(clientA, $"ip-b-4-{Guid.NewGuid():N}"[..18], WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(clientA, $"ip-b-{PanelLoginLockPolicy.ClientIpWrongLimit}-{Guid.NewGuid():N}"[..18], WrongPin));
 
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.46");
         (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
@@ -809,7 +808,9 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         using (var scope = factory.Services.CreateScope())
         {
             var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            var ipA = IPAddress.Parse("203.0.113.47");
             var ipB = IPAddress.Parse("203.0.113.48");
+            Assert.Equal(2, tracker.GetClientIpState(ipA, factory.Clock.UtcNow).FailureCount);
             Assert.Equal(2, tracker.GetClientIpState(ipB, factory.Clock.UtcNow).FailureCount);
         }
 
@@ -847,13 +848,13 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var username = await CreateUserAsync(manager);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.55");
         var client = factory.CreateClient();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
         {
             await AssertInvalidLoginAsync(
                 await PostLoginAsync(client, $"ip-lock-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
         }
 
-        await AssertLoginLockedAsync(await PostLoginAsync(client, $"ip-lock-4-{Guid.NewGuid():N}"[..18], WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, $"ip-lock-{PanelLoginLockPolicy.ClientIpWrongLimit}-{Guid.NewGuid():N}"[..18], WrongPin));
         await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
         var good = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
         await AssertLoginLockedAsync(good);
@@ -867,17 +868,96 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.50");
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "198.51.100.99");
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
         {
             await AssertInvalidLoginAsync(await PostLoginAsync(client, $"xff-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
         }
 
-        await AssertLoginLockedAsync(await PostLoginAsync(client, $"xff-4-{Guid.NewGuid():N}"[..18], WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, $"xff-{PanelLoginLockPolicy.ClientIpWrongLimit}-{Guid.NewGuid():N}"[..18], WrongPin));
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.AuditLog.SingleAsync(a => a.Action == "user.login_locked");
         using var doc = JsonDocument.Parse(row.DetailsJson);
         Assert.Equal("203.0.113.50", doc.RootElement.GetProperty("clientIp").GetString());
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F2LongUsername72")]
+    public async Task operator_username_72_chars_logs_in_after_create()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = new string('p', 72);
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role = "Operator" }))
+            .EnsureSuccessStatusCode();
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F3IpAtomic")]
+    public async Task parallel_distinct_names_one_ip_allow_at_most_one_hash_verify_per_ip_lock_cycle()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.60");
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 5; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, $"ip-par-{i}-{Guid.NewGuid():N}"[..16], WrongPin));
+        }
+
+        var sameUnknown = $"ip-par-victim-{Guid.NewGuid():N}"[..20];
+        await FailLoginTimesAsync(client, sameUnknown, 4);
+        OperatorAuthService.ResetHashVerificationCountersForTests();
+        var parallelWrong = await Task.WhenAll(
+            Enumerable.Range(0, 64)
+                .Select(_ => PostLoginAsync(factory.CreateClient(), sameUnknown, WrongPin))
+                .ToArray());
+        Assert.Equal(1, OperatorAuthService.HashVerificationsTotal);
+        Assert.True(parallelWrong.All(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F6DualAudit")]
+    public async Task fifth_user_and_ip_failure_same_login_audit_user_and_client_ip()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.61");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 5; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, $"ip-dual-{i}-{Guid.NewGuid():N}"[..16], WrongPin));
+        }
+
+        await FailLoginTimesAsync(client, username, 4);
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.AuditLog.Where(a => a.Action == "user.login_locked").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(1, rows.Count(r => r.DetailsJson.Contains("clientIp", StringComparison.Ordinal)));
+        Assert.Equal(1, rows.Count(r => r.DetailsJson.Contains("userId", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F1TrackerFullLogin")]
+    public async Task tracker_at_capacity_real_operator_good_pin_returns_200_not_server_error()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var now = factory.Clock.UtcNow;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
+            {
+                tracker.RegisterFailure($"cap-http-{i}", now.AddMilliseconds(i));
+            }
+        }
+
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
     }
 
     [Fact]

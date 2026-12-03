@@ -227,6 +227,7 @@ internal static class S3TestHelpers
         await db.Database.ExecuteSqlRawAsync(TruncateSql);
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
         await EnsureCatalogCategoryTwoForTestsAsync(db);
+        scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>().ClearAllForTests();
         await EnsureOwnerUserForTestsAsync(db);
     }
 

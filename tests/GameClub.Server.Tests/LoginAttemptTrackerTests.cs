@@ -297,13 +297,32 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(15, LoginAttemptTracker.LockMinutes);
         Assert.Equal(TimeSpan.FromMinutes(5), LoginAttemptTracker.FailureWindow);
         Assert.Equal(10_000, LoginAttemptTracker.MaxEntries);
-        Assert.Equal(LoginAttemptTracker.WrongLimit, LoginAttemptTracker.ClientIpWrongLimit);
-        Assert.Equal(LoginAttemptTracker.LockMinutes, LoginAttemptTracker.ClientIpLockMinutes);
-        Assert.Equal(LoginAttemptTracker.FailureWindow, LoginAttemptTracker.ClientIpFailureWindow);
+        Assert.Equal(20, LoginAttemptTracker.ClientIpWrongLimit);
+        Assert.Equal(15, LoginAttemptTracker.ClientIpLockMinutes);
+        Assert.Equal(TimeSpan.FromMinutes(15), LoginAttemptTracker.ClientIpFailureWindow);
         Assert.Equal(LoginAttemptTracker.MaxEntries, LoginAttemptTracker.MaxClientIpEntries);
         Assert.Equal(64, LoginAttemptTracker.MaxTrackableUsernameLength);
         Assert.Equal("GameClub.Server.Operator", typeof(LoginAttemptTracker).Namespace);
         Assert.DoesNotContain("Kiosk", typeof(LoginAttemptTracker).FullName!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F1GateCancel")]
+    public async Task cancelled_login_decision_does_not_leave_idle_gates()
+    {
+        var tracker = new LoginAttemptTracker();
+        var now = T();
+        var tasks = Enumerable.Range(0, 10_000).Select(i =>
+        {
+            var cts = new CancellationTokenSource();
+            cts.Cancel();
+            return Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            {
+                using var _ = await tracker.EnterLoginDecisionAsync($"cancel-{i}", now, cts.Token);
+            });
+        });
+        await Task.WhenAll(tasks);
+        Assert.Equal(0, tracker.KeyGateCountForTests);
     }
 
     [Fact]
@@ -312,7 +331,8 @@ public sealed class LoginAttemptTrackerTests
     {
         Assert.Equal(
             LoginAttemptTracker.TrackingKey("CaseDup"),
-            OperatorLoginUsername.FailureTrackerKey("CaseDup"));
+            OperatorLoginUsername.FailureTrackerKey(OperatorLoginUsername.NormalizeForLoginLookup("CaseDup")));
+        Assert.Equal("CaseDup", OperatorLoginUsername.NormalizeForLoginLookup("CaseDup"));
         Assert.NotEqual(
             LoginAttemptTracker.TrackingKey("CaseDup"),
             LoginAttemptTracker.TrackingKey("CASEDUP"));
