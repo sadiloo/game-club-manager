@@ -12,7 +12,7 @@ Describe "CI workflow YAML parse (PyYAML)" {
     It "parses linux harness Pester step from ci.yml" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 112
     }
     It "M7 Test-CiWorkflowStepRunsStrict rejects continue-on-error" {
         Test-CiWorkflowStepRunsStrict -Step @{

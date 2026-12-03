@@ -12,7 +12,7 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 112
     }
     It "Invoke-WinHarnessPester fails on wrong test count" {
         Mock Get-ChildItem { return @([pscustomobject]@{ FullName = '/tmp/fake.Tests.ps1' }) }
@@ -23,18 +23,18 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         Mock Get-Module { return @([pscustomobject]@{ Path = 'x'; Version = [version]'5.0.0' }) }
         {
             . (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
-            Invoke-WinHarnessPester -ExpectedTotal 111
-        } | Should -Throw '*expected exactly 111*'
+            Invoke-WinHarnessPester -ExpectedTotal 112
+        } | Should -Throw '*expected exactly 112*'
     }
     It "N3 missing Pester fails without auto-install" {
         Mock Get-Module { return @() }
         {
             . (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
-            Invoke-WinHarnessPester -ExpectedTotal 111
+            Invoke-WinHarnessPester -ExpectedTotal 112
         } | Should -Throw '*Pester module missing*'
     }
     It "Assert suite child pwsh with empty PSModulePath exits non-zero" {
-        Invoke-CiHarnessPesterChildProcess -ScriptPath $script:AssertScript -ScriptArguments @('-ExpectedTotal', '111') |
+        Invoke-CiHarnessPesterChildProcess -ScriptPath $script:AssertScript -ScriptArguments @('-ExpectedTotal', '112') |
             Should -Not -Be 0
     }
 }

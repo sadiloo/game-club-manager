@@ -50,14 +50,28 @@ Describe "ci-integration driver behaviour" {
         }, $true)
         $calls.Count | Should -BeGreaterThan 0
     }
-    It "deadman supervisor arms with real Start-CiHarnessDeadmanSupervisor contract" {
-        Mock Start-Process { return [pscustomobject]@{ Id = 4242; Handle = 1 } }
-        $r = Start-CiHarnessDeadmanSupervisor -PwshExe 'pwsh' -ArgumentList @('-File', 'x') -WorkingDirectory (Get-Location).Path
-        Test-CiHarnessDeadmanSupervisorStarted -StartResult $r | Should -Be $true
-    }
 }
 
 Describe "ci-shell driver behaviour" {
+    It "ci-shell script calls Invoke-CiHarnessShellDeadmanArm" {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$tokens, [ref]$parseErrors)
+        $calls = $ast.FindAll({
+            $args[0] -is [System.Management.Automation.Language.CommandAst] -and
+            $args[0].GetCommandName() -eq 'Invoke-CiHarnessShellDeadmanArm'
+        }, $true)
+        $calls.Count | Should -BeGreaterThan 0
+    }
+    It "shell deadman arm executes Start-CiHarnessDeadmanSupervisor path" {
+        Mock Start-Process { return [pscustomobject]@{ Id = 4242; Handle = 1 } }
+        $logged = [System.Collections.Generic.List[string]]::new()
+        {
+            Invoke-CiHarnessShellDeadmanArm -PwshExe 'pwsh' -ArgumentList @('-File', 'x') -WorkingDirectory (Get-Location).Path `
+                -LogPhase { param($l) [void]$logged.Add($l) } -StepLabel 'shell-integration'
+        } | Should -Not -Throw
+        ($logged -join "`n") | Should -Match 'CI_DEADMAN armed step=shell-integration'
+    }
     It "Complete-CiHarnessShellJob propagates failing dotnet phase exit" {
         Complete-CiHarnessShellJob -TestExitCode 17 -CurrentFinalExitCode 0 | Should -Be 17
     }
@@ -129,9 +143,9 @@ Describe "dotnet phase timeout behaviour" {
 Describe "Pester CI child process behaviour" {
     It "Invoke-WinHarnessPester child fails in pwsh with empty PSModulePath (no auto-install)" {
         $invokePath = Join-Path $PSScriptRoot 'Invoke-WinHarnessPester.ps1'
-        Invoke-CiHarnessPesterChildProcess -ScriptPath $invokePath -ScriptArguments @('-ExpectedTotal', '111') | Should -Not -Be 0
+        Invoke-CiHarnessPesterChildProcess -ScriptPath $invokePath -ScriptArguments @('-ExpectedTotal', '112') | Should -Not -Be 0
     }
     It "ci.yml ExpectedTotal matches enforcement helper" {
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 111
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 112
     }
 }
