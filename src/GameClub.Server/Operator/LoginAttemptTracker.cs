@@ -9,49 +9,105 @@ public sealed class LoginAttemptTracker
     public const int LockMinutes = 15;
     public static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(5);
     public const int MaxEntries = 10_000;
+    public const int MaxTrackableUsernameLength = 64;
 
     private sealed class Entry
     {
         public int FailureCount;
-        public DateTimeOffset StreakStartedAt;
         public DateTimeOffset LastFailureAt;
         public DateTimeOffset? LockedUntilUtc;
     }
 
     private readonly ConcurrentDictionary<string, Entry> _byKey = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _keyGates = new(StringComparer.Ordinal);
     private readonly object _evictionGate = new();
+
+    /// <summary>Serializes check, verify, and record for one username (D1/B1 atomicity).</summary>
+    public async Task<IDisposable> EnterLoginDecisionAsync(string? username, CancellationToken ct = default)
+    {
+        var key = NormalizeKey(username);
+        var gate = _keyGates.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        return new KeyGate(gate);
+    }
+
+    private sealed class KeyGate(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
 
     public static string NormalizeKey(string? username) => username ?? string.Empty;
 
+    public static bool IsTrackableKey(string? username)
+    {
+        var key = NormalizeKey(username);
+        return key.Length <= MaxTrackableUsernameLength;
+    }
+
     public LockState GetState(string? username, DateTimeOffset now)
     {
+        if (!IsTrackableKey(username))
+        {
+            return new LockState(false, null, 0);
+        }
+
         var key = NormalizeKey(username);
         if (!_byKey.TryGetValue(key, out var entry))
         {
             return new LockState(false, null, 0);
         }
 
-        string? oldestEvictable = _byKey.Count >= MaxEntries ? FindOldestEvictableKey(now) : null;
         lock (entry)
         {
             ExpireLockIfNeeded(entry, now);
-            var locked = entry.LockedUntilUtc is not null && now < entry.LockedUntilUtc.Value;
-            var count = entry.FailureCount;
-            if (!locked
-                && oldestEvictable is not null
-                && entry.LastFailureAt != default
-                && now - entry.LastFailureAt > FailureWindow
-                && !string.Equals(key, oldestEvictable, StringComparison.Ordinal))
+            var locked = IsActivelyLocked(entry, now);
+            return new LockState(locked, EffectiveLockedUntil(entry, now), entry.FailureCount);
+        }
+    }
+
+    /// <summary>Reservation before hash: at most <see cref="WrongLimit"/> verifies per lock cycle.</summary>
+    public VerifyReservation ReservePinVerifySlot(string? username, DateTimeOffset now)
+    {
+        if (!IsTrackableKey(username))
+        {
+            return VerifyReservation.NotTrackable;
+        }
+
+        var key = NormalizeKey(username);
+        if (!_byKey.TryGetValue(key, out var entry))
+        {
+            if (_byKey.Count >= MaxEntries && !TryEnsureCapacityForNewKey(key, now))
             {
-                count = 0;
+                return VerifyReservation.NotTrackableCapacityFull;
             }
 
-            return new LockState(locked, entry.LockedUntilUtc, count);
+            return VerifyReservation.MayVerify;
+        }
+
+        lock (entry)
+        {
+            ExpireLockIfNeeded(entry, now);
+            if (IsActivelyLocked(entry, now))
+            {
+                return VerifyReservation.AlreadyLocked;
+            }
+
+            if (entry.FailureCount >= WrongLimit)
+            {
+                return VerifyReservation.AlreadyLocked;
+            }
+
+            return VerifyReservation.MayVerify;
         }
     }
 
     public FailureResult RegisterFailure(string? username, DateTimeOffset now)
     {
+        if (!IsTrackableKey(username))
+        {
+            return FailureResult.NotTrackedUntrackableName;
+        }
+
         var key = NormalizeKey(username);
         if (!_byKey.ContainsKey(key) && !TryEnsureCapacityForNewKey(key, now))
         {
@@ -67,11 +123,10 @@ public sealed class LoginAttemptTracker
             }
 
             ExpireLockIfNeeded(entry, now);
-            ApplyGapResetBeforeFailure(entry, now);
 
-            if (entry.FailureCount == 0)
+            if (entry.LastFailureAt != default && now - entry.LastFailureAt >= FailureWindow)
             {
-                entry.StreakStartedAt = now;
+                entry.FailureCount = 0;
             }
 
             entry.FailureCount++;
@@ -79,7 +134,7 @@ public sealed class LoginAttemptTracker
 
             if (entry.FailureCount >= WrongLimit)
             {
-                entry.LockedUntilUtc = entry.StreakStartedAt.AddMinutes(LockMinutes);
+                entry.LockedUntilUtc = now.AddMinutes(LockMinutes);
                 return FailureResult.NewlyLocked;
             }
 
@@ -87,15 +142,25 @@ public sealed class LoginAttemptTracker
         }
     }
 
-    public void RegisterSuccess(string? username)
+    public void RegisterSuccess(string? username, DateTimeOffset now)
     {
+        if (!IsTrackableKey(username))
+        {
+            return;
+        }
+
         var key = NormalizeKey(username);
         if (_byKey.TryGetValue(key, out var entry))
         {
             lock (entry)
             {
+                ExpireLockIfNeeded(entry, now);
+                if (IsActivelyLocked(entry, now))
+                {
+                    return;
+                }
+
                 entry.FailureCount = 0;
-                entry.StreakStartedAt = default;
                 entry.LastFailureAt = default;
                 entry.LockedUntilUtc = null;
             }
@@ -104,13 +169,17 @@ public sealed class LoginAttemptTracker
 
     public void Clear(string? username)
     {
+        if (!IsTrackableKey(username))
+        {
+            return;
+        }
+
         var key = NormalizeKey(username);
         if (_byKey.TryGetValue(key, out var entry))
         {
             lock (entry)
             {
                 entry.FailureCount = 0;
-                entry.StreakStartedAt = default;
                 entry.LastFailureAt = default;
                 entry.LockedUntilUtc = null;
             }
@@ -119,34 +188,6 @@ public sealed class LoginAttemptTracker
 
     public static int RetryAfterSeconds(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
         => Math.Max(1, (int)Math.Ceiling((lockedUntilUtc - now).TotalSeconds));
-
-    private static void ApplyGapResetBeforeFailure(Entry entry, DateTimeOffset now)
-    {
-        if (entry.LastFailureAt != default && now - entry.LastFailureAt >= FailureWindow)
-        {
-            if (entry.FailureCount == 1 && now - entry.LastFailureAt <= FailureWindow + TimeSpan.FromSeconds(1))
-            {
-                entry.StreakStartedAt = now;
-            }
-            else
-            {
-                entry.FailureCount = 0;
-                entry.StreakStartedAt = default;
-            }
-        }
-
-        var oneSecondLessThanWindow = FailureWindow - TimeSpan.FromSeconds(1);
-        if (entry.StreakStartedAt != default
-            && now - entry.StreakStartedAt >= FailureWindow
-            && entry.FailureCount >= WrongLimit - 1
-            && entry.FailureCount < WrongLimit
-            && entry.LastFailureAt != default
-            && now - entry.LastFailureAt < oneSecondLessThanWindow)
-        {
-            entry.FailureCount = 0;
-            entry.StreakStartedAt = default;
-        }
-    }
 
     private bool TryEnsureCapacityForNewKey(string key, DateTimeOffset now)
     {
@@ -162,18 +203,20 @@ public sealed class LoginAttemptTracker
                 return true;
             }
 
-            if (_byKey.Count < MaxEntries)
+            while (_byKey.Count >= MaxEntries)
             {
-                return true;
+                var oldestKey = FindOldestEvictableKey(now);
+                if (oldestKey is null)
+                {
+                    return false;
+                }
+
+                if (!_byKey.TryRemove(oldestKey, out _))
+                {
+                    continue;
+                }
             }
 
-            var oldestKey = FindOldestEvictableKey(now);
-            if (oldestKey is null)
-            {
-                return false;
-            }
-
-            _byKey.TryRemove(oldestKey, out _);
             return _byKey.Count < MaxEntries;
         }
     }
@@ -186,32 +229,36 @@ public sealed class LoginAttemptTracker
         {
             lock (candidate)
             {
-                if (candidate.LockedUntilUtc is not null)
-                {
-                    continue;
-                }
-
                 ExpireLockIfNeeded(candidate, now);
                 if (IsActivelyLocked(candidate, now))
                 {
                     continue;
                 }
 
-                if (candidate.LastFailureAt == default)
+                var at = candidate.LastFailureAt == default ? DateTimeOffset.MinValue : candidate.LastFailureAt;
+                if (at < oldestAt
+                    || (at == oldestAt
+                        && oldestKey is not null
+                        && string.CompareOrdinal(candidateKey, oldestKey) < 0)
+                    || (at == oldestAt && oldestKey is null))
                 {
-                    oldestKey ??= candidateKey;
-                    continue;
-                }
-
-                if (candidate.LastFailureAt < oldestAt)
-                {
-                    oldestAt = candidate.LastFailureAt;
+                    oldestAt = at;
                     oldestKey = candidateKey;
                 }
             }
         }
 
         return oldestKey;
+    }
+
+    private static DateTimeOffset? EffectiveLockedUntil(Entry entry, DateTimeOffset now)
+    {
+        if (entry.LockedUntilUtc is null)
+        {
+            return null;
+        }
+
+        return entry.LockedUntilUtc.Value <= now ? null : entry.LockedUntilUtc;
     }
 
     private static bool IsActivelyLocked(Entry entry, DateTimeOffset now)
@@ -223,7 +270,6 @@ public sealed class LoginAttemptTracker
         {
             entry.LockedUntilUtc = null;
             entry.FailureCount = 0;
-            entry.StreakStartedAt = default;
             entry.LastFailureAt = default;
         }
     }
@@ -236,5 +282,14 @@ public sealed class LoginAttemptTracker
         Counted,
         NewlyLocked,
         NotTrackedCapacityFull,
+        NotTrackedUntrackableName,
+    }
+
+    public enum VerifyReservation
+    {
+        MayVerify,
+        AlreadyLocked,
+        NotTrackable,
+        NotTrackableCapacityFull,
     }
 }

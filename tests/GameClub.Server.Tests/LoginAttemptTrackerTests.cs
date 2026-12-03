@@ -15,7 +15,7 @@ public sealed class LoginAttemptTrackerTests
         var now = T();
         for (var i = 0; i < 4; i++)
         {
-            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, now.AddSeconds(i)));
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, now));
         }
 
         var state = tracker.GetState(user, now);
@@ -31,14 +31,15 @@ public sealed class LoginAttemptTrackerTests
         var now = T();
         for (var i = 0; i < 4; i++)
         {
-            tracker.RegisterFailure(user, now.AddSeconds(i));
+            tracker.RegisterFailure(user, now);
         }
 
-        var outcome = tracker.RegisterFailure(user, now.AddSeconds(4));
+        var fifthAt = now;
+        var outcome = tracker.RegisterFailure(user, fifthAt);
         Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, outcome);
-        var state = tracker.GetState(user, now.AddSeconds(4));
+        var state = tracker.GetState(user, fifthAt);
         Assert.True(state.IsLocked);
-        Assert.Equal(now.AddMinutes(LoginAttemptTracker.LockMinutes), state.LockedUntilUtc);
+        Assert.Equal(fifthAt.AddMinutes(LoginAttemptTracker.LockMinutes), state.LockedUntilUtc);
     }
 
     [Fact]
@@ -47,9 +48,10 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker();
         var user = "u3";
         var t0 = T();
+        var fifthAt = t0;
         LockAtFifth(tracker, user, t0);
-        Assert.True(tracker.GetState(user, t0.AddMinutes(14).AddSeconds(59)).IsLocked);
-        Assert.False(tracker.GetState(user, t0.AddMinutes(15)).IsLocked);
+        Assert.True(tracker.GetState(user, fifthAt.AddMinutes(14).AddSeconds(59)).IsLocked);
+        Assert.False(tracker.GetState(user, fifthAt.AddMinutes(15)).IsLocked);
     }
 
     [Fact]
@@ -58,17 +60,18 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker();
         var user = "u4";
         var t0 = T();
+        var fifthAt = t0;
         LockAtFifth(tracker, user, t0);
-        var after = t0.AddMinutes(LoginAttemptTracker.LockMinutes);
+        var after = fifthAt.AddMinutes(LoginAttemptTracker.LockMinutes);
         Assert.False(tracker.GetState(user, after).IsLocked);
         Assert.Equal(0, tracker.GetState(user, after).FailureCount);
         for (var i = 0; i < 4; i++)
         {
-            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, after.AddSeconds(i)));
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, after));
         }
 
-        Assert.False(tracker.GetState(user, after.AddSeconds(3)).IsLocked);
-        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, after.AddSeconds(4)));
+        Assert.False(tracker.GetState(user, after).IsLocked);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, after));
     }
 
     [Fact]
@@ -79,7 +82,7 @@ public sealed class LoginAttemptTrackerTests
         var now = T();
         tracker.RegisterFailure(user, now);
         tracker.RegisterFailure(user, now.AddSeconds(1));
-        tracker.RegisterSuccess(user);
+        tracker.RegisterSuccess(user, now.AddSeconds(2));
         tracker.RegisterFailure(user, now.AddSeconds(2));
         Assert.Equal(1, tracker.GetState(user, now.AddSeconds(2)).FailureCount);
         Assert.False(tracker.GetState(user, now.AddSeconds(2)).IsLocked);
@@ -91,10 +94,11 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker();
         var user = "u6";
         var t0 = T();
+        var fifthAt = t0;
         LockAtFifth(tracker, user, t0);
-        var lockedUntil = tracker.GetState(user, t0).LockedUntilUtc;
-        Assert.Equal(LoginAttemptTracker.FailureResult.IgnoredWhileLocked, tracker.RegisterFailure(user, t0.AddMinutes(5)));
-        Assert.Equal(lockedUntil, tracker.GetState(user, t0.AddMinutes(5)).LockedUntilUtc);
+        var lockedUntil = tracker.GetState(user, fifthAt).LockedUntilUtc;
+        Assert.Equal(LoginAttemptTracker.FailureResult.IgnoredWhileLocked, tracker.RegisterFailure(user, fifthAt.AddMinutes(5)));
+        Assert.Equal(lockedUntil, tracker.GetState(user, fifthAt.AddMinutes(5)).LockedUntilUtc);
     }
 
     [Fact]
@@ -120,13 +124,22 @@ public sealed class LoginAttemptTrackerTests
         var t0 = T();
         for (var i = 0; i < 4; i++)
         {
-            tracker.RegisterFailure(user, t0.AddSeconds(i));
+            tracker.RegisterFailure(user, t0);
         }
 
-        var gap = t0.Add(LoginAttemptTracker.FailureWindow);
+        var tLast = t0;
+        var gap = tLast.Add(LoginAttemptTracker.FailureWindow);
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, gap));
         Assert.Equal(1, tracker.GetState(user, gap).FailureCount);
         Assert.False(tracker.GetState(user, gap).IsLocked);
+        for (var i = 1; i <= 3; i++)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, gap.AddSeconds(i)));
+        }
+
+        Assert.Equal(4, tracker.GetState(user, gap.AddSeconds(3)).FailureCount);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, gap.AddSeconds(4)));
+        Assert.True(tracker.GetState(user, gap.AddSeconds(4)).IsLocked);
     }
 
     [Fact]
@@ -135,13 +148,12 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker();
         var user = "u9";
         var t0 = T();
-        var tLast = t0;
         for (var i = 0; i < 4; i++)
         {
-            tLast = t0.AddSeconds(i);
-            tracker.RegisterFailure(user, tLast);
+            tracker.RegisterFailure(user, t0);
         }
 
+        var tLast = t0;
         var next = tLast.Add(LoginAttemptTracker.FailureWindow - TimeSpan.FromSeconds(1));
         Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, next));
         Assert.True(tracker.GetState(user, next).IsLocked);
@@ -153,13 +165,16 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker();
         var user = "u10";
         var t0 = T();
+        var gap = TimeSpan.FromSeconds(75);
         for (var i = 0; i < 4; i++)
         {
-            tracker.RegisterFailure(user, t0.AddMinutes(i));
+            tracker.RegisterFailure(user, t0.Add(gap * i));
         }
 
-        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, t0.AddMinutes(4)));
-        Assert.True(tracker.GetState(user, t0.AddMinutes(4)).IsLocked);
+        var fifthAt = t0.Add(gap * 4);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, fifthAt));
+        Assert.True(tracker.GetState(user, fifthAt).IsLocked);
+        Assert.Equal(fifthAt.AddMinutes(LoginAttemptTracker.LockMinutes), tracker.GetState(user, fifthAt).LockedUntilUtc);
     }
 
     [Fact]
@@ -170,12 +185,14 @@ public sealed class LoginAttemptTrackerTests
         var t0 = T();
         tracker.RegisterFailure(user, t0);
         var t1 = t0.Add(LoginAttemptTracker.FailureWindow);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, t1));
         Assert.Equal(1, tracker.GetState(user, t1).FailureCount);
-        for (var i = 0; i < 3; i++)
+        for (var i = 1; i <= 3; i++)
         {
-            tracker.RegisterFailure(user, t1.AddSeconds(i + 1));
+            tracker.RegisterFailure(user, t1.AddSeconds(i));
         }
 
+        Assert.Equal(4, tracker.GetState(user, t1.AddSeconds(3)).FailureCount);
         Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, t1.AddSeconds(4)));
         Assert.True(tracker.GetState(user, t1.AddSeconds(4)).IsLocked);
     }
@@ -247,9 +264,10 @@ public sealed class LoginAttemptTrackerTests
             LockAtFifth(tracker, $"cap-full-{i}", start.AddMilliseconds(i));
         }
 
-        var outcome = tracker.RegisterFailure("cap-full-overflow", start.AddHours(1));
+        var probeAt = start.AddMinutes(1);
+        var outcome = tracker.RegisterFailure("cap-full-overflow", probeAt);
         Assert.Equal(LoginAttemptTracker.FailureResult.NotTrackedCapacityFull, outcome);
-        Assert.False(tracker.GetState("cap-full-overflow", start.AddHours(1)).IsLocked);
+        Assert.False(tracker.GetState("cap-full-overflow", probeAt).IsLocked);
     }
 
     [Fact]
@@ -263,13 +281,13 @@ public sealed class LoginAttemptTrackerTests
         }
 
         var staleKey = "cap-stale-10";
-        var staleAt = start.Add(LoginAttemptTracker.FailureWindow).AddMinutes(1);
-        Assert.Equal(0, tracker.GetState(staleKey, staleAt).FailureCount);
+        var staleAt = start.AddMilliseconds(10).Add(LoginAttemptTracker.FailureWindow).AddMinutes(1);
+        Assert.Equal(1, tracker.GetState(staleKey, staleAt).FailureCount);
         var outcome = tracker.RegisterFailure("cap-stale-new", staleAt);
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
-        var restarted = tracker.RegisterFailure(staleKey, staleAt.AddSeconds(1));
+        var restarted = tracker.RegisterFailure(staleKey, staleAt);
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, restarted);
-        Assert.Equal(1, tracker.GetState(staleKey, staleAt.AddSeconds(1)).FailureCount);
+        Assert.Equal(1, tracker.GetState(staleKey, staleAt).FailureCount);
     }
 
     [Fact]
@@ -279,6 +297,7 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(15, LoginAttemptTracker.LockMinutes);
         Assert.Equal(TimeSpan.FromMinutes(5), LoginAttemptTracker.FailureWindow);
         Assert.Equal(10_000, LoginAttemptTracker.MaxEntries);
+        Assert.Equal(64, LoginAttemptTracker.MaxTrackableUsernameLength);
         Assert.Equal("GameClub.Server.Operator", typeof(LoginAttemptTracker).Namespace);
         Assert.DoesNotContain("Kiosk", typeof(LoginAttemptTracker).FullName!, StringComparison.Ordinal);
     }
@@ -342,13 +361,61 @@ public sealed class LoginAttemptTrackerTests
         Assert.True(tracker.GetState("lock-b", now.AddMinutes(1)).IsLocked);
     }
 
+    [Fact]
+    public void cap_eviction_tie_breaks_on_ordinal_key_when_last_failure_equal()
+    {
+        var tracker = new LoginAttemptTracker();
+        var at = T();
+        for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
+        {
+            tracker.RegisterFailure($"cap-tie-{i:D5}", at);
+        }
+
+        var outcome = tracker.RegisterFailure("cap-tie-new", at);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.Equal(0, tracker.GetState("cap-tie-00000", at).FailureCount);
+        Assert.Equal(1, tracker.GetState("cap-tie-00001", at).FailureCount);
+    }
+
+    [Fact]
+    public void forty_eight_wrong_spaced_76_seconds_over_one_hour_locks()
+    {
+        var tracker = new LoginAttemptTracker();
+        var user = "u-48";
+        var t0 = T();
+        var step = TimeSpan.FromSeconds(76);
+        for (var i = 0; i < 48; i++)
+        {
+            tracker.RegisterFailure(user, t0.Add(step * i));
+        }
+
+        Assert.True(tracker.GetState(user, t0.Add(step * 47)).IsLocked);
+        Assert.Equal(LoginAttemptTracker.FailureResult.IgnoredWhileLocked, tracker.RegisterFailure(user, t0.AddHours(1)));
+    }
+
+    [Fact]
+    public void register_failure_parallel_exactly_five_then_locked_x7()
+    {
+        for (var round = 0; round < 8; round++)
+        {
+            var tracker = new LoginAttemptTracker();
+            var user = $"x7-{round}";
+            var now = T().AddMinutes(round);
+            var results = new LoginAttemptTracker.FailureResult[5];
+            Parallel.For(0, results.Length, i => results[i] = tracker.RegisterFailure(user, now));
+            Assert.Equal(5, tracker.GetState(user, now).FailureCount);
+            Assert.True(tracker.GetState(user, now).IsLocked);
+            Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.NewlyLocked));
+        }
+    }
+
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)
     {
         for (var i = 0; i < 4; i++)
         {
-            tracker.RegisterFailure(user, t0.AddSeconds(i));
+            tracker.RegisterFailure(user, t0);
         }
 
-        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, t0.AddSeconds(4)));
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, t0));
     }
 }

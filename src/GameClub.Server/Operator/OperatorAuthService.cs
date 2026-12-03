@@ -28,65 +28,116 @@ public sealed class OperatorAuthService(
     /// <summary>Hash verifications performed in the most recent <see cref="LoginAsync"/> (tests only).</summary>
     internal static int HashVerificationsInLastLogin { get; private set; }
 
+    private static long _hashVerificationsTotal;
+
+    /// <summary>Cumulative hash verifications across parallel logins (tests only).</summary>
+    internal static long HashVerificationsTotal => Interlocked.Read(ref _hashVerificationsTotal);
+
+    internal static void ResetHashVerificationCountersForTests()
+    {
+        HashVerificationsInLastLogin = 0;
+        Interlocked.Exchange(ref _hashVerificationsTotal, 0);
+    }
+
     public async Task<OperatorUserEntity> LoginAsync(string username, string pin, CancellationToken ct)
     {
         HashVerificationsInLastLogin = 0;
-        var now = clock.UtcNow;
+        using (await tracker.EnterLoginDecisionAsync(username, ct).ConfigureAwait(false))
+        {
+            var now = clock.UtcNow;
+            if (!LoginAttemptTracker.IsTrackableKey(username))
+            {
+                VerifyPinHash(DummyUser, DummyPinHash, pin);
+                ThrowInvalidLogin();
+            }
 
+            var reservation = tracker.ReservePinVerifySlot(username, now);
+            if (reservation is LoginAttemptTracker.VerifyReservation.AlreadyLocked)
+            {
+                ThrowLoginLockedForKey(username, now);
+            }
+
+            if (reservation is LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull)
+            {
+                VerifyPinHash(DummyUser, DummyPinHash, pin);
+                ThrowInvalidLogin();
+            }
+
+            EnsureNotLockedOrThrow(username, now);
+
+            var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == username && u.IsActive, ct);
+
+            if (user is null)
+            {
+                VerifyPinHash(DummyUser, DummyPinHash, pin);
+                var outcome = tracker.RegisterFailure(username, now);
+                if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+                {
+                    ThrowLoginLockedForKey(username, now);
+                }
+
+                EnsureNotLockedOrThrow(username, now);
+                ThrowInvalidLogin();
+            }
+
+            if (reservation is not LoginAttemptTracker.VerifyReservation.MayVerify)
+            {
+                ThrowLoginLockedForKey(username, now);
+            }
+
+            var result = VerifyPinHash(user, user.PinHash, pin);
+            if (result == PasswordVerificationResult.Failed)
+            {
+                var outcome = tracker.RegisterFailure(username, now);
+                if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+                {
+                    await audit.AppendAsync(
+                        "user.login_locked",
+                        new
+                        {
+                            userId = user.Id,
+                            username = user.Username,
+                            lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                        },
+                        ct);
+                    ThrowLoginLockedForKey(username, now);
+                }
+
+                EnsureNotLockedOrThrow(username, now);
+                ThrowInvalidLogin();
+            }
+
+            EnsureNotLockedOrThrow(username, now);
+            tracker.RegisterSuccess(username, now);
+            EnsureNotLockedOrThrow(username, now);
+            context.UserId = user.Id;
+            context.Role = user.Role;
+            return user;
+        }
+    }
+
+    private void EnsureNotLockedOrThrow(string username, DateTimeOffset now)
+    {
         var lockState = tracker.GetState(username, now);
         if (lockState.IsLocked && lockState.LockedUntilUtc is not null)
         {
             ThrowLoginLocked(now, lockState.LockedUntilUtc.Value);
         }
+    }
 
-        var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == username && u.IsActive, ct);
-
-        if (user is null)
+    private void ThrowLoginLockedForKey(string username, DateTimeOffset now)
+    {
+        var after = tracker.GetState(username, now);
+        if (after.LockedUntilUtc is not null)
         {
-            VerifyPinHash(DummyUser, DummyPinHash, pin);
-            var outcome = tracker.RegisterFailure(username, now);
-            if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-            {
-                var after = tracker.GetState(username, now);
-                if (after.LockedUntilUtc is not null)
-                {
-                    ThrowLoginLocked(now, after.LockedUntilUtc.Value);
-                }
-            }
-
-            ThrowInvalidLogin();
+            ThrowLoginLocked(now, after.LockedUntilUtc.Value);
         }
-
-        var result = VerifyPinHash(user, user.PinHash, pin);
-        if (result == PasswordVerificationResult.Failed)
-        {
-            var outcome = tracker.RegisterFailure(username, now);
-            if (outcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-            {
-                var after = tracker.GetState(username, now);
-                if (after.LockedUntilUtc is not null)
-                {
-                    await audit.AppendAsync(
-                        "user.login_locked",
-                        new { userId = user.Id, username = user.Username, lockedUntilUtc = after.LockedUntilUtc.Value.UtcDateTime },
-                        ct);
-                }
-
-                ThrowLoginLocked(now, after.LockedUntilUtc ?? now.AddMinutes(LoginAttemptTracker.LockMinutes));
-            }
-
-            ThrowInvalidLogin();
-        }
-
-        tracker.RegisterSuccess(username);
-        context.UserId = user.Id;
-        context.Role = user.Role;
-        return user;
     }
 
     private PasswordVerificationResult VerifyPinHash(OperatorUserEntity userEntity, string storedHash, string pin)
     {
         HashVerificationsInLastLogin++;
+        Interlocked.Increment(ref _hashVerificationsTotal);
         return Hasher.VerifyHashedPassword(userEntity, storedHash, pin);
     }
 
