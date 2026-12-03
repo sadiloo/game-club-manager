@@ -47,12 +47,67 @@ Full logs: `/tmp/agent-test-DR0e.log` (Release), `/tmp/agent-test-SuX9.log` (Deb
 
 ### Test target for this feature (measured base + declared delta)
 
-Use **measured base** counts above. After implementation, require **Release == Debug** for `GameClub.Server.Tests` and:
+**Measured base** (parent `8c188639`, this VM): `GameClub.Server.Tests` **692** passed, **0** failed, **692** total (Release and Debug equal).
 
-- **Declared delta**: `+N` new tests in `IncomeMonthDayTable*` and UI selftest runner (exact `N` recorded when red tests are first run in tasks).
-- **Regression**: same pass/fail counts as base for the full Server suite, PackageRemoval* **59/59**, Billing **222**, Kiosk.Core **228** (no decrease in passed count, 0 failed).
+**Declared delta: N = 54** new xUnit cases in `GameClub.Server.Tests` (Theory expansions counted per `InlineData` row below). Handoff target:
 
-Do **not** hard-code suite totals from another branch or PR report; remeasure on the implementation tree if the base SHA changes.
+| Suite | Target (exact) |
+|--------|----------------|
+| `GameClub.Server.Tests` | **746** passed, **0** failed, **746** total (= **692 + 54**); Release **==** Debug |
+| `PackageRemoval*` (filter) | **59** passed, **0** failed |
+| `GameClub.Billing.Tests` | **222** passed, **0** failed |
+| `GameClub.Kiosk.Core.Tests` | **228** passed, **0** failed |
+
+If the base SHA changes, **re-measure** the base on that parent and keep **base + 54** for Server.Tests. Do not copy totals from another branch report.
+
+#### `IncomeMonthDayTableApiTests` (35 cases) — T1–T8, T5b, T5c, T6
+
+| # | Method | Kind | Expanded cases | Maps |
+|---|--------|------|----------------|------|
+| 1 | `im11a_t1_monthly_days_row_count_matches_jalali_month_length` | `[Theory]` × **8** `InlineData` | 1405/01→31; 1405/06→31; 1405/07→30; 1405/08→30; 1405/11→30; 1403/12→30; 1404/12→29; 1405/12→29 | T1 |
+| 2 | `im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup` | `[Fact]` × 1 | — | T2 |
+| 3 | `im11a_t3_missing_days_are_zero_rows` | `[Fact]` × 1 | — | T3 |
+| 4 | `im11a_t3_empty_month_all_zero_rows_and_total` | `[Fact]` × 1 | — | T3 |
+| 5 | `im11a_t4_day_1405_08_16_hand_oracle_cash_and_reader` | `[Fact]` × 1 | — | T4 |
+| 6 | `im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion` | `[Fact]` × 1 | — | T5 / AC-5 |
+| 7 | `im11a_t5b_shifts_off_picked_working_day_and_open_income_absent` | `[Fact]` × 1 | — | T5b / AC-11 |
+| 8 | `im11a_t5b_shifts_on_picked_working_day_and_open_income_absent` | `[Fact]` × 1 | — | T5b / AC-11 |
+| 9 | `im11a_t5c_shifts_off_duplicate_close_merges_one_row` | `[Fact]` × 1 | — | T5c / AC-12 |
+| 10 | `im11a_t5c_shifts_on_duplicate_close_merges_one_row` | `[Fact]` × 1 | — | T5c / AC-12 |
+| 11 | `im11a_t6_operator_token_returns_403` | `[Fact]` × 1 | — | T6 |
+| 12 | `im11a_t6_no_token_matches_income_monthly_status` | `[Fact]` × 1 | — | T6 |
+| 13 | `im11a_t6_manager_and_owner_return_200` | `[Theory]` × **2** `InlineData` | Manager; Owner | T6 |
+| 14 | `im11a_t6_invalid_month_returns_400_invalid_month` | `[Theory]` × **3** `InlineData` | month 0; month 13; impossible Jalali year | T6 / AC-1 |
+| 15 | `im11a_t7_working_day_maps_to_correct_jalali_row_in_month` | `[Theory]` × **9** `InlineData` | 2026-10-22→1405/07/30; 2026-10-23→1405/08/01; 2026-11-21→1405/08/30; 2026-11-22→1405/09/01; 2026-03-20→1404/12/29; 2026-03-21→1405/01/01; 2025-03-20→1403/12/30; 2027-03-20→1405/12/29; 2027-03-21→1406/01/01 | T7 / AC-6 |
+| 16 | `im11a_t7_two_closes_same_picked_working_day_land_on_one_row` | `[Fact]` × 1 | 23:50 and 00:10 Tehran, same picked day | T7 |
+| 17 | `im11a_t8_row_matches_income_daily_per_seeded_day` | `[Fact]` × 1 | — | T8 |
+
+**Api subtotal: 8 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 3 + 9 + 1 + 1 = 35**
+
+#### `IncomeMonthDayTableProjectionTests` (18 cases)
+
+| # | Method | Kind | Expanded cases |
+|---|--------|------|----------------|
+| 1 | `im11a_proj_month_length_months_1_through_6_are_31` | `[Theory]` × **6** `InlineData` | months 1–6 |
+| 2 | `im11a_proj_month_length_months_7_through_11_are_30` | `[Theory]` × **5** `InlineData` | months 7–11 |
+| 3 | `im11a_proj_esfand_1403_is_30_days` | `[Fact]` × 1 | leap Esfand |
+| 4 | `im11a_proj_esfand_1404_and_1405_are_29_days` | `[Theory]` × **2** `InlineData` | 1404; 1405 |
+| 5 | `im11a_proj_zero_fill_produces_twelve_zero_amounts` | `[Fact]` × 1 | m2 |
+| 6 | `im11a_proj_rows_ordered_jalali_day_1_through_n` | `[Fact]` × 1 | |
+| 7 | `im11a_proj_total_rollup_copies_eleven_fields_from_monthly` | `[Fact]` × 1 | |
+| 8 | `im11a_proj_total_twelve_fields_equal_sum_of_rows` | `[Fact]` × 1 | m5 |
+
+**Projection subtotal: 6 + 5 + 1 + 2 + 1 + 1 + 1 + 1 = 18**
+
+#### `IncomeMonthDayTableUiSelftestTests` (1 case) — T9 wrapper
+
+| # | Method | Kind | Expanded cases | Maps |
+|---|--------|------|----------------|------|
+| 1 | `im11a_t9_income_month_day_table_jsdom_selftest_ok` | `[Fact]` × 1 | runs `Scripts/income-month-table-selftest.mjs` (30/31/29 fixtures, headers, formatting, text safety, error path — asserted inside mjs) | T9 / AC-7 |
+
+**Ui subtotal: 1**
+
+**Grand total N = 35 + 18 + 1 = 54.** Mutants m1–m12 map to the rows above (per brief T10); no extra xUnit cases beyond this inventory.
 
 ## Constitution Check
 
@@ -136,7 +191,7 @@ tests/GameClub.Server.Tests/
 | Pending scope | Invoice payment lines only | Brief R5, OI-3 |
 | Working day | Stored triple at close; merge duplicate closes | Brief R4, T5c |
 | UI headers | `app.js:1761` on base `8c188639` | Brief 5b |
-| PR51 | Disjoint `app.js` hunks; merge order this PR first | Brief AC-9 |
+| PR51 / `app.js` | Disjoint hunks on base; run `git merge-tree` vs `origin/cursor/pr51-r5-staging` and record in handoff (**AC-9 informational only**, not a merge gate) | Brief AC-9 (binding per coordinator 2026-12-03) |
 
 No unresolved research items.
 
@@ -169,7 +224,7 @@ Registration: new controller discovered by `MapControllers` (no `ServerApplicati
 3. **T-Projection unit tests** (red) → `IncomeMonthDayTable` edge cases (green).
 4. **T-UI selftest** (red) → `app.js` marked block + runner (green).
 5. **T-Docs** → `docs/specs/income-month-day-table.md` with code.
-6. **Gate**: full suite per measured base + delta; AC-9 merge-tree check; allow-list diffstat.
+6. **Gate**: full suite **746/746** Server (Release == Debug), PackageRemoval **59**, Billing **222**, Kiosk.Core **228**; allow-list `git diff --stat`. Run AC-9 `git merge-tree` and record output (informational; do not block or spend work on PR51 conflicts).
 
 ## Complexity Tracking
 
@@ -179,7 +234,7 @@ No constitution violations. No extra abstractions beyond two small Operator clas
 
 | Risk | Mitigation |
 |------|------------|
-| PR51 `app.js` conflict | Marked block after yearly handler; AC-9 `git merge-tree` before handoff |
+| PR51 `app.js` overlap | Marked block after yearly handler; AC-9 merge-tree recorded in handoff only (informational) |
 | Pending double-count | T5, m4, m9; separate column total |
 | Logic in controller | Rule 2b review in handoff |
 | `ListWorkingDaysInJalaliMonthAsync` perf | Report only; out of scope |
