@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
@@ -559,6 +561,40 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         factory.Clock.SetUtc(nowSub);
         var mid = await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), username, GoodPin));
         Assert.Equal(2, mid.GetProperty("retryAfterSeconds").GetInt32());
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F1R5CaseDup")]
+    public async Task case_sensitive_accounts_have_independent_failure_counters()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username = "CaseDup", pin = GoodPin, role = "Operator" }))
+            .EnsureSuccessStatusCode();
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username = "CASEDUP", pin = GoodPin, role = "Operator" }))
+            .EnsureSuccessStatusCode();
+
+        var client = factory.CreateClient();
+        await LockUserAsync(client, "CaseDup");
+        await AssertLoginLockedAsync(await PostLoginAsync(client, "CaseDup", GoodPin));
+        (await PostLoginAsync(factory.CreateClient(), "CASEDUP", GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "F1R5HexCollision")]
+    public async Task failures_on_long_name_do_not_lock_account_whose_username_equals_legacy_hex_key()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var attacking = new string('a', 70);
+        var legacyHex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(attacking.ToUpperInvariant())));
+        Assert.Equal(64, legacyHex.Length);
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username = legacyHex, pin = GoodPin, role = "Operator" }))
+            .EnsureSuccessStatusCode();
+
+        var client = factory.CreateClient();
+        await LockUserAsync(client, attacking);
+        (await PostLoginAsync(factory.CreateClient(), legacyHex, GoodPin)).EnsureSuccessStatusCode();
     }
 
     [Fact]

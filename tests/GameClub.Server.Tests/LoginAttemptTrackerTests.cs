@@ -307,6 +307,26 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "F1R5NormalizerParity")]
+    public void failure_tracker_key_uses_login_lookup_normalization_then_sha256()
+    {
+        Assert.Equal(
+            LoginAttemptTracker.TrackingKey("CaseDup"),
+            OperatorLoginUsername.FailureTrackerKey("CaseDup"));
+        Assert.NotEqual(
+            LoginAttemptTracker.TrackingKey("CaseDup"),
+            LoginAttemptTracker.TrackingKey("CASEDUP"));
+        var longName = new string('z', 70);
+        Assert.Equal(64, LoginAttemptTracker.TrackingKey(longName).Length);
+        Assert.NotEqual(LoginAttemptTracker.TrackingKey(longName), longName);
+        Assert.NotEqual(
+            LoginAttemptTracker.TrackingKey(longName),
+            Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(longName.ToUpperInvariant()))));
+    }
+
+    [Fact]
     public void key_is_ordinal_exact_string_no_case_or_whitespace_folding()
     {
         var tracker = new LoginAttemptTracker();
