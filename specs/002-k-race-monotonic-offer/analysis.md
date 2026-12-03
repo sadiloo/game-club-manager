@@ -1,6 +1,6 @@
-# /speckit.analyze — k-race-monotonic-offer (post-clarify)
+# /speckit.analyze — k-race-monotonic-offer (r2)
 
-**Inputs**: `spec.md` v1.0.1, `plan.md`, `tasks.md`  
+**Inputs**: `spec.md` v1.0.1, `plan.md` r2, `tasks.md` r2  
 **Date**: 2026-12-04
 
 ## Severity summary
@@ -10,15 +10,11 @@
 | CRITICAL | **0** |
 | HIGH | **0** |
 | MEDIUM | **1** |
-| LOW | **2** |
+| LOW | **1** |
 
 ---
 
-## CRITICAL
-
-*(none)*
-
-## HIGH
+## CRITICAL / HIGH
 
 *(none)*
 
@@ -26,54 +22,61 @@
 
 ## MEDIUM
 
-### M1 — Last report vs heartbeat payload after synthetic stale (Q3=B)
+### M1 — v2 success must stay authoritative after synthetic stale v1
 
-**Finding**: Publishing `rejected_stale` for v1 after v2 success may set `LastInternetReportForTests` to v1 while operator cares about v2 on-state.
+**Finding**: Q3=B publishes a v1 `rejected_stale` report; risk of masking v2 in `LastInternetReport` / heartbeat payload.
 
-**Resolution**: **Acceptable** — `PublishInternetReport` already blocks overwriting guard-decided same version; implement must **not** let stale v1 report replace v2 success (generation/version ordering rules in existing `PublishInternetReport`). Add explicit test assert: after stale v1 synthetic report, v2 success remains authoritative for `On` **or** stale publish uses separate per-version finality — **tasks T004/T006** must assert coordinator intent (v2 success not overwritten).
+**Resolution**: **Scheduled** — explicit **T004b** RED before GREEN; implement must use `PublishInternetReport` finality rules (newer guard-decided version not replaced by older-version stale synth).
 
 ---
 
 ## LOW
 
-### L1 — `clarify-questions.md` still shows unanswered options
+### L1 — `clarify-questions.md` vs spec Clarifications
 
-**Resolution**: **Justified** — audit trail; `spec.md` § Clarifications is authoritative (v1.0.1).
+**Resolution**: **Justified** — spec § Clarifications authoritative.
 
-### L2 — Baseline test count not re-measured on this VM (dotnet absent)
+### L2 — Baseline count
 
-**Resolution**: **Justified** — use **228** from repo history; implement agent re-runs `scripts/agent/test.sh`.
-
----
-
-## Q8 / Q3 terminality
-
-| Check | Status |
-|-------|--------|
-| `rejected_stale` new UI text? | **No** — existing `app.js` map |
-| Server pending command stuck? | **No** — `ApplyReportAsync` no-op when `version <= applied` |
-| Q8 removal valid? | **Yes** |
-
-**STOP**: Not required.
+**Resolution**: **Closed** — measured **228/228** on `0855ea0` (`/tmp/agent-test-487I.log`).
 
 ---
 
-## Coverage
+## Server characterization (e)
 
-| Spec | Tasks |
+| Check | Outcome |
+|-------|---------|
+| v1 listed/pending after v2 + stale v1 report? | **No** — `IsPending` false; grid `internetPending` false |
+| Business STOP? | **No** |
+
+---
+
+## Q8 removal validation
+
+Q3=B + server char **PASS** → Q8 removal stands.
+
+---
+
+## Coverage vs tasks
+
+| Area | Tasks |
 |------|-------|
-| FR-001–FR-009 | T004–T012, T016–T017 |
-| AC-1–AC-6 | T004–T011, T013–T015 |
-| User stories US1–US5 | Phases 2–4 |
-| Out of scope (Guard/Billing) | T019 allow-list |
+| Q1/Q7 watermark paths | T006–T008, T017 |
+| Q2 | T005 |
+| Q3 + M1 | T004, T004b, T016 |
+| Q4 | T009–T010, T018 |
+| Q5 | T011, T019 |
+| Q6 | T012–T013, T020 |
+| FR/regression | T014, T022–T025 |
 
-**Estimated new tests**: **N = 6** RED + characterization existing suite.
+**RED count (kiosk)**: 12 + T004b before GREEN. **Implement token**: **missing** — STOP.
 
-## Prerequisites gate
+## Prerequisites
 
 | Artifact | Status |
 |----------|--------|
-| `spec.md` + Clarifications | ✓ |
-| `plan.md` | ✓ |
-| `tasks.md` | ✓ |
-| Implement token | **Missing** — STOP before T006+ |
+| spec.md | ✓ |
+| plan.md r2 | ✓ |
+| tasks.md r2 | ✓ |
+| Server char test | ✓ PASS |
+| Product code | **Not started** |

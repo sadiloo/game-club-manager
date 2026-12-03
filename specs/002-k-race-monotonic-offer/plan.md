@@ -1,123 +1,59 @@
-# Implementation Plan: k-race-monotonic-offer
+# Implementation Plan: k-race-monotonic-offer (r2)
 
 **Branch**: `cursor/k-race-fix`  
 **Date**: 2026-12-04  
-**Spec**: [spec.md](./spec.md) **v1.0.1** (clarifications بن ~01:06 Tehran)
+**Spec**: [spec.md](./spec.md) **v1.0.1**
 
 ## Summary
 
-Fix kiosk internet offer dedupe so versions **≤ guard-decided watermark** never enqueue or call the guard; stale offers publish kiosk-synthesized **`rejected_stale`** (same as Guard). Purge stale queue entries when the watermark rises and skip at dequeue (defence in depth). Extract monotonic/admission rules into a **domain service** in `GameClub.Kiosk.Core`; `KioskRuntime` wires offer, publish, purge, and dequeue.
+Kiosk-only monotonic internet offer gate with synthetic `rejected_stale`, queue purge, dequeue guard, and per-path watermark RED tests before any GREEN. Server characterization (**T002**) proves Q3=B terminality without server changes.
 
-No Guard, Server, Billing, or money code changes.
+## Baseline verification (measured VM)
 
-## Technical Context
+| Suite | Config | Result | Log |
+|-------|--------|--------|-----|
+| `GameClub.Kiosk.Core.Tests` | Release net10.0 @ `0855ea0` | **228 passed**, 0 failed | `/tmp/agent-test-487I.log` |
+| `GameClub.Kiosk.Core.Tests` | @ `cursor/k-race-fix` (no kiosk reds yet) | **228 passed** | `/tmp/agent-test-BJSY.log` |
+| `KRaceMonotonicOfferServerCharacterizationTests` | @ branch (0855ea0 server code) | **1 passed** | `/tmp/krace-server-char-run.log`, full `/tmp/agent-test-UgBN.log` |
 
-**Language**: C# / .NET 10 (`GameClub.Kiosk.Core` multi-target; tests `net10.0` on Linux).
+dotnet **10.0.404** via `.cursor/install.sh`; PostgreSQL **16** local (`gameclub`/`gameclub`) for server tests.
 
-**Primary files today**: `Runtime/KioskRuntime.cs`; reference `Guard/InternetCommandAdmission.cs`.
+## Server characterization (Q3=B / Q8)
 
-**Testing**: `tests/GameClub.Kiosk.Core.Tests` — `scripts/agent/test.sh`; filter `FullyQualifiedName~PcInternet`.
+**Test**: `KRace_stale_v1_rejected_stale_after_v2_applied_station_not_pending_grid_not_pending`  
+**Result**: **PASS** — after v2 applied, v1 `rejected_stale` heartbeat does not regress `AppliedVersion`, `IsPending` stays false, operator grid `internetPending` false, next ack `Internet.Payload.Version == DesiredVersion (2)`.
 
-**Constraints**: TDD (red tests before production code); DDD (no business rules left only in `KioskRuntime` private methods); deterministic gates (TCS/SemaphoreSlim) — **no `Task.Delay` / sleeps in new tests**; never touch billing/money projects.
+**STOP (business reopen)**: **Not triggered.**
 
-**Baseline (parent `0855ea0` + spec commit `606295b`)**: `GameClub.Kiosk.Core.Tests` — expect **228** passed on Linux net10.0 (per prior agent baseline); defect test `PcInternet_command_offered_after_worker_exit…` **fails** today (`InternetApplyInvocationCountForTests` 4 vs 2).
+## Q3=B terminality (unchanged)
 
-## Constitution Check
+`rejected_stale` uses existing `app.js` copy; `ApplyReportAsync` no-op when `version <= applied`.
 
-| Check | Result |
-|-------|--------|
-| `.specify/memory/constitution.md` | Unfilled — **not a rule source** |
-| Binding | `AGENTS.md`, `src/GameClub.Kiosk.Core/AGENTS.md`, `.cursor/rules/dotnet-tests.mdc` |
-| **GATE** | Pass — kiosk-only, no migrations, no API contract change |
+## Design (DDD)
 
-## Q3=B terminality check (server / dashboard)
+`InternetOfferMonotonicGate` — watermark per epoch, offer admission, stale report factory, purge, cross-epoch checks (mirror `InternetCommandAdmission`).  
+`KioskRuntime` — call gate at offer, dequeue, publish-side watermark advance.
 
-| Layer | Finding |
-|-------|---------|
-| **Server** | `StationInternetStateService.ApplyReportAsync` ignores reports where `version <= row.AppliedVersion` — stale v1 report after v2 applied does **not** mutate DB. |
-| **Audit** | `KioskServices.OnHeartbeatAsync` audits `internet.applied` / `internet.apply_failed` only when `ApplyReportAsync` returns true — synthetic stale for old version does not create new audit rows incorrectly. |
-| **UI** | `wwwroot/operator/app.js` already maps `rejected_stale` → «دستور قدیمی بود و رد شد» — **no new operator strings**. |
+### M1 (T004b)
 
-**STOP condition**: Not triggered — `rejected_stale` is existing terminal copy; no new pending-dashboard state per Q8 removal.
+When publishing synthetic stale v1, **do not** overwrite guard-decided v2 success in `LastInternetReport` / heartbeat `InternetApplied` (existing generation/finality rules + explicit test).
 
-## Project Structure
+### RED coverage before GREEN
 
-### Documentation
+| Path | RED task |
+|------|----------|
+| v1 after v2 + M1 | T004, T004b |
+| Q2 transport superseded | T005 |
+| Q7 `apply_failed` watermark | T006 |
+| Success watermark | T007 |
+| Guard JSON error watermark | T008 |
+| Queue purge / dequeue | T009–T010 |
+| `StartAsync` watermark | T011 |
+| Cross-epoch / invalid `IssuedAtUtc` | T012–T013 |
+| Legacy defect test | T014 |
 
-```text
-specs/002-k-race-monotonic-offer/
-├── spec.md      # v1.0.1 + Clarifications
-├── plan.md      # this file
-├── tasks.md     # TDD task list
-└── analysis.md  # /speckit.analyze output
-```
-
-### Source (implement phase only — not in this commit)
-
-```text
-src/GameClub.Kiosk.Core/
-  Internet/InternetOfferMonotonicGate.cs   # NEW — watermark, offer admission, stale report factory, queue purge, cross-epoch checks
-  Runtime/KioskRuntime.cs                 # orchestration only: call gate at offer/dequeue/publish watermark update
-tests/GameClub.Kiosk.Core.Tests/
-  KioskRuntimeInternetMonotonicOfferTests.cs  # NEW — deterministic reds
-  (optional) tighten PcInternet_command_offered_after_worker_exit… — offer stale v1 in test body
-```
-
-**Structure decision**: Single new domain type colocated with `Guard/` admission rules; reuse `InternetCommandAdmission.TryRejectBeforeApply` for cross-epoch / same-epoch stale **symmetry** where inputs align; kiosk-specific watermark state lives in the gate.
-
-## Design
-
-### Watermark state (Q1, Q5, Q7)
-
-Per-epoch map (typically one active epoch): `HighestGuardDecidedVersion`, last guard-decided `InternetCommandPayload?` for cross-epoch `IssuedAtUtc` (Q6). Updated only from `PublishInternetReport(..., guardDecided: true)`. Transport errors do not advance (Q2).
-
-Survives `StartAsync` on same `KioskRuntime` instance; **not** persisted across process dispose (Q5).
-
-### Offer path (Q3, FR-001)
-
-`InternetOfferMonotonicGate.TryOffer(...)` returns:
-
-- **Enqueue** — normal path
-- **RejectStale** — publish `KioskInternetAppliedReport` with `Error = "rejected_stale"` (match Guard), no guard call, no worker generation unless needed for other queue work
-
-Keep existing same-version / in-flight dedupe in `KioskRuntime` or fold into gate without changing semantics.
-
-### Queue purge (Q4-A)
-
-When watermark advances (after guard-decided publish), remove queued commands with `(epoch matches) && version <= watermark`.
-
-### Dequeue guard (Q4-C)
-
-Before guard apply, re-check monotonic + admission; skip guard, publish `rejected_stale` if needed.
-
-### Cross-epoch (Q6)
-
-On offer (and dequeue): if epoch differs from watermark epoch, run admission stale rules using last applied payload + `IssuedAtUtc`. Missing/default invalid `IssuedAtUtc` → fail closed → `rejected_stale` + **audit hook** (test-visible callback or existing observability pattern — no new Server audit).
-
-### Publish integration
-
-`PublishInternetReport` after guard-decided outcomes calls gate to advance watermark and **purge queue**.
-
-## Test strategy (TDD)
-
-| Test | Intent |
-|------|--------|
-| `PcInternet_monotonic_stale_v1_after_v2_no_extra_guard_apply` | RED: offer v1 after v2; assert 2 guard calls, `rejected_stale` for v1, no extra worker gen for v1 |
-| `PcInternet_monotonic_purges_stale_from_queue_when_v2_decides` | RED: v1 queued, v2 decides before v1 dequeued; v1 never reaches guard |
-| `PcInternet_monotonic_dequeue_skips_stale_without_guard` | RED: defence in depth if purge missed |
-| `PcInternet_monotonic_cross_epoch_issued_at_stale` | RED: mirror `PcInternetKioskCoreTests` admission cases at offer layer |
-| `PcInternet_monotonic_invalid_issued_at_fail_closed` | RED: Q6 audit hook invoked |
-| Regression | Full class `KioskRuntimeInternetVerdictTests`, apply tests, `PcInternet_command_offered_after_worker_exit…` |
-
-Refactor existing failing apply test to offer stale v1 after v2 succeeds (if not already).
+GREEN: T016–T021 (blocked). Watermark wiring **T017** moved out of “finish” into RED-first pair.
 
 ## Post-implementation expectation
 
-| Suite | Expected |
-|-------|----------|
-| `GameClub.Kiosk.Core.Tests` | **228 + N** (N = new tests, estimate **5–7**) |
-| Billing / Server | **unchanged** |
-
-## Complexity Tracking
-
-None — localized kiosk core change.
+`GameClub.Kiosk.Core.Tests`: **228 + N** (N ≈ 10–12 new reds). Server: **+1** characterization test only.
