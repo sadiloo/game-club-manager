@@ -1659,26 +1659,60 @@ function closeDisplayExpectedCash() {
   return closeBaseExpectedCash + closeSettleExtraToman;
 }
 
-function refreshClosePreviewSummary() {
-  const el = document.getElementById("closePreviewSummary");
-  if (!el || !closePreviewMeta) return;
-  const e = closePreviewMeta.expected || {};
+function destinationCardIdOrdinalCompare(a, b) {
+  const sa = String(a ?? "");
+  const sb = String(b ?? "");
+  const len = Math.min(sa.length, sb.length);
+  for (let i = 0; i < len; i++) {
+    const ca = sa.charCodeAt(i);
+    const cb = sb.charCodeAt(i);
+    if (ca !== cb) return ca - cb;
+  }
+  return sa.length - sb.length;
+}
+
+function closePreviewMutedCaptionLines(meta) {
+  const e = meta.expected || {};
+  const latNum = (n) => {
+    const x = Number(n ?? 0);
+    return Number.isFinite(x) ? x.toLocaleString("en-US") : "0";
+  };
   const cashExpected = closeDisplayExpectedCash();
-  const dest = (closePreviewMeta.destinationCards || [])
-    .map((d) => `${d.destinationCardId}: ${d.totalToman}`)
-    .join("؛ ");
-  const pendInv = (closePreviewMeta.pendingCardToCard || [])
-    .map((p) => `فاکتور ${p.invoiceNumber ?? "—"} → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendWal = (closePreviewMeta.pendingWalletTopUps || [])
-    .map((p) => `کیف → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendParts = [pendInv, pendWal].filter(Boolean).join(" | ");
-  const recv = closePreviewMeta.received || {};
-  const post = closePreviewMeta.postCloseCorrections || {};
-  const giftIssued = closePreviewMeta.giftIssuedToman ?? 0;
-  el.textContent =
-    `مورد انتظار: نقد ${cashExpected} | کارتخوان ${e.cardReaderExpected ?? 0} | کارت‌به‌کارت تأییدشده ${e.cardToCardConfirmedExpected ?? 0} | معلق ${e.cardToCardPending ?? 0} | دریافتی: نقد ${recv.cashReceived ?? "—"} | کارتخوان ${recv.cardReaderReceived ?? "—"} | هدیه داده‌شده ${giftIssued} | تعدیل اصلاح شارژ (موقت): نقد ${post.cash ?? 0} کارت ${post.card ?? 0} C2C ${post.c2c ?? 0} هدیه ${post.gift ?? 0} | مقصد: ${dest || "—"} | C2C معلق: ${pendParts || "—"}`;
+  const destSorted = [...(meta.destinationCards || [])].sort((a, b) =>
+    destinationCardIdOrdinalCompare(a.destinationCardId, b.destinationCardId)
+  );
+  const destParts = destSorted.map((d) => `${d.destinationCardId}: ${latNum(d.totalToman)}`).join("؛ ");
+  const destSegment = destParts ? `مقصد: ${destParts}` : "مقصد: —";
+  const previewLine = `مورد انتظار: نقد ${latNum(cashExpected)} | کارت‌خوان ${latNum(e.cardReaderExpected ?? 0)} | کارت‌به‌کارت تأییدشده ${latNum(e.cardToCardConfirmedExpected ?? 0)} | ${destSegment}`;
+  const recv = meta.received || {};
+  const post = meta.postCloseCorrections || {};
+  const giftIssued = meta.giftIssuedToman ?? 0;
+  const receivedCaption =
+    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} C2C ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
+  const lines = [
+    { id: "closePreviewPreviewLine", text: previewLine },
+    { id: "closePreviewPendingCaption", text: `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}` },
+    // pendingWalletTopUps: UI still ignores wallet pending; insert «کیف در انتظار تأیید: N» here when product decides (follow-ups.md).
+    { id: "closePreviewReceivedCaption", text: receivedCaption },
+  ];
+  return lines;
+}
+
+function refreshClosePreviewSummary() {
+  const host = document.getElementById("closePreviewSummary");
+  if (!host) return;
+  if (!closePreviewMeta) {
+    host.replaceChildren();
+    return;
+  }
+  host.replaceChildren();
+  for (const line of closePreviewMutedCaptionLines(closePreviewMeta)) {
+    const el = document.createElement("p");
+    el.className = "muted";
+    el.id = line.id;
+    el.textContent = line.text;
+    host.append(el);
+  }
 }
 
 function recalcCloseExpectedCash() {

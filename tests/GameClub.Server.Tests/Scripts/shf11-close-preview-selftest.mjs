@@ -1,0 +1,212 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const appJs = path.resolve(here, "../../../src/GameClub.Server/wwwroot/operator/app.js");
+const js = fs.readFileSync(appJs, "utf8");
+const start = js.indexOf("let closeBaseExpectedCash");
+const end = js.indexOf("async function jalaliToGregorian", start);
+if (start < 0 || end < 0) {
+  console.error("Could not locate shift-close preview helpers in app.js");
+  process.exit(2);
+}
+
+const dom = new JSDOM(
+  `<!DOCTYPE html><html dir="rtl"><body><div id="closePreviewSummary"></div></body></html>`,
+  { url: "http://panel.test/" }
+);
+const { window } = dom;
+vm.createContext(window);
+vm.runInContext(js.slice(start, end), window);
+
+function caption(id) {
+  return window.document.getElementById(id)?.textContent ?? "";
+}
+
+// J2 — fixture E
+vm.runInContext(
+  `closePreviewMeta = ${JSON.stringify({
+    expected: {
+      cashExpected: 50_000,
+      cardReaderExpected: 0,
+      cardToCardConfirmedExpected: 40_000,
+      cardToCardPending: 20_000,
+    },
+    destinationCards: [{ destinationCardId: "card-1", totalToman: 40_000 }],
+    pendingCardToCard: [{ amountToman: 20_000, destinationCardId: "card-1" }],
+    pendingWalletTopUps: [{ amountToman: 99_999, destinationCardId: "wallet-should-ignore" }],
+  })};
+closeBaseExpectedCash = 50000;
+closeSettleExtraToman = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+
+const j2Golden =
+  "مورد انتظار: نقد 50,000 | کارت‌خوان 0 | کارت‌به‌کارت تأییدشده 40,000 | مقصد: card-1: 40,000";
+const previewLine = caption("closePreviewPreviewLine");
+if (previewLine !== j2Golden) {
+  console.error("J2 golden mismatch", { previewLine, j2Golden });
+  process.exit(1);
+}
+for (const bad of ["معلق", "C2C معلق", "60,000", "60000"]) {
+  if (previewLine.includes(bad)) {
+    console.error("J2 deny-list hit", bad);
+    process.exit(1);
+  }
+}
+
+// J-multi — F3 semicolon between destination cards
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 3000, cardToCardPending: 0 }, destinationCards: [{ destinationCardId: "card-b", totalToman: 2000 }, { destinationCardId: "card-a", totalToman: 1000 }], pendingCardToCard: [], pendingWalletTopUps: [] };
+closeBaseExpectedCash = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+const jMulti = caption("closePreviewPreviewLine");
+if (!jMulti.includes("مقصد: card-a: 1,000؛ card-b: 2,000")) {
+  console.error("J-multi semicolon dest mismatch", jMulti);
+  process.exit(1);
+}
+
+// J-F7-ordinal — UI sort matches server StringComparer.Ordinal (not localeCompare)
+const ordA = "\u212A"; // Kelvin sign K
+const ordB = "K";
+const ordLocale = [ordA, ordB].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: "variant" }));
+const ordCode = [ordA, ordB].sort((x, y) => {
+  const len = Math.min(x.length, y.length);
+  for (let i = 0; i < len; i++) {
+    const d = x.charCodeAt(i) - y.charCodeAt(i);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+});
+if (ordLocale.join() === ordCode.join()) {
+  console.error("J-F7-ordinal setup: need localeCompare != code-unit order");
+  process.exit(2);
+}
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 3, cardToCardPending: 0 }, destinationCards: [{ destinationCardId: ${JSON.stringify(ordA)}, totalToman: 2 }, { destinationCardId: ${JSON.stringify(ordB)}, totalToman: 1 }], pendingCardToCard: [], pendingWalletTopUps: [] };
+closeBaseExpectedCash = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+const jOrd = caption("closePreviewPreviewLine");
+const expectedOrdSegment = `مقصد: ${ordB}: 1؛ ${ordA}: 2`;
+if (!jOrd.includes(expectedOrdSegment)) {
+  console.error("J-F7-ordinal mismatch (want code-unit K before \\u212A)", { jOrd, expectedOrdSegment, ordLocale, ordCode });
+  process.exit(1);
+}
+
+// J1
+vm.runInContext(
+  `closePreviewMeta = ${JSON.stringify({
+    expected: { cashExpected: 50_000, cardReaderExpected: 0, cardToCardConfirmedExpected: 40_000, cardToCardPending: 20_000 },
+    destinationCards: [{ destinationCardId: "card-1", totalToman: 40_000 }],
+    pendingCardToCard: [],
+    pendingWalletTopUps: [],
+  })};
+closeBaseExpectedCash = 50000;
+refreshClosePreviewSummary();`,
+  window
+);
+const pendingCaption = caption("closePreviewPendingCaption");
+if (pendingCaption !== "در انتظار تأیید: 20,000") {
+  console.error("J1 mismatch", pendingCaption);
+  process.exit(1);
+}
+
+// J3
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [], pendingCardToCard: [], pendingWalletTopUps: [] };
+closeBaseExpectedCash = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+if (caption("closePreviewPendingCaption") !== "در انتظار تأیید: 0") {
+  console.error("J3 mismatch", caption("closePreviewPendingCaption"));
+  process.exit(1);
+}
+
+// J13 — example_13 received / post-close facts (F1)
+vm.runInContext(
+  `closePreviewMeta = {
+    expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 },
+    destinationCards: [],
+    pendingCardToCard: [],
+    pendingWalletTopUps: [],
+    received: { cashReceived: 0, cardReaderReceived: 450000 },
+    postCloseCorrections: { cash: 0, card: 450000, c2c: 0, gift: 0 },
+    giftIssuedToman: 0
+  };
+closeBaseExpectedCash = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+const j13Golden =
+  "دریافتی: نقد 0 | کارتخوان 450,000 | هدیه داده‌شده 0 | تعدیل اصلاح شارژ (موقت): نقد 0 کارت 450,000 C2C 0 هدیه 0";
+const j13 = caption("closePreviewReceivedCaption");
+if (j13 !== j13Golden) {
+  console.error("J13 mismatch", { j13, j13Golden });
+  process.exit(1);
+}
+
+// J4 — XSS literal via textContent
+const evil = "<script>alert(1)</script>";
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 1, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [{ destinationCardId: ${JSON.stringify(evil)}, totalToman: 1 }], pendingCardToCard: [], pendingWalletTopUps: [] };
+closeBaseExpectedCash = 1;
+refreshClosePreviewSummary();`,
+  window
+);
+const j4 = caption("closePreviewPreviewLine");
+if (!j4.includes(evil) || window.document.querySelector("script")) {
+  console.error("J4 XSS guard failed", j4);
+  process.exit(1);
+}
+
+// J5 — refresh with null meta must clear (non-vacuous)
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 1, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [], pendingCardToCard: [], pendingWalletTopUps: [], received: {}, postCloseCorrections: {}, giftIssuedToman: 0 };
+closeBaseExpectedCash = 1;
+refreshClosePreviewSummary();`,
+  window
+);
+if (window.document.getElementById("closePreviewSummary").children.length !== 3) {
+  console.error("J5 setup expected 3 caption children");
+  process.exit(1);
+}
+vm.runInContext("closePreviewMeta = null; refreshClosePreviewSummary();", window);
+if (window.document.getElementById("closePreviewSummary").children.length !== 0) {
+  console.error("J5 closePreviewMeta null must replaceChildren");
+  process.exit(1);
+}
+window.document.getElementById("closePreviewSummary").textContent = "";
+
+// J7 — caption order (no unit note — F2)
+vm.runInContext(
+  `closePreviewMeta = { expected: { cashExpected: 0, cardReaderExpected: 0, cardToCardConfirmedExpected: 0, cardToCardPending: 0 }, destinationCards: [], pendingCardToCard: [], pendingWalletTopUps: [], received: { cashReceived: 0, cardReaderReceived: 0 }, postCloseCorrections: { cash: 0, card: 0, c2c: 0, gift: 0 }, giftIssuedToman: 0 };
+closeBaseExpectedCash = 0;
+refreshClosePreviewSummary();`,
+  window
+);
+const host = window.document.getElementById("closePreviewSummary");
+const ids = [...host.children].map((el) => el.id);
+if (
+  ids.length !== 3 ||
+  ids[0] !== "closePreviewPreviewLine" ||
+  ids[1] !== "closePreviewPendingCaption" ||
+  ids[2] !== "closePreviewReceivedCaption"
+) {
+  console.error("J7 order", ids);
+  process.exit(1);
+}
+if (window.document.getElementById("closePreviewUnitNote")) {
+  console.error("J7 unit note must not exist (F2)");
+  process.exit(1);
+}
+
+console.log("shf11-close-preview-selftest: ok");
