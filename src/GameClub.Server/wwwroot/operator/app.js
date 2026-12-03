@@ -1660,25 +1660,35 @@ function closeDisplayExpectedCash() {
 }
 
 function refreshClosePreviewSummary() {
-  const el = document.getElementById("closePreviewSummary");
-  if (!el || !closePreviewMeta) return;
+  const host = document.getElementById("closePreviewSummary");
+  if (!host || !closePreviewMeta) return;
   const e = closePreviewMeta.expected || {};
+  const latNum = (n) => {
+    const x = Number(n ?? 0);
+    return Number.isFinite(x) ? x.toLocaleString("en-US") : "0";
+  };
   const cashExpected = closeDisplayExpectedCash();
-  const dest = (closePreviewMeta.destinationCards || [])
-    .map((d) => `${d.destinationCardId}: ${d.totalToman}`)
-    .join("؛ ");
-  const pendInv = (closePreviewMeta.pendingCardToCard || [])
-    .map((p) => `فاکتور ${p.invoiceNumber ?? "—"} → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendWal = (closePreviewMeta.pendingWalletTopUps || [])
-    .map((p) => `کیف → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendParts = [pendInv, pendWal].filter(Boolean).join(" | ");
-  const recv = closePreviewMeta.received || {};
-  const post = closePreviewMeta.postCloseCorrections || {};
-  const giftIssued = closePreviewMeta.giftIssuedToman ?? 0;
-  el.textContent =
-    `مورد انتظار: نقد ${cashExpected} | کارتخوان ${e.cardReaderExpected ?? 0} | کارت‌به‌کارت تأییدشده ${e.cardToCardConfirmedExpected ?? 0} | معلق ${e.cardToCardPending ?? 0} | دریافتی: نقد ${recv.cashReceived ?? "—"} | کارتخوان ${recv.cardReaderReceived ?? "—"} | هدیه داده‌شده ${giftIssued} | تعدیل اصلاح شارژ (موقت): نقد ${post.cash ?? 0} کارت ${post.card ?? 0} C2C ${post.c2c ?? 0} هدیه ${post.gift ?? 0} | مقصد: ${dest || "—"} | C2C معلق: ${pendParts || "—"}`;
+  const destParts = (closePreviewMeta.destinationCards || [])
+    .map((d) => `${d.destinationCardId}: ${latNum(d.totalToman)}`)
+    .join(" | ");
+  const destSegment = destParts ? `مقصد: ${destParts}` : "مقصد: —";
+  const previewLine = `مورد انتظار: نقد ${latNum(cashExpected)} | کارت‌خوان ${latNum(e.cardReaderExpected ?? 0)} | کارت‌به‌کارت تأییدشده ${latNum(e.cardToCardConfirmedExpected ?? 0)} | ${destSegment}`;
+  const pendingCaption = `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}`;
+  const unitNote = "مبالغ به تومان.";
+  host.replaceChildren();
+  const previewEl = document.createElement("p");
+  previewEl.className = "muted";
+  previewEl.id = "closePreviewPreviewLine";
+  previewEl.textContent = previewLine;
+  const pendingEl = document.createElement("p");
+  pendingEl.className = "muted";
+  pendingEl.id = "closePreviewPendingCaption";
+  pendingEl.textContent = pendingCaption;
+  const unitEl = document.createElement("p");
+  unitEl.className = "muted";
+  unitEl.id = "closePreviewUnitNote";
+  unitEl.textContent = unitNote;
+  host.append(previewEl, pendingEl, unitEl);
 }
 
 function recalcCloseExpectedCash() {

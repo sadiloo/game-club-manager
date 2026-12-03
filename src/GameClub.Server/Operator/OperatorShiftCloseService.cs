@@ -694,6 +694,7 @@ public sealed class OperatorShiftCloseService(
                 join i in db.Invoices.AsNoTracking() on p.InvoiceId equals i.Id
                 where p.Method == PaymentMethod.CardToCard
                       && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                      && i.Status != "void"
                 select new { p, i };
         if (shiftId is Guid s)
         {
@@ -734,22 +735,48 @@ public sealed class OperatorShiftCloseService(
 
     private async Task<IReadOnlyList<object>> DestinationBreakdownAsync(Guid? shiftId, DateTime periodStart, CancellationToken ct)
     {
-        var q = from p in db.PaymentLines.AsNoTracking()
+        var invoiceQ = from p in db.PaymentLines.AsNoTracking()
                 join i in db.Invoices.AsNoTracking() on p.InvoiceId equals i.Id
-                where p.Method == PaymentMethod.CardToCard && p.DestinationCardId != null
+                where p.Method == PaymentMethod.CardToCard
+                      && p.DestinationCardId != null
+                      && i.Status != "void"
+                      && (p.ConfirmationStatus == PaymentConfirmationStatus.Confirmed
+                          || p.ConfirmationStatus == PaymentConfirmationStatus.Settled)
                 select new { p, i };
         if (shiftId is Guid s)
         {
-            q = q.Where(x => x.i.ShiftId == s);
+            invoiceQ = invoiceQ.Where(x => x.i.ShiftId == s);
         }
         else
         {
-            q = q.Where(x => x.i.IssuedAtUtc >= periodStart);
+            invoiceQ = invoiceQ.Where(x => x.i.CloseRecordId == null && x.i.IssuedAtUtc >= periodStart);
         }
 
-        return (await q.GroupBy(x => x.p.DestinationCardId)
-            .Select(g => new { destinationCardId = g.Key, totalToman = g.Sum(x => x.p.AmountToman) })
-            .ToListAsync(ct)).Cast<object>().ToList();
+        var invoiceRows = await invoiceQ
+            .Select(x => new { CardId = x.p.DestinationCardId!, Amount = x.p.AmountToman })
+            .ToListAsync(ct);
+
+        IQueryable<WalletLedgerEntryEntity> walletQ = ShiftIncomeMath.WhereWalletMoneyExpected(db.WalletLedger.AsNoTracking())
+            .Where(w => w.Method == PaymentMethod.CardToCard && w.DestinationCardId != null);
+        if (shiftId is Guid sid)
+        {
+            walletQ = walletQ.Where(w => w.ShiftId == sid);
+        }
+        else
+        {
+            walletQ = walletQ.Where(w => w.AtUtc >= periodStart && w.ShiftId == null && w.WorkingDayYear == null);
+        }
+
+        var walletRows = await walletQ
+            .Select(w => new { CardId = w.DestinationCardId!, Amount = w.RealDeltaToman })
+            .ToListAsync(ct);
+
+        return invoiceRows.Concat(walletRows)
+            .GroupBy(x => x.CardId)
+            .Select(g => new { destinationCardId = g.Key, totalToman = g.Sum(x => x.Amount) })
+            .Where(g => g.totalToman > 0)
+            .Cast<object>()
+            .ToList();
     }
 
     private async Task<object> ShiftAuditFactsAsync(DateTime periodStart, CancellationToken ct)
