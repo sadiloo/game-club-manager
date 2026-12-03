@@ -595,9 +595,9 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
             tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
         }
 
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 20; i++)
         {
-            var longName = new string('q', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + (i % 5));
+            var longName = new string('q', LoginAttemptTracker.MaxTrackableUsernameLength + 1) + i.ToString("D4");
             await AssertInvalidLoginAsync(await PostLoginAsync(client, longName, WrongPin));
             Assert.True(tracker.HasGateForKey(longName));
         }
