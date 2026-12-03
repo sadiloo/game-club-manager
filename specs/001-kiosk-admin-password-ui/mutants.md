@@ -1,6 +1,6 @@
 # AC-M mutants (slice A, r3b handoff)
 
-Recorded on agent VM against **r3b head** `215b5d5` (parent `9216e95` → `26c03a5`). Each row: inject → **RED** (filtered killing test, behavioral) → revert → **GREEN**. Logs and injector diffs: `handoff/kioskpw-a-r3b/mutant-logs/` and aggregated `handoff/kioskpw-a-r3b/logs/mutants-run.log`.
+Recorded on agent VM against **r3c head** `92db884` (parent `481ef8c` → `9216e95` → `26c03a5`). Each row: inject → **RED** (filtered killing test, behavioral) → revert → **GREEN**. Logs and injector diffs: `handoff/kioskpw-a-r3c/mutant-logs/` and aggregated `handoff/kioskpw-a-r3c/logs/mutants-run.log`.
 
 ## Server (`KioskCredentialService`)
 

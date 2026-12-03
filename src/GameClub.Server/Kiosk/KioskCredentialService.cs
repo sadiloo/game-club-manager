@@ -48,30 +48,42 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_role", "نقش نامعتبر است.");
         }
 
-        if (string.IsNullOrEmpty(oldPassword)
-            && !await db.KioskCredentials.AnyAsync(r => r.Role == normalized, ct))
+        var roleExistedAtStart = await db.KioskCredentials.AnyAsync(r => r.Role == normalized, ct);
+
+        if (string.IsNullOrEmpty(oldPassword) && !roleExistedAtStart)
         {
-            var otherRoleForInsert = normalized == ManagerRole ? OperatorRole : ManagerRole;
-            var otherForInsert = await db.KioskCredentials.AsNoTracking()
-                .FirstOrDefaultAsync(r => r.Role == otherRoleForInsert, ct);
-            if (otherForInsert is not null && PasswordMatches(otherForInsert, newPassword))
+            await using var createTx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock({0})",
+                RoleAdvisoryLockId(normalized));
+            var existsNow = await db.KioskCredentials.AnyAsync(r => r.Role == normalized, ct);
+            if (!existsNow)
             {
-                throw new ApiException(
-                    StatusCodes.Status400BadRequest,
-                    "kiosk_passwords_must_differ",
-                    "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.");
+                var otherRoleForInsert = normalized == ManagerRole ? OperatorRole : ManagerRole;
+                var otherForInsert = await db.KioskCredentials.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Role == otherRoleForInsert, ct);
+                if (otherForInsert is not null && PasswordMatches(otherForInsert, newPassword))
+                {
+                    await createTx.RollbackAsync(ct);
+                    throw new ApiException(
+                        StatusCodes.Status400BadRequest,
+                        "kiosk_passwords_must_differ",
+                        "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.");
+                }
+
+                var insertNow = clock.UtcNow.UtcDateTime;
+                var stub = new KioskCredentialEntity { Role = normalized };
+                var insertHash = HashPassword(stub, newPassword);
+                if (await TryInsertCredentialOnConflictDoNothingAsync(normalized, insertHash, insertNow, op.UserId, ct))
+                {
+                    await audit.AppendAsync("kiosk.credential_set", new { role = normalized }, ct);
+                    await db.SaveChangesAsync(ct);
+                    await createTx.CommitAsync(ct);
+                    return;
+                }
             }
 
-            var insertNow = clock.UtcNow.UtcDateTime;
-            var stub = new KioskCredentialEntity { Role = normalized };
-            var insertHash = HashPassword(stub, newPassword);
-            if (await TryInsertCredentialOnConflictDoNothingAsync(normalized, insertHash, insertNow, op.UserId, ct))
-            {
-                await audit.AppendAsync("kiosk.credential_set", new { role = normalized }, ct);
-                await db.SaveChangesAsync(ct);
-                return;
-            }
-
+            await createTx.RollbackAsync(ct);
             throw new ApiException(
                 StatusCodes.Status409Conflict,
                 "kiosk_credential_conflict",
@@ -81,22 +93,16 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
         if (op.Role == UserRole.Manager && entity is not null)
         {
-            if (oldPassword is null)
+            if (string.IsNullOrEmpty(oldPassword))
             {
-                var insertNow = clock.UtcNow.UtcDateTime;
-                var stub = new KioskCredentialEntity { Role = normalized };
-                var raceInsertHash = HashPassword(stub, newPassword);
-                if (!await TryInsertCredentialOnConflictDoNothingAsync(normalized, raceInsertHash, insertNow, op.UserId, ct))
+                if (!roleExistedAtStart)
                 {
                     throw new ApiException(
                         StatusCodes.Status409Conflict,
                         "kiosk_credential_conflict",
                         "همزمان با ایجاد رمز کیوسک تداخل رخ داد. دوباره تلاش کنید.");
                 }
-            }
 
-            if (string.IsNullOrEmpty(oldPassword))
-            {
                 await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
                 await db.SaveChangesAsync(ct);
                 throw new ApiException(
@@ -254,6 +260,9 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         var result = Hasher.VerifyHashedPassword(row, row.PasswordHash, password);
         return result is not PasswordVerificationResult.Failed;
     }
+
+    private static long RoleAdvisoryLockId(string normalizedRole)
+        => HashCode.Combine(nameof(KioskCredentialService), normalizedRole);
 }
 
 public sealed record KioskCredentialStatus(

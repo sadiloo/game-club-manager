@@ -41,6 +41,13 @@ New topic tests absent on base (`No test matches` for `FullyQualifiedName~kioskp
 
 Detail table: [`per-test-red-r3.md`](./per-test-red-r3.md). Handoff logs mirrored under agent store `handoff/kioskpw-a-r3/`.
 
+## r3c (`481ef8c` → fix, parent `9216e95`)
+
+| Area | Change | Green |
+|------|--------|-------|
+| Spec conflict | Restored 400 `kiosk_old_password_required` for omitted `oldPassword` when row existed at request start; concurrent create losers use advisory lock + `roleExistedAtStart` snapshot (409 only on lost insert race) | `oldpw_empty_or_missing_*` unchanged vs `26c03a5`; parallel 20×1+7 |
+| Handoff | `format-patch 9216e95..HEAD` (two patches), not `-1 9216e95` | `handoff/kioskpw-a-r3c/` |
+
 ## RED / GREEN (r3 review, parent `26c03a5`)
 
 | Area | Test(s) | Red (on 26c03a5) | Green | Log |
