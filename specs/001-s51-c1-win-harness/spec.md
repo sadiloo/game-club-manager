@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft (awaiting clarify → plan → tasks → `APPROVED: implement specs/001-s51-c1-win-harness`)
+**Status**: Draft (plan OK @ b348e23; tasks + analyze → `APPROVED: implement specs/001-s51-c1-win-harness`)
 
 **Input**: KERNEL-SK task S51-C1 — make Windows CI integration jobs give a trustworthy signal via additive harness changes only.
 
@@ -91,22 +91,23 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 | --- | --- | --- |
 | T14 pwsh PATH | Likely N/A on main | Drift-repair test removed; verify any remaining pwsh-spawn helpers |
 | T17 Port 55432 in test | Fixed (per brief) | Confirm no hard-coded 55432 in forbidden test bodies |
-| T21 DEADMAN vs firewall | Open | 18m wall deadman + 18m phase cap not distinguished from idle stall |
+| T21 DEADMAN vs firewall | Addressed by R2 | Fixed wall schedule: distinct deadman/global/step + strict sum+3m; removes 18m fixed deadman (T21) |
+| T27 shared test DB on 5432 | Addressed by R4/R5 | Workflow + `ci-integration.ps1`, `ci-integration-wpf-stability.ps1`, and shell use 55432 + unique `gameclub_test_*`; 5432 service-only per clarify B |
 | C1 firewall step red | Open (product + harness) | Harness must not mask; inventory required |
 | C3 FW_TEST_FAIL console | Partial | Additive console echo required per R3 |
 | Postgres collision 02772f0 | Open risk | 5432 + shared DB on Windows runner |
 
-### P1 gate counts (Linux agent)
+### P1 gate counts (Linux regression gates)
 
-**Unavailable on this VM**: `dotnet` not on `PATH` (`scripts/agent/test.sh` → `dotnet: command not found`). Expected gates from task brief (to verify at implement time on environment with SDK):
+Verified on implement VM (`dotnet test … -f net10.0 --list-tests`):
 
-| Suite | Expected |
-| --- | --- |
-| GameClub.Server.Tests | 692 tests (list-tests; Theory rows not expanded) |
-| PackageRemoval* | 59/59 |
-| Billing | 222 |
-| Kiosk.Core | 228 |
-| Shell | 105 |
+| Suite | Expected test count |
+| --- | ---: |
+| GameClub.Server.Tests | 692 |
+| PackageRemoval (`FullyQualifiedName~PackageRemoval` on Server.Tests) | 59 |
+| GameClub.Billing.Tests | 222 |
+| GameClub.Kiosk.Core.Tests | 228 |
+| GameClub.Shell.Tests | 105 |
 
 ---
 
@@ -134,7 +135,7 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 **Acceptance scenarios**:
 
 1. **Given** `pwsh.exe` is on PATH, **When** the harness resolves the executable, **Then** resolution uses `;` splitting and prefers `pwsh.exe`.
-2. **Given** misconfigured phase caps at harness start, **When** `sum(phase caps) + 2 min ≥ deadman`, **Then** the script fails before arming the supervisor with `CI_DEADMAN_SCHEDULE_INVALID`.
+2. **Given** misconfigured phase caps at harness start, **When** `deadman_s ≤ sum_cap_s + 180`, **Then** the script fails before arming the supervisor with `CI_DEADMAN_SCHEDULE_INVALID`.
 
 ---
 
@@ -234,20 +235,14 @@ ANY job OR PHASE with fewer than 5 green runs gets cap = max(longest × 2, longe
 ## Follow-ups (not in this PR)
 
 - **Idle / no-output deadman** (heartbeat or phase-log stall): deferred per clarify Q2; would be a separate harness topic after wall-clock schedule fix (T21).
-- **Re-measure caps**: when `windows-2022 shell` reaches **n ≥ 5** green runs and `ci-shell.ps1` emits START/END per phase, recompute caps (shell sub-phases currently n=1 placeholders). Revisit **firewall-only** host/`script-entry` when n ≥ 5 if still on small-sample rule.
+- **Re-measure caps**: when `windows-2022 shell` reaches **n ≥ 5** green runs and `ci-shell.ps1` emits START/END per phase, recompute caps (shell sub-phases currently n=1 placeholders). When kiosk **main-step** phases currently at **n = 3** reach **n ≥ 5** greens, recompute those phase caps with the large-sample formula. Revisit **firewall-only** host/`script-entry` when n ≥ 5 if still on small-sample rule.
 
 ---
 
 ## Assumptions (spec author)
 
-1. Windows CI Postgres from Chocolatey remains on 5432 for the **service**; test traffic may use 55432 or a dedicated instance if workflow/harness establishes it without `runs-on` changes.
+1. Windows CI installs Postgres via Chocolatey on **5432** for the **service** only (health check). **All harness integration test traffic** MUST use **55432** and unique `gameclub_test_<id>` per clarify B; no fallback to 5432 for tests.
 2. `GetPwshExecutable` test defect T14 is **absorbed** by removal of `InternetFirewallDriftRepairTests.cs` on main; R1 targets harness scripts, not deleted tests.
 3. Firewall phase minimum discovered count (40) remains as on main unless clarify changes it.
 4. Implementation will add Pester or ps1 tests runnable on Linux where possible; full proof remains Windows CI.
 5. Spec Kit integration in `.specify/integration.json` is `none`; workflow proceeds via KERNEL-SK manual gates (not a blocker).
-
----
-
-## Open questions (for P3 clarify only)
-
-See next phase: `clarify-questions.md` (not written until after this STOP).
