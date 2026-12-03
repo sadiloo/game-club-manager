@@ -153,7 +153,15 @@ Each AC maps 1:1 to R*. Tests are **new or updated** in this PR; names are contr
 - **Q1 (orphan scaffold):** Remove the untracked orphan `specs/001-s51-k1-guard-drift/` scaffold (it was never committed).
 - **Q3 (product doc path):** `docs/specs/S51-k1-pc-internet-guard-drift.md` is fine as the product doc path; it is added in the implement commit.
 
-*(Pending answers for `clarify-questions.md` §1–§4.)*
+*(بن, technical, 2026-12-03 16:05)*
+
+1) B. Fixed synthetic worst case: 10 paths on the PR51 template `C:\Program Files\Example Vendor {n}\App{n}.exe`. Also required at runtime: before every launch, the runner measures the encoded command length. If it would exceed 32,767, it follows answer 3 (split). If a single step still can't fit, the pass fails closed with a logged `drift_pass_end result=command_too_long`, never a silent truncation and never a crash. Test that path with an oversized synthetic list. C is rejected because it would create a new product cap, which is business.
+
+2) A. Single capture script, with the C# side doing the compare. Zero mutating Net* cmdlets when clean, plus a test that proves zero mutating cmdlets on a noop pass. The capture stays fail-stop and its output parse is validated.
+
+3) A. Sequential -EncodedCommand invocations in one pass (capture, then optional repair, then verify), each under the limit, with no script files and one R7 pass result. STOP and report only if one single step can't fit at the Q1 worst case; don't defer to K2 on your own.
+
+4) A. Keep drift_watchdog_start and add drift_pass_begin / drift_pass_end elapsed_ms={n} result={noop|repaired|failed|command_too_long}.
 
 ## Out of Scope
 
