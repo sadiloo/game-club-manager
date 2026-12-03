@@ -1,0 +1,209 @@
+# Tasks: S51-K1 Guard OFF-mode firewall drift repair
+
+**Input**: `spec.md`, `plan.md`, `design-note.md`, `data-model.md`, `contracts/drift-pass-logging.md`
+
+**Prerequisites**: `APPROVED: implement specs/002-s51-k1-guard-drift` before any product code.
+
+**Rules**: Rule 2a — every `[IMPL]` task has a preceding `[RED]` task; record in `red-green-log.md`. Rule 2b — compare/plan/scripts in `GameClub.Kiosk.Core`; gate/orchestration/runner in `GameClub.Kiosk.Guard`.
+
+## AC → task map
+
+| AC | Task IDs |
+|----|----------|
+| AC-1 (R1) | T010–T019, T091 |
+| AC-2 (R2) | T020–T025, T092 |
+| AC-3 (R3) | T030–T034 |
+| AC-4 (R4) | T040–T044 |
+| AC-5 (R5) | T050–T056 |
+| AC-6 (R6) | T060–T066 |
+| AC-7 (R7) | T070–T074 |
+| AC-M | T095 |
+| SC-002 gates | G001–G010 |
+
+---
+
+## Phase 1: Implement prep (spec dir only until approved)
+
+- [ ] T001 Create `specs/002-s51-k1-guard-drift/red-green-log.md` scaffold (table: task id, tests, red cmd/output, green cmd/output)
+- [ ] T002 Confirm allowed-path touch list in `plan.md` § Project Structure (no kiosk-pw overlap)
+
+**Checkpoint**: Coordinator token present before T010+ product paths.
+
+---
+
+## Phase 2: Foundational domain (GameClub.Kiosk.Core)
+
+### US1 / R1 foundation — desired + compare
+
+- [ ] T010 **[RED] [US1] [AC-1]** Add failing tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallDriftRepairTests.cs`: `drift_repair_detects_deleted_dhcp_rule_and_plans_add`, `drift_repair_detects_widened_remote_address_and_plans_update_before_any_remove`, duplicate/all-deleted scenarios per spec edge cases. Run: `scripts/agent/test.sh tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj --filter "FullyQualifiedName~InternetFirewallDrift"` — expect failures. Log in `red-green-log.md`.
+- [ ] T011 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Core/Guard/InternetFirewallOffDesiredRules.cs`, `InternetFirewallDriftCompare.cs`, `InternetFirewallCheckpointRuleNames.cs` (if needed). **Rule 2b:** pure domain, no Guard refs.
+- [ ] T012 **[IMPL] [US1]** Green T010 tests; log green in `red-green-log.md`.
+
+---
+
+## Phase 3: User Story 1 — Tamper recovery (R1, AC-1)
+
+- [ ] T013 **[RED] [US1] [AC-1]** Add failing capture/repair script tests in `tests/GameClub.Kiosk.Core.Tests/InternetFirewallMergedOffScriptBuilderTests.cs` for repair emission when plan non-empty.
+- [ ] T014 **[IMPL] [US1]** Extend `src/GameClub.Kiosk.Core/Guard/InternetFirewallMergedOffScriptBuilder.cs`: `BuildDriftCaptureScript`, `BuildDriftRepairScriptBody` with `$ErrorActionPreference = 'Stop'`.
+- [ ] T015 **[IMPL] [US1]** Green T013; log red-green.
+
+- [ ] T016 **[RED] [US1] [AC-1]** Add failing orchestration test via pwsh mock: drift pass runs repair+verify when compare detects drift (no full `Apply`).
+- [ ] T017 **[IMPL] [US1]** Add `src/GameClub.Kiosk.Guard/Internet/InternetFirewallDriftRepair.cs` — **capture → compare → (if drift) repair → verify** (Rule 2b: call Core for compare/plan).
+- [ ] T018 **[IMPL] [US1]** Green T016; log red-green.
+
+- [ ] T019 **[RED] [US1] [AC-1]** Windows: ensure `internet_off_drift_restores_deleted_rule_within_harness_interval` in `tests/GameClub.Kiosk.Windows.IntegrationTests/Guard/WindowsPcInternetGuardPersistenceIntegrationTests.cs` fails against current full-apply drift (red on Windows CI only; document NOT RUN locally).
+- [ ] T091 **[IMPL] [US1] [AC-1]** Wire `InternetPipeServer.RunDriftWatchdog` to drift pass (not `Apply`). Green integration on CI; log.
+
+**Checkpoint**: AC-1 Core tests green; Windows AC-1 CI only.
+
+---
+
+## Phase 4: User Story 2 — Noop / idempotent (R2, AC-2)
+
+- [ ] T020 **[RED] [US2] [AC-2]** Failing: `drift_repair_plans_no_operations_when_rules_match_desired_set` (extend T010 file if not already green).
+- [ ] T021 **[RED] [US2] [AC-2]** Failing: `drift_off_pass_emits_no_mutating_cmdlets_when_compare_clean` — pwsh mock/cmdlet log asserts **zero** `New-NetFirewallRule`/`Remove-NetFirewallRule`/`Set-NetFirewallProfile` on noop path; **no verify script invoked**.
+- [ ] T022 **[IMPL] [US2]** Guard drift orchestration: on clean compare, skip repair and verify; `result=noop`.
+- [ ] T023 **[IMPL] [US2]** Green T020–T021; log red-green.
+
+- [ ] T024 **[RED] [US2]** Optional integration: noop does not rewrite rules across two intervals (mock or Windows if in 3–6 budget).
+- [ ] T025 **[IMPL] [US2]** Green T024 or mark N/A in log with reason.
+
+**Checkpoint**: AC-2.
+
+---
+
+## Phase 5: User Story 3 — ON skip under gate (R3, AC-3)
+
+- [ ] T030 **[RED] [US3] [AC-3]** **New test only:** `drift_pass_skips_repair_while_on_under_firewall_gate` in `tests/GameClub.Kiosk.Core.Tests/` (inject server/gate seam). **Do not edit** existing `main` firewall tests.
+- [ ] T031 **[IMPL] [US3]** `InternetPipeServer.cs`: `RunWithFirewallGate("drift", () => { if (_on) return; ... })` (Rule 2b: gate logic in Guard).
+- [ ] T032 **[IMPL] [US3]** Green T030; log red-green.
+
+- [ ] T033 **[RED] [US3] [AC-3]** Optional **new** `internet_drift_does_not_mutate_while_on_integration` in Windows suite (CI only).
+- [ ] T034 **[IMPL] [US3]** Green T033 or document waived in log (3–6 cap).
+
+**Checkpoint**: AC-3.
+
+---
+
+## Phase 6: User Story 4 — Disabled profile (R4, AC-4)
+
+- [ ] T040 **[RED] [US4] [AC-4]** Failing: `drift_off_pass_repairs_disabled_public_profile` (Core pwsh mock with profile JSON).
+- [ ] T041 **[IMPL] [US4]** Profile drift in compare/plan + repair script in Core.
+- [ ] T042 **[IMPL] [US4]** Green T040; log red-green.
+
+- [ ] T043 **[RED] [US4]** Windows integration for disabled profile if not covered by T040 (optional).
+- [ ] T044 **[IMPL] [US4]** Green or waive with log.
+
+**Checkpoint**: AC-4.
+
+---
+
+## Phase 7: User Story 5 — Fail-stop + readback (R5, AC-5)
+
+- [ ] T050 **[RED] [US5] [AC-5]** Failing: `drift_generated_fragments_set_error_action_stop` in script builder tests.
+- [ ] T051 **[IMPL] [US5]** Ensure all drift-generated fragments set `$ErrorActionPreference = 'Stop'` (Core builder).
+- [ ] T052 **[IMPL] [US5]** Green T050; log.
+
+- [ ] T053 **[RED] [US5] [AC-5]** Failing: `drift_off_pass_reports_failure_when_readback_missing_marker` — **only on path that ran repair** (not noop).
+- [ ] T054 **[IMPL] [US5]** Verify step + honest failure classification in `InternetFirewallDriftRepair.cs`.
+- [ ] T055 **[IMPL] [US5]** Green T053; log red-green.
+
+- [ ] T056 **[IMPL] [US5]** Remove drift use of `SilentlyContinue` in any new drift scripts (leave unrelated apply paths untouched unless spec requires).
+
+**Checkpoint**: AC-5.
+
+---
+
+## Phase 8: Command-line budget (R6, AC-6)
+
+- [ ] T060 **[RED] [US6] [AC-6]** Failing: `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` — 10× PR51 path template per clarify.
+- [ ] T061 **[RED] [US6] [AC-6]** Failing: oversized synthetic program list → pass logs `command_too_long` (no truncate/crash).
+- [ ] T062 **[IMPL] [US6]** `InternetPowerShellRunner.cs` (or helper): measure encoded command length before launch; split per step.
+- [ ] T063 **[IMPL] [US6]** Green T060–T061; log red-green.
+
+- [ ] T064 **[IMPL] [US6]** Runtime: if single step still &gt; 32,767 at worst case, fail closed + `drift_pass_end result=command_too_long`; if design blocked, **STOP** per plan (no S51-K2 alone).
+
+**Checkpoint**: AC-6.
+
+---
+
+## Phase 9: Logging (R7, AC-7)
+
+- [ ] T070 **[RED] [US7] [AC-7]** Failing: `drift_off_pass_logs_elapsed_and_result_on_watchdog` (Core mock append or log parser test).
+- [ ] T071 **[IMPL] [US7]** Implement `drift_pass_begin` / `drift_pass_end elapsed_ms={n} result={noop|repaired|failed|command_too_long}` per `contracts/drift-pass-logging.md`.
+- [ ] T072 **[IMPL] [US7]** Green T070; log red-green.
+
+- [ ] T073 **[RED] [US7]** K6: failing call-site test if `RunImmediateReassertBeforeFirstInterval` inversion still possible (`InternetPipeServer` / startup path).
+- [ ] T074 **[IMPL] [US7]** Fix or confirm safe; green T073; AC-M row for K6.
+
+**Checkpoint**: AC-7.
+
+---
+
+## Phase 10: Docs + integration polish
+
+- [ ] T080 **[IMPL]** Add `docs/specs/S51-k1-pc-internet-guard-drift.md` (R1–R7 numbered rules + worked example); link from feature spec.
+- [ ] T081 **[IMPL]** Review `internet_off_drift_restores_deleted_rule_within_harness_interval` — adjust **only** if product behavior change requires it; any red in **existing** tests needs Rule 1 proof before assert change.
+- [ ] T082 **[P] [IMPL]** Up to 3 additional Windows tests (profile, noop interval, drift pass) within 3–6 cap — all **new** methods.
+
+---
+
+## Phase 11: AC-M mutant verification
+
+- [ ] T095 **[IMPL] [AC-M]** Document mutant table in `red-green-log.md` or feature appendix; manually revert each listed mutant and confirm named AC test fails (compare-before-repair, `_on` outside gate, SilentlyContinue, success without verify after repair, K6 call-site).
+
+---
+
+## Phase 12: Self-gate (box-gate counts)
+
+Run before handoff squash. Mark each when verified; Linux may mark DB suites **CI only**.
+
+| ID | Gate | Target | Command / note |
+|----|------|--------|----------------|
+| G001 | Build Core net10 | 0 warnings/errors | `scripts/agent/build.sh src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj` |
+| G002 | Build Guard net48 | 0 warnings/errors | `scripts/agent/build.sh src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj` |
+| G003 | Server.Tests count | **692** list-tests | `dotnet test tests/GameClub.Server.Tests/... --list-tests` (Release net10) |
+| G004 | Server.Tests run | 0 failed | Release + Debug, port **55432** DB (CI if Linux has no DB) |
+| G005 | PackageRemoval | **59/59** | `--filter FullyQualifiedName~PackageRemoval` |
+| G006 | Billing | **222** | `scripts/agent/test.sh tests/GameClub.Billing.Tests/...` |
+| G007 | Kiosk.Core | **228 + N** new | full Core tests; N = new drift tests |
+| G008 | Shell | **105** | `scripts/agent/test.sh tests/GameClub.Shell.Tests/...` |
+| G009 | Topic filter | AC-1..AC-7 names pass | `--filter FullyQualifiedName~InternetFirewallDrift` etc. |
+| G010 | Red-green log | every task with code | `red-green-log.md` complete (Rule 2a) |
+
+**Checklist**
+
+- [ ] G001 Build Core net10 — 0 errors, 0 warnings
+- [ ] G002 Build Guard net48 — 0 errors, 0 warnings
+- [ ] G003 Server.Tests list-tests = 692
+- [ ] G004 Server.Tests Release/Debug = same pass count, 0 failed (or CI ONLY noted)
+- [ ] G005 PackageRemoval 59/59
+- [ ] G006 Billing 222 passed
+- [ ] G007 Kiosk.Core 228 + N passed
+- [ ] G008 Shell 105 passed
+- [ ] G009 Named AC tests pass (Windows items: CI ONLY)
+- [ ] G010 `red-green-log.md` complete for T010–T095 with code
+
+---
+
+## Dependencies (summary)
+
+1. T001–T002 before product work; **approval token** before T010.
+2. T011 blocks T012, T014, T017, T022, T041, T051.
+3. T017 blocks T019/T091 (Watchdog wiring).
+4. T062 blocks T063–T064 and integrates with T017.
+5. T080 same commit as feature code (per AGENTS.md).
+6. G001–G010 after all implementation tasks.
+
+## Parallel opportunities
+
+- T010 red tests can be authored in parallel with T001 scaffold.
+- T050 and T060 red tests in parallel once T011 exists (different files).
+- T080 docs can draft in parallel with T070 logging impl (merge same implement commit).
+
+## Implementation strategy
+
+1. Execute phases 2→9 in order (TDD pairs).
+2. Single squashed handoff commit on base at end (KERNEL); until then, local commits allowed.
+3. Windows integration: schedule on CI; never block Linux Core green on Windows-only reds without classification.
+4. **Do not push** until `GO push <sha>`.
