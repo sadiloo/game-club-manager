@@ -23,4 +23,8 @@
     <ProjectReference Include="..\..\src\GameClub.Billing\GameClub.Billing.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="pester\**\*.ps1" CopyToOutputDirectory="PreserveNewest" LinkBase="pester" />
+  </ItemGroup>
+
 </Project>

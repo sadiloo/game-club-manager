@@ -201,6 +201,16 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 - T050 and T060 red tests in parallel once T011 exists (different files).
 - T080 docs can draft in parallel with T070 logging impl (merge same implement commit).
 
+## Phase 13: r4 — capture fail-closed tests (test-only on `54b4685`)
+
+- [x] T100 **[RED] [B6]** `drift_capture_script_catch_does_not_fail_open_on_all_exceptions`; `drift_off_pass_fails_when_capture_returns_non_object_not_found_powershell_error`; B6sneaky contract kill.
+- [x] T101 **[RED] [N4]** Per-filter capture errors + SilentlyContinue mutants (address/port/application).
+- [x] T102 **[RED] [N8]** `drift_off_pass_runner_failure_sets_elapsed_ms_zero`; document in follow-ups.
+- [x] T103 **[RED] [B6]** Windows CI `internet_off_drift_pass_fails_when_capture_script_terminates_non_object_not_found`; optional Pester gate.
+- [x] T104 **[IMPL]** Docs: fix stale test names in plan/design-note; follow-ups Known items; no product edits unless STOP.
+
+---
+
 ## Implementation strategy
 
 1. Execute phases 2→9 in order (TDD pairs).

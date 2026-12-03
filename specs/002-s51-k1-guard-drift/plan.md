@@ -156,9 +156,10 @@ docs/specs/
 | Mutant | Target test must fail |
 |--------|------------------------|
 | Skip compare; always repair | `drift_repair_plans_no_operations_when_rules_match_desired_set` |
-| `_on` check outside gate | `drift_pass_skips_repair_while_on_under_firewall_gate` |
-| `SilentlyContinue` in drift capture | `drift_generated_fragments_set_error_action_stop` |
-| Success without verify (after repair) | `drift_off_pass_reports_failure_when_readback_missing_marker` |
+| `_on` check outside gate | `drift_watchdog_dispatch_skips_pass_when_on_without_powershell` |
+| `SilentlyContinue` in drift capture | `drift_capture_script_catch_does_not_fail_open_on_all_exceptions` |
+| Success without verify (after repair) | `drift_off_pass_fails_repair_when_drift_repair_ok_marker_missing_from_repair_output` |
+| B6sneaky `-or $true` in capture catch | `drift_capture_b6sneaky_fail_open_mutant_fails_contract` |
 | K6 double-invert early reassert | dedicated call-site test if mutant survives |
 
 ## Risks & mitigations

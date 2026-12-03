@@ -1,3 +1,22 @@
+# S51-K1 follow-ups (r4)
+
+## Known items (r4)
+
+| ID | Item |
+|----|------|
+| N8 | `TryInvoke` sets `InternetFirewallDriftPassResult.ElapsedMs=0` on `apply_failed:drift_step_runner` (observed in `drift_off_pass_runner_failure_sets_elapsed_ms_zero`). |
+| Docs | Stale names removed from `plan.md` / `design-note.md` (r4); historical r1 names listed below for archaeology only. |
+
+### Stale test names (historical — do not use in new gates)
+
+| Old | Current |
+|-----|---------|
+| `drift_pass_skips_repair_while_on_under_firewall_gate` | `drift_watchdog_dispatch_skips_pass_when_on_without_powershell` |
+| `drift_off_pass_reports_failure_when_readback_missing_marker` | `drift_off_pass_reports_failure_when_verify_capture_errors` |
+| `drift_generated_fragments_set_error_action_stop` (capture SilentlyContinue AC-M) | `drift_capture_script_catch_does_not_fail_open_on_all_exceptions` + filter Stop contracts |
+
+---
+
 # S51-K1 follow-ups (r3)
 
 ## Display-name / stable name (B9 — fixed r3)

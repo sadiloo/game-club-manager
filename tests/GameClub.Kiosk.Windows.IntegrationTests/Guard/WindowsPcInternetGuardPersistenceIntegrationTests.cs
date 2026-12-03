@@ -1076,6 +1076,47 @@ $g = 'Checkpoint Internet Off'
         }
     }
 
+    [Fact(Timeout = 60_000)]
+    public void internet_off_drift_pass_fails_when_capture_script_terminates_non_object_not_found()
+    {
+        RequireWindowsAdmin();
+        var throwScript = "$ErrorActionPreference = 'Stop'; throw [System.UnauthorizedAccessException]::new('capture denied')";
+        var runner = new FailClosedCaptureWindowsRunner(throwScript);
+        var result = InternetFirewallOffDriftPass.Run(
+            InternetFirewallMergedOffScriptBuilder.GroupName,
+            ResolveServerIps(),
+            443,
+            [],
+            30_000,
+            runner);
+        Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
+        Assert.NotEqual("noop", result.Outcome);
+        Assert.NotEqual("repaired", result.Outcome);
+        Assert.StartsWith("apply_failed:", result.Outcome, StringComparison.Ordinal);
+    }
+
+    private sealed class FailClosedCaptureWindowsRunner : IInternetFirewallDriftScriptRunner
+    {
+        private readonly string _throwScript;
+
+        internal FailClosedCaptureWindowsRunner(string throwScript) => _throwScript = throwScript;
+
+        public bool ValidateStepFitsCommandLine(string script) => true;
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            stdout = "";
+            stderr = "";
+            if (stepName != "drift_capture")
+            {
+                return true;
+            }
+
+            stdout = WindowsIntegrationRunPowerShell.Run(_throwScript, tolerateNonZeroExit: true);
+            return true;
+        }
+    }
+
     private sealed class InternetOffDriftRealPowerShellRunner : IInternetFirewallDriftScriptRunner
     {
         public bool ValidateStepFitsCommandLine(string script)

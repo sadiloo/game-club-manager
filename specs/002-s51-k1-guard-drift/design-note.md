@@ -83,7 +83,7 @@ PR51 needed `-File` at ~32,886 chars for monolithic sync; compare-first should s
 | Windows integration | `WindowsPcInternetGuardPersistenceIntegrationTests` + firewall suite | 3–6 tests: deleted rule, profile disabled, ON skip under gate, noop no rewrite |
 | Mutants (**AC-M**) | table in tasks | revert compare-before-repair, `if (_on) return` placement, ErrorAction, readback gate, K6 call-site |
 
-**AC-3 (R3):** Add **new** tests (`drift_pass_skips_repair_while_on_under_firewall_gate`, optional Windows integration). PR51 `…skips_reconcile_when_on_apply_holds_firewall_gate` is **not on `main`** — do not modify existing `main` tests.
+**AC-3 (R3):** Core tests `drift_watchdog_dispatch_skips_pass_when_on_without_powershell` and `drift_watchdog_dispatch_runs_pass_when_off_under_gate`. PR51 `…skips_reconcile_when_on_apply_holds_firewall_gate` is **not on `main`** — do not modify existing `main` tests.
 
 Windows tests: CI only, category `PcInternetFirewall`.
 
