@@ -183,4 +183,4 @@ docs/specs/
 
 ## Next step (after plan approval)
 
-**P5** `/speckit.tasks` → `tasks.md` + analyze → STOP → wait `APPROVED: implement specs/002-s51-k1-guard-drift`.
+**P5 complete:** [tasks.md](./tasks.md), [analyze.md](./analyze.md). Wait `APPROVED: implement specs/002-s51-k1-guard-drift` before product code.

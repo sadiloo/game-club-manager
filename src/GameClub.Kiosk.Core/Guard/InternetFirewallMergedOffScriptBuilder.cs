@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace GameClub.Kiosk.Core.Guard;
 
@@ -128,4 +131,152 @@ $activeRules = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue
 $localRules = @(Get-NetFirewallRule -PolicyStore localhost -Group $group -ErrorAction SilentlyContinue)
 @{{ activeOut = $activeOut; localOut = $localOut; activeRuleCount = $activeRules.Count; localRuleCount = $localRules.Count }} | ConvertTo-Json -Compress
 ";
+
+    internal static string BuildDriftCaptureRulesScript()
+        => $@"
+$ErrorActionPreference = 'Stop'
+$group = '{GroupName}'
+$rules = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)
+$out = foreach ($r in $rules) {{
+  $addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
+  $port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
+  $app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $r -ErrorAction SilentlyContinue
+  @{{
+    Name = $r.Name
+    DisplayName = $r.DisplayName
+    Direction = [string]$r.Direction
+    Action = [string]$r.Action
+    Enabled = (($r.Enabled -eq $true) -or ($r.Enabled -eq 1) -or ([string]$r.Enabled -ieq 'True'))
+    Profile = [string]$r.Profile
+    Program = if ($app -and $app.Program) {{ [string]$app.Program }} else {{ $null }}
+    Protocol = if ($port) {{ [string]$port.Protocol }} else {{ '' }}
+    LocalPort = if ($port) {{ [string]$port.LocalPort }} else {{ $null }}
+    RemotePort = if ($port) {{ [string]$port.RemotePort }} else {{ $null }}
+    RemoteAddress = if ($addr) {{
+      $ra = $addr.RemoteAddress
+      if ($null -eq $ra) {{ '' }}
+      elseif ($ra -is [System.Array]) {{ ($ra | ForEach-Object {{ [string]$_ }}) -join ',' }}
+      else {{ [string]$ra -replace '\s+', ',' }}
+    }} else {{ '' }}
+    Group = [string]$r.Group
+  }}
+}}
+$profOut = foreach ($prof in @('Domain','Private','Public')) {{
+  $a = Get-NetFirewallProfile -Name $prof -ErrorAction Stop
+  @{{
+    Name = $prof
+    Enabled = (($a.Enabled -eq $true) -or ($a.Enabled -eq 1) -or ([string]$a.Enabled -ieq 'True'))
+    DefaultOutboundAction = [string]$a.DefaultOutboundAction
+    AllowLocalFirewallRules = [string]$a.AllowLocalFirewallRules
+  }}
+}}
+@{{ rules = @($out); profiles = @($profOut) }} | ConvertTo-Json -Compress -Depth 5
+";
+
+    internal static string BuildDriftVerifyAfterRepairScript()
+        => "$ErrorActionPreference = 'Stop'\n"
+            + BuildReadbackEmitScript()
+            + "\n'drift_repair_ok'\n";
+
+    internal static string BuildDriftRepairScriptBody(
+        bool profilesNeedBlock,
+        IReadOnlyList<InternetFirewallDriftRepairOp> ops)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("$ErrorActionPreference = 'Stop'");
+        sb.AppendLine($"$group = '{GroupName}'");
+        if (profilesNeedBlock)
+        {
+            sb.AppendLine("foreach ($prof in @('Domain','Private','Public')) {");
+            sb.AppendLine("  Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop");
+            sb.AppendLine("}");
+        }
+
+        foreach (var op in ops)
+        {
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Remove)
+            {
+                var name = op.Rule.Name.Replace("'", "''");
+                sb.AppendLine($"Remove-NetFirewallRule -Name '{name}' -ErrorAction Stop");
+                continue;
+            }
+
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
+                && string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
+            {
+                AppendInPlaceRuleUpdate(sb, op.Rule);
+                continue;
+            }
+
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
+                && !string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
+            {
+                sb.AppendLine(BuildNewRuleLine(op.Rule));
+                var legacy = op.LegacyRuleNameToRemove!.Replace("'", "''");
+                sb.AppendLine($"Remove-NetFirewallRule -Name '{legacy}' -ErrorAction Stop");
+                continue;
+            }
+
+            sb.AppendLine(BuildNewRuleLine(op.Rule));
+        }
+
+        sb.AppendLine("'drift_repair_ok'");
+        return sb.ToString();
+    }
+
+    private static string BuildNewRuleLine(InternetFirewallOffRuleSnapshot rule)
+    {
+        var display = rule.DisplayName.Replace("\"", "`\"");
+        var group = rule.Group.Replace("'", "''");
+        var remoteAddr = rule.RemoteAddress.Replace("'", "''");
+        var stableName = rule.Name.Replace("'", "''");
+        if (!string.IsNullOrWhiteSpace(rule.Program))
+        {
+            var program = rule.Program!.Replace("'", "''");
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Program '{program}' -ErrorAction Stop | Out-Null";
+        }
+
+        if (string.Equals(rule.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
+        {
+            var localPort = rule.LocalPort ?? "68";
+            var remotePort = rule.RemotePort ?? "67";
+            return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} -ErrorAction Stop | Out-Null";
+        }
+
+        return $"New-NetFirewallRule -Name '{stableName}' -DisplayName \"{display}\" -Group '{group}' -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {rule.RemotePort} -ErrorAction Stop | Out-Null";
+    }
+
+    private static void AppendInPlaceRuleUpdate(StringBuilder sb, InternetFirewallOffRuleSnapshot rule)
+    {
+        var stableName = rule.Name.Replace("'", "''");
+        var display = rule.DisplayName.Replace("\"", "`\"");
+        var enabled = rule.Enabled ? "True" : "False";
+        var profile = string.IsNullOrWhiteSpace(rule.Profile) ? "Any" : rule.Profile.Replace("'", "''");
+        sb.AppendLine(
+            $"Set-NetFirewallRule -Name '{stableName}' -NewDisplayName \"{display}\" -Direction Outbound -Action Allow -Enabled {enabled} -Profile {profile} -ErrorAction Stop");
+        if (!string.IsNullOrWhiteSpace(rule.Program))
+        {
+            var program = rule.Program!.Replace("'", "''");
+            sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name '{stableName}' -ErrorAction Stop");
+            sb.AppendLine($"Set-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__gcmRule -Program '{program}' -ErrorAction Stop");
+            return;
+        }
+
+        if (string.Equals(rule.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
+        {
+            var localPort = rule.LocalPort ?? "68";
+            var remotePort = rule.RemotePort ?? "67";
+            sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name '{stableName}' -ErrorAction Stop");
+            sb.AppendLine($"Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} -ErrorAction Stop");
+            return;
+        }
+
+        var remoteAddr = rule.RemoteAddress.Replace("'", "''");
+        var remotePortTcp = rule.RemotePort ?? "5225";
+        sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name '{stableName}' -ErrorAction Stop");
+        sb.AppendLine($"Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol TCP -RemotePort {remotePortTcp} -ErrorAction Stop");
+        sb.AppendLine($"Set-NetFirewallAddressFilter -AssociatedNetFirewallRule $__gcmRule -RemoteAddress {remoteAddr} -ErrorAction Stop");
+    }
 }

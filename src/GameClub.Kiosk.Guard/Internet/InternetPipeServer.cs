@@ -80,6 +80,17 @@ internal sealed class InternetPipeServer
         _firewall.Apply(_config, _on);
     }
 
+    private void RunOffDriftPassLocked()
+    {
+        if (!InternetDriftOffPassPolicy.ShouldRunOffDriftRepair(_on) || _config.ServerIps.Length == 0)
+        {
+            return;
+        }
+
+        var budgetMs = InternetGuardReconcilePolicy.ResolveApplyMergedBudgetMs();
+        InternetFirewallDriftRepair.RunOffDriftPass(_config, budgetMs);
+    }
+
     private void RunWithFirewallGate(string role, Action work)
     {
         var waitSw = Stopwatch.StartNew();
@@ -670,12 +681,9 @@ internal sealed class InternetPipeServer
                     break;
                 }
 
-                if (!_on)
+                if (!ct.IsCancellationRequested)
                 {
-                    if (!ct.IsCancellationRequested)
-                    {
-                        RunWithFirewallGate("drift", ReassertPersistedLocked);
-                    }
+                    RunWithFirewallGate("drift", RunOffDriftPassLocked);
                 }
             }
             catch (OperationCanceledException)
