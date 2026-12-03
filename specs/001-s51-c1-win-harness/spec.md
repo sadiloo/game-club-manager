@@ -225,6 +225,10 @@ Extending the table is allowed if it matches existing phase labels; MUST NOT rem
 
 S51-C1 shell sample ruling: (2). For any job or phase with fewer than 5 green runs, cap = max(longest x 2, longest + 5 min). With 5 or more, the 16:25 formula stays. Record n and the run ids in plan.md, plus a follow-up to re-measure once 5 or more greens exist. Kiosk n=9 and firewall n=3 are accepted as they are, with firewall falling under the small-sample rule. The invariant stays strict: deadman >= sum + 2 min is wrong, it must be strictly greater (use sum + 3).
 
+(بن, technical, 2026-12-03)
+
+ANY job OR PHASE with fewer than 5 green runs gets cap = max(longest × 2, longest + 300 s). Every phase inside the kiosk main step with n < 5 (e.g. the n = 3 phases) uses the small-sample formula, even though the job has n = 9. “Kiosk n = 9 accepted” only means the job’s samples are accepted as they are. Phases with n ≥ 5 keep max(ceil(1.5 × longest), longest + 120 s).
+
 ---
 
 ## Follow-ups (not in this PR)

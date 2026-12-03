@@ -6,15 +6,14 @@
 
 Trustworthy Windows CI harness (kiosk + shell): **55432** + unique DBs; **strict** per-step schedule; distinct timeout strings; full dotnet-test inventory; console failures; [docs/ci/windows-kiosk-integration.md](../../docs/ci/windows-kiosk-integration.md).
 
-## Cap formulas (clarifications 16:05 + 16:42)
+## Cap formulas (clarifications 16:05 + 16:42 + بن per-phase)
 
-| Context | n green runs | Cap (seconds) |
-| --- | ---: | --- |
-| Kiosk **main** integration step (job **n=9**) | **9** at job level | `max(ceil(longest × 1.5), longest + 120)` for **every** main-step phase—even when a phase appears in only 3 runs (بن 16:42: use job-level n). |
-| Kiosk **firewall-only** step (job **n=3**) | **3** | `max(longest × 2, longest + 300)` |
-| Shell job (each in-script phase, **n=1**) | **1** | `max(longest × 2, longest + 300)` |
+| Phase / job n (greens) | Cap (seconds) |
+| --- | --- |
+| **n < 5** (job or phase) | `max(longest × 2, longest + 300)` |
+| **n ≥ 5** | `max(ceil(longest × 1.5), longest + 120)` |
 
-Host / server waits: duration = adjacent `START` → next `START` in `ci-phase.log` when no `END`.
+Apply **per phase** in the kiosk main step (§ Clarifications, بن technical): job **n = 9** accepts sample coverage; each phase still uses its own n. Host / server waits: duration = adjacent `START` → next `START` in `ci-phase.log` when no `END`.
 
 ## Schedule invariant (strict)
 
@@ -31,37 +30,38 @@ Per harness **step**:
 
 | Job / step | n | Run ids used | Notes |
 | --- | ---: | --- | --- |
-| Kiosk **main** step (caps) | **9** job | All 9 kiosk greens on `main` | ci-phase.log artifacts; per-phase n may be 3 for newer-only flows—**formula still uses job n=9**. |
-| Kiosk **firewall-only** step | **3** | 46634524717, 45346177783, 45277374945 | Small-sample rule. |
+| Kiosk job (greens) | **9** | All 9 kiosk greens on `main` | Job samples accepted as-is; caps use **per-phase** n below. |
+| Kiosk **main** phases | **9 or 3** | Same 9 runs | Phases present only in last 3 runs → **n = 3** → small-sample caps. |
+| Kiosk **firewall-only** step | **3** | 46634524717, 45346177783, 45277374945 | Entire step n = 3. |
 | Shell in-script phases | **1** | 46634524717 | Only green shell job on `main`. |
 
 ## Measured phase caps — main step (`windows kiosk integration`)
 
-| Phase | Phase n (samples) | Longest (s) | Cap (s) |
-| --- | ---: | ---: | ---: |
-| phase=script-entry | 9 | 8 | 128 |
-| dotnet-build-1 | 9 | 107 | 227 |
-| dotnet-build-2 | 9 | 3 | 123 |
-| dotnet-build-3 | 9 | 3 | 123 |
-| dotnet-build-4 | 9 | 3 | 123 |
-| dotnet-build-5 | 9 | 4 | 124 |
-| dotnet-build-6 | 9 | 5 | 125 |
-| dotnet-build-7 | 3 | 5 | 125 |
-| day-initial | 3 | 31 | **151** |
-| dotnet-test-net10-server | 9 | 195 | 315 |
-| dotnet-test-net48-live-checkpoint | 3 | 86 | 206 |
-| day-post-net10 | 3 | 29 | 149 |
-| night-wpf | 3 | 30 | 150 |
-| dotnet-test-net48-wpf-night | 3 | 18 | 138 |
-| day-post-night-wpf | 3 | 7 | 127 |
-| dotnet-test-net48-host-timer-fail | 3 | 73 | 193 |
-| dotnet-test-net48-guard-wpf-host-timers | 3 | 10 | 130 |
-| dotnet-test-net48-guard-wpf-wpf-server | 3 | 56 | 176 |
-| dotnet-test-pc-special-band-oracle | 3 | 2 | 122 |
+| Phase | Phase n | Longest (s) | Cap (s) | Formula |
+| --- | ---: | ---: | ---: | --- |
+| phase=script-entry | 9 | 8 | 128 | large |
+| dotnet-build-1 | 9 | 107 | 227 | large |
+| dotnet-build-2 | 9 | 3 | 123 | large |
+| dotnet-build-3 | 9 | 3 | 123 | large |
+| dotnet-build-4 | 9 | 3 | 123 | large |
+| dotnet-build-5 | 9 | 4 | 124 | large |
+| dotnet-build-6 | 9 | 5 | 125 | large |
+| dotnet-build-7 | 3 | 5 | 305 | small |
+| day-initial | 3 | 31 | 331 | small |
+| dotnet-test-net10-server | 9 | 195 | 315 | large |
+| dotnet-test-net48-live-checkpoint | 3 | 86 | 386 | small |
+| day-post-net10 | 3 | 29 | 329 | small |
+| night-wpf | 3 | 30 | 330 | small |
+| dotnet-test-net48-wpf-night | 3 | 18 | 318 | small |
+| day-post-night-wpf | 3 | 7 | 307 | small |
+| dotnet-test-net48-host-timer-fail | 3 | 73 | 373 | small |
+| dotnet-test-net48-guard-wpf-host-timers | 3 | 10 | 310 | small |
+| dotnet-test-net48-guard-wpf-wpf-server | 3 | 56 | 356 | small |
+| dotnet-test-pc-special-band-oracle | 3 | 2 | 302 | small |
 
-**sum_cap_s** (explicit): `128+227+123+123+123+124+125+125+151+315+206+149+150+138+127+193+130+176+122` = **2955**.
+**sum_cap_s** (explicit): `128+227+123+123+123+124+125+305+331+315+386+329+330+318+307+373+310+356+302` = **4935**.
 
-Schedule: **deadman 3180** → **global 3240** → **step 3300** → **55 min** (was 25).
+Schedule: **deadman 5160** → **global 5220** → **step 5280** → **88 min** (was 25).
 
 ## Measured phase caps — firewall-only step (`pc internet firewall integration`, n=3)
 
@@ -104,18 +104,18 @@ Measured via `gh api …/actions/runs/{id}/jobs` (excludes `windows kiosk integr
 | 44002537356 | 624 |
 | 43610135397 | 584 |
 
-**setup_max_s = 1178** on run **45277374945** (re-verified 2026-12-03 via `gh api …/jobs` step timestamps, excluding `windows kiosk integration` and `pc internet firewall integration`) → `ceil(1178/60) = 20` min in job budget.
+**setup_max_s = 1178** on run **45277374945** → `ceil(1178/60) = 20` min in job budget.
 
 ## Per-job schedule (proposed)
 
 | GitHub job | Step | sum (s) | deadman (s) | global (s) | step (s) | step (min) | setup | job timeout (min) | prior job (min) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |
-| windows-2022 kiosk integration | windows kiosk integration | 2955 | 3180 | 3240 | 3300 | **55** | — | — | 25 step |
-| windows-2022 kiosk integration | pc internet firewall integration | 2726 | 2940 | 3000 | 3060 | **51** | — | **128** | 54 job |
+| windows-2022 kiosk integration | windows kiosk integration | 4935 | 5160 | 5220 | 5280 | **88** | — | — | 25 step |
+| windows-2022 kiosk integration | pc internet firewall integration | 2726 | 2940 | 3000 | 3060 | **51** | — | **161** | 54 job |
 | windows-2022 kiosk integration | *(setup)* | — | — | — | — | **20** | 1178 s max | (in job row) | — |
 | windows-2022 shell | windows shell integration | 4384 | 4620 | 4680 | 4740 | **79** | 595 s (46634524717) | **91** | 45 job |
 
-**Kiosk job check**: `55 + 51 + ceil(1178/60) + 2` = `55 + 51 + 20 + 2` = **128 min**.
+**Kiosk job check**: `88 + 51 + ceil(1178/60) + 2` = `88 + 51 + 20 + 2` = **161 min**.
 
 **Shell job check**: `79 + ceil(595/60) + 2` = `79 + 10 + 2` = **91 min**.
 
@@ -123,14 +123,15 @@ Measured via `gh api …/actions/runs/{id}/jobs` (excludes `windows kiosk integr
 
 | Check | Computation | Result |
 | --- | --- | --- |
-| Main sum | See 19 caps above | **2955** (2953 before day-initial 151 fix) |
-| Main deadman | `ceil((2955+180)/60)×60` = `ceil(52.25)×60` | **3180** |
-| Main global / step | `3180+60`, `3240+60` | **3240**, **3300** → **55 min** |
+| Main sum | 19 caps (per-phase n) above | **4935** |
+| Main deadman | `ceil((4935+180)/60)×60` = `ceil(85.25)×60` | **5160** |
+| Main global / step | `5160+60`, `5220+60` | **5220**, **5280** → **88 min** |
+| day-initial (n=3) | `max(31×2, 31+300)` | **331** (n≥5 would be **151**) |
 | Firewall sum / chain | `2726` → `2940` → `3000` → `3060` | **51 min** |
 | Shell sum / chain | `4384` → `4620` → `4680` → `4740` | **79 min** |
-| Kiosk job | `55+51+20+2` | **128 min** |
+| Kiosk job | `88+51+20+2` | **161 min** |
 | Shell job | `79+10+2` | **91 min** |
-| day-initial cap | `max(ceil(31×1.5), 31+120)` = `max(47, 151)` | **151** |
+| AC-2 chain | equalities + job ≥ steps + setup + 2 | matches rows above |
 
 ## Workstreams (abbrev.)
 
@@ -144,7 +145,7 @@ Measured via `gh api …/actions/runs/{id}/jobs` (excludes `windows kiosk integr
 ## Follow-ups
 
 - Shell sub-phases re-measure at n ≥ 5 greens.
-- Firewall re-measure if n ≥ 5.
+- Main-step phases still at n = 3 re-measure when n ≥ 5 (caps drop to large-sample formula).
 
 ## Next phase
 
