@@ -122,8 +122,8 @@ try {{
     internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi)
     {
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-        var stderrTask = proc.StandardError.ReadToEndAsync();
+        var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
+        var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
         if (!proc.WaitForExit(180_000))
         {
             try

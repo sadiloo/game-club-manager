@@ -42,14 +42,13 @@ public sealed class InternetFirewallDriftR6ProductTests
             Protocol: "TCP",
             LocalPort: null,
             RemotePort: "5225",
-            RemoteAddress: payload,
+            RemoteAddress: "203.0.113.10",
             Group: Group);
         var ops = new[] { new InternetFirewallDriftRepairOp(InternetFirewallDriftRepairOpKind.Add, rule) };
         var script = string.Join('\n', InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, ops));
-        Assert.Contains($"-DisplayName {InternetFirewallPowerShellLiteral.SingleQuoted(payload)}", script, StringComparison.Ordinal);
-        Assert.Contains($"-RemoteAddress {InternetFirewallPowerShellLiteral.SingleQuoted(payload)}", script, StringComparison.Ordinal);
-        Assert.DoesNotContain($"-DisplayName \"{payload}", script, StringComparison.Ordinal);
-        Assert.DoesNotContain($"-RemoteAddress {payload} -", script, StringComparison.Ordinal);
+        var quoted = InternetFirewallPowerShellLiteral.SingleQuoted(payload);
+        Assert.Contains($"-DisplayName {quoted}", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("-DisplayName \"", script, StringComparison.Ordinal);
     }
 
     [Fact]

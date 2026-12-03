@@ -5,6 +5,7 @@ using Xunit;
 namespace GameClub.Kiosk.Core.Tests;
 
 [Trait("Category", "PcInternetFirewall")]
+[Collection("PcInternetFirewallPwsh")]
 public sealed class InternetFirewallDriftCapturePesterGateTests
 {
     private static readonly string PesterScriptPath = Path.Combine(
@@ -20,9 +21,15 @@ public sealed class InternetFirewallDriftCapturePesterGateTests
         Assert.True(File.Exists(PesterScriptPath), PesterScriptPath);
         var productPath = DriftCapturePesterHost.WriteProductCaptureScript();
         var result = DriftCapturePesterHost.RunPesterFile(ps, PesterScriptPath, productPath);
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(5, result.ExecutedCount);
-        Assert.Equal(0, result.SkippedCount);
+        Assert.True(
+            result.ExitCode == 0,
+            $"Pester gate failed exit={result.ExitCode} total={result.ExecutedCount} skipped={result.SkippedCount} stdout={result.Stdout}");
+        Assert.True(
+            result.ExecutedCount == 5,
+            $"Pester total must be 5; got total={result.ExecutedCount} skipped={result.SkippedCount}");
+        Assert.True(
+            result.SkippedCount == 0,
+            $"Pester skipped must be 0; got total={result.ExecutedCount} skipped={result.SkippedCount}");
     }
 
     [Fact]

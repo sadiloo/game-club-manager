@@ -319,9 +319,11 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
             return $"New-NetFirewallRule -Name {stableName} -DisplayName {display} -Group {group} -Direction Outbound -Action Allow -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} -ErrorAction Stop | Out-Null";
         }
 
-        var remoteAddr = InternetFirewallPowerShellLiteral.SingleQuoted(rule.RemoteAddress);
+        var remoteAddr = InternetFirewallPowerShellLiteral.RemoteAddressArgument(rule.RemoteAddress);
         var remotePortTcp = InternetFirewallPowerShellLiteral.SingleQuoted(rule.RemotePort ?? "5225");
-        return $"New-NetFirewallRule -Name {stableName} -DisplayName {display} -Group {group} -Direction Outbound -Action Allow -Protocol TCP -RemoteAddress {remoteAddr} -RemotePort {remotePortTcp} -ErrorAction Stop | Out-Null";
+        var localPortTcp = InternetFirewallPowerShellLiteral.SingleQuoted(
+            string.IsNullOrWhiteSpace(rule.LocalPort) ? "Any" : rule.LocalPort);
+        return $"New-NetFirewallRule -Name {stableName} -DisplayName {display} -Group {group} -Direction Outbound -Action Allow -Protocol TCP -LocalPort {localPortTcp} -RemoteAddress {remoteAddr} -RemotePort {remotePortTcp} -ErrorAction Stop | Out-Null";
     }
 
     private static void AppendInPlaceRuleUpdate(StringBuilder sb, InternetFirewallOffRuleSnapshot rule)
@@ -333,31 +335,38 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
             string.IsNullOrWhiteSpace(rule.Profile) ? "Any" : rule.Profile);
         sb.AppendLine(
             $"Set-NetFirewallRule -Name {stableName} -NewDisplayName {display} -Direction Outbound -Action Allow -Enabled {enabled} -Profile {profile} -ErrorAction Stop");
+        sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name {stableName} -ErrorAction Stop");
         if (!string.IsNullOrWhiteSpace(rule.Program))
         {
             var program = InternetFirewallPowerShellLiteral.SingleQuoted(rule.Program);
-            sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name {stableName} -ErrorAction Stop");
             sb.AppendLine(
                 $"Set-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__gcmRule -Program {program} -ErrorAction Stop");
+            sb.AppendLine(
+                "Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol Any -LocalPort Any -RemotePort Any -ErrorAction Stop");
+            sb.AppendLine(
+                $"Set-NetFirewallAddressFilter -AssociatedNetFirewallRule $__gcmRule -RemoteAddress {InternetFirewallPowerShellLiteral.RemoteAddressArgument("Any")} -ErrorAction Stop");
             return;
         }
 
+        sb.AppendLine(
+            "Set-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__gcmRule -Program Any -ErrorAction Stop");
         if (string.Equals(rule.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
         {
             var localPort = InternetFirewallPowerShellLiteral.SingleQuoted(rule.LocalPort ?? "68");
             var remotePort = InternetFirewallPowerShellLiteral.SingleQuoted(rule.RemotePort ?? "67");
-            sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name {stableName} -ErrorAction Stop");
             sb.AppendLine(
                 $"Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol UDP -LocalPort {localPort} -RemotePort {remotePort} -ErrorAction Stop");
+            sb.AppendLine(
+                $"Set-NetFirewallAddressFilter -AssociatedNetFirewallRule $__gcmRule -RemoteAddress {InternetFirewallPowerShellLiteral.RemoteAddressArgument(rule.RemoteAddress)} -ErrorAction Stop");
             return;
         }
 
-        var remoteAddr = InternetFirewallPowerShellLiteral.SingleQuoted(rule.RemoteAddress);
         var remotePortTcp = InternetFirewallPowerShellLiteral.SingleQuoted(rule.RemotePort ?? "5225");
-        sb.AppendLine($"$__gcmRule = Get-NetFirewallRule -Name {stableName} -ErrorAction Stop");
+        var localPortTcp = InternetFirewallPowerShellLiteral.SingleQuoted(
+            string.IsNullOrWhiteSpace(rule.LocalPort) ? "Any" : rule.LocalPort);
         sb.AppendLine(
-            $"Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol TCP -RemotePort {remotePortTcp} -ErrorAction Stop");
+            $"Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol TCP -LocalPort {localPortTcp} -RemotePort {remotePortTcp} -ErrorAction Stop");
         sb.AppendLine(
-            $"Set-NetFirewallAddressFilter -AssociatedNetFirewallRule $__gcmRule -RemoteAddress {remoteAddr} -ErrorAction Stop");
+            $"Set-NetFirewallAddressFilter -AssociatedNetFirewallRule $__gcmRule -RemoteAddress {InternetFirewallPowerShellLiteral.RemoteAddressArgument(rule.RemoteAddress)} -ErrorAction Stop");
     }
 }

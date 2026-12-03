@@ -201,6 +201,14 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 - T050 and T060 red tests in parallel once T011 exists (different files).
 - T080 docs can draft in parallel with T070 logging impl (merge same implement commit).
 
+## Phase 16: r7 — box gate acf9265 (`030e1dd`)
+
+- [x] T130 **[B1]** In-place repair sets all filters; simulator F06/F07/F15/F17/F19-F22 + D1/D2.
+- [x] T131 **[B2-B5]** Dead code removal; Pester no Install-Module; ci.yml Pester count; pwsh collection.
+- [x] T132 **[B3]** Capture round-trip F1-F13; mutants.md r7; 20× Core green; merge-tree vs main.
+
+---
+
 ## Phase 15: r6 — review NO-GO fixes (`c259747`)
 
 - [x] T120 **[RED] [B1]** Windows readback round-trip (`Program='Any'`, field norms); SetsMatch no false drift.

@@ -40,7 +40,24 @@ internal static class WindowsIntegrationRunPowerShell
         };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
-        proc.WaitForExit(60_000);
+        if (!proc.WaitForExit(60_000))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("taskkill", $"/PID {proc.Id} /T /F")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                })?.WaitForExit(10_000);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            throw new TimeoutException($"PowerShell timed out after 60s (pid={proc.Id})");
+        }
+
         var errText = stderr.ToString();
         if (!string.IsNullOrWhiteSpace(errText))
         {

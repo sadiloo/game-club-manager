@@ -5,6 +5,7 @@ using Xunit;
 namespace GameClub.Kiosk.Core.Tests;
 
 [Trait("Category", "PcInternetFirewall")]
+[Collection("PcInternetFirewallPwsh")]
 public sealed class InternetFirewallDriftCapturePwshBehaviorTests
 {
     private const string Group = InternetFirewallMergedOffScriptBuilder.GroupName;

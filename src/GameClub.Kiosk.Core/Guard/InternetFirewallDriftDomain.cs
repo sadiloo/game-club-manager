@@ -58,8 +58,15 @@ public static class InternetFirewallOffDesiredRules
             RemotePort: "67",
             RemoteAddress: "Any",
             Group: groupName));
-        foreach (var program in extraAllowPrograms.Where(p => !string.IsNullOrWhiteSpace(p)))
+        var seenPrograms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var programRaw in extraAllowPrograms.Where(p => !string.IsNullOrWhiteSpace(p)))
         {
+            var program = InternetFirewallProgramPath.Normalize(programRaw);
+            if (string.IsNullOrEmpty(program) || !seenPrograms.Add(program))
+            {
+                continue;
+            }
+
             list.Add(new InternetFirewallOffRuleSnapshot(
                 Name: InternetFirewallCheckpointRuleNames.Program(program),
                 DisplayName: $"{groupName} - {program}",
@@ -91,14 +98,6 @@ public sealed record InternetFirewallDriftRepairOp(
     InternetFirewallOffRuleSnapshot Rule,
     string? LegacyRuleNameToRemove = null);
 
-public static class InternetFirewallDriftPassOutcome
-{
-    public static bool IsPassFailure(string outcome)
-        => !string.IsNullOrEmpty(outcome)
-            && (outcome.StartsWith("drift_repair_failed", StringComparison.Ordinal)
-                || outcome.StartsWith("apply_failed", StringComparison.Ordinal));
-}
-
 /// <summary>Parses drift-off pass stdout/stderr (stderr holds DRIFT_PASS_ELAPSED_MS and LOCALHOST_CLEANUP tags).</summary>
 internal static class InternetFirewallDriftOffPassInterpreter
 {
@@ -121,23 +120,6 @@ internal static class InternetFirewallDriftOffPassInterpreter
         }
 
         return new ParsedPass(true, "drift_repair_applied", cleanup, elapsed, writes);
-    }
-
-    internal static void AppendPassMetricsToLog(string stderr, Action<string> append)
-    {
-        foreach (var line in (stderr ?? "").Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith("DRIFT_PASS_ELAPSED_MS=", StringComparison.Ordinal))
-            {
-                append("drift_pass_elapsed_ms=" + trimmed.Substring("DRIFT_PASS_ELAPSED_MS=".Length));
-            }
-
-            if (trimmed.StartsWith("LOCALHOST_CLEANUP=", StringComparison.Ordinal))
-            {
-                append("drift_localhost_cleanup_result=" + trimmed.Substring("LOCALHOST_CLEANUP=".Length));
-            }
-        }
     }
 
     private static string? TryReadTag(string text, string prefix)
@@ -528,21 +510,6 @@ public static class InternetFirewallDriftCompare
 /// <summary>Single source of truth for drift rule content fields (C# compare + emitted PowerShell checks).</summary>
 internal static class InternetFirewallDriftRuleContent
 {
-    internal static readonly HashSet<string> AllFieldNames = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "DisplayName",
-        "Direction",
-        "Action",
-        "Enabled",
-        "Profile",
-        "Group",
-        "Program",
-        "Protocol",
-        "LocalPort",
-        "RemotePort",
-        "RemoteAddress",
-    };
-
     internal static bool MatchRuleContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
         => FieldMatch("DisplayName", desired, actual)
             && FieldMatch("Direction", desired, actual)
