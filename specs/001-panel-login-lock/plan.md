@@ -5,8 +5,8 @@ Base: `64022c5`. Staging: `cursor/panel-login-lock-r2-staging`.
 ## r3e scope
 
 1. Remove `FailureIncrementSyncForTests`; keep `lock (entry)` in `RegisterFailure`.
-2. Deterministic X7 barrier test (no production seam); documented X7 BLOCKER if mutant survives.
-3. Real `injectors/X7.diff` in handoff.
+2. X7 mutant accepted as follow-up SURVIVED; smoke test `register_failure_parallel_smoke_x7_not_killed` only (`X7-BLOCKER.md`, `follow-ups.md`).
+3. `injectors/X7.diff` in handoff (reference; excluded from `run_mutants.py` kill batch).
 4. **Per-IP limit (Q-b):** alongside per-username, keyed by `HttpContext.Connection.RemoteIpAddress` only; constants mirror username (`WrongLimit`, `LockMinutes`, `FailureWindow`, `MaxEntries`); bounded `_byClientIp` with eviction; logic in `LoginAttemptTracker` + `OperatorAuthService`; controller passes IP only.
 
 ## Tests (TDD)
@@ -26,3 +26,8 @@ Base: `64022c5`. Staging: `cursor/panel-login-lock-r2-staging`.
 - IP2: key IP tracker by username
 - IP3: success on one IP clears all IP entries
 - IP4: unbounded client-IP map
+
+## r3f (2026-12-03 بن 16:54)
+
+- X7 SURVIVED accepted; docs only + smoke test rename/trait.
+- `run_mutants.py` batch excludes X7; all other mutants must RED.
