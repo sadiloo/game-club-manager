@@ -10,6 +10,8 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessKioskIntegrationInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessFirewallConsole.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
 
@@ -576,14 +578,24 @@ function Ensure-PcInternetFirewallBuildOutputs {
     }
 }
 
-function Write-VstestPhaseList([string]$phaseName, [string]$framework, [string]$filterExpr) {
+function Write-VstestPhaseList(
+    [string]$phaseName,
+    [string]$framework,
+    [string]$filterExpr,
+    [string]$testProject = "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj"
+) {
     $listArgs = @(
-        "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
+        "test", $testProject,
         "-c", "Release", "-f", $framework, "--no-build", "--nologo",
         "--list-tests", "--filter", $filterExpr
     )
     $listOut = & dotnet @listArgs 2>&1
-    $names = @($listOut | Where-Object { $_ -match '^\s+GameClub\.Kiosk\.Windows\.IntegrationTests\.' })
+    $namePattern = if ($testProject -match 'Kiosk\.Core\.Tests') {
+        '^\s+GameClub\.Kiosk\.Core\.Tests\.'
+    } else {
+        '^\s+GameClub\.Kiosk\.Windows\.IntegrationTests\.'
+    }
+    $names = @($listOut | Where-Object { $_ -match $namePattern })
     $script:PhaseDiscovered[$phaseName] = $names.Count
     Write-PhaseLog "VSTEST_LIST phase=$phaseName framework=$framework count=$($names.Count) filter=$filterExpr"
   $hasNightLine = $false
@@ -720,12 +732,12 @@ function Invoke-DotNetWithWatchdog {
         $TrxPath = Resolve-VstestTrxPathFromDotNetArgs -ArgumentList $ArgumentList -ResultsDirectory $artifactDir
     }
     $counts = Get-PhaseVstestResultCounts -ConsoleLogPath $StdOutLog -TrxPath $TrxPath
-    if ($discovered -gt 0) {
-        Write-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
-            -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped `
+    $buildOnly = $PhaseName -like "dotnet-build-*"
+    $isTestPhase = Test-CiIntegrationTestPhaseName -Name $PhaseName
+    if ($isTestPhase -or $discovered -gt 0 -or $buildOnly) {
+        Invoke-CiPhaseInventoryGate -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
+            -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped -BuildPhaseOnly:$buildOnly `
             -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
-        $buildOnly = $PhaseName -like "dotnet-build-*"
-        Assert-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed -BuildPhaseOnly:$buildOnly
     }
     return $proc.ExitCode
 }
@@ -870,7 +882,8 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     Assert-GameClubServerCiEnv
     Write-Host "Running PC internet off verification unit tests (Category=PcInternetFirewall, Core)..."
     $coreFwFilter = "Category=PcInternetFirewall&FullyQualifiedName~PcInternetFirewallOffVerificationTests"
-    Write-VstestPhaseList -phaseName "dotnet-test-pc-internet-firewall-core" -framework "net10.0" -filterExpr $coreFwFilter | Out-Null
+    $coreFwProject = Get-CiKioskIntegrationListTestProject -PhaseName "dotnet-test-pc-internet-firewall-core"
+    Write-VstestPhaseList -phaseName "dotnet-test-pc-internet-firewall-core" -framework "net10.0" -filterExpr $coreFwFilter -testProject $coreFwProject | Out-Null
     $coreFwArgs = @(
         "test", "tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-build", "--nologo",

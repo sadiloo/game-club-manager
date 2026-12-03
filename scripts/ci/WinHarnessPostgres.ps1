@@ -5,6 +5,16 @@ function Get-CiHarnessPostgresTestPort {
     return 55432
 }
 
+function Get-CiHarnessPostgres55432DataRoot {
+    if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
+        return Join-Path $env:RUNNER_TEMP 'gcm-ci-pg55432'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:TEMP)) {
+        return Join-Path $env:TEMP 'gcm-ci-pg55432'
+    }
+    return Join-Path ([IO.Path]::GetTempPath()) 'gcm-ci-pg55432'
+}
+
 function Test-CiPostgresPortListening {
     param([int]$Port = 55432)
     try {

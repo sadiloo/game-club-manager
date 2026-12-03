@@ -47,6 +47,9 @@ jobs:
       - name: powershell parse check
         shell: pwsh
         run: ./scripts/ci/ps-parse-check.ps1
+      - name: win harness pester self-tests
+        shell: pwsh
+        run: ./scripts/ci/Invoke-WinHarnessPester.ps1
       - name: ci integration entry smoke
         shell: pwsh
         run: ./scripts/ci/ps-entry-smoke.ps1

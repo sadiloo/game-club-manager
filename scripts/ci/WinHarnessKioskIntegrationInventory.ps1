@@ -1,6 +1,30 @@
 # Inventory phases in ci-integration.ps1 that call Write-VstestPhaseList (discovered > 0).
 $ErrorActionPreference = "Stop"
 
+function Get-CiKioskIntegrationListTestProject {
+    param([string]$PhaseName)
+    if ($PhaseName -eq 'dotnet-test-pc-internet-firewall-core') {
+        return 'tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj'
+    }
+    return 'tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj'
+}
+
+function Test-CiCoreFirewallListUsesCoreProject {
+    param(
+        [string]$IntegrationScriptText,
+        [string]$CoreFirewallArgsBlock
+    )
+    $project = Get-CiKioskIntegrationListTestProject -PhaseName 'dotnet-test-pc-internet-firewall-core'
+    if ($IntegrationScriptText -notmatch 'Get-CiKioskIntegrationListTestProject -PhaseName "dotnet-test-pc-internet-firewall-core"') {
+        return $false
+    }
+    if ($IntegrationScriptText -notmatch 'Write-VstestPhaseList[\s\S]{0,200}-testProject \$coreFwProject') {
+        return $false
+    }
+    if ($CoreFirewallArgsBlock -notmatch [regex]::Escape($project)) { return $false }
+    return $true
+}
+
 function Get-CiKioskIntegrationInventoryPhaseNames {
     return @(
         'dotnet-test-pc-internet-firewall-core',
@@ -90,5 +114,5 @@ function Test-CiIntegrationPhaseHasInventoryCountSource {
 
 function Test-CiIntegrationWatchdogAssertsInventory {
     param([string]$IntegrationScriptText)
-    return $IntegrationScriptText -match 'Assert-PhaseInventory'
+    return ($IntegrationScriptText -match 'Invoke-CiPhaseInventoryGate' -or $IntegrationScriptText -match 'Assert-PhaseInventory')
 }

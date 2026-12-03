@@ -5,6 +5,8 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
 Assert-CiTimeoutScheduleValid -StepKey "shell"
 Initialize-CiHarnessTestDatabaseEnv
 if ($env:GITHUB_ACTIONS -eq "true") {
@@ -19,6 +21,40 @@ if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
 New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 $logDir = Join-Path $artifactDir "shell-windows-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$phaseLog = Join-Path $logDir "ci-phase.log"
+$timeoutMarker = Join-Path $artifactDir "ci-timeout-marker.log"
+$cancelFile = Join-Path $logDir "deadman.cancel"
+$script:CiStepSchedule = Get-CiHarnessStepSchedule -StepKey "shell"
+$script:GlobalDeadline = (Get-Date).AddSeconds($script:CiStepSchedule.GlobalS)
+$script:PhaseDiscovered = @{}
+$script:FinalExitCode = 0
+
+function Write-PhaseLog([string]$message) {
+    $line = "{0:u}  {1}" -f (Get-Date), $message
+    Add-Content -Path $phaseLog -Value $line -Encoding UTF8
+    Write-Host $line
+}
+
+$scriptStartUtc = (Get-Date).ToUniversalTime()
+$deadmanDeadlineUtc = $scriptStartUtc.AddSeconds($script:CiStepSchedule.DeadmanS).ToString("o")
+$deadmanLog = Join-Path $logDir "deadman.supervisor.log"
+$deadmanScript = Join-Path $PSScriptRoot "ci-integration-deadman.ps1"
+$deadmanArgs = @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $deadmanScript,
+    "-DeadlineUtcIso", $deadmanDeadlineUtc,
+    "-CancelFilePath", $cancelFile,
+    "-MarkerPath", $timeoutMarker,
+    "-SupervisorLogPath", $deadmanLog,
+    "-PhaseLogPath", $phaseLog,
+    "-HeartbeatLogPath", (Join-Path $logDir "ci-heartbeat.log"),
+    "-LogDir", $logDir,
+    "-RepoRoot", $repoRoot
+)
+$ciPwshExe = Get-CiWindowsPwshExe
+$supervisorProc = Start-Process -FilePath $ciPwshExe -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
+$null = $supervisorProc.Handle
+Write-PhaseLog "CI_DEADMAN armed step=shell-integration pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
+Write-Host "CI_DEADMAN armed step=shell-integration pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
 
 if (-not $env:GAMECLUB_DATABASE) {
     $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
@@ -123,7 +159,18 @@ if (-not $wv2) {
 }
 
 dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 --nologo
-& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell
+$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell)
+$shellDiscovered = 0
+foreach ($invLine in $shellInventoryOut) {
+    if ($invLine -match '^SHELL_LIST_COUNT=(\d+)$') {
+        $shellDiscovered = [int]$Matches[1]
+    }
+}
+$script:PhaseDiscovered["dotnet-test-windows-shell"] = $shellDiscovered
+Write-PhaseLog "SHELL_LIST discovered=$shellDiscovered"
+Write-Host "SHELL_LIST_COUNT=$shellDiscovered"
+
+$shellTrx = Join-Path $artifactDir "shell-windows.trx"
 $testExitCode = 0
 try {
     dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
@@ -137,6 +184,11 @@ try {
     }
 }
 finally {
+    $shellCounts = Get-PhaseVstestResultCounts -ConsoleLogPath "" -TrxPath $shellTrx
+    Invoke-CiPhaseInventoryGate -Name "dotnet-test-windows-shell" -Discovered $shellDiscovered `
+        -Executed $shellCounts.Executed -Passed $shellCounts.Passed -Failed $shellCounts.Failed -Skipped $shellCounts.Skipped `
+        -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
+
     $shellLogsSource = Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\logs"
 
     # Rule: missing log directory → fail loudly. Filtered runs that never start MainWindow may skip
@@ -183,5 +235,9 @@ if (Test-Path (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json")) {
 }
 
 if ($testExitCode -ne 0) {
-    exit $testExitCode
+    $script:FinalExitCode = $testExitCode
 }
+if (-not [string]::IsNullOrWhiteSpace($cancelFile)) {
+    try { New-Item -Force -Path $cancelFile -ItemType File | Out-Null } catch { }
+}
+exit $script:FinalExitCode

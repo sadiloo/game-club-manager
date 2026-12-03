@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 
 $pgRoot = "C:\Program Files\PostgreSQL\16"
 $bin = Join-Path $pgRoot "bin"
-$data = "C:\ProgramData\Checkpoint\pg55432"
+$data = Get-CiHarnessPostgres55432DataRoot
 $log = Join-Path $data "server.log"
 $psql = Join-Path $bin "psql.exe"
 

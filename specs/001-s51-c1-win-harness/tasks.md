@@ -174,3 +174,18 @@ T025–T026 last
 | **T036** | — | Harness Pester count **exactly 45**; remove shadow `Get-VstestConsoleResultCounts` |
 
 **Harness Pester after R3**: **45** total (**44** pass, **1** skip off-Windows PATH).
+
+---
+
+## Phase R4 — Gate r4 (f2bb662)
+
+| Task | ID | Description |
+| --- | --- | --- |
+| **T037** | F1 | **RED/GREEN** `Invoke-CiPhaseInventoryGate` — fail `discovered=0` on `dotnet-test-*`; core FW lists **Kiosk.Core.Tests** |
+| **T038** | F2 | **GREEN** `ci-shell.ps1` — deadman + `PHASE_INVENTORY` for `dotnet-test-windows-shell` |
+| **T039** | F3 | **RED/GREEN** Skipped/NotExecuted excluded from trx `executed` |
+| **T040** | H-1 | **GREEN** Linux CI runs `Invoke-WinHarnessPester.ps1`; exact **66** tests |
+| **T041** | H-6 | **GREEN** PG data under `RUNNER_TEMP`; not `ProgramData\Checkpoint` |
+| **T042** | — | `WinHarnessCiSurvivors.Tests.ps1` (M3/M4/M5/M7/M8); doc EOF newlines |
+
+**Harness Pester after R4**: **66** total (**65** pass, **1** skip off-Windows PATH).

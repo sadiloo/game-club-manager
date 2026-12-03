@@ -59,12 +59,12 @@ function Get-VstestTrxResultCounts {
         $name = $row.Node.testName
         if ([string]::IsNullOrWhiteSpace($name)) { continue }
         $outcome = [string]$row.Node.outcome
-        $executed++
         switch ($outcome) {
-            'Failed' { $failed++ }
-            'Passed' { $passed++ }
+            'Failed' { $failed++; $executed++ }
+            'Passed' { $passed++; $executed++ }
             'Skipped' { $skipped++ }
-            default { $passed++ }
+            'NotExecuted' { }
+            default { $passed++; $executed++ }
         }
     }
     return @{ Executed = $executed; Failed = $failed; Passed = $passed; Skipped = $skipped }
