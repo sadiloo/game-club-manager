@@ -201,6 +201,15 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 - T050 and T060 red tests in parallel once T011 exists (different files).
 - T080 docs can draft in parallel with T070 logging impl (merge same implement commit).
 
+## Phase 14: r5 — real script Pester + pwsh behavior (test-only on `296854c`)
+
+- [x] T110 **[RED] [B6/N4]** Pester executes `BuildDriftCaptureRulesScript()` output with global mocks; pwsh drift pass fails on real capture throw (not injected parse text).
+- [x] T111 **[RED]** Mutant killers (swallow, SilentlyContinue, B6sneaky) via executed script comparison; remove string-contract-only killers.
+- [x] T112 **[RED]** Windows product capture + mocks; fix plan.md:126 + spec AC-7 names.
+- [x] T113 **[IMPL]** `tdd-r5-log.md`, handoff r5 mutant logs.
+
+---
+
 ## Phase 13: r4 — capture fail-closed tests (test-only on `54b4685`)
 
 - [x] T100 **[RED] [B6]** `drift_capture_script_catch_does_not_fail_open_on_all_exceptions`; `drift_off_pass_fails_when_capture_returns_non_object_not_found_powershell_error`; B6sneaky contract kill.

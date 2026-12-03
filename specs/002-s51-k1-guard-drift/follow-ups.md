@@ -1,3 +1,14 @@
+# S51-K1 follow-ups (r5)
+
+## Known items (r5)
+
+| ID | Item |
+|----|------|
+| N8 | Unchanged — runner `ElapsedMs=0` on `apply_failed:drift_step_runner` (`drift_off_pass_runner_failure_sets_elapsed_ms_zero`). |
+| Pwsh | Linux gates use `DRIFT_PWSH_PATH` or `/home/ubuntu/pwsh711/pwsh`; xUnit Pester wrapper skips **only** when pwsh absent. |
+
+---
+
 # S51-K1 follow-ups (r4)
 
 ## Known items (r4)

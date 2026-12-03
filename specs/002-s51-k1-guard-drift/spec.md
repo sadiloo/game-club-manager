@@ -121,7 +121,7 @@ Each AC maps 1:1 to R*. Tests are **new or updated** in this PR; names are contr
 | **AC-4** | R4 | `drift_off_pass_repairs_disabled_public_profile` |
 | **AC-5** | R5 | `drift_off_pass_reports_failure_when_verify_capture_errors`; `drift_off_pass_fails_repair_when_drift_repair_ok_marker_missing_from_repair_output`; `drift_generated_fragments_set_error_action_stop` |
 | **AC-6** | R6 | `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` (count documented in plan) |
-| **AC-7** | R7 | `drift_off_pass_logs_elapsed_and_result_on_watchdog` |
+| **AC-7** | R7 | `drift_pass_log_tokens_map_result_kinds` |
 
 **AC-M (mutations):** For each fix, a deliberate revert MUST make the named AC test fail. Minimum mutants: compare-before-repair removed; `_on` check moved outside gate; `SilentlyContinue` in drift script; success without `drift_repair_ok` readback; **K6** `RunImmediateReassertBeforeFirstInterval` call-site inversion.
 

@@ -1077,11 +1077,16 @@ $g = 'Checkpoint Internet Off'
     }
 
     [Fact(Timeout = 60_000)]
-    public void internet_off_drift_pass_fails_when_capture_script_terminates_non_object_not_found()
+    public void internet_off_drift_pass_fails_when_product_capture_script_terminates_non_object_not_found()
     {
         RequireWindowsAdmin();
-        var throwScript = "$ErrorActionPreference = 'Stop'; throw [System.UnauthorizedAccessException]::new('capture denied')";
-        var runner = new FailClosedCaptureWindowsRunner(throwScript);
+        var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+        var prep = @"
+function Get-NetFirewallRule { throw [System.UnauthorizedAccessException]::new('denied') }
+function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true; DefaultOutboundAction='Block'; AllowLocalFirewallRules='False'} }
+";
+        var combined = prep + product;
+        var runner = new ProductCaptureWindowsRunner(combined);
         var result = InternetFirewallOffDriftPass.Run(
             InternetFirewallMergedOffScriptBuilder.GroupName,
             ResolveServerIps(),
@@ -1095,11 +1100,11 @@ $g = 'Checkpoint Internet Off'
         Assert.StartsWith("apply_failed:", result.Outcome, StringComparison.Ordinal);
     }
 
-    private sealed class FailClosedCaptureWindowsRunner : IInternetFirewallDriftScriptRunner
+    private sealed class ProductCaptureWindowsRunner : IInternetFirewallDriftScriptRunner
     {
-        private readonly string _throwScript;
+        private readonly string _captureBody;
 
-        internal FailClosedCaptureWindowsRunner(string throwScript) => _throwScript = throwScript;
+        internal ProductCaptureWindowsRunner(string captureBody) => _captureBody = captureBody;
 
         public bool ValidateStepFitsCommandLine(string script) => true;
 
@@ -1112,8 +1117,15 @@ $g = 'Checkpoint Internet Off'
                 return true;
             }
 
-            stdout = WindowsIntegrationRunPowerShell.Run(_throwScript, tolerateNonZeroExit: true);
-            return true;
+            try
+            {
+                stdout = WindowsIntegrationRunPowerShell.Run(_captureBody);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
