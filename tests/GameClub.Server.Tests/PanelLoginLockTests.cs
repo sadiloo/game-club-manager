@@ -562,6 +562,29 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "F1LongUsername")]
+    public async Task username_over_64_chars_logs_in_locks_and_unlocks_like_normal_account()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = new string('o', 70);
+        Assert.Equal(70, username.Length);
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role = "Operator" }))
+            .EnsureSuccessStatusCode();
+
+        var client = factory.CreateClient();
+        (await PostLoginAsync(client, username, GoodPin)).EnsureSuccessStatusCode();
+
+        await FailLoginTimesAsync(client, username, 4);
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, GoodPin));
+
+        var userId = await FindUserIdAsync(username);
+        (await manager.PostAsync($"/api/operator/users/{userId}/unlock", null)).EnsureSuccessStatusCode();
+        (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task untrackable_login_never_creates_per_username_gate()
     {
         await S3TestHelpers.ResetAsync(factory);
