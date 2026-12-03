@@ -751,6 +751,13 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         await FailLoginTimesAsync(factory.CreateClient(), userB, 2);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.47");
         (await PostLoginAsync(factory.CreateClient(), userA, GoodPin)).EnsureSuccessStatusCode();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            var ipB = IPAddress.Parse("203.0.113.48");
+            Assert.Equal(2, tracker.GetClientIpState(ipB, factory.Clock.UtcNow).FailureCount);
+        }
+
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.48");
         await FailLoginTimesAsync(factory.CreateClient(), userB, 2);
         await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), userB, WrongPin));
