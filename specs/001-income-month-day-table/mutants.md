@@ -11,7 +11,7 @@
 | m7 | Operator check dropped | `im11a_t6_operator_token_returns_403` |
 | m8 | innerHTML | `im11a_t9_income_month_day_table_jsdom_selftest_ok` |
 | m9 | pending in income total | `im11a_t5_*`, `im11a_t2_*` |
-| m10 | clock/void filter | `im11a_t5b_*`, `im11a_t5_*` |
+| m10 | clock/void filter (split r4: m10a void, m10b clock, m10c bundle) | `im11a_t10a_*`, `im11a_t10b_*`, `im11a_t5_*` |
 | m11 | wallet top-up in pending | `im11a_t5_pending_*` |
 | m12 | duplicate close two rows | `im11a_t5c_*` |
 
@@ -28,8 +28,11 @@
 | m7 | remove `EnsureReportRole()` | `im11a_t6_operator_token_returns_403` | 1 | 0 | KILLED |
 | m8 | `wrap.innerHTML = "<div>x</div>"` before table build (original r2 injection) | `im11a_t9` | 1 | 0 | KILLED after r3 selftest guard (innerHTML-only sibling count) |
 | m9 | `receivedMoneyToman + pending` on row and in `total` | `im11a_t2_total_equals\|im11a_t5_pending` | 1 | 0 | KILLED |
-| m10 | drop void exclusion **and** pending lifecycle filter (`ConfirmationStatus==Pending`) + `void` skip in `BuildIncomeForWorkingDayAsync` | `im11a_t5b_\|im11a_t5_pending` | 1 | 0 | void-only alone ec=0 SURVIVED; combined injection ec=1 |
+| m10 | (r3 bundle; superseded by m10c) | — | — | — | see `mutant-runs-r3.log` |
+| m10a | drop void exclusion only: `IncomeMonthDayPending` `Status != "void"` + disable `BuildIncomeForWorkingDayAsync` void skip | `im11a_t10a_voided` | 1 | 0 | KILLED (pending 31k vs 20k) |
+| m10b | clock-only: remove Jalali month filter in `IncomeMonthDayPending.QueryMonthAsync` | `im11a_t10b_pending_outside` | 1 | 0 | KILLED (total 68k vs 18k) |
+| m10c | combined: m10a void + drop `ConfirmationStatus==Pending` + reporting void skip | `im11a_t10a_\|im11a_t5_pending` | 1 | 0 | extra row; KILLED ec=1 |
 | m11 | sum all `PendingWalletTopUps` into pending total | `im11a_t5_pending_c2c_invoice` | 1 | 0 | KILLED |
 | m12 | duplicate `rows.Add` for filled day | `im11a_t5c_shifts_off_duplicate` | 1 | 0 | KILLED |
 
-Log: `specs/001-income-month-day-table/mutant-runs-r3.log` (failed test names per mutant in log body).
+Logs: `mutant-runs-r3.log`, `mutant-runs-r4.log` (m10a/b/c; failed test names in log body).

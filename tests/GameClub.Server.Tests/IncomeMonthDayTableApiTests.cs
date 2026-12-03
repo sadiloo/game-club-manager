@@ -41,7 +41,8 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         HttpClient op,
         long amountToman,
         string method,
-        string? destinationCardId = null)
+        string? destinationCardId = null,
+        string? reference = null)
     {
         var start = await op.PostAsync("/api/operator/buffet-only/start", null);
         start.EnsureSuccessStatusCode();
@@ -53,7 +54,7 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         });
         await op.PostAsync($"/api/operator/buffet-only/{openSaleId}/checkout", null);
         object payment = method == "CardToCard"
-            ? new { method, amountToman, destinationCardId, reference = "im11a" }
+            ? new { method, amountToman, destinationCardId, reference = reference ?? "im11a" }
             : new { method, amountToman };
         (await op.PostAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/confirm", new
         {
@@ -525,5 +526,138 @@ public sealed class IncomeMonthDayTableApiTests(GameClubWebApplicationFactory fa
         {
             Assert.Equal(daily.GetProperty(name).GetInt64(), row.GetProperty(name).GetInt64());
         }
+    }
+
+    [Fact]
+    public async Task im11a_t10a_voided_invoice_excluded_from_month_day_row()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        var op = await OpAsync();
+        await manager.PutAsJsonAsync("/api/operator/destination-cards/im11a-card", new { label = "IM11A" });
+        await S3TestHelpers.EnableShiftsAsync(manager, false);
+        factory.Clock.SetTehran(2026, 11, 7, 13, 0);
+        await BuffetOnlyPayAsync(op, 40_000, "CardToCard", "im11a-card");
+        long confirmedLineId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            confirmedLineId = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .PaymentLines.Select(p => p.Id).SingleAsync();
+        }
+
+        await op.PostAsync($"/api/operator/payments/{confirmedLineId}/confirm", null);
+        var issuedUtc = factory.Clock.UtcNow.UtcDateTime;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var voided = new InvoiceEntity
+            {
+                Id = Guid.NewGuid(),
+                Number = 9_100_000_020,
+                Status = "void",
+                IssuedAtUtc = issuedUtc,
+                BilledToUtc = issuedUtc,
+                WorkingDayYear = 2026,
+                WorkingDayMonth = 11,
+                WorkingDayDay = 7,
+                BuffetGrossToman = 11_000,
+                CollectibleToman = 11_000,
+            };
+            db.Invoices.Add(voided);
+            db.PaymentLines.Add(new PaymentLineEntity
+            {
+                InvoiceId = voided.Id,
+                Method = PaymentMethod.CardToCard,
+                ConfirmationStatus = PaymentConfirmationStatus.Pending,
+                AmountToman = 11_000,
+                DestinationCardId = "im11a-card",
+                Reference = "im11a-t10a-void-pending",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        factory.Clock.SetTehran(2026, 11, 7, 13, 45);
+        await BuffetOnlyPayAsync(op, 20_000, "CardToCard", "im11a-card", "im11a-t10a-pending");
+
+        await op.PostAsJsonAsync("/api/operator/shift/close", new
+        {
+            workingDay = new { year = 2026, month = 11, day = 7 },
+            actualCashToman = 0L,
+            actualCardReaderToman = 0L,
+        });
+
+        var body = await manager.GetFromJsonAsync<JsonElement>(
+            "/api/operator/reports/income/monthly-days?year=1405&month=8");
+        var row16 = RowForJalaliDay(body, 16);
+        Assert.Equal(40_000, row16.GetProperty("receivedCardToCardToman").GetInt64());
+        Assert.Equal(40_000, row16.GetProperty("receivedMoneyToman").GetInt64());
+        Assert.Equal(20_000, row16.GetProperty("pendingCardToCardToman").GetInt64());
+        Assert.Equal(20_000, body.GetProperty("total").GetProperty("pendingCardToCardToman").GetInt64());
+    }
+
+    [Fact]
+    public async Task im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await ManagerAsync();
+        await manager.PutAsJsonAsync("/api/operator/destination-cards/im11a-card", new { label = "IM11A" });
+        factory.Clock.SetTehran(2026, 11, 7, 12, 0);
+        var issuedUtc = factory.Clock.UtcNow.UtcDateTime;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inMonth = new InvoiceEntity
+            {
+                Id = Guid.NewGuid(),
+                Number = 9_100_000_011,
+                Status = "confirmed",
+                IssuedAtUtc = issuedUtc,
+                BilledToUtc = issuedUtc,
+                WorkingDayYear = 2026,
+                WorkingDayMonth = 11,
+                WorkingDayDay = 7,
+                BuffetGrossToman = 18_000,
+                CollectibleToman = 18_000,
+            };
+            var stray = new InvoiceEntity
+            {
+                Id = Guid.NewGuid(),
+                Number = 9_100_000_010,
+                Status = "confirmed",
+                IssuedAtUtc = issuedUtc,
+                BilledToUtc = issuedUtc,
+                WorkingDayYear = 2026,
+                WorkingDayMonth = 10,
+                WorkingDayDay = 22,
+                BuffetGrossToman = 50_000,
+                CollectibleToman = 50_000,
+            };
+            db.Invoices.Add(inMonth);
+            db.Invoices.Add(stray);
+            db.PaymentLines.Add(new PaymentLineEntity
+            {
+                InvoiceId = inMonth.Id,
+                Method = PaymentMethod.CardToCard,
+                ConfirmationStatus = PaymentConfirmationStatus.Pending,
+                AmountToman = 18_000,
+                DestinationCardId = "im11a-card",
+                Reference = "im11a-t10b-in",
+            });
+            db.PaymentLines.Add(new PaymentLineEntity
+            {
+                InvoiceId = stray.Id,
+                Method = PaymentMethod.CardToCard,
+                ConfirmationStatus = PaymentConfirmationStatus.Pending,
+                AmountToman = 50_000,
+                DestinationCardId = "im11a-card",
+                Reference = "im11a-t10b-stray",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var body = await manager.GetFromJsonAsync<JsonElement>(
+            "/api/operator/reports/income/monthly-days?year=1405&month=8");
+        Assert.Equal(18_000, RowForJalaliDay(body, 16).GetProperty("pendingCardToCardToman").GetInt64());
+        Assert.Equal(18_000, body.GetProperty("total").GetProperty("pendingCardToCardToman").GetInt64());
     }
 }
