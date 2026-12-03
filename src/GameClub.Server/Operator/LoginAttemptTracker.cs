@@ -1,8 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-
 namespace GameClub.Server.Operator;
 
 /// <summary>Panel operator login PIN failures; not shared with kiosk setup lock (t657u).</summary>
@@ -73,20 +70,10 @@ public sealed class LoginAttemptTracker
         }
     }
 
-    public static string NormalizeKey(string? username) => username ?? string.Empty;
+    public static string NormalizeKey(string? username) => OperatorLoginUsername.NormalizeForLoginLookup(username);
 
-    /// <summary>Dictionary key for per-username lock state (bounded for long names).</summary>
-    public static string TrackingKey(string? username)
-    {
-        var key = NormalizeKey(username);
-        if (key.Length <= MaxTrackableUsernameLength)
-        {
-            return key;
-        }
-
-        var upper = key.ToUpperInvariant();
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(upper)));
-    }
+    /// <summary>Dictionary key for per-username lock state (SHA-256 hex, uniform for all names).</summary>
+    public static string TrackingKey(string? username) => OperatorLoginUsername.FailureTrackerKey(username);
 
     public static bool IsTrackableKey(string? username) => username is not null;
 

@@ -63,7 +63,8 @@ public sealed class OperatorAuthService(
             EnsureNotLockedOrThrow(username, now);
             EnsureClientIpNotLockedOrThrow(remoteIp, now);
 
-            var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == username && u.IsActive, ct);
+            var lookupName = OperatorLoginUsername.NormalizeForLoginLookup(username);
+            var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == lookupName && u.IsActive, ct);
 
             if (user is null)
             {
