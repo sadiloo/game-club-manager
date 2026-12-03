@@ -37,7 +37,7 @@ New topic tests absent on base (`No test matches` for `FullyQualifiedName~kioskp
 | T4 | setup lock IP | `unknown` | fixed TEST-NET IP | `/tmp/agent-test-UHGi.log` |
 | T5 | `KioskPasswordDialogServiceTests` (S1,S2,S3,S8) | absent on base | pass | `/tmp/agent-test-Flhr.log` |
 | F1–F9 | `KioskPasswordDialogService` + window | review gaps | Shell build + 144 Shell tests | `/tmp/agent-test-xiFY.log`, `/tmp/agent-build-c4X7.log` |
-| Gate | full | — | Server **720/720** R+D, Shell **144**, Billing **222**, Kiosk.Core **229**, PackageRemoval **59** | `/tmp/agent-test-SN5g.log`, `/tmp/agent-test-Eb8n.log`, `/tmp/agent-test-DoAG.log`, `/tmp/agent-test-dJXA.log`, `/tmp/agent-test-8m4M.log` |
+| Gate | full | — | Server **723/723** R+D, Shell **152/152** R+D, Billing **222**, Kiosk.Core **229**, PackageRemoval **59** | `handoff/kioskpw-a-r3/logs/server-rel-Release.log`, `server-dbg-Debug.log`, `shell-rel-Release.log`, `shell-dbg-Debug.log`, `pkg-Release.log`, `bill-Release.log`, `core-Release.log` |
 
 Detail table: [`per-test-red-r3.md`](./per-test-red-r3.md). Handoff logs mirrored under agent store `handoff/kioskpw-a-r3/`.
 

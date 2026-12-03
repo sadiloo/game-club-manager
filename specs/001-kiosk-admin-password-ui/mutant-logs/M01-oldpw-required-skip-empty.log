@@ -1,8 +1,0 @@
-=== M01-oldpw-required-skip-empty RED: skip empty old check ===
-== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
-/agent/repos/game-club-manager/src/GameClub.Server/Kiosk/KioskCredentialService.cs(94,42): error CS8604: Possible null reference argument for parameter 'password' in 'bool KioskCredentialService.PasswordMatches(KioskCredentialEntity row, string password)'. [/agent/repos/game-club-manager/src/GameClub.Server/GameClub.Server.csproj]
-full log: /tmp/agent-test-MHoX.log
-=== M01-oldpw-required-skip-empty GREEN (reverted) ===
-== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
-Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
-full log: /tmp/agent-test-cd6p.log

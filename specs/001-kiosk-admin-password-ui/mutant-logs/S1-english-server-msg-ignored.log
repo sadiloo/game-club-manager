@@ -1,8 +1,0 @@
-=== S1-english-server-msg-ignored RED: S1 always fallback ===
-== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-/agent/repos/game-club-manager/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs(117,13): error CS0219: The variable 'hasPersian' is assigned but its value is never used [/agent/repos/game-club-manager/tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj]
-full log: /tmp/agent-test-Y2gj.log
-=== S1-english-server-msg-ignored GREEN (reverted) ===
-== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 2 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-TSzF.log

@@ -13,10 +13,10 @@ Parent commit: `26c03a5023e85e216648e740f72b949504ef37ce`. Status **DONE** unles
 | F6 step 2 only after GET OK | `KioskPasswordDialogService.LoginAsync` | `kioskpw_dialog_service_step2_only_after_credentials_get_succeeds` | DONE |
 | F7 tray separator | `ShellTrayHost` menu build | WPF `kioskpw_tray_kiosk_item_preceded_by_separator` | DONE |
 | F8 single-instance / Owner / Closed | `KioskPasswordWindowHost` | WPF `kioskpw_second_click_brings_same_window_front_single_instance` | DONE (Owner on show: `ShowOrActivate(_window)`) |
-| F9 eye toggles | `KioskPasswordsWindow.xaml(.cs)` | Shell compile + Windows CI manual path; **no dedicated WPF eye test** | **NOT DONE** (low risk; compile-linked) |
+| F9 Esc/Enter + eye | `KioskPasswordsWindow.xaml(.cs)` KeyDown + toggles | WPF `kioskpw_dialog_escape_closes_window`, `kioskpw_dialog_enter_on_login_submits`, `kioskpw_dialog_login_eye_toggle_reveals_password` | DONE |
 | F10 conditional update | `KioskCredentialService` `ExecuteUpdateAsync` | `oldpw_parallel_manager_puts_with_same_old_only_one_succeeds` | DONE |
 | F10 create race 409 | `TryInsertOnConflictDoNothingAsync` | `oldpw_parallel_first_time_manager_create_only_one_succeeds` | DONE |
-| F11 dead code removed | `KioskPasswordDialogState` (no unused `RememberSecret` in hot path) | — | **NOT DONE** (`RememberSecret`/`_secretBuffers` still used by `DisposeSecrets` test only) |
+| F11 dead code removed | `KioskPasswordPutRequestBuilder`, `KioskPasswordDialogState` | `kioskpw_put_builder_*`, `DisposeSecrets` | DONE |
 | Max length 128 | `KioskCredentialService.MaxPasswordLength`, `KioskPasswordRules`, `KioskPasswordValidator` | `oldpw_password_length_*`, `kioskpw_validator_accepts_password_length_128_*` | DONE |
 | P-7 old field after first create | `RefreshOldFieldVisibility` on 204 | `kioskpw_dialog_service_after_first_create_shows_old_field_without_relogin` | DONE |
 | Focus after old_wrong | `KioskPasswordPutMapper`, `SaveSectionAsync` result | `kioskpw_put_mapper_400_old_wrong_*`, `kioskpw_dialog_service_old_wrong_focuses_old_field` | DONE |

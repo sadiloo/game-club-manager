@@ -43,6 +43,7 @@ public static class KioskPasswordStrings
     public const string ErrNewEmpty = "رمز تازه را وارد کنید.";
     public const string ErrRepeatEmpty = "رمز تازه را دوباره وارد کنید.";
     public const string ErrTooShort = "رمز باید دست‌کم ۶ نویسه باشد.";
+    public const string ErrTooLong = "رمز نباید بیش از ۱۲۸ نویسه باشد.";
     public const string ErrCharset = "رمز فقط حرف لاتین و رقم می‌پذیرد.";
     public const string ErrMismatch = "دو رمز یکی نیستند.";
     public const string ErrMustDiffer = "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.";

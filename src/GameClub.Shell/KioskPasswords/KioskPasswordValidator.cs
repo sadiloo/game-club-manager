@@ -25,7 +25,7 @@ public static class KioskPasswordValidator
 
         if (newPassword.Length > KioskPasswordRules.MaxLength)
         {
-            return KioskPasswordStrings.ErrCharset;
+            return KioskPasswordStrings.ErrTooLong;
         }
 
         if (!IsLatinLettersAndDigitsOnly(newPassword))

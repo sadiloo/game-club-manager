@@ -1,8 +1,0 @@
-=== F2-save-no-offline-catch RED: F2 save offline branch disabled ===
-== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 31 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-dE6n.log
-=== F2-save-no-offline-catch GREEN (reverted) ===
-== tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 21 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-bnKN.log

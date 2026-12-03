@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using GameClub.Shell.KioskPasswords;
@@ -128,6 +129,46 @@ public sealed class KioskPasswordDialogServiceTests
         var result = await service.LoginAsync("mgr", "1234", CancellationToken.None);
         Assert.Equal(KioskPasswordStrings.ErrOffline, result.LoginError);
         Assert.False(result.GoToCredentials);
+    }
+
+    [Fact]
+    public async Task kioskpw_dialog_service_save_when_server_stopped_shows_offline_without_throw()
+    {
+        var service = new KioskPasswordDialogService(
+            new KioskPasswordDialogState(),
+            new KioskPasswordApiClient(new ThrowingStubHandler()),
+            () => false);
+        service.State.Model.Step = KioskPasswordDialogStep.Credentials;
+        service.State.Model.CallerRole = KioskPasswordCallerRole.Manager;
+        service.State.Model.Manager.RoleSet = false;
+        var result = await service.SaveSectionAsync(
+            KioskPasswordSectionRole.Manager,
+            null,
+            "Abc123",
+            "Abc123",
+            CancellationToken.None);
+        Assert.Equal(KioskPasswordStrings.ErrOffline, result.SectionError);
+        Assert.True(result.ErrorOnNewField);
+    }
+
+    [Fact]
+    public async Task kioskpw_dialog_service_server_persian_old_wrong_message_shown_in_dialog()
+    {
+        const string persian = "رمز فعلی کیوسک نادرست است.";
+        var handler = new PersianOldWrongPutStubHandler(persian);
+        var service = CreateService(handler);
+        service.State.Model.Step = KioskPasswordDialogStep.Credentials;
+        service.State.Model.CallerRole = KioskPasswordCallerRole.Manager;
+        service.State.Model.Manager.RoleSet = true;
+        service.State.Model.Manager.ShowOldField = true;
+        var result = await service.SaveSectionAsync(
+            KioskPasswordSectionRole.Manager,
+            "bad",
+            "Abc123",
+            "Abc123",
+            CancellationToken.None);
+        Assert.Equal(persian, result.SectionError);
+        Assert.True(result.ErrorOnOldField);
     }
 
     [Fact]
@@ -304,6 +345,28 @@ public sealed class KioskPasswordDialogServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => throw new HttpRequestException("simulated unreachable");
+    }
+
+    private sealed class PersianOldWrongPutStubHandler(string persianMessage) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent(
+                        $$"""{"code":"kiosk_old_password_wrong","message":{{JsonSerializer.Serialize(persianMessage)}}}""",
+                        Encoding.UTF8,
+                        "application/json"),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"managerSet":true,"operatorSet":false}""", Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private sealed class OldWrongPutStubHandler : HttpMessageHandler

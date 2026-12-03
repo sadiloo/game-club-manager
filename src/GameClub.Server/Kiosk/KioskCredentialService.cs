@@ -81,6 +81,20 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
         if (op.Role == UserRole.Manager && entity is not null)
         {
+            if (oldPassword is null)
+            {
+                var insertNow = clock.UtcNow.UtcDateTime;
+                var stub = new KioskCredentialEntity { Role = normalized };
+                var raceInsertHash = HashPassword(stub, newPassword);
+                if (!await TryInsertCredentialOnConflictDoNothingAsync(normalized, raceInsertHash, insertNow, op.UserId, ct))
+                {
+                    throw new ApiException(
+                        StatusCodes.Status409Conflict,
+                        "kiosk_credential_conflict",
+                        "همزمان با ایجاد رمز کیوسک تداخل رخ داد. دوباره تلاش کنید.");
+                }
+            }
+
             if (string.IsNullOrEmpty(oldPassword))
             {
                 await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
@@ -199,7 +213,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
             throw new ApiException(
                 StatusCodes.Status400BadRequest,
                 "invalid_password",
-                "رمز فقط حرف لاتین و رقم می‌پذیرد.");
+                "رمز نباید بیش از ۱۲۸ نویسه باشد.");
         }
 
         foreach (var ch in password)

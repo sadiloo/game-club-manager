@@ -6,13 +6,13 @@ namespace GameClub.Shell.Tests.KioskPasswords;
 public sealed class KioskPasswordsTests
 {
     [Fact]
-    public void kioskpw_validator_accepts_password_length_128_rejects_129_with_charset_error()
+    public void kioskpw_validator_accepts_password_length_128_rejects_129_with_too_long_error()
     {
         var pw128 = new string('a', 126) + "12";
         Assert.Equal(128, pw128.Length);
         Assert.Null(KioskPasswordValidator.Validate(false, null, pw128, pw128));
         var pw129 = new string('a', 127) + "12";
-        Assert.Equal(KioskPasswordStrings.ErrCharset, KioskPasswordValidator.Validate(false, null, pw129, pw129));
+        Assert.Equal(KioskPasswordStrings.ErrTooLong, KioskPasswordValidator.Validate(false, null, pw129, pw129));
     }
 
     [Theory]
@@ -241,23 +241,24 @@ public sealed class KioskPasswordsTests
             roleSet: true,
             "old1",
             "new123");
-        Assert.False(mgr.OmitOldProperty);
         Assert.Equal("old1", mgr.OldPassword);
+        Assert.Contains("oldPassword", mgr.ToDictionary().Keys);
 
         var owner = KioskPasswordPutRequestBuilder.Build(
             KioskPasswordCallerRole.Owner,
             roleSet: true,
             "ignored",
             "new123");
-        Assert.True(owner.OmitOldProperty);
+        Assert.Null(owner.OldPassword);
+        Assert.DoesNotContain(owner.ToDictionary(), kv => kv.Key == "oldPassword");
 
         var first = KioskPasswordPutRequestBuilder.Build(
             KioskPasswordCallerRole.Manager,
             roleSet: false,
             null,
             "new123");
-        Assert.True(first.OmitOldProperty);
         Assert.Null(first.OldPassword);
+        Assert.DoesNotContain(first.ToDictionary(), kv => kv.Key == "oldPassword");
     }
 
     [Fact]
@@ -266,7 +267,6 @@ public sealed class KioskPasswordsTests
         var state = new KioskPasswordDialogState();
         state.Model.HasCookie = true;
         state.Model.Manager.New = "x";
-        state.RememberSecret("manager.new", "x");
         state.DisposeSecrets();
         Assert.False(state.Model.HasCookie);
         Assert.Null(state.Model.Manager.New);

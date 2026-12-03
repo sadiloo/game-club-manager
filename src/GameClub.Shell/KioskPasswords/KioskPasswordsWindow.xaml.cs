@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using WpfTextBox = System.Windows.Controls.TextBox;
 
 namespace GameClub.Shell.KioskPasswords;
@@ -36,7 +37,45 @@ public partial class KioskPasswordsWindow : Window
         ManagerSaveButton.Content = KioskPasswordStrings.BtnCreate;
         OperatorSaveButton.Content = KioskPasswordStrings.BtnCreate;
         WirePasswordChangeClearsSaved();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                Close();
+                e.Handled = true;
+            }
+        };
+        LoginPasswordBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await LoginForTestAsync();
+            }
+        };
+        ManagerRepeatBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter || Step2Panel.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            await SaveManagerForTestAsync();
+        };
+        OperatorRepeatBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter || Step2Panel.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            await SaveSectionUiAsync(KioskPasswordSectionRole.Operator);
+        };
     }
+
+    internal async Task SaveOperatorForTestAsync() => await SaveSectionUiAsync(KioskPasswordSectionRole.Operator);
 
     private void WirePasswordChangeClearsSaved()
     {
@@ -92,6 +131,10 @@ public partial class KioskPasswordsWindow : Window
     internal string LoginErrorForTests => LoginErrorText.Text;
 
     internal string ManagerErrorForTests => ManagerErrorText.Text;
+
+    internal bool LoginPasswordPlainVisibleForTests => LoginPasswordVisibleBox.Visibility == Visibility.Visible;
+
+    internal string LoginPasswordPlainForTests => GetPassword(LoginPasswordBox, LoginPasswordVisibleBox);
 
     internal async Task SaveManagerForTestAsync() => await SaveSectionUiAsync(KioskPasswordSectionRole.Manager);
 

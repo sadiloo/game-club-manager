@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
 using GameClub.Shell.KioskPasswords;
 using GameClub.Shell.Shell;
 using Xunit;
@@ -113,7 +115,7 @@ public sealed class ShellKioskPasswordsDialogTests
             KioskPasswordSeams.IsServerRunning = () => false;
             try
             {
-                var window = new KioskPasswordsWindow(new CountingPutStubHandler());
+                var window = new KioskPasswordsWindow(new UnreachablePutStubHandler());
                 window.Show();
                 window.PrepareCredentialsStepForTests("manager");
                 await window.SaveManagerForTestAsync();
@@ -141,6 +143,70 @@ public sealed class ShellKioskPasswordsDialogTests
             Assert.Equal(KioskPasswordStrings.ErrRelogin, window.LoginErrorForTests);
             window.Close();
         }, TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_escape_closes_window()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var window = new KioskPasswordsWindow(new ManagerLoginSaveStubHandler());
+            window.Show();
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            var esc = new KeyEventArgs(
+                Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(window),
+                0,
+                Key.Escape)
+            {
+                RoutedEvent = UIElement.KeyDownEvent,
+            };
+            window.RaiseEvent(esc);
+            Assert.True(closed);
+        }, TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_enter_on_login_submits()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var window = new KioskPasswordsWindow(new ManagerLoginSaveStubHandler());
+            window.Show();
+            window.LoginUsernameBox.Text = "manager";
+            window.LoginPasswordBox.Password = "1234";
+            var enter = new KeyEventArgs(
+                Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(window),
+                0,
+                Key.Enter)
+            {
+                RoutedEvent = UIElement.KeyDownEvent,
+            };
+            window.LoginPasswordBox.RaiseEvent(enter);
+            Assert.True(window.IsStep2VisibleForTests);
+            window.Close();
+        }, TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_login_eye_toggle_reveals_password()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var window = new KioskPasswordsWindow(new ManagerLoginSaveStubHandler());
+            window.Show();
+            window.LoginPasswordBox.Password = "Secret1";
+            window.LoginPasswordEye.IsChecked = true;
+            window.LoginPasswordEye.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.True(window.LoginPasswordPlainVisibleForTests);
+            Assert.Equal("Secret1", window.LoginPasswordPlainForTests);
+            window.Close();
+        }, TimeSpan.FromSeconds(15));
     }
 
     [Fact]
@@ -201,6 +267,22 @@ public sealed class ShellKioskPasswordsDialogTests
             if (request.Method == HttpMethod.Put)
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"managerSet":false,"operatorSet":false}""", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private sealed class UnreachablePutStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                throw new HttpRequestException("connection refused");
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
