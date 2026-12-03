@@ -18,18 +18,18 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | m1 | done | Eviction tie-break ordinal |
 | m2 | done | Removed GetState count rewrite |
 | m3 | done | Eviction under `_evictionGate` |
-| X7 | follow-up | SURVIVED without seam — smoke `register_failure_parallel_smoke_x7_not_killed`; not a behavioral kill (`follow-ups.md`) |
+| X7 | follow-up | smoke test present; mutant SURVIVES (`follow-ups.md`, `X7-BLOCKER.md`) |
 | R-1 | done | `e2e_ss4_fix_r1_stale_version_transfer` 20×: base **0/20** fail, head **0/20** fail (`r-1-e2e-ss4.log`); not reproduced on this gate |
 | Q-a | done | `per-test-red-r3.md` |
 | Q-b | done | Per-IP limit (`RemoteIpAddress` only; no XFF); same constants/window as username; bounded `_byClientIp`; loopback not tracked |
 
 ## Gate
 
-- Server.Tests Release/Debug: **763/763** (+6 IP HTTP + 1 IP unit + X7 smoke rename; R==D)
+- Server.Tests Release/Debug: **764/764** (+OWNIP killer HTTP; R==D)
 - PackageRemoval: **59/59**
 - Billing: **222/222**
 - Kiosk.Core: **228/228**
-- Topic: **71/71** (26 tracker + 44 HTTP; X7 smoke excluded from mutant kill count)
+- Topic: **72/72** (26 tracker + 45 HTTP panel lock; X7 smoke not a kill)
 
 ## r3b (2026-12-03 بن GO 08:06)
 
@@ -39,4 +39,4 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | Bounded `_keyGates` | done | evicted with entry when idle; never while held/active lock |
 | concurrent verify exact | done | 64 parallel → exactly 1 hash after 4 failures |
 | Burst ordering | done | `CountdownEvent(40)` then correct PIN |
-| X7 smoke | done | Barrier 32×2 waves; not an X7 kill (r3f) |
+| X7 smoke | done | smoke test present; mutant SURVIVES; 32 waves × 2 dedicated threads (`register_failure_parallel_smoke_x7_not_killed`) |

@@ -777,6 +777,28 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task client_ip_lock_rejects_wrong_and_correct_pin_with_retry_after()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = null;
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.55");
+        var client = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertInvalidLoginAsync(
+                await PostLoginAsync(client, $"ip-lock-{i}-{Guid.NewGuid():N}"[..18], WrongPin));
+        }
+
+        await AssertLoginLockedAsync(await PostLoginAsync(client, $"ip-lock-4-{Guid.NewGuid():N}"[..18], WrongPin));
+        await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+        var good = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
+        await AssertLoginLockedAsync(good);
+        Assert.False(good.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
     public async Task login_uses_connection_remote_ip_not_x_forwarded_for_header()
     {
         await S3TestHelpers.ResetAsync(factory);
