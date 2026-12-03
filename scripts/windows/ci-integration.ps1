@@ -676,7 +676,8 @@ function Invoke-DotNetWithWatchdog {
         [int]$PhaseCapMs,
         [string]$DiagLogPath = "",
         [string]$StdOutLog = "",
-        [string]$StdErrLog = ""
+        [string]$StdErrLog = "",
+        [string]$TrxPath = ""
     )
     $PhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName $PhaseName -PhaseCapTable $script:CiPhaseCapTable -FallbackMs $PhaseCapMs
     $timeoutMs = Get-EffectiveTimeoutMs -phaseCapMs $PhaseCapMs
@@ -727,10 +728,13 @@ function Invoke-DotNetWithWatchdog {
         if ($script:FinalExitCode -eq 0) { $script:FinalExitCode = $proc.ExitCode }
     }
     $discovered = if ($script:PhaseDiscovered.ContainsKey($PhaseName)) { $script:PhaseDiscovered[$PhaseName] } else { 0 }
-    $counts = Get-VstestConsoleResultCounts -ConsoleLogPath $StdOutLog
+    if ([string]::IsNullOrWhiteSpace($TrxPath)) {
+        $TrxPath = Resolve-VstestTrxPathFromDotNetArgs -ArgumentList $ArgumentList -ResultsDirectory $artifactDir
+    }
+    $counts = Get-PhaseVstestResultCounts -ConsoleLogPath $StdOutLog -TrxPath $TrxPath
     if ($discovered -gt 0) {
         Write-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed `
-            -Passed ($counts.Executed - $counts.Failed) -Failed $counts.Failed -Skipped 0 `
+            -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped `
             -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
         $buildOnly = $PhaseName -like "dotnet-build-*"
         Assert-PhaseInventory -Name $PhaseName -Discovered $discovered -Executed $counts.Executed -BuildPhaseOnly:$buildOnly
@@ -883,9 +887,12 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         "test", "tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-build", "--nologo",
         "--filter", $coreFwFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-pc-internet-firewall-core.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $coreFwExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall-core" -ArgumentList $coreFwArgs -PhaseCapMs (2 * 60 * 1000)
+    $coreFwTrx = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-core.trx"
+    $coreFwExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall-core" -ArgumentList $coreFwArgs -PhaseCapMs (2 * 60 * 1000) -TrxPath $coreFwTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall-core" -Exit $coreFwExit
 
     Write-Host "Running PC internet firewall integration (Category=PcInternetFirewall)..."
@@ -914,11 +921,12 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     $fwConsoleLog = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-console.log"
     $fwPhaseCapMs = 18 * 60 * 1000
     $fwEffectiveCapMs = Get-EffectiveTimeoutMs -phaseCapMs $fwPhaseCapMs
-    Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=22"
-    Write-PhaseLog "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=22"
+    $fwStepMin = (Get-CiHarnessStepSchedule -StepKey 'firewall').StepTimeoutMinutes
+    Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"
+    Write-PhaseLog "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"
     $fwTestExit = 0
     try {
-        $fwTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall" -ArgumentList $fwTestArgs -PhaseCapMs $fwEffectiveCapMs -StdOutLog $fwConsoleLog
+        $fwTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall" -ArgumentList $fwTestArgs -PhaseCapMs $fwEffectiveCapMs -StdOutLog $fwConsoleLog -TrxPath $fwTrxPath
         Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-pc-internet-firewall" -TrxPath $fwTrxPath
         Write-CiPhaseFirewallProbe -label "after-dotnet-test-pc-internet-firewall"
         Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall" -Exit $fwTestExit -ConsoleLogPath $fwConsoleLog
@@ -1007,7 +1015,7 @@ try {
         $buildIdx++
         $remainingMs = [int](($buildDeadline - (Get-Date)).TotalMilliseconds)
         if ($remainingMs -le 0) {
-            $msg = "WATCHDOG TIMEOUT phase=builds after build step $buildIdx (build budget exhausted)"
+            $msg = "CI_WATCHDOG_TIMEOUT phase=builds after build step $buildIdx (build budget exhausted)"
             Write-TimeoutLine $msg
             Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
             $script:FinalExitCode = 124
@@ -1061,7 +1069,8 @@ try {
     "--logger", "console;verbosity=detailed"
 )
     $serverDiag = Join-Path $logDir "vstest-diag-dotnet-test-net10-server.log"
-    $serverTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net10-server" -ArgumentList $serverTestArgs -PhaseCapMs (10 * 60 * 1000) -DiagLogPath $serverDiag
+    $serverTrx = Join-Path $artifactDir "kiosk-windows-server.trx"
+    $serverTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net10-server" -ArgumentList $serverTestArgs -PhaseCapMs (10 * 60 * 1000) -DiagLogPath $serverDiag -TrxPath $serverTrx
     $leaseBuildError = Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net10-server" -TrxPath (Join-Path $artifactDir "kiosk-windows-server.trx")
     Write-CiPhaseFirewallProbe -label "after-dotnet-test-net10-server"
     if ($leaseBuildError) { throw $leaseBuildError }
@@ -1081,7 +1090,8 @@ try {
     )
     $liveNet48Out = Join-Path $logDir "live-checkpoint-net48-console.log"
     $liveNet48Err = Join-Path $logDir "live-checkpoint-net48-console-err.log"
-    $liveNet48Exit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-live-checkpoint" -ArgumentList $liveNet48Args -PhaseCapMs (6 * 60 * 1000) -StdOutLog $liveNet48Out -StdErrLog $liveNet48Err
+    $liveNet48Trx = Join-Path $artifactDir "kiosk-windows-live-checkpoint-net48.trx"
+    $liveNet48Exit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-live-checkpoint" -ArgumentList $liveNet48Args -PhaseCapMs (6 * 60 * 1000) -StdOutLog $liveNet48Out -StdErrLog $liveNet48Err -TrxPath $liveNet48Trx
     Copy-Item $serverLog (Join-Path $logDir "live-checkpoint-server-out.log") -Force -ErrorAction SilentlyContinue
     Copy-Item $serverErr (Join-Path $logDir "live-checkpoint-server-err.log") -Force -ErrorAction SilentlyContinue
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-live-checkpoint" -TrxPath (Join-Path $artifactDir "kiosk-windows-live-checkpoint-net48.trx")
@@ -1113,10 +1123,13 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $nightWpfFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-wpf-night.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $nightWpfExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-wpf-night" -ArgumentList $nightWpfArgs -PhaseCapMs (5 * 60 * 1000)
-    Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-wpf-night" -TrxPath ""
+    $nightWpfTrx = Join-Path $artifactDir "kiosk-windows-wpf-night.trx"
+    $nightWpfExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-wpf-night" -ArgumentList $nightWpfArgs -PhaseCapMs (5 * 60 * 1000) -TrxPath $nightWpfTrx
+    Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-wpf-night" -TrxPath $nightWpfTrx
     if ($nightWpfExit -ne 0) { $script:FinalExitCode = $nightWpfExit; throw "night WPF test failed" }
     $env:CHECKPOINT_SERVER_PC_BAND = $null
     Set-CiServerPcBandArgs -Mode day
@@ -1134,9 +1147,12 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $hostTimerFailFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-host-timer-fail.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $hostTimerFailExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-host-timer-fail" -ArgumentList $hostTimerFailArgs -PhaseCapMs (5 * 60 * 1000)
+    $hostTimerFailTrx = Join-Path $artifactDir "kiosk-windows-host-timer-fail.trx"
+    $hostTimerFailExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-host-timer-fail" -ArgumentList $hostTimerFailArgs -PhaseCapMs (5 * 60 * 1000) -TrxPath $hostTimerFailTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-net48-host-timer-fail" -Exit $hostTimerFailExit
 
     $hostTimerFailExclude = @(
@@ -1186,7 +1202,8 @@ try {
     $guardHostTimerDiag = Join-Path $logDir "vstest-diag-dotnet-test-net48-guard-wpf-host-timers.log"
     $guardHostTimerBudgetMs = 5 * 60 * 1000
     Write-Host "GUARD_WPF_PHASE_BUDGET phase=dotnet-test-net48-guard-wpf-host-timers cap_ms=$guardHostTimerBudgetMs"
-    $guardHostTimerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -ArgumentList $guardHostTimerArgs -PhaseCapMs $guardHostTimerBudgetMs -DiagLogPath $guardHostTimerDiag
+    $guardHostTimerTrx = Join-Path $artifactDir "kiosk-windows-guard-host-timers.trx"
+    $guardHostTimerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -ArgumentList $guardHostTimerArgs -PhaseCapMs $guardHostTimerBudgetMs -DiagLogPath $guardHostTimerDiag -TrxPath $guardHostTimerTrx
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-guard-wpf-host-timers" -TrxPath (Join-Path $artifactDir "kiosk-windows-guard-host-timers.trx")
     Assert-TestPhaseExit -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -Exit $guardHostTimerExit
 
@@ -1202,7 +1219,8 @@ try {
     $guardDiag = Join-Path $logDir "vstest-diag-dotnet-test-net48-guard-wpf-wpf-server.log"
     $guardWpfServerBudgetMs = 5 * 60 * 1000
     Write-Host "GUARD_WPF_PHASE_BUDGET phase=dotnet-test-net48-guard-wpf-wpf-server cap_ms=$guardWpfServerBudgetMs"
-    $guardWpfServerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-wpf-server" -ArgumentList $guardWpfServerArgs -PhaseCapMs $guardWpfServerBudgetMs -DiagLogPath $guardDiag
+    $guardWpfTrx = Join-Path $artifactDir "kiosk-windows-guard.trx"
+    $guardWpfServerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-wpf-server" -ArgumentList $guardWpfServerArgs -PhaseCapMs $guardWpfServerBudgetMs -DiagLogPath $guardDiag -TrxPath $guardWpfTrx
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-guard-wpf-wpf-server" -TrxPath (Join-Path $artifactDir "kiosk-windows-guard.trx")
     Assert-NightLineOnlyInNightPhase
     Write-CiPhaseFirewallProbe -label "after-dotnet-test-net48-guard-wpf"
@@ -1215,9 +1233,12 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-build", "--nologo",
         "--filter", $oracleFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-pc-special-band-oracle.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $oracleExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-special-band-oracle" -ArgumentList $oracleArgs -PhaseCapMs (3 * 60 * 1000)
+    $oracleTrx = Join-Path $artifactDir "kiosk-windows-pc-special-band-oracle.trx"
+    $oracleExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-special-band-oracle" -ArgumentList $oracleArgs -PhaseCapMs (3 * 60 * 1000) -TrxPath $oracleTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-pc-special-band-oracle" -Exit $oracleExit
 
     $wpfStabilityRuns = 0

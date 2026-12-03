@@ -146,3 +146,18 @@ T025–T026 last
 5. Docs + full regression.
 
 **Total new harness Pester tests**: **28** (12+3+3+2+4+2+2).
+
+---
+
+## Phase R2 — Gate r2 (62185f1)
+
+| Task | FR/AC | Description |
+| --- | --- | --- |
+| **T027** | R6, B-1 | **RED** `WinHarnessPhaseInventoryWiring.Tests.ps1` — phases with discovery must have trx/console count source |
+| **T028** | R6, B-1 | **GREEN** `Get-PhaseVstestResultCounts` (trx preferred) + wire `-TrxPath` / loggers on all listed phases |
+| **T029** | R2 | **RED/GREEN** `WinHarnessCiWorkflow.Tests.ps1` — `ci.yml` vs plan (88, 161, Port=55432) |
+| **T030** | R2 | **GREEN** `New-CiWallDeadmanMarkerMessage` + behavioural tests (M-1); nits: FW budget 51, builds CI_WATCHDOG, ensure CREATE DATABASE |
+| **T031** | R6 | Mutant **M-8**: remove `Assert-PhaseInventory` → wiring test RED |
+| **T032** | — | Handoff `c1-impl-r2/` |
+
+**Harness Pester after R2**: **36** total (**35** pass, **1** skip off-Windows).

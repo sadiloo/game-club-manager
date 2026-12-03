@@ -3,6 +3,29 @@ BeforeAll {
     . (Join-Path $PSScriptRoot "WinHarnessInventory.ps1")
 }
 
+Describe "PHASE_INVENTORY counts" {
+    It "prefers trx executed count over empty console" {
+        $trx = [System.IO.Path]::GetTempFileName() + ".trx"
+        $xml = @'
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun>
+  <Results>
+    <UnitTestResult testName="A" outcome="Passed" />
+    <UnitTestResult testName="B" outcome="Failed" />
+  </Results>
+</TestRun>
+'@
+        try {
+            Set-Content -LiteralPath $trx -Value $xml -Encoding UTF8
+            $counts = Get-PhaseVstestResultCounts -ConsoleLogPath "" -TrxPath $trx
+            $counts.Executed | Should -Be 2
+            $counts.Failed | Should -Be 1
+        } finally {
+            Remove-Item -LiteralPath $trx -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Describe "PHASE_INVENTORY format" {
     It "emits required fields" {
         $line = Format-PhaseInventoryLine -Name "dotnet-test-net10-server" -Discovered 10 -Executed 10 -Passed 9 -Failed 1 -Skipped 0

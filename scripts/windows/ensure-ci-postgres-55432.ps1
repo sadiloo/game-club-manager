@@ -27,6 +27,18 @@ if (-not (Test-CiPostgresPortListening -Port 55432)) {
 }
 if ($env:GAMECLUB_TEST_DATABASE -match 'Database=([^;]+)') {
     $db = $Matches[1]
-    & $psql -h 127.0.0.1 -p 55432 -U gameclub -d postgres -c "CREATE DATABASE `"$db`";" 2>$null | Out-Null
+    $env:PGPASSWORD = "gameclub"
+    $createOut = & $psql -h 127.0.0.1 -p 55432 -U gameclub -d postgres -c "CREATE DATABASE `"$db`";" 2>&1
+    $createCode = $LASTEXITCODE
+    $outText = ($createOut | Out-String).Trim()
+    if ($createCode -ne 0) {
+        if ($outText -match 'already exists') {
+            Write-Host "CI_POSTGRES_55432 database $db already exists"
+        } else {
+            throw "CI_POSTGRES_55432 CREATE DATABASE failed exit=$createCode db=$db output=$outText"
+        }
+    } else {
+        Write-Host "CI_POSTGRES_55432 CREATE DATABASE ok db=$db"
+    }
 }
 Write-Host "CI_POSTGRES_55432 started data=$data"

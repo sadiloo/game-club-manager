@@ -152,8 +152,7 @@ jobs:
 
   windows-kiosk-integration:
     name: windows-2022 kiosk integration
-    # Job budget: run 44785725466 measured 43m47s with firewall phase cut at 780s; +5 min for full 1080s phase
-    # ≈49 min; +10% headroom => 54 min.
+    # Job budget per plan: main 88 + firewall 51 + setup ceil(1178/60)=20 + 2 => 161 min.
     timeout-minutes: 161
     runs-on: windows-2022
     env:

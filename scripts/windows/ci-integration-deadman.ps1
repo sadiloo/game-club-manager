@@ -11,6 +11,9 @@ param(
 
 $ErrorActionPreference = "Continue"
 
+$deadmanRepoRoot = if ($RepoRoot) { $RepoRoot } else { (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path }
+. (Join-Path $deadmanRepoRoot "scripts/ci/WinHarnessWallDeadmanMessage.ps1")
+
 function Write-SupervisorLog([string]$message) {
     $line = "{0:u}  {1}" -f (Get-Date), $message
     try { Add-Content -Path $SupervisorLogPath -Value $line -Encoding UTF8 } catch { }
@@ -83,7 +86,7 @@ while ($true) {
 
     if ((Get-Date).ToUniversalTime() -ge $deadlineUtc) {
         $lastPhase = Get-LastLineOfFile -path $PhaseLogPath
-        $markerMsg = "CI_WALL_DEADMAN fired $(Get-Date -Format u) lastPhase=$lastPhase"
+        $markerMsg = New-CiWallDeadmanMarkerMessage -LastPhase $lastPhase -WhenUtc (Get-Date).ToUniversalTime()
         Write-SupervisorLog $markerMsg
         try { Add-Content -Path $MarkerPath -Value $markerMsg -Encoding UTF8 } catch { }
         try { Add-Content -Path $PhaseLogPath -Value $markerMsg -Encoding UTF8 } catch { }

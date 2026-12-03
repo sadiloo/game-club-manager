@@ -31,7 +31,7 @@ Write-Host "Invoke-WinHarnessPester: $summary"
 if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
     throw "Invoke-WinHarnessPester: FAILED $summary"
 }
-if ($r.TotalCount -ne 28) {
-    throw "Invoke-WinHarnessPester: expected 28 tests, got $($r.TotalCount)"
+if ($r.TotalCount -lt 28) {
+    throw "Invoke-WinHarnessPester: expected at least 28 tests, got $($r.TotalCount)"
 }
 Write-Host "Invoke-WinHarnessPester: ok"
