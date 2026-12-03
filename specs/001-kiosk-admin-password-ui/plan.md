@@ -62,14 +62,14 @@ Measured **2026-12-03** on this agent. Targets after implementation = **measured
 
 | Suite | r2 target | r3 delta (executed rows) | r3 target |
 |-------|-----------|--------------------------|-----------|
-| Server.Tests | **719** | **+4** (parallel change + first-time parallel + length 128/129) | **723** / **723** |
-| Shell.Tests | **137** | **+14** DialogService `[Fact]` + **+1** validator length | **152** / **152** |
+| Server.Tests | **719** | **+14** (r3 + r3b + r3d docs/lock/new-same/advisory) | **733** / **733** |
+| Shell.Tests | **137** | **+14** DialogService `[Fact]` + **+3** validator/dialog (length + r3b/c) | **154** / **154** |
 
 **F10 / first-time race (r3):** Parallel first-time credential create uses the same service path as concurrent change (`SetCredentialAsync` insert + unique-role conflict / conditional update). Losers return **409** `kiosk_credential_conflict` (never **500**), covered by `oldpw_parallel_first_time_manager_create_only_one_succeeds` (RED logged on `26c03a5`).
 
-**Max length (r3):** `KioskCredentialService.MaxPasswordLength` / `KioskPasswordRules.MaxLength` = **128**; client and server; 129 → existing `invalid_password` / `ErrCharset` copy (no new strings).
+**Max length (r3):** `KioskCredentialService.MaxPasswordLength` / `KioskPasswordRules.MaxLength` = **128**; client and server; 129 → `invalid_password` with Persian length message / client `ErrTooLong` (not charset).
 
-**Out of r3 PR:** Caps Lock / layout warning (P-4), S-1 throttle, P-8 `kiosk-hash-sync` → [follow-ups.md](./follow-ups.md).
+**In r3d:** S-1 old-password lock (Q6), new≠current (Q7), advisory lock id, docs/evidence. **Still out:** Caps Lock (P-4), P-8 `kiosk-hash-sync` → [follow-ups.md](./follow-ups.md).
 
 **Windows CI:** **8** `[Fact]` in `ShellKioskPasswordsDialogTests.cs` (`Category=WindowsShell`); list in [scope-r3.md](./scope-r3.md#wpf-ci).
 | Billing.Tests | 222 | **+0** | **222** |

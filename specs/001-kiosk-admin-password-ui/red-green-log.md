@@ -37,9 +37,19 @@ New topic tests absent on base (`No test matches` for `FullyQualifiedName~kioskp
 | T4 | setup lock IP | `unknown` | fixed TEST-NET IP | `/tmp/agent-test-UHGi.log` |
 | T5 | `KioskPasswordDialogServiceTests` (S1,S2,S3,S8) | absent on base | pass | `/tmp/agent-test-Flhr.log` |
 | F1–F9 | `KioskPasswordDialogService` + window | review gaps | Shell build + 144 Shell tests | `/tmp/agent-test-xiFY.log`, `/tmp/agent-build-c4X7.log` |
-| Gate | full | — | Server **723/723** R+D, Shell **152/152** R+D, Billing **222**, Kiosk.Core **229**, PackageRemoval **59** | `handoff/kioskpw-a-r3/logs/server-rel-Release.log`, `server-dbg-Debug.log`, `shell-rel-Release.log`, `shell-dbg-Debug.log`, `pkg-Release.log`, `bill-Release.log`, `core-Release.log` |
+| Gate | full | — | Server **733/733** R+D, Shell **154/154** R+D, Billing **222**, Kiosk.Core **229**, PackageRemoval **59** | `handoff/kioskpw-a-r3d/logs/` |
 
 Detail table: [`per-test-red-r3.md`](./per-test-red-r3.md). Handoff logs mirrored under agent store `handoff/kioskpw-a-r3/`.
+
+## r3d (`262ea28` → docs/evidence + S-1 + new≠current)
+
+| Item | Notes |
+|------|--------|
+| Q6 S-1 | `KioskCredentialOldPasswordLockTracker` (5 / 15 min, per role, 429 Persian lock message) |
+| Q7 | `kiosk_new_password_same_as_current` after old verify, before cross-role differ |
+| F11 | Removed redundant `[JsonIgnore]` on `PutBody.OldPassword` |
+| Lock id | Stable `RoleAdvisoryLockId` (no `HashCode.Combine`) |
+| Evidence | RED on `26c03a5` for Srv-P1/P2/L129 + S-1/new-same characterization; `handoff/kioskpw-a-r3d/logs/` |
 
 ## r3c (`481ef8c` → fix, parent `9216e95`)
 
@@ -53,7 +63,7 @@ Detail table: [`per-test-red-r3.md`](./per-test-red-r3.md). Handoff logs mirrore
 | Area | Test(s) | Red (on 26c03a5) | Green | Log |
 |------|---------|------------------|-------|-----|
 | F10 first-time race | `oldpw_parallel_first_time_manager_create_only_one_succeeds` | Parallel losers 500 or 400 wrong | 1×204, 7×409 conflict | see handoff `agent-test-*.log` |
-| Max 128 | `oldpw_password_length_*`, `kioskpw_validator_accepts_password_length_*` | No cap | 128 ok, 129 `invalid_password` / `ErrCharset` | handoff |
+| Max 128 | `oldpw_password_length_*`, `kioskpw_validator_accepts_password_length_*` | No cap / client accepts 129 | 128 ok, 129 `invalid_password` + length message / `ErrTooLong` | `handoff/kioskpw-a-r3d/logs/red-*.log` |
 | Dialog blockers | `kioskpw_dialog_service_login_when_server_stopped_*`, transient failure, `parallel_save_sends_exactly_one_put` | Missing `KioskPasswordDialogService` | pass | handoff |
 | P-7 | `kioskpw_dialog_service_after_first_create_shows_old_field_without_relogin` | Stale `ShowOldField` | `RefreshOldFieldVisibility` after 204 | handoff |
 

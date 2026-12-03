@@ -26,7 +26,7 @@ Parent commit: `26c03a5023e85e216648e740f72b949504ef37ce`. Status **DONE** unles
 | T4 `IsLocked(thatIp)` | — | `oldpw_wrong_old_does_not_touch_setup_lock_or_login` | DONE |
 | DDD window uses tested classes | `KioskPasswordsWindow` → `KioskPasswordDialogService` | DialogService tests + WPF hooks | DONE |
 | kiosk-hash-sync | — | `follow-ups.md` | DONE (follow-up only) |
-| S-1 throttle | — | — | **OUT (بن)** |
+| S-1 old-password lock | `KioskCredentialOldPasswordLockTracker` | `oldpw_s1_*` | **IN (r3d Q6)** |
 
 ## WPF CI (`Category=WindowsShell`)
 

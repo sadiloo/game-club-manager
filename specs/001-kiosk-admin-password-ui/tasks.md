@@ -203,32 +203,39 @@ T050 after all phases
 | | Count |
 |---|--:|
 | r2 measured Release (handoff r2) | **719** |
-| **r3 target** | **723** |
+| **r3d target** | **733** |
 
-**Added** (`KioskPasswordUiContractTests.cs` only — no removals/renames):
+**Added** (`KioskPasswordUiContractTests.cs` unless noted — no removals/renames):
 
 1. `oldpw_parallel_manager_puts_with_same_old_only_one_succeeds` (+1)
 2. `oldpw_parallel_first_time_manager_create_only_one_succeeds` (+1)
 3. `oldpw_password_length_128_accepted` (+1)
 4. `oldpw_password_length_129_rejected_invalid_password` (+1)
+5. `oldpw_wrong_old_precedes_must_differ_when_new_matches_other_role_password` (+1, r3b)
+6. `oldpw_owner_change_manager_does_not_write_failed_audit` (+1, r3b)
+7. `kiosk_credential_advisory_lock_id_is_stable_per_role` (+1, r3d, `KioskCredentialOldPasswordLockTrackerTests.cs`)
+8. `oldpw_s1_*` (+5, r3d S-1)
+9. `oldpw_new_same_as_current_rejected_400_before_first_time_set_unchanged` (+1, r3d Q7)
+10. `old_password_lock_map_evicts_at_max_entries_without_dropping_active_lock` (+1, r3d)
 
-**719 + 4 = 723**. Theory rows unchanged (still 9 expanded from `ins07_format_*` + `oldpw_empty_*`).
+**719 + 14 = 733** (theory rows unchanged).
 
 ### Shell.Tests
 
 | | Count |
 |---|--:|
 | r2 measured Release | **137** |
-| **r3 target** | **152** |
+| **r3 target** | **154** |
 
 **Added**:
 
 | File | Tests added | Rows |
 |------|-------------|-----:|
 | `KioskPasswordDialogServiceTests.cs` (new) | 14 × `[Fact]` (listed below) | **14** |
-| `KioskPasswordsTests.cs` | `kioskpw_validator_accepts_password_length_128_rejects_129_with_charset_error` | **1** |
+| `KioskPasswordsTests.cs` | `kioskpw_validator_accepts_password_length_128_rejects_129_with_too_long_error` | **1** |
+| r3b dialog/contract rows | (see `KioskPasswordDialogServiceTests` / `KioskPasswordsTests` deltas) | **+2** |
 
-**137 + 14 + 1 = 152** measured Release/Debug (R==D). **No removals.**
+**137 + 14 + 1 + 2 = 154** measured Release/Debug (R==D). **No removals.**
 
 DialogService `[Fact]` names: `kioskpw_login_validator_empty_username_shows_username_empty_before_http`, `kioskpw_login_validator_empty_password_shows_password_empty`, `kioskpw_dialog_service_operator_login_discards_cookie_and_stays_on_step1`, `kioskpw_dialog_service_step2_only_after_credentials_get_succeeds`, `kioskpw_dialog_service_put_401_relogin_recreates_client_and_clears_state`, `kioskpw_put_mapper_401_sets_relogin_on_dialog_state`, `kioskpw_put_mapper_old_wrong_falls_back_when_server_message_is_english_only`, `kioskpw_dialog_service_after_first_create_shows_old_field_without_relogin`, `kioskpw_dialog_service_login_when_server_stopped_shows_offline_without_throw`, `kioskpw_dialog_service_login_transient_failure_sets_generic_error_without_throw`, `kioskpw_dialog_service_save_transient_failure_sets_generic_under_section_without_throw`, `kioskpw_dialog_service_old_wrong_focuses_old_field`, `kioskpw_dialog_service_parallel_save_sends_exactly_one_put`, `kioskpw_dialog_service_saving_guard_ignores_second_parallel_save`.
 

@@ -15,6 +15,12 @@ Recorded on agent VM against **r3c head** `92db884` (parent `481ef8c` → `9216e
 | M10 | Drift `OldPasswordMessages.Wrong` | `oldpw_server_400_messages_exact_match_*` | X10 |
 | F10-update | Skip `rows == 0` branch | `oldpw_parallel_manager_puts_*` | X10 |
 | F10-create | Create race → 500 not 409 | `oldpw_parallel_first_time_*` | create race |
+| S1-no-lock | `WrongLimit` branch disabled | `oldpw_s1_fifth_wrong_old_*` | — |
+| S1-off-by-one | `WrongLimit = 4` | `oldpw_s1_four_wrong_*`, `oldpw_s1_fifth_*` | — |
+| S1-no-reset | Skip `RegisterSuccess` | `oldpw_s1_successful_change_resets_wrong_count` | — |
+| S1-global-key | Single shared tracker key | `oldpw_s1_manager_lock_does_not_block_operator_role` | — |
+| S1-unbounded | `MaxEntries = 9_999` | `old_password_lock_map_evicts_*` | — |
+| Q7-skip-same | Remove new==current check | `oldpw_new_same_as_current_*` | — |
 
 ## Shell mappers / service
 

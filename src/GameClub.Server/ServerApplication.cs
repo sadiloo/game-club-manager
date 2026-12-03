@@ -195,6 +195,7 @@ public static class ServerApplication
         builder.Services.AddScoped<KioskPcPrepaidService>();
         builder.Services.AddScoped<KioskFundingGuard>();
         builder.Services.AddSingleton<KioskSetupLockTracker>();
+        builder.Services.AddSingleton<KioskCredentialOldPasswordLockTracker>();
         builder.Services.AddScoped<KioskCredentialService>();
         builder.Services.AddScoped<KioskOperatorLockService>();
         builder.Services.AddScoped<KioskFreeUseReportService>();

@@ -8,7 +8,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GameClub.Server.Kiosk;
 
-public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditService audit, OperatorContext op)
+public sealed class KioskCredentialService(
+    AppDbContext db,
+    IClock clock,
+    AuditService audit,
+    OperatorContext op,
+    KioskCredentialOldPasswordLockTracker oldPasswordLock)
 {
     private static readonly PasswordHasher<KioskCredentialEntity> Hasher = new();
 
@@ -36,6 +41,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
     {
         internal const string Required = "رمز فعلی را وارد کنید.";
         internal const string Wrong = "رمز فعلی اشتباه است.";
+        internal const string NewSameAsCurrent = "رمز جدید باید با رمز فعلی فرق داشته باشد.";
     }
 
     public async Task SetCredentialAsync(string role, string newPassword, string? oldPassword, CancellationToken ct)
@@ -79,6 +85,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
                     await audit.AppendAsync("kiosk.credential_set", new { role = normalized }, ct);
                     await db.SaveChangesAsync(ct);
                     await createTx.CommitAsync(ct);
+                    oldPasswordLock.RegisterSuccess(normalized);
                     return;
                 }
             }
@@ -93,16 +100,10 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
         if (op.Role == UserRole.Manager && entity is not null)
         {
+            var utcNow = clock.UtcNow.UtcDateTime;
+            oldPasswordLock.ThrowIfLocked(normalized, utcNow);
             if (string.IsNullOrEmpty(oldPassword))
             {
-                if (!roleExistedAtStart)
-                {
-                    throw new ApiException(
-                        StatusCodes.Status409Conflict,
-                        "kiosk_credential_conflict",
-                        "همزمان با ایجاد رمز کیوسک تداخل رخ داد. دوباره تلاش کنید.");
-                }
-
                 await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
                 await db.SaveChangesAsync(ct);
                 throw new ApiException(
@@ -111,15 +112,41 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
                     OldPasswordMessages.Required);
             }
 
+            var storedHashBeforeChange = entity.PasswordHash;
             if (!PasswordMatches(entity, oldPassword))
             {
                 await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
                 await db.SaveChangesAsync(ct);
+                var locked = oldPasswordLock.RegisterWrongOld(normalized, utcNow);
+                if (locked)
+                {
+                    oldPasswordLock.ThrowIfLocked(normalized, utcNow);
+                }
+
                 throw new ApiException(
                     StatusCodes.Status400BadRequest,
                     "kiosk_old_password_wrong",
                     OldPasswordMessages.Wrong);
             }
+
+            oldPasswordLock.RegisterSuccess(normalized);
+            if (PasswordMatchesStoredHash(storedHashBeforeChange, entity, newPassword))
+            {
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    "kiosk_new_password_same_as_current",
+                    OldPasswordMessages.NewSameAsCurrent);
+            }
+        }
+
+        if (entity is not null
+            && !(op.Role == UserRole.Manager && !string.IsNullOrEmpty(oldPassword))
+            && PasswordMatches(entity, newPassword))
+        {
+            throw new ApiException(
+                StatusCodes.Status400BadRequest,
+                "kiosk_new_password_same_as_current",
+                OldPasswordMessages.NewSameAsCurrent);
         }
 
         var otherRole = normalized == ManagerRole ? OperatorRole : ManagerRole;
@@ -141,6 +168,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
             {
                 await audit.AppendAsync("kiosk.credential_set", new { role = normalized }, ct);
                 await db.SaveChangesAsync(ct);
+                oldPasswordLock.RegisterSuccess(normalized);
                 return;
             }
 
@@ -165,12 +193,23 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         {
             await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
             await db.SaveChangesAsync(ct);
+            if (op.Role == UserRole.Manager)
+            {
+                var utcNow = clock.UtcNow.UtcDateTime;
+                var locked = oldPasswordLock.RegisterWrongOld(normalized, utcNow);
+                if (locked)
+                {
+                    oldPasswordLock.ThrowIfLocked(normalized, utcNow);
+                }
+            }
+
             throw new ApiException(
                 StatusCodes.Status400BadRequest,
                 "kiosk_old_password_wrong",
                 OldPasswordMessages.Wrong);
         }
 
+        oldPasswordLock.RegisterSuccess(normalized);
         await audit.AppendAsync("kiosk.credential_set", new { role = normalized }, ct);
         await db.SaveChangesAsync(ct);
     }
@@ -261,8 +300,30 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
         return result is not PasswordVerificationResult.Failed;
     }
 
-    private static long RoleAdvisoryLockId(string normalizedRole)
-        => HashCode.Combine(nameof(KioskCredentialService), normalizedRole);
+    private static bool PasswordMatchesStoredHash(string storedHash, KioskCredentialEntity row, string password)
+    {
+        var probe = new KioskCredentialEntity { Role = row.Role, PasswordHash = storedHash };
+        return PasswordMatches(probe, password);
+    }
+
+    /// <summary>
+    /// Stable <c>pg_advisory_xact_lock</c> key for first-time credential create (spec 001);
+    /// must not use <see cref="HashCode.Combine"/> (randomly seeded per process).
+    /// </summary>
+    // ASCII "KioskCrd" as a stable 64-bit namespace (not HashCode.Combine).
+    private const long KioskCredentialCreateLockNamespace = 0x4B696F736B437264L;
+
+    internal static long RoleAdvisoryLockId(string normalizedRole)
+    {
+        var roleDiscriminator = normalizedRole switch
+        {
+            ManagerRole => 1L,
+            OperatorRole => 2L,
+            _ => throw new InvalidOperationException($"Unknown kiosk credential role: {normalizedRole}"),
+        };
+
+        return unchecked(KioskCredentialCreateLockNamespace + roleDiscriminator);
+    }
 }
 
 public sealed record KioskCredentialStatus(

@@ -18,6 +18,8 @@
 | 2026-12-03 | Ruling 10 / Q1 closed | Tray visible label **«رمزهای کیوسک…»** (with ellipsis); key id `tray.menu.kioskpw`. |
 | 2026-12-03 04:19 | بن gate 2 bindings | FR-004 label vs error keys; server 400 messages exact; Ui/Ux pin path-only v2.7.1; stale tray spec noted. |
 | 2026-12-03 04:55 | بن `/speckit.clarify` rulings | §Clarifications encoded; FR/US/AC/edge-case wording aligned (Q1–Q5). |
+| 2026-12-03 15:43 | Owner صادق | S-1 (Q6): temporary lockout after repeated wrong **current** password on change — replaces PO-Q2 log-only rule. |
+| 2026-12-03 15:44 | Owner صادق | New password MUST differ from stored current hash (Q7); first-time create unchanged. |
 
 ## Clarifications
 
@@ -52,6 +54,18 @@ Other section fields, badges, and buttons stay as before until that section’s 
 
 **بن ruling 2026-12-03 04:55 Tehran**: **Option C**. Scope guard = **squashed handoff commit’s parent** MUST equal `8c188639a340530af7aeb06aa47bce0a35dc2eed`; tree diff vs **that parent** (not an arbitrary merge-base).
 
+### Q6 — S-1 temporary lock after wrong old password (replaces PO-Q2)
+
+**Owner ruling 2026-12-03 15:43 (Asia/Tehran), verbatim**: «۱) آره، بعد از چند بار اشتباه موقتاً قفل شود»
+
+Wrong **oldPassword** attempts on an **existing** credential row (per normalized role key, not per caller) count toward a short in-memory lock (**5** failures / **15** minutes, same constant shape as panel-login lock). While locked, `PUT` returns **429** with Persian message «به‌خاطر ۵ رمز فعلی اشتباه، تا ۱۵ دقیقه تغییر این رمز کیوسک قفل است.» Failed-attempt audit unchanged. Successful change resets the counter. Owner bypass unchanged (no old-password path). Bounded map with eviction at cap.
+
+### Q7 — New password must differ from current
+
+**Owner ruling 2026-12-03 15:44 (Asia/Tehran), verbatim**: «۱) نه، رمز جدید باید با رمز فعلی فرق کند»
+
+When a row exists, server rejects `newPassword` that verifies against the stored hash with **400** `kiosk_new_password_same_as_current` and message «رمز جدید باید با رمز فعلی فرق داشته باشد.» Compare via hash verify only. First-time create (no row) is unaffected. Check order: after optional old-password verify (Manager), before cross-role must-differ; omitted old still **400** `kiosk_old_password_required`.
+
 ## Product traceability
 
 This slice implements MVP installer/product rules documented in `docs/specs/step-mvp-b-installer-brief-final.md` (N-6, N-14, OQ-5, S-5, OQ-15) and QA catalog scenarios INS-07, KIO-17 (server/protocol), and ACL-18 (counter-app half). **Authoritative task facts, binding rulings, test names, and allowed paths** live in the pinned coordinator brief (agent store). This spec does not restate those product rules; it binds implementation to them.
@@ -68,9 +82,9 @@ Give Manager or Owner users a counter-app UI to create and change kiosk manager 
 
 - Manager panel (`wwwroot/operator/**`), slice B, and any edit to `spec-mvp-panel-kiosk-passwords.md`.
 - Kiosk runtime behaviour (`GameClub.Kiosk/**`, `GameClub.Kiosk.Core/**` production), `verify-admin-password`, hashing scheme, migrations, installer, Guard, firewall, TLS, money/billing/lease.
-- Panel login lock topic `panel-login-lock` (N-10): no limiter, no hook into `KioskSetupLockTracker`, no wrong-attempt counter for old kiosk password failures.
+- Panel login lock topic `panel-login-lock` (N-10): no hook into `KioskSetupLockTracker`; kiosk **old-password** lock (Q6) is separate in `KioskCredentialOldPasswordLockTracker` (not panel login).
 - Changes to files listed in `pr51-changed-files-vs-main.txt` (including `MainWindow.xaml.cs`).
-- Any server production file other than `KioskInstallerControllers.cs` (optional `OldPassword` on `PutCredentialRequest`, pass-through only) and `KioskCredentialService.cs` (old-password check, Owner bypass, first-time skip, error codes, `kiosk.credential_old_password_failed` audit).
+- Any server production file other than `KioskInstallerControllers.cs` (optional `OldPassword` on `PutCredentialRequest`, pass-through only), `Kiosk/KioskCredentialService.cs`, and `Kiosk/KioskCredentialOldPasswordLockTracker.cs` (Q6 lock + credential change rules).
 - New Persian user-facing copy: **forbidden** except bound keys in Ui/Ux v2.7.1 (including the three old-password keys, now **نهایی**).
 - **OI-B4 (sourced owner ruling, 2026-12-03 03:38 Asia/Tehran)**: In slice B, a Manager may change kiosk passwords from the manager panel without the current password (separate panel route or panel-context flag per بن). **Slice A must not** add any panel route, flag, `wwwroot` change, or tray-only bypass. Slice A keeps the old-password check, Owner bypass, and first-time skip exactly as the brief defines.
 - QA catalog edits (`/workspace/qa/**`); KIO-17 oracle update for N1 is a QA follow-up.
@@ -80,7 +94,7 @@ Give Manager or Owner users a counter-app UI to create and change kiosk manager 
 | Area | Paths |
 |------|--------|
 | Counter app | `src/GameClub.Shell/KioskPasswords/**` (new), `Shell/ShellTrayHost.cs`, `GameClub.Shell.csproj` (includes only) |
-| Server | `KioskInstallerControllers.cs`, `Kiosk/KioskCredentialService.cs` |
+| Server | `KioskInstallerControllers.cs`, `Kiosk/KioskCredentialService.cs`, `Kiosk/KioskCredentialOldPasswordLockTracker.cs` |
 | Tests | `tests/GameClub.Shell.Tests/**`, `tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs` (new), `tests/GameClub.Kiosk.Core.Tests/KioskPasswordRotationVerifierTests.cs` (new), `tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellKioskPasswordsDialogTests.cs` (new file only) |
 | Docs | This feature dir only until implement token |
 
@@ -132,7 +146,7 @@ Step 2 shows manager and operator sections per Ui/Ux 6.3: status badges from `GE
 
 ### User Story 4 — Old password policy (Priority: P1, server + UI)
 
-Same-role old password is required for Manager when a row exists; cross-role old fails; wrong/missing old returns 400 with codes `kiosk_old_password_wrong` / `kiosk_old_password_required`, audit `kiosk.credential_old_password_failed` only; hash and `credentialsVersion` unchanged; no setup lock or login lock interaction.
+Same-role old password is required for Manager when a row exists; cross-role old fails; wrong/missing old returns 400 with codes `kiosk_old_password_wrong` / `kiosk_old_password_required`, audit `kiosk.credential_old_password_failed` only; after five wrong olds per role, **429** `kiosk_old_password_locked`; successful change resets counter; new password must differ from current stored hash (400 `kiosk_new_password_same_as_current`); hash and `credentialsVersion` unchanged on refusal; no setup lock interaction.
 
 **Independent test**: AC-7 and AC-8 test names in acceptance table below.
 
@@ -168,8 +182,8 @@ Same-role old password is required for Manager when a row exists; cross-role old
 ### Server old-password (FR-007 detail)
 
 - Optional JSON `oldPassword` on `PutCredentialRequest`.
-- `SetCredentialAsync` order: auth → format → role → load row → (Manager + row exists) verify old → must-differ → upsert + `kiosk.credential_set`.
-- Errors: `kiosk_old_password_required`, `kiosk_old_password_wrong` (400). Response `message` MUST be **exactly** the v2.7.1 string of `kioskpw.err.oldEmpty` («رمز فعلی را وارد کنید.») and `kioskpw.err.oldWrong` («رمز فعلی اشتباه است.») respectively.
+- `SetCredentialAsync` order: auth → format → role → create-race paths → load row → (Manager + row exists) lock check → required old → verify old → new≠current (hash) → cross-role must-differ → upsert + `kiosk.credential_set`.
+- Errors: `kiosk_old_password_required`, `kiosk_old_password_wrong` (400); `kiosk_old_password_locked` (429); `kiosk_new_password_same_as_current` (400, «رمز جدید باید با رمز فعلی فرق داشته باشد.»). Old-password 400 messages MUST match v2.7.1 `kioskpw.err.oldEmpty` / `kioskpw.err.oldWrong`.
 - Failed attempt: `kiosk.credential_old_password_failed` with `{ role }` only; no `kiosk.credential_set` on refusal.
 
 ## Success criteria (acceptance)

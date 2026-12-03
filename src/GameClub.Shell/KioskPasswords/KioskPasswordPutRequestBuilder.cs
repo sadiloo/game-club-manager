@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
 
 namespace GameClub.Shell.KioskPasswords;
 
@@ -24,11 +23,8 @@ public static class KioskPasswordPutRequestBuilder
 
     public sealed class PutBody
     {
-        [JsonPropertyName("newPassword")]
         public string NewPassword { get; init; } = "";
 
-        [JsonPropertyName("oldPassword")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? OldPassword { get; init; }
 
         public Dictionary<string, object?> ToDictionary()
