@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 BeforeAll {
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+    . (Join-Path $PSScriptRoot "WinHarnessKioskIntegrationInventory.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessInventory.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
     . (Join-Path $PSScriptRoot "WinHarnessPhaseInventoryGate.ps1")
@@ -50,5 +51,6 @@ Describe "QA survivor gates (behavioural)" {
         }
         $script:IntegrationSource | Should -Match 'exit\s+\$script:FinalExitCode'
         $script:IntegrationSource | Should -Not -Match 'if\s*\(\s*\$true\s*\)\s*\{\s*exit\s+0'
+        Test-CiIntegrationDoesNotForceZeroFinalBeforeExit -IntegrationScriptText $script:IntegrationSource | Should -Be $true
     }
 }

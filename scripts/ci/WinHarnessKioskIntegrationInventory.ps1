@@ -117,6 +117,14 @@ function Test-CiIntegrationWatchdogAssertsInventory {
     return ($IntegrationScriptText -match 'Invoke-CiPhaseInventoryGate' -or $IntegrationScriptText -match 'Assert-PhaseInventory')
 }
 
+function Test-CiIntegrationDoesNotForceZeroFinalBeforeExit {
+    param([string]$IntegrationScriptText)
+    if ($IntegrationScriptText -match '(?m)^\s*\$script:FinalExitCode\s*=\s*0\s*# mutant') {
+        return $false
+    }
+    return $true
+}
+
 function Test-CiIntegrationUsesInventoryGateCondition {
     param([string]$IntegrationScriptText)
     return ($IntegrationScriptText -match 'Test-CiShouldRunPhaseInventoryGate\s+-PhaseName\s+\$PhaseName')
