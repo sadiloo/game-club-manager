@@ -20,7 +20,7 @@
 
 Windows kiosk integration jobs on `windows-2022` have produced unreliable signals: unrelated product work was pulled into PR51 because the harness did not show which tests ran, whether a phase stopped early, or whether failure was a watchdog/deadman versus a test assert. Postgres port collision, shared `gameclub_test_ci` on port 5432, and firewall failure text not reaching the job console have compounded diagnosis cost (defects C1, C3, T21, T27 history).
 
-Operators and coordinators need CI logs that **definitively** state: pwsh resolution, per-phase test inventory (discovered vs executed vs pass/fail/skip), which timeout fired (idle deadman vs phase cap vs global cap vs GitHub step timeout), firewall test failure lines on the console, Postgres availability without port collision, and out-of-process live server DB isolation matching Server.Tests patterns.
+Operators and coordinators need CI logs that **definitively** state: pwsh resolution, per-phase test inventory (discovered vs executed vs pass/fail/skip), which timeout fired (`CI_WALL_DEADMAN` vs `CI_WATCHDOG_TIMEOUT` vs `CI_GLOBAL_DEADLINE` vs GitHub step timeout), firewall test failure lines on the console, Postgres availability without port collision, and out-of-process live server DB isolation matching Server.Tests patterns.
 
 ---
 
@@ -31,13 +31,13 @@ Operators and coordinators need CI logs that **definitively** state: pwsh resolu
 | ID | Goal |
 | --- | --- |
 | R1 | Resolve `pwsh.exe` on Windows (`PATH` split on `;`); clear failure if missing |
-| R2 | **Separate** idle/no-output deadman from phase/total time caps; each prints which fired and last active phase/test |
+| R2 | Wall-clock deadman, per-phase watchdog, and global deadline are **distinct**; each prints a labelled failure string and last active phase/test; per-job schedule obeys clarify (a) |
 | R3 | Firewall test failure text visible on the GitHub job console (not only trx/files) |
 | R4 | Windows jobs avoid Postgres port collision; detect/bind/check; fail loudly on collision |
 | R5 | OOP live server uses unique `gameclub_test_*` from `GAMECLUB_TEST_DATABASE` (55432 + `gameclub` credentials pattern where applicable); drop DB; no implicit 5432 fallback for OOP paths |
 | R6 | Inventory per Windows integration **phase**: list counts run/passed/failed/skipped; fail if phase ran 0 tests or executed &lt; discovered |
 
-Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `scripts/windows/ci-integration*.ps1`, `scripts/ci/*` harness smokes, `tests/GameClub.Kiosk.Windows.IntegrationTests/**` harness helpers only (no assert changes), new Pester/ps1 unit tests, `specs/001-s51-c1-win-harness/**`, docs for CI harness.
+Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `scripts/windows/ci-integration*.ps1`, `scripts/windows/ci-shell.ps1`, `scripts/ci/*` harness smokes, `tests/GameClub.Kiosk.Windows.IntegrationTests/**` harness helpers only (no assert changes), new Pester/ps1 unit tests, `specs/001-s51-c1-win-harness/**`, `docs/ci/windows-kiosk-integration.md`.
 
 ### Out of scope
 
@@ -129,12 +129,12 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 
 **Why**: Additive changes must not alter product asserts.
 
-**Independent test**: Pester/ps1 tests for pwsh resolution, port check, deadman message format; red-green per Rule 2a.
+**Independent test**: Pester/ps1 tests for pwsh resolution, port check, schedule invariant; red-green per Rule 2a.
 
 **Acceptance scenarios**:
 
 1. **Given** `pwsh.exe` is on PATH, **When** the harness resolves the executable, **Then** resolution uses `;` splitting and prefers `pwsh.exe`.
-2. **Given** idle exceeds N seconds with no harness heartbeat, **When** deadman fires, **Then** log says `IDLE_DEADMAN` (or equivalent agreed label), not the same text as `WATCHDOG TIMEOUT` / phase cap.
+2. **Given** misconfigured phase caps at harness start, **When** `sum(phase caps) + 2 min ≥ deadman`, **Then** the script fails before arming the supervisor with `CI_DEADMAN_SCHEDULE_INVALID`.
 
 ---
 
@@ -152,7 +152,7 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 ## Functional requirements
 
 - **FR-R1 (pwsh)**: Windows harness MUST resolve PowerShell 7 via `PATH` split on `;`, matching `pwsh.exe` (and explicit `CI_PWSH_PATH` when set). Missing pwsh MUST fail fast with a single clear error before test phases.
-- **FR-R2 (timeouts)**: Harness MUST implement **at least two independent mechanisms**: (a) idle/no-output deadman with its own message and last-phase/test context; (b) per-phase and/or global time caps with distinct messages (`WATCHDOG TIMEOUT`, `GLOBAL_CAP`, etc.). Firing one MUST NOT be mislabeled as the other.
+- **FR-R2 (timeouts)**: Per **job** (sequential steps), harness MUST assert `sum(phase caps) + 2 min < deadman < GlobalDeadline < step timeout-minutes` with ≥1 min between each bound (clarify a). Failure strings MUST be distinct: `CI_WALL_DEADMAN`, `CI_WATCHDOG_TIMEOUT`, `CI_GLOBAL_DEADLINE`. Caps MUST be `max(longest_measured × 1.5, longest_measured + 2 min)` per phase from measured green runs (recorded in `plan.md`). **No idle/no-output detection** in this PR.
 - **FR-R3 (firewall console)**: On non-zero firewall phase exit, harness MUST print failed test identities and failure text to **stdout** of the job step (reusing console log / trx parse where needed).
 - **FR-R4 (Postgres port)**: Before integration tests rely on Postgres, harness or workflow MUST verify the chosen port is free or is the intended instance; collision MUST throw with port and process hint.
 - **FR-R5 (OOP DB)**: OOP live server and harness reset paths MUST use `GAMECLUB_TEST_DATABASE` with unique database name; MUST NOT silently default OOP server to shared `gameclub_test_ci` on 5432 when policy requires isolation; MUST drop harness-created databases.
@@ -170,6 +170,7 @@ Allowed paths (implementation): `.github/workflows/ci.yml` (except `runs-on`), `
 | `dotnet-test-pc-internet-firewall` | net48 PcInternetFirewall |
 | `dotnet-test-net48-guard-wpf-*` | guard/wpf phases |
 | `dotnet-test-pc-special-band-oracle` | oracle |
+| `dotnet-test-windows-shell` | `scripts/windows/ci-shell.ps1` (Category=WindowsShell) |
 
 Extending the table is allowed if it matches existing phase labels; MUST NOT remove phases from coverage.
 
@@ -180,7 +181,7 @@ Extending the table is allowed if it matches existing phase labels; MUST NOT rem
 | AC | Requirement | Check |
 | --- | --- | --- |
 | AC-1 | R1 | CI log or ps1 unit: missing pwsh fails clearly; with pwsh, resolution logged once |
-| AC-2 | R2 | Deliberate dry-run or unit: idle deadman and phase cap produce different markers + last phase |
+| AC-2 | R2 | Unit or dry-run: schedule invalid when `sum+2min ≥ deadman`; live log shows distinct `CI_WALL_DEADMAN` vs `CI_WATCHDOG_TIMEOUT` vs `CI_GLOBAL_DEADLINE` |
 | AC-3 | R3 | Deliberate failing firewall test (harness dry-run): failure text in GitHub console |
 | AC-4 | R4 | Port collision simulation or unit: loud failure |
 | AC-5 | R5 | Log shows unique `gameclub_test_*` for OOP server; reset drops DB |
@@ -214,6 +215,17 @@ Extending the table is allowed if it matches existing phase labels; MUST NOT rem
 2) A, plus one invariant: the wall-clock deadman deadline must always be later than the sum of the phase caps. The harness asserts that at start and fails loud otherwise (fixes T21). Deadman, WATCHDOG TIMEOUT and GlobalDeadline each get a distinct labelled failure string. No idle detection in this PR (it can go to follow-ups).
 3) C. Every dotnet test phase enforces discovered vs executed with trx/console reconciliation, failing on 0 or early stop. Build phases only log inventory and still fail on build errors.
 4) B. A durable docs/ci/windows-kiosk-integration.md (log markers, failure strings, port rule), linked from README or AGENTS. The feature dir keeps only the Spec Kit artifacts and a link to that page.
+
+(بن, technical, 2026-12-03 16:25)
+
+(a) B, with A as a measured fallback. Phases run in sequence, so the invariant is per job: sum(phase caps) + 2 min < deadman < GlobalDeadline < step timeout-minutes, each step at least 1 min apart. Rebalance caps from measured data: take each phase's longest duration over the last 10 green runs of that job from GitHub Actions logs, set cap = max(longest x 1.5, longest + 2 min), and record the measurements in plan.md. If the rebalanced sum still doesn't fit under 18 minutes, raise the deadman to sum + 2, then GlobalDeadline +1 and step timeout +2, and record why. Never lower a cap below the measured longest x 1.5. The harness asserts the invariant at start and fails loud. C is rejected because it brings back the T21 bug: a later phase can still be killed by the deadman before its own cap.
+(b) Include it. The windows-2022 shell job (ci-shell.ps1) moves to 55432 with unique gameclub_test_<id> names, fails loud with no 5432 fallback, and stays additive (no assert changes). Its cap invariant follows (a).
+
+---
+
+## Follow-ups (not in this PR)
+
+- **Idle / no-output deadman** (heartbeat or phase-log stall): deferred per clarify Q2; would be a separate harness topic after wall-clock schedule fix (T21).
 
 ---
 
