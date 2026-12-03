@@ -397,8 +397,15 @@ public sealed class LoginAttemptTrackerTests
 
         var outcome = tracker.RegisterFailure("cap-tie-new", at);
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
-        Assert.Equal(0, tracker.GetState("cap-tie-00000", at).FailureCount);
-        Assert.Equal(1, tracker.GetState("cap-tie-00001", at).FailureCount);
+        var evicted = Enumerable.Range(0, LoginAttemptTracker.MaxEntries)
+            .Select(i => $"cap-tie-{i:D5}")
+            .MinBy(n => LoginAttemptTracker.TrackingKey(n), StringComparer.Ordinal)!;
+        var survivor = Enumerable.Range(0, LoginAttemptTracker.MaxEntries)
+            .Select(i => $"cap-tie-{i:D5}")
+            .Where(n => !string.Equals(n, evicted, StringComparison.Ordinal))
+            .MinBy(n => LoginAttemptTracker.TrackingKey(n), StringComparer.Ordinal)!;
+        Assert.Equal(0, tracker.GetState(evicted, at).FailureCount);
+        Assert.Equal(1, tracker.GetState(survivor, at).FailureCount);
     }
 
     [Fact]
