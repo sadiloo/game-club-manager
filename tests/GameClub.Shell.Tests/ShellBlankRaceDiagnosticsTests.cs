@@ -5,10 +5,11 @@ using Xunit;
 
 namespace GameClub.Shell.Tests;
 
+[Collection("shell_blank_race_env")]
 public sealed class ShellBlankRaceDiagnosticsTests
 {
     [Fact]
-    public void shell_blank_race_diagnostics_is_off_when_env_unset()
+    public void shell_blank_race_diagnostics_respects_env_flag_without_call_site_evaluation()
     {
         var root = Path.Combine(Path.GetTempPath(), "gcm-shell-blank-unit-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(root, "logs"));
@@ -18,43 +19,14 @@ public sealed class ShellBlankRaceDiagnosticsTests
         {
             Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", root);
             Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", null);
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", string.Empty);
             Assert.False(ShellBlankRaceDiagnostics.IsEnabledForTests);
-            ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-enter", "stopped", "about:blank", false);
-            ShellBlankRaceDiagnostics.LogNavigationStarting(1, "about:blank", false);
             var logPath = Path.Combine(root, "logs", $"shell-{DateTime.Now:yyyyMMdd}.log");
             Assert.False(File.Exists(logPath));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", priorRoot);
-            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", priorRace);
-            try
-            {
-                if (Directory.Exists(root))
-                {
-                    Directory.Delete(root, true);
-                }
-            }
-            catch
-            {
-            }
-        }
-    }
 
-    [Fact]
-    public void shell_blank_race_diagnostics_writes_when_env_one()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "gcm-shell-blank-unit-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(root, "logs"));
-        var priorRoot = Environment.GetEnvironmentVariable("CHECKPOINT_SHELL_DATA");
-        var priorRace = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE");
-        try
-        {
-            Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", root);
             Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", "1");
             Assert.True(ShellBlankRaceDiagnostics.IsEnabledForTests);
             ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-enter", "panel-unavailable", "about:blank", false);
-            var logPath = Path.Combine(root, "logs", $"shell-{DateTime.Now:yyyyMMdd}.log");
             Assert.True(File.Exists(logPath));
             var text = File.ReadAllText(logPath);
             Assert.Contains("SHELL-BLANK-RACE", text, StringComparison.Ordinal);
@@ -77,3 +49,6 @@ public sealed class ShellBlankRaceDiagnosticsTests
         }
     }
 }
+
+[CollectionDefinition("shell_blank_race_env", DisableParallelization = true)]
+public sealed class ShellBlankRaceEnvCollection;

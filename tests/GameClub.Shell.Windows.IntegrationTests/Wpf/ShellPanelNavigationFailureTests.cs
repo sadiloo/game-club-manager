@@ -298,6 +298,46 @@ public sealed class ShellPanelNavigationFailureTests
     }
 
     [Fact]
+    public void shell_running_in_flight_operator_stub_503_flip_shows_offline_data_not_about_blank()
+    {
+        if (!WebView2RuntimePresent()) throw new InvalidOperationException("WebView2 runtime required");
+        ExecuteWithShellDataRoot(() =>
+        {
+            ShellPanelHttpSplitStub? stub = null;
+            try
+            {
+                stub = CreateStub(200, 25_000);
+                _fixture.RunAsync(async () =>
+            {
+                MainWindow? window = null;
+                try
+                {
+                    window = await StartWindowOnStubAsync(stub);
+                    var wv = await WaitForPanelWebViewAsync(window, TimeSpan.FromSeconds(45));
+                    await WaitForInFlightLoopbackPanelNavigationAsync(window, TimeSpan.FromSeconds(45));
+                    stub.OperatorStatusCode = 503;
+                    stub.OperatorDelayMilliseconds = 0;
+                    await AssertHrefNeverAboutBlankWhilePollingAsync(window, TimeSpan.FromSeconds(90));
+
+                    wv = window.FindName("PanelWebView") as Microsoft.Web.WebView2.Wpf.WebView2;
+                    Assert.NotNull(wv);
+                    await WaitForPanelUnavailableOfflineAsync(wv, TimeSpan.FromSeconds(60));
+                }
+                finally
+                {
+                    RestoreStubSeams();
+                    window?.Close();
+                }
+            }, TimeSpan.FromSeconds(180));
+            }
+            finally
+            {
+                stub?.Dispose();
+            }
+        });
+    }
+
+    [Fact]
     public void shell_service_stopped_in_flight_operator_nav_shows_offline_data_not_about_blank()
     {
         if (!WebView2RuntimePresent()) throw new InvalidOperationException("WebView2 runtime required");
@@ -1357,12 +1397,48 @@ public sealed class ShellPanelNavigationFailureTests
             DumpShellDataRootOnFailure(root);
         }
 
+        ArchiveShellBlankRaceIterationArtifacts(root);
+
         Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", null);
         try
         {
             if (Directory.Exists(root))
             {
                 Directory.Delete(root, true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void ArchiveShellBlankRaceIterationArtifacts(string root)
+    {
+        var destRoot = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
+        if (string.IsNullOrWhiteSpace(destRoot))
+        {
+            return;
+        }
+
+        var logsDir = Path.Combine(root, "logs");
+        if (!Directory.Exists(logsDir))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(destRoot);
+            File.WriteAllText(Path.Combine(destRoot, "shell-data-root.txt"), root);
+            foreach (var logPath in Directory.GetFiles(logsDir, "shell-*.log"))
+            {
+                var text = File.ReadAllText(logPath);
+                if (!text.Contains("SHELL-BLANK-RACE", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                File.Copy(logPath, Path.Combine(destRoot, Path.GetFileName(logPath)), overwrite: true);
             }
         }
         catch

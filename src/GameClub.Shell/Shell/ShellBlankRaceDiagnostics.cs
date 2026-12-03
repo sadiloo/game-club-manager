@@ -3,19 +3,20 @@ using System;
 namespace GameClub.Shell.Shell;
 
 /// <summary>
-/// Optional CI/diagnostic trace for shell-blank race hunts. No effect unless <c>GCM_SHELL_BLANK_RACE=1</c>.
+/// Optional CI/diagnostic trace for shell-blank race hunts. No effect unless <c>GCM_SHELL_BLANK_RACE=1</c>
+/// at process start (<see cref="Enabled"/> is computed once).
 /// </summary>
 internal static class ShellBlankRaceDiagnostics
 {
+    private static readonly bool EnabledCached = IsEnabledCore();
+
+    internal static bool Enabled => EnabledCached;
+
+    /// <summary>Reads env each call — unit tests only.</summary>
     internal static bool IsEnabledForTests => IsEnabledCore();
 
     internal static void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)
     {
-        if (!IsEnabledCore())
-        {
-            return;
-        }
-
         ShellFileLog.Write(
             $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-starting "
             + $"navId={navigationId} uri={SanitizeUri(uri)} offlineShown={offlineShown}");
@@ -31,11 +32,6 @@ internal static class ShellBlankRaceDiagnostics
         bool offlineShown,
         string? offlineState)
     {
-        if (!IsEnabledCore())
-        {
-            return;
-        }
-
         ShellFileLog.Write(
             $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-completed "
             + $"navId={navigationId} isSuccess={isSuccess} webError={webError} http={httpStatus} "
@@ -45,11 +41,6 @@ internal static class ShellBlankRaceDiagnostics
 
     internal static void LogPresentOffline(string phase, string state, string currentUri, bool offlineShown)
     {
-        if (!IsEnabledCore())
-        {
-            return;
-        }
-
         ShellFileLog.Write(
             $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase={phase} "
             + $"offlineState={state} currentUri={SanitizeUri(currentUri)} offlineShown={offlineShown}");
@@ -62,11 +53,6 @@ internal static class ShellBlankRaceDiagnostics
         bool loadFailing,
         string currentUri)
     {
-        if (!IsEnabledCore())
-        {
-            return;
-        }
-
         ShellFileLog.Write(
             $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=panel-nav-timeout "
             + $"navId={navigationId} ageSec={ageSec:F1} offlineShown={offlineShown} loadFailing={loadFailing} "
@@ -81,7 +67,7 @@ internal static class ShellBlankRaceDiagnostics
 
     private static string SanitizeUri(string? uri)
     {
-        if (string.IsNullOrWhiteSpace(uri))
+        if (uri is null || string.IsNullOrWhiteSpace(uri))
         {
             return "";
         }

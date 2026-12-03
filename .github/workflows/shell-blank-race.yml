@@ -4,26 +4,100 @@ on:
   workflow_dispatch:
     inputs:
       ref_under_test:
-        description: Git ref (commit SHA or branch) for Shell + shell integration test sources
+        description: 40-character git commit SHA for Shell + shell integration test sources
         required: true
         default: e909741475b2a3bbde04cb8570db47be17be45bc
-      iterations:
-        description: Iterations per matrix cell
+      iterations_total:
+        description: Total iterations per cpu_load cell (split across shards)
         required: true
         default: "200"
-      test_filter:
-        description: VSTest filter expression
+      shard_count:
+        description: Number of shards per cpu_load cell
         required: true
-        default: FullyQualifiedName~in_flight_operator_nav_shows_offline_data_not_about_blank
+        default: "4"
+      test_filter:
+        description: Optional VSTest filter override (empty = auto from ref)
+        required: false
+        default: ""
+
+env:
+  GCM_SHELL_BLANK_BASELINE_REF: e909741475b2a3bbde04cb8570db47be17be45bc
 
 jobs:
-  race:
-    name: shell-blank (${{ matrix.cpu_load }})
+  validate:
+    name: validate inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ref_sha: ${{ steps.validate.outputs.ref_sha }}
+      test_filter: ${{ steps.filter.outputs.test_filter }}
+      iterations_per_shard: ${{ steps.shard_math.outputs.iterations_per_shard }}
+    steps:
+      - name: validate ref_under_test SHA
+        id: validate
+        shell: bash
+        env:
+          REF_INPUT: ${{ inputs.ref_under_test }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$REF_INPUT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "ref_under_test must be a 40-hex SHA, got: $REF_INPUT"
+            exit 1
+          fi
+          echo "ref_sha=$(echo "$REF_INPUT" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: resolve test filter
+        id: filter
+        shell: bash
+        env:
+          REF_SHA: ${{ steps.validate.outputs.ref_sha }}
+          FILTER_OVERRIDE: ${{ inputs.test_filter }}
+          BASELINE: ${{ env.GCM_SHELL_BLANK_BASELINE_REF }}
+        run: |
+          set -euo pipefail
+          if [ -n "$FILTER_OVERRIDE" ]; then
+            echo "test_filter=$FILTER_OVERRIDE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$REF_SHA" = "$BASELINE" ]; then
+            echo "test_filter=FullyQualifiedName~shell_stopped_in_flight_operator_nav_shows_offline_data_not_about_blank" >> "$GITHUB_OUTPUT"
+          else
+            echo "test_filter=(FullyQualifiedName~shell_running_in_flight_panel_nav_timeout)|(FullyQualifiedName~shell_service_stopped_in_flight)|(FullyQualifiedName~shell_running_in_flight_operator_stub_503)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: shard iteration math
+        id: shard_math
+        shell: bash
+        env:
+          TOTAL: ${{ inputs.iterations_total }}
+          SHARDS: ${{ inputs.shard_count }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TOTAL" =~ ^[0-9]+$ ]] || ! [[ "$SHARDS" =~ ^[0-9]+$ ]]; then
+            echo "iterations_total and shard_count must be positive integers"
+            exit 1
+          fi
+          if [ "$SHARDS" -ne 4 ]; then
+            echo "shard_count must be 4 (fixed matrix); got $SHARDS"
+            exit 1
+          fi
+          per=$((TOTAL / SHARDS))
+          if [ "$per" -lt 1 ]; then
+            echo "iterations_total too small for shard_count"
+            exit 1
+          fi
+          echo "iterations_per_shard=$per" >> "$GITHUB_OUTPUT"
+
+  race_shard:
+    name: shard ${{ matrix.shard }} cpu=${{ matrix.cpu_load }}
+    needs: validate
     runs-on: windows-2022
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         cpu_load: [false, true]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,14 +106,14 @@ jobs:
 
       - name: materialize ref under test for Shell sources
         shell: pwsh
+        env:
+          GCM_SHELL_REF_UNDER_TEST: ${{ needs.validate.outputs.ref_sha }}
         run: |
-          $underTest = '${{ inputs.ref_under_test }}'
-          if ($underTest -ne '${{ github.sha }}') {
+          $underTest = $env:GCM_SHELL_REF_UNDER_TEST
+          if ($underTest -ne '${{ github.sha }}'.ToLowerInvariant()) {
             git fetch origin $underTest --depth 1
             git checkout $underTest -- src/GameClub.Shell tests/GameClub.Shell.Windows.IntegrationTests
             Write-Host "overlay Shell sources from $underTest"
-          } else {
-            Write-Host "ref under test matches workflow ref"
           }
 
       - uses: actions/setup-dotnet@v4
@@ -50,30 +124,53 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ps-parse-check.ps1
 
-      - name: shell blank race cell
+      - name: shell blank race shard
         shell: pwsh
         env:
-          GITHUB_SHA: ${{ inputs.ref_under_test }}
-        run: |
-          $params = @{
-            Iterations = [int]'${{ inputs.iterations }}'
-            TestFilter = '${{ inputs.test_filter }}'
-          }
-          if ('${{ matrix.cpu_load }}' -eq 'true') { $params.CpuLoad = $true }
-          & ./scripts/windows/shell-blank-race.ps1 @params
+          GCM_SHELL_REF_UNDER_TEST: ${{ needs.validate.outputs.ref_sha }}
+          GCM_SHELL_TEST_FILTER: ${{ needs.validate.outputs.test_filter }}
+          GCM_SHELL_RACE_ITERATIONS_PER_SHARD: ${{ needs.validate.outputs.iterations_per_shard }}
+          GCM_SHELL_RACE_SHARD_INDEX: ${{ matrix.shard }}
+          GCM_SHELL_RACE_SHARD_COUNT: ${{ inputs.shard_count }}
+          GCM_SHELL_RACE_CPU_LOAD: ${{ matrix.cpu_load }}
+          GCM_SHELL_RACE_OUTCOME_DIR: ${{ github.workspace }}/artifacts/shell-blank-race/shard-${{ matrix.shard }}-cpuLoad=${{ matrix.cpu_load }}
+        run: ./scripts/windows/shell-blank-race.ps1
 
-      - name: upload shell blank race artifacts
+      - name: upload shard artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shell-blank-race-cpu-${{ matrix.cpu_load }}
+          name: shell-blank-race-shard-${{ matrix.shard }}-cpu-${{ matrix.cpu_load }}
           path: artifacts/shell-blank-race/
 
-      - name: print matrix summary
-        if: always()
+  race_aggregate:
+    name: aggregate matrix
+    needs: [validate, race_shard]
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/windows
+
+      - name: download all shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts/shell-blank-race
+          pattern: shell-blank-race-shard-*
+          merge-multiple: true
+
+      - name: aggregate outcomes
         shell: pwsh
-        run: |
-          Get-ChildItem -Path artifacts/shell-blank-race -Filter 'matrix-*.json' | ForEach-Object {
-            Write-Host "---- $($_.Name) ----"
-            Get-Content $_.FullName
-          }
+        env:
+          GCM_SHELL_REF_UNDER_TEST: ${{ needs.validate.outputs.ref_sha }}
+          GCM_SHELL_RACE_ITERATIONS_PER_SHARD: ${{ needs.validate.outputs.iterations_per_shard }}
+          GCM_SHELL_RACE_SHARD_COUNT: ${{ inputs.shard_count }}
+        run: ./scripts/windows/shell-blank-race-aggregate.ps1
+
+      - name: upload aggregate matrix
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-blank-race-aggregate
+          path: artifacts/shell-blank-race/matrix-aggregate.json
