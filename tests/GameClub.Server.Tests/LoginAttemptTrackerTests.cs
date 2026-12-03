@@ -396,19 +396,32 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void register_failure_parallel_exactly_five_then_locked_x7()
     {
-        for (var round = 0; round < 8; round++)
+        var tracker = new LoginAttemptTracker();
+        var user = "u-x7-barrier";
+        var now = T();
+        for (var i = 0; i < 4; i++)
         {
-            var tracker = new LoginAttemptTracker();
-            var user = $"x7-{round}";
-            var now = T().AddMinutes(round);
-            var results = new LoginAttemptTracker.FailureResult[96];
-            Parallel.For(0, results.Length, i => results[i] = tracker.RegisterFailure(user, now.AddMicroseconds(i)));
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, now.AddMicroseconds(i)));
+        }
+
+        var align = new Barrier(3);
+        LoginAttemptTracker.FailureIncrementSyncForTests = () => align.SignalAndWait();
+        try
+        {
+            var results = new LoginAttemptTracker.FailureResult[3];
+            Parallel.Invoke(
+                () => results[0] = tracker.RegisterFailure(user, now.AddSeconds(1)),
+                () => results[1] = tracker.RegisterFailure(user, now.AddSeconds(1)),
+                () => results[2] = tracker.RegisterFailure(user, now.AddSeconds(1)));
             var state = tracker.GetState(user, now.AddSeconds(1));
             Assert.Equal(5, state.FailureCount);
             Assert.True(state.IsLocked);
-            Assert.InRange(state.FailureCount, 5, 5);
             Assert.Equal(1, results.Count(r => r == LoginAttemptTracker.FailureResult.NewlyLocked));
-            Assert.True(results.Count(r => r == LoginAttemptTracker.FailureResult.Counted) <= 4);
+            Assert.Equal(2, results.Count(r => r == LoginAttemptTracker.FailureResult.IgnoredWhileLocked));
+        }
+        finally
+        {
+            LoginAttemptTracker.FailureIncrementSyncForTests = null;
         }
     }
 

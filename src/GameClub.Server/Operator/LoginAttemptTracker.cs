@@ -11,6 +11,9 @@ public sealed class LoginAttemptTracker
     public const int MaxEntries = 10_000;
     public const int MaxTrackableUsernameLength = 64;
 
+    /// <summary>Test-only: rendezvous inside <see cref="RegisterFailure"/> (releases entry monitor during invoke).</summary>
+    internal static Action? FailureIncrementSyncForTests;
+
     private sealed class Entry
     {
         public int FailureCount;
@@ -146,7 +149,8 @@ public sealed class LoginAttemptTracker
         }
 
         var entry = _byKey.GetOrAdd(key, _ => new Entry());
-        lock (entry)
+        Monitor.Enter(entry);
+        try
         {
             if (IsActivelyLocked(entry, now))
             {
@@ -160,6 +164,24 @@ public sealed class LoginAttemptTracker
                 entry.FailureCount = 0;
             }
 
+            if (FailureIncrementSyncForTests is not null)
+            {
+                Monitor.Exit(entry);
+                try
+                {
+                    FailureIncrementSyncForTests.Invoke();
+                }
+                finally
+                {
+                    Monitor.Enter(entry);
+                }
+
+                if (IsActivelyLocked(entry, now))
+                {
+                    return FailureResult.IgnoredWhileLocked;
+                }
+            }
+
             entry.FailureCount++;
             entry.LastFailureAt = now;
 
@@ -170,6 +192,10 @@ public sealed class LoginAttemptTracker
             }
 
             return FailureResult.Counted;
+        }
+        finally
+        {
+            Monitor.Exit(entry);
         }
     }
 
