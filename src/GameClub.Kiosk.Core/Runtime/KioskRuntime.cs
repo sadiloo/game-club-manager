@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using GameClub.Kiosk.Core.Connection;
 using GameClub.Kiosk.Core.Guard;
+using GameClub.Kiosk.Core.Internet;
 using GameClub.Kiosk.Core.Offline;
 using GameClub.Kiosk.Core.Protocol;
 using System.Text.Json;
@@ -36,6 +37,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     private bool _disposed;
     private int _consecutiveHeartbeatFailures;
     private readonly GuardInternetClient _guardInternet = new();
+    private readonly InternetOfferMonotonicGate _internetOfferGate = new();
     private readonly object _internetApplyGate = new();
     private readonly Queue<SignedInternetCommand> _internetApplyQueue = new();
     private (Guid Epoch, long Version)? _internetApplyInFlightKey;
@@ -115,6 +117,24 @@ public sealed class KioskRuntime : IAsyncDisposable
     internal Action<int, long>? TestInternetApplyCommandStartedForTests { get; set; }
 
     internal void TestOfferInternetCommandForTests(SignedInternetCommand command) => OfferInternetCommand(command);
+
+    internal InternetOfferMonotonicGate TestInternetOfferGateForTests => _internetOfferGate;
+
+    internal Action<KioskInternetAppliedReport>? TestSyntheticStalePublishedForTests { get; set; }
+
+    internal void TestEnqueueInternetCommandForTests(SignedInternetCommand command)
+    {
+        if (_heartbeatCts is null)
+        {
+            throw new InvalidOperationException("Runtime not started.");
+        }
+
+        lock (_internetApplyGate)
+        {
+            _internetApplyQueue.Enqueue(command);
+            EnsureInternetApplyWorkerLocked(_heartbeatCts.Token);
+        }
+    }
 
     public KioskRuntime(Func<HttpClient> httpFactory) => _httpFactory = httpFactory;
 
@@ -448,6 +468,14 @@ public sealed class KioskRuntime : IAsyncDisposable
                 }
             }
 
+            var admission = _internetOfferGate.TryOffer(command, StationId);
+            if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
+                && admission.SyntheticStaleReport is not null)
+            {
+                PublishSyntheticStaleReport(admission.SyntheticStaleReport);
+                return;
+            }
+
             _internetApplyQueue.Enqueue(command);
             EnsureInternetApplyWorkerLocked(_heartbeatCts.Token);
         }
@@ -547,6 +575,16 @@ public sealed class KioskRuntime : IAsyncDisposable
                     break;
                 }
 
+                if (_internetOfferGate.ShouldSkipDequeuedCommand(command!, StationId, out var staleSkip))
+                {
+                    if (staleSkip is not null)
+                    {
+                        PublishSyntheticStaleReport(staleSkip);
+                    }
+
+                    continue;
+                }
+
                 try
                 {
                     await ApplyInternetCommandAsync(command!, workerGeneration, ct).ConfigureAwait(false);
@@ -598,7 +636,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                     On = command.Payload.On,
                     AppliedAtUtc = DateTime.UtcNow,
                     Error = err.GetString(),
-                }, guardDecided: true);
+                }, guardDecided: true, command.Payload);
                 return;
             }
 
@@ -612,7 +650,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                 AppliedAtUtc = root.TryGetProperty("appliedAtUtc", out var at) && at.ValueKind == JsonValueKind.String
                     ? DateTime.Parse(at.GetString()!).ToUniversalTime()
                     : DateTime.UtcNow,
-            }, guardDecided: true);
+            }, guardDecided: true, command.Payload);
         }
         catch (Exception ex)
         {
@@ -635,7 +673,11 @@ public sealed class KioskRuntime : IAsyncDisposable
     /// for its (epoch, version): no later report for the same version replaces it, so the server always receives the
     /// guard's verdict. A transport/pipe error report (guard never decided) may be replaced by a later result.
     /// </summary>
-    private void PublishInternetReport(int workerGeneration, KioskInternetAppliedReport report, bool guardDecided)
+    private void PublishInternetReport(
+        int workerGeneration,
+        KioskInternetAppliedReport report,
+        bool guardDecided,
+        InternetCommandPayload? decidedPayload = null)
     {
         lock (_internetApplyGate)
         {
@@ -655,6 +697,32 @@ public sealed class KioskRuntime : IAsyncDisposable
 
             _internetApplyLastPublishedGeneration = workerGeneration;
             _lastInternetReportGuardDecided = guardDecided;
+            Volatile.Write(ref _lastInternetReport, report);
+            if (guardDecided && decidedPayload is not null)
+            {
+                _internetOfferGate.RecordGuardDecided(report, decidedPayload);
+                _internetOfferGate.PurgeStaleFromQueue(_internetApplyQueue);
+            }
+        }
+    }
+
+    private void PublishSyntheticStaleReport(KioskInternetAppliedReport report)
+    {
+        lock (_internetApplyGate)
+        {
+            var current = _lastInternetReport;
+            if (current is not null
+                && _lastInternetReportGuardDecided
+                && current.Epoch == report.Epoch
+                && current.Version > report.Version
+                && string.IsNullOrEmpty(current.Error))
+            {
+                TestSyntheticStalePublishedForTests?.Invoke(report);
+                return;
+            }
+
+            TestSyntheticStalePublishedForTests?.Invoke(report);
+            _lastInternetReportGuardDecided = false;
             Volatile.Write(ref _lastInternetReport, report);
         }
     }
