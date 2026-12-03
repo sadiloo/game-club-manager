@@ -1,0 +1,407 @@
+######## m1 DEFINED: month length off-by-one ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     8, Passed:     0, Skipped:     0, Total:     8, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 1, expectedDays: 31) [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 31
+Actual:   30
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.06]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 8, expectedDays: 30) [FAIL]
+[xUnit.net 00:00:04.42]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 6, expectedDays: 31) [FAIL]
+[xUnit.net 00:00:04.77]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1404, month: 12, expectedDays: 29) [FAIL]
+[xUnit.net 00:00:05.14]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 11, expectedDays: 30) [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 8, expectedDays: 30) [312 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 30
+Actual:   29
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 6, expectedDays: 31) [355 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 31
+Actual:   30
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1404, month: 12, expectedDays: 29) [352 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 29
+Actual:   28
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 11, expectedDays: 30) [371 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 30
+Actual:   29
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.53]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 12, expectedDays: 29) [FAIL]
+[xUnit.net 00:00:05.90]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [FAIL]
+[xUnit.net 00:00:06.25]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 12, expectedDays: 29) [381 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 29
+Actual:   28
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [368 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 30
+Actual:   29
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 30
+Actual:   29
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(Int32 year, Int32 month, Int32 expectedDays) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 114
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     8, Passed:     0, Skipped:     0, Total:     8, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-9zFV.log
+m1 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1404, month: 12, expectedDays: 29) [352 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 11, expectedDays: 30) [371 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 12, expectedDays: 29) [381 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [368 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms] 
+m1 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     8, Skipped:     0, Total:     8, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-cdpv.log
+m1 GREEN ec=0
+m1 GREEN: PASS
+######## m2 DEFINED: skip zero-fill ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows [4 s]
+  Error Message:
+   No row for jalali day 1
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.RowForJalaliDay(JsonElement body, Int32 jalaliDay) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 74
+   at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 168
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-w3Ad.log
+m2 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 11, expectedDays: 30) [371 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 12, expectedDays: 29) [381 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [368 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows [4 s] 
+m2 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-t9tg.log
+m2 GREEN ec=0
+m2 GREEN: PASS
+######## m3 DEFINED: wrong leap rule ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 14 ms - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_esfand_1403_is_30_days [5 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 30
+Actual:   29
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_esfand_1403_is_30_days() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableProjectionTests.cs:line 50
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 14 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-k82x.log
+m3 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 12, expectedDays: 29) [381 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [368 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows [4 s] GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_esfand_1403_is_30_days [5 ms] 
+m3 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 8 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-rORl.log
+m3 GREEN ec=0
+m3 GREEN: PASS
+######## m4 DEFINED: pending in received/C2C column ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [4 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 40000
+Actual:   60000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 272
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-DMXq.log
+m4 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1405, month: 7, expectedDays: 30) [368 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows [4 s] GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_esfand_1403_is_30_days [5 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [4 s] 
+m4 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-htQs.log
+m4 GREEN ec=0
+m4 GREEN: PASS
+######## m5 DEFINED: total double/missing ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 45 ms - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_total_twelve_fields_equal_sum_of_rows [35 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 1
+Actual:   2
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_total_twelve_fields_equal_sum_of_rows() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableProjectionTests.cs:line 183
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 45 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-uFhM.log
+m5 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t1_monthly_days_row_count_matches_jalali_month_length(year: 1403, month: 12, expectedDays: 30) [351 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t3_missing_days_are_zero_rows [4 s] GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_esfand_1403_is_30_days [5 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [4 s] GameClub.Server.Tests.IncomeMonthDayTableProjectionTests.im11a_proj_total_twelve_fields_equal_sum_of_rows [35 ms] 
+m5 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 37 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-3y9f.log
+m5 GREEN ec=0
+m5 GREEN: PASS
+######## m6 DEFINED: calendar vs working day ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     9, Passed:     0, Skipped:     0, Total:     9, Duration: 7 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 3, gd: 21, jy: 1405, jm: 1, expectedJd: 1) [4 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.75]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 23, jy: 1405, jm: 8, expectedJd: 1) [FAIL]
+[xUnit.net 00:00:05.19]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 3, gd: 20, jy: 1404, jm: 12, expectedJd: 29) [FAIL]
+[xUnit.net 00:00:05.58]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 21, jy: 1405, jm: 8, expectedJd: 30) [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 23, jy: 1405, jm: 8, expectedJd: 1) [428 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 3, gd: 20, jy: 1404, jm: 12, expectedJd: 29) [439 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 21, jy: 1405, jm: 8, expectedJd: 30) [398 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:06.00]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 21, jy: 1406, jm: 1, expectedJd: 1) [FAIL]
+[xUnit.net 00:00:06.42]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2025, gm: 3, gd: 20, jy: 1403, jm: 12, expectedJd: 30) [FAIL]
+[xUnit.net 00:00:06.83]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 22, jy: 1405, jm: 9, expectedJd: 1) [FAIL]
+[xUnit.net 00:00:07.24]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 21, jy: 1406, jm: 1, expectedJd: 1) [410 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2025, gm: 3, gd: 20, jy: 1403, jm: 12, expectedJd: 30) [425 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 22, jy: 1405, jm: 9, expectedJd: 1) [403 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:07.65]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(Int32 gy, Int32 gm, Int32 gd, Int32 jy, Int32 jm, Int32 expectedJd) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 469
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     9, Passed:     0, Skipped:     0, Total:     9, Duration: 7 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-FnIq.log
+m6 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 21, jy: 1406, jm: 1, expectedJd: 1) [410 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2025, gm: 3, gd: 20, jy: 1403, jm: 12, expectedJd: 30) [425 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 22, jy: 1405, jm: 9, expectedJd: 1) [403 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] 
+m6 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     9, Skipped:     0, Total:     9, Duration: 7 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-G8us.log
+m6 GREEN ec=0
+m6 GREEN: PASS
+######## m7 DEFINED: Operator check dropped ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: Forbidden
+Actual:   OK
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 397
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-w8Wj.log
+m7 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2025, gm: 3, gd: 20, jy: 1403, jm: 12, expectedJd: 30) [425 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 22, jy: 1405, jm: 9, expectedJd: 1) [403 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] 
+m7 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-NUKI.log
+m7 GREEN ec=0
+m7 GREEN: PASS
+######## m8 DEFINED: innerHTML (prepend on wrap before build) ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 345 ms - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:79
+    throw new Error(`${label}: wrap must contain only title (h3) and table (m8 innerHTML guard), got ${wrap.children.length}`);
+          ^
+
+Error: 30: wrap must contain only title (h3) and table (m8 innerHTML guard), got 3
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:79:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 345 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-lrDD.log
+m8 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 11, gd: 22, jy: 1405, jm: 9, expectedJd: 1) [403 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms] 
+m8 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 366 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-9msk.log
+m8 GREEN ec=0
+m8 GREEN: PASS
+######## m9 DEFINED: pending counted into income total (receivedMoneyToman) ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [647 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 40000
+Actual:   60000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 274
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-rVDe.log
+m9 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [647 ms] 
+m9 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-QdsN.log
+m9 GREEN ec=0
+m9 GREEN: PASS
+######## m10 DEFINED: drop void exclusion (reporting + pending) ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-uXSx.log
+m10 RED ec=0 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2027, gm: 3, gd: 20, jy: 1405, jm: 12, expectedJd: 29) [417 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [647 ms] 
+m10 RED: SURVIVED (ec=0)
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-5pLq.log
+m10 GREEN ec=0
+m10 GREEN: PASS
+######## m11 DEFINED: wallet top-up in pending total ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   35000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 275
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-43XK.log
+m11 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t7_working_day_maps_to_correct_jalali_row_in_month(gy: 2026, gm: 10, gd: 22, jy: 1405, jm: 7, expectedJd: 30) [400 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [647 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [3 s] 
+m11 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-MVsX.log
+m11 GREEN ec=0
+m11 GREEN: PASS
+######## m12 DEFINED: duplicate close two rows ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5c_shifts_off_duplicate_close_merges_one_row [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 1
+Actual:   2
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5c_shifts_off_duplicate_close_merges_one_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 356
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-zhoT.log
+m12 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t6_operator_token_returns_403 [2 s] GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [333 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [647 ms] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [3 s] GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5c_shifts_off_duplicate_close_merges_one_row [3 s] 
+m12 RED: KILLED
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-PlvC.log
+m12 GREEN ec=0
+m12 GREEN: PASS
+DONE r3 mutant probe
+######## m10 REDEFINED (void + pending lifecycle clock filter) ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [1 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   60000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 273
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-lPdQ.log
+m10 RED ec=1
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 5 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-JulP.log
+m10 GREEN ec=0

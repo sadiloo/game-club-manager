@@ -106,8 +106,9 @@ function cashTendered() {
 }
 
 async function api(path, options = {}) {
-  const { background, ...fetchOptions } = options;
+  const { background, suppressError, ...fetchOptions } = options;
   const isBackground = background === true;
+  const skipErrorPaint = suppressError === true;
   if (!isBackground) {
     showError("");
   }
@@ -128,7 +129,9 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است.";
     }
-    showError(msg);
+    if (!skipErrorPaint) {
+      showError(msg);
+    }
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
@@ -1787,7 +1790,7 @@ function renderReportsTable(title, headers, rows) {
   return `<h3>${title}</h3><table dir="rtl" border="1" cellpadding="4"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-function renderIncomeSummary(body) {
+function renderIncomeSummary(body, formatAmount) {
   const rollup = aggregateIncomeBreakdowns(body);
   const merged = {
     ...body,
@@ -1795,28 +1798,33 @@ function renderIncomeSummary(body) {
     byOperator: body.byOperator?.length ? body.byOperator : rollup.byOperator,
     destinationCards: body.destinationCards?.length ? body.destinationCards : rollup.destinationCards,
   };
+  const categoryCell = (n) => {
+    const v = n ?? 0;
+    return formatAmount ? formatAmount(v) : v;
+  };
+  const breakdownCell = (n) => (formatAmount ? formatAmount(n) : n);
   const categories = renderReportsTable(
     "ستون‌های درآمد",
     ["بازی", "بوفه", "خدمات", "گرد کردن", "خدمت ویژه", "هدیه داده‌شده", "شارژ کیف", "دریافتی", "نقد", "کارتخوان", "کارت‌به‌کارت"],
     [
       [
-        merged.playToman ?? 0,
-        merged.buffetToman ?? 0,
-        merged.servicesToman ?? 0,
-        merged.roundingToman ?? 0,
-        merged.surchargeToman ?? 0,
-        merged.giftIssuedToman ?? 0,
-        merged.walletTopUpToman ?? 0,
-        merged.receivedMoneyToman ?? 0,
-        merged.receivedCashToman ?? 0,
-        merged.receivedCardReaderToman ?? 0,
-        merged.receivedCardToCardToman ?? 0,
+        categoryCell(merged.playToman),
+        categoryCell(merged.buffetToman),
+        categoryCell(merged.servicesToman),
+        categoryCell(merged.roundingToman),
+        categoryCell(merged.surchargeToman),
+        categoryCell(merged.giftIssuedToman),
+        categoryCell(merged.walletTopUpToman),
+        categoryCell(merged.receivedMoneyToman),
+        categoryCell(merged.receivedCashToman),
+        categoryCell(merged.receivedCardReaderToman),
+        categoryCell(merged.receivedCardToCardToman),
       ],
     ]
   );
-  const byStation = (merged.byStation || []).map((s) => [s.stationId, s.receivedMoneyToman]);
-  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, o.receivedMoneyToman]);
-  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, d.totalToman]);
+  const byStation = (merged.byStation || []).map((s) => [s.stationId, breakdownCell(s.receivedMoneyToman)]);
+  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, breakdownCell(o.receivedMoneyToman)]);
+  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, breakdownCell(d.totalToman)]);
   return (
     categories +
     renderReportsTable("بر اساس ایستگاه", ["ایستگاه", "دریافتی"], byStation.length ? byStation : [["—", 0]]) +
@@ -2024,11 +2032,146 @@ bindClick("dailyIncomeBtn", async () => {
   const body = await api(`/api/operator/reports/income/daily?year=${g.year}&month=${g.month}&day=${g.day}`);
   document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
 });
+// --- income month day table ---
+function im11aFmtAmount(n) {
+  if (n == null || n === "") return "0";
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n);
+  return num.toLocaleString("en-US");
+}
+
+var im11aFmtToman = im11aFmtAmount;
+var im11aLatNum = im11aFmtAmount;
+
+var im11aMonthlyIncomeLoadSeq = 0;
+
+async function im11aLoadMonthlyIncomeReports(deps) {
+  const getEl = deps?.getElementById ?? ((id) => document.getElementById(id));
+  const apiFn =
+    deps?.api ??
+    ((path, options) => api(path, { background: true, ...options }));
+  const renderSummary = deps?.renderIncomeSummary ?? renderIncomeSummary;
+  const appendTable = deps?.im11aAppendIncomeMonthDayTable ?? im11aAppendIncomeMonthDayTable;
+  const onError = deps?.showError ?? showError;
+  const jy = Number(getEl("repJy").value);
+  const jm = Number(getEl("repJm").value);
+  const seq = ++im11aMonthlyIncomeLoadSeq;
+  const host = getEl("reportsOut");
+  try {
+    const daysBody = await apiFn(
+      `/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`,
+      { background: true, suppressError: true }
+    );
+    if (seq !== im11aMonthlyIncomeLoadSeq) return;
+    onError("");
+    const summaryBody = daysBody.monthlyIncome ?? daysBody;
+    host.innerHTML = renderSummary(summaryBody, im11aFmtToman);
+    appendTable(host, daysBody);
+  } catch (e) {
+    if (seq !== im11aMonthlyIncomeLoadSeq) return;
+    onError(String(e.message || e));
+  }
+}
+var im11aIncomeColumnHeaders = [
+  "بازی",
+  "بوفه",
+  "خدمات",
+  "گرد کردن",
+  "خدمت ویژه",
+  "هدیه داده‌شده",
+  "شارژ کیف",
+  "دریافتی",
+  "نقد",
+  "کارتخوان",
+  "کارت‌به‌کارت",
+  "کارت‌به‌کارت در انتظار",
+];
+
+function im11aFmtJalaliDate(jy, jm, jd) {
+  return `${jy}/${jm}/${jd}`;
+}
+
+function im11aIncomeRowAmountCells(row) {
+  const r = row || {};
+  return [
+    r.playToman ?? 0,
+    r.buffetToman ?? 0,
+    r.servicesToman ?? 0,
+    r.roundingToman ?? 0,
+    r.surchargeToman ?? 0,
+    r.giftIssuedToman ?? 0,
+    r.walletTopUpToman ?? 0,
+    r.receivedMoneyToman ?? 0,
+    r.receivedCashToman ?? 0,
+    r.receivedCardReaderToman ?? 0,
+    r.receivedCardToCardToman ?? 0,
+    r.pendingCardToCardToman ?? 0,
+  ];
+}
+
+function im11aRenderIncomeMonthDayTable(body) {
+  const safeBody = body || {};
+  const wrap = document.createElement("div");
+  wrap.className = "im11a-income-month-wrap";
+  wrap.style.overflowX = "auto";
+  const title = document.createElement("h3");
+  title.textContent = "درآمد روزبه‌روز ماه";
+  wrap.appendChild(title);
+
+  const table = document.createElement("table");
+  table.dir = "rtl";
+  table.border = "1";
+  table.cellPadding = "4";
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  const headers = ["روز", ...im11aIncomeColumnHeaders];
+  for (const h of headers) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of safeBody.rows || []) {
+    const tr = document.createElement("tr");
+    const dayCell = document.createElement("td");
+    dayCell.textContent = im11aFmtJalaliDate(row.jalaliYear, row.jalaliMonth, row.jalaliDay);
+    tr.appendChild(dayCell);
+    for (const amount of im11aIncomeRowAmountCells(row)) {
+      const td = document.createElement("td");
+      td.textContent = im11aLatNum(amount);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+
+  const total = safeBody.total || {};
+  const totalRow = document.createElement("tr");
+  const totalLabel = document.createElement("td");
+  totalLabel.textContent = "جمع";
+  totalRow.appendChild(totalLabel);
+  for (const amount of im11aIncomeRowAmountCells(total)) {
+    const td = document.createElement("td");
+    td.textContent = im11aLatNum(amount);
+    totalRow.appendChild(td);
+  }
+  tbody.appendChild(totalRow);
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function im11aAppendIncomeMonthDayTable(host, body) {
+  const existing = host.querySelector(".im11a-income-month-wrap");
+  if (existing) existing.remove();
+  host.appendChild(im11aRenderIncomeMonthDayTable(body));
+}
+// --- end income month day table ---
 bindClick("monthlyIncomeBtn", async () => {
-  const jy = Number(document.getElementById("repJy").value);
-  const jm = Number(document.getElementById("repJm").value);
-  const body = await api(`/api/operator/reports/income/monthly?year=${jy}&month=${jm}`);
-  document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
+  await im11aLoadMonthlyIncomeReports();
 });
 bindClick("yearlyIncomeBtn", async () => {
   const jy = Number(document.getElementById("repJy").value);
