@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
+index 678933f..8891f95 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
+@@ -303,7 +303,7 @@ public sealed class KioskPasswordDialogService : IDisposable
+         }
+         catch when (stopped)
+         {
+-            var mapped = KioskPasswordPutMapper.Map(0, null, null, serverStopped: true);
++            var mapped = KioskPasswordPutMapper.Map(0, null, null, serverStopped: false);
+             _state.ApplyPutResult(sectionRole, mapped);
+             return new KioskPasswordSaveSectionResult
+             {

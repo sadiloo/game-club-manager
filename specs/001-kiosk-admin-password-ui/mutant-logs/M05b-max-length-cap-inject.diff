@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Server/Kiosk/KioskCredentialService.cs b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+index f6a29ee..aba9253 100644
+--- a/src/GameClub.Server/Kiosk/KioskCredentialService.cs
++++ b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+@@ -194,7 +194,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_password", "رمز باید دست‌کم ۶ نویسه باشد.");
+         }
+ 
+-        if (password.Length > MaxPasswordLength)
++        if (false && password.Length > MaxPasswordLength)
+         {
+             throw new ApiException(
+                 StatusCodes.Status400BadRequest,

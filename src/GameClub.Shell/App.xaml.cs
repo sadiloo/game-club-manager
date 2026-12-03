@@ -29,12 +29,18 @@ public partial class App : System.Windows.Application
         return 0;
     }
 
+    private static void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        e.Handled = true;
+    }
+
     private bool TryBecomeSingleInstance()
     {
         var createdNew = false;
         _mutex = new Mutex(true, MutexName, out createdNew);
         if (createdNew)
         {
+            DispatcherUnhandledException += OnDispatcherUnhandledException;
             Startup += (_, _) =>
             {
                 MainWindow = new MainWindow();

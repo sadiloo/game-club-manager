@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Server/Kiosk/KioskCredentialService.cs b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+index f6a29ee..4e32683 100644
+--- a/src/GameClub.Server/Kiosk/KioskCredentialService.cs
++++ b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+@@ -79,7 +79,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+         }
+ 
+         var entity = await db.KioskCredentials.FirstOrDefaultAsync(r => r.Role == normalized, ct);
+-        if (op.Role == UserRole.Manager && entity is not null)
++        if ((op.Role == UserRole.Manager || op.Role == UserRole.Owner) && entity is not null)
+         {
+             if (string.IsNullOrEmpty(oldPassword))
+             {

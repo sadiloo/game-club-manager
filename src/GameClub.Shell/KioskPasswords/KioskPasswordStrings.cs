@@ -47,6 +47,8 @@ public static class KioskPasswordStrings
     public const string ErrMismatch = "دو رمز یکی نیستند.";
     public const string ErrMustDiffer = "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.";
     public const string Saved = "ذخیره شد. با اتصال بعدی کیوسک اعمال می‌شود.";
+    public const string EyeShow = "نمایش رمز";
+    public const string EyeHide = "پنهان کردن رمز";
     public const string Close = "بستن";
 
     public static string FormatSignedIn(string username) =>

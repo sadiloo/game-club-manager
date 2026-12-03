@@ -57,6 +57,21 @@ Measured **2026-12-03** on this agent. Targets after implementation = **measured
 | Server.Tests | 692 | **+27** (`KioskPasswordUiContractTests.cs`: 20 methods, +7 Theory expansions) | **719** / **719** |
 | Kiosk.Core.Tests | 228 | **+1** | **229** |
 | Shell.Tests | 105 | **+32** (24 `[Fact]` + 1 `[Theory]` × **8** `InlineData`) | **137** / **137** |
+
+### Declared deltas — r3 review (بن 2026-12-03, on parent `26c03a5`)
+
+| Suite | r2 target | r3 delta (executed rows) | r3 target |
+|-------|-----------|--------------------------|-----------|
+| Server.Tests | **719** | **+4** (parallel change + first-time parallel + length 128/129) | **723** / **723** |
+| Shell.Tests | **137** | **+14** DialogService `[Fact]` + **+1** validator length | **152** / **152** |
+
+**F10 / first-time race (r3):** Parallel first-time credential create uses the same service path as concurrent change (`SetCredentialAsync` insert + unique-role conflict / conditional update). Losers return **409** `kiosk_credential_conflict` (never **500**), covered by `oldpw_parallel_first_time_manager_create_only_one_succeeds` (RED logged on `26c03a5`).
+
+**Max length (r3):** `KioskCredentialService.MaxPasswordLength` / `KioskPasswordRules.MaxLength` = **128**; client and server; 129 → existing `invalid_password` / `ErrCharset` copy (no new strings).
+
+**Out of r3 PR:** Caps Lock / layout warning (P-4), S-1 throttle, P-8 `kiosk-hash-sync` → [follow-ups.md](./follow-ups.md).
+
+**Windows CI:** **8** `[Fact]` in `ShellKioskPasswordsDialogTests.cs` (`Category=WindowsShell`); list in [scope-r3.md](./scope-r3.md#wpf-ci).
 | Billing.Tests | 222 | **+0** | **222** |
 | PackageRemoval* | 59 | **+0** | **59/59** |
 

@@ -41,7 +41,7 @@ internal sealed class ShellTrayHost : IDisposable
         _reloadItem = new ToolStripMenuItem("بازخوانی", null, (_, _) => _window.ReloadPanel());
         _startItem = new ToolStripMenuItem("شروع سرور", null, (_, _) => LaunchServerControl("start"));
         _stopItem = new ToolStripMenuItem("توقف سرور", null, (_, _) => LaunchServerControl("stop"));
-        _kioskPasswordsItem = new ToolStripMenuItem(KioskPasswordStrings.TrayMenuKioskPw, null, (_, _) => KioskPasswordWindowHost.ShowOrActivate())
+        _kioskPasswordsItem = new ToolStripMenuItem(KioskPasswordStrings.TrayMenuKioskPw, null, (_, _) => KioskPasswordWindowHost.ShowOrActivate(_window))
         {
             Enabled = false,
         };
@@ -58,6 +58,7 @@ internal sealed class ShellTrayHost : IDisposable
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_startItem);
         _menu.Items.Add(_stopItem);
+        _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_kioskPasswordsItem);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(_autostartItem);
@@ -82,9 +83,19 @@ internal sealed class ShellTrayHost : IDisposable
         _stopItem.Enabled = running || snapshot.MenuStatusLine.Contains("بدون پاسخ");
         _startItem.Enabled = snapshot.VisualState is ShellServerVisualState.Stopped or ShellServerVisualState.Error;
         _kioskPasswordsItem.Enabled = running;
+        KioskPasswordSeams.IsServerRunning = () => running;
     }
 
     internal ToolStripMenuItem KioskPasswordsMenuItemForTests => _kioskPasswordsItem;
+
+    internal bool KioskPasswordsItemPrecededBySeparatorForTests
+    {
+        get
+        {
+            var idx = _menu.Items.IndexOf(_kioskPasswordsItem);
+            return idx > 0 && _menu.Items[idx - 1] is ToolStripSeparator;
+        }
+    }
 
     public void ShowFirstCloseBalloonIfNeeded()
     {

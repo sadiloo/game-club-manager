@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
+index 678933f..adfbe98 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordDialogService.cs
+@@ -216,7 +216,7 @@ public sealed class KioskPasswordDialogService : IDisposable
+         string? repeatPassword,
+         CancellationToken ct)
+     {
+-        if (_state.Model.Manager.Saving || _state.Model.Operator.Saving)
++        if (false && (_state.Model.Manager.Saving || _state.Model.Operator.Saving))
+         {
+             return new KioskPasswordSaveSectionResult { IgnoredBecauseSaving = true };
+         }

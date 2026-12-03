@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+index f446f23..b77bd78 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+@@ -124,6 +124,6 @@ public static class KioskPasswordPutMapper
+             }
+         }
+ 
+-        return hasPersian ? text : fallback;
++        return fallback;
+     }
+ }
+\ No newline at end of file

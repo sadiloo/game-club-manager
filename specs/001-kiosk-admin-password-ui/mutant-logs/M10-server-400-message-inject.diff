@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Server/Kiosk/KioskCredentialService.cs b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+index f6a29ee..9b7f6a8 100644
+--- a/src/GameClub.Server/Kiosk/KioskCredentialService.cs
++++ b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+@@ -35,7 +35,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+     private static class OldPasswordMessages
+     {
+         internal const string Required = "رمز فعلی را وارد کنید.";
+-        internal const string Wrong = "رمز فعلی اشتباه است.";
++        internal const string Wrong = "DRIFT";
+     }
+ 
+     public async Task SetCredentialAsync(string role, string newPassword, string? oldPassword, CancellationToken ct)

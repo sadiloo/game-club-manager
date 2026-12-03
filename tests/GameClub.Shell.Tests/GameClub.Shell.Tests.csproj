@@ -30,12 +30,17 @@
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellServerVisualState.cs" Link="Shell\ShellServerVisualState.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPaths.cs" Link="Shell\ShellPaths.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordStrings.cs" Link="KioskPasswords\KioskPasswordStrings.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordRules.cs" Link="KioskPasswords\KioskPasswordRules.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordValidator.cs" Link="KioskPasswords\KioskPasswordValidator.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordModels.cs" Link="KioskPasswords\KioskPasswordModels.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordLoginMapper.cs" Link="KioskPasswords\KioskPasswordLoginMapper.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordPutMapper.cs" Link="KioskPasswords\KioskPasswordPutMapper.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordDialogState.cs" Link="KioskPasswords\KioskPasswordDialogState.cs" />
     <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordPutRequestBuilder.cs" Link="KioskPasswords\KioskPasswordPutRequestBuilder.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordLoginFieldValidator.cs" Link="KioskPasswords\KioskPasswordLoginFieldValidator.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordApiClient.cs" Link="KioskPasswords\KioskPasswordApiClient.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordDialogService.cs" Link="KioskPasswords\KioskPasswordDialogService.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\KioskPasswords\KioskPasswordSeams.cs" Link="KioskPasswords\KioskPasswordSeams.cs" />
   </ItemGroup>
 
   <ItemGroup>

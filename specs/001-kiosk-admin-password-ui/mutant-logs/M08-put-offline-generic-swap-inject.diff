@@ -1,0 +1,33 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+index f446f23..1f94e79 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+@@ -13,8 +13,8 @@ public static class KioskPasswordPutMapper
+             return new KioskPasswordPutResult
+             {
+                 StatusCode = statusCode,
+-                ServerMessage = KioskPasswordStrings.ErrOffline,
+-                SectionErrorNew = KioskPasswordStrings.ErrOffline,
++                ServerMessage = KioskPasswordStrings.ErrGeneric,
++                SectionErrorNew = KioskPasswordStrings.ErrGeneric,
+                 KeepOtherSectionFields = true,
+             };
+         }
+@@ -24,7 +24,7 @@ public static class KioskPasswordPutMapper
+             return new KioskPasswordPutResult
+             {
+                 StatusCode = 0,
+-                SectionErrorNew = KioskPasswordStrings.ErrGeneric,
++                SectionErrorNew = KioskPasswordStrings.ErrOffline,
+                 KeepOtherSectionFields = true,
+             };
+         }
+@@ -101,7 +101,7 @@ public static class KioskPasswordPutMapper
+             StatusCode = statusCode,
+             ErrorCode = errorCode,
+             ServerMessage = serverMessage,
+-            SectionErrorNew = serverMessage ?? KioskPasswordStrings.ErrGeneric,
++            SectionErrorNew = serverMessage ?? KioskPasswordStrings.ErrOffline,
+             KeepOtherSectionFields = true,
+         };
+     }

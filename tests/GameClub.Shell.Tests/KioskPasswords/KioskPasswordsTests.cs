@@ -5,6 +5,16 @@ namespace GameClub.Shell.Tests.KioskPasswords;
 
 public sealed class KioskPasswordsTests
 {
+    [Fact]
+    public void kioskpw_validator_accepts_password_length_128_rejects_129_with_charset_error()
+    {
+        var pw128 = new string('a', 126) + "12";
+        Assert.Equal(128, pw128.Length);
+        Assert.Null(KioskPasswordValidator.Validate(false, null, pw128, pw128));
+        var pw129 = new string('a', 127) + "12";
+        Assert.Equal(KioskPasswordStrings.ErrCharset, KioskPasswordValidator.Validate(false, null, pw129, pw129));
+    }
+
     [Theory]
     [InlineData("x", "", "", KioskPasswordStrings.ErrNewEmpty)]
     [InlineData("x", "abcde", "abcde", KioskPasswordStrings.ErrTooShort)]
@@ -227,7 +237,6 @@ public sealed class KioskPasswordsTests
     public void kioskpw_put_sends_old_password_for_manager_change_omits_and_discards_for_owner_and_first_time()
     {
         var mgr = KioskPasswordPutRequestBuilder.Build(
-            KioskPasswordSectionRole.Manager,
             KioskPasswordCallerRole.Manager,
             roleSet: true,
             "old1",
@@ -236,7 +245,6 @@ public sealed class KioskPasswordsTests
         Assert.Equal("old1", mgr.OldPassword);
 
         var owner = KioskPasswordPutRequestBuilder.Build(
-            KioskPasswordSectionRole.Manager,
             KioskPasswordCallerRole.Owner,
             roleSet: true,
             "ignored",
@@ -244,7 +252,6 @@ public sealed class KioskPasswordsTests
         Assert.True(owner.OmitOldProperty);
 
         var first = KioskPasswordPutRequestBuilder.Build(
-            KioskPasswordSectionRole.Operator,
             KioskPasswordCallerRole.Manager,
             roleSet: false,
             null,

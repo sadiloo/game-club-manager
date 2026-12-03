@@ -6,7 +6,6 @@ namespace GameClub.Shell.KioskPasswords;
 public static class KioskPasswordPutRequestBuilder
 {
     public static PutBody Build(
-        KioskPasswordSectionRole role,
         KioskPasswordCallerRole callerRole,
         bool roleSet,
         string? oldPassword,

@@ -1,19 +1,19 @@
 === M06-put-401-no-clear RED: 401 no clear ===
 == tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 ms - GameClub.Shell.Tests.dll (net10.0)
+Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 11 ms - GameClub.Shell.Tests.dll (net10.0)
   Failed GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_401_returns_to_login_step_and_clears_fields [2 ms]
   Error Message:
    Assert.True() Failure
 Expected: True
 Actual:   False
   Stack Trace:
-     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_401_returns_to_login_step_and_clears_fields() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 85
+     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_401_returns_to_login_step_and_clears_fields() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 95
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-t2Io.log
+Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 11 ms - GameClub.Shell.Tests.dll (net10.0)
+full log: /tmp/agent-test-ivHK.log
 === M06-put-401-no-clear GREEN (reverted) ===
 == tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 4 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-rMis.log
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 8 ms - GameClub.Shell.Tests.dll (net10.0)
+full log: /tmp/agent-test-U8yD.log

@@ -9,13 +9,13 @@ Expected: "فقط مدیر یا مالک می‌تواند رمزهای کیوس
 Actual:   "کار انجام نشد. دوباره امتحان کنید."
            ↑ (pos 0)
   Stack Trace:
-     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_403_shows_role_message() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 100
+     at GameClub.Shell.Tests.KioskPasswords.KioskPasswordsTests.kioskpw_put_mapper_403_shows_role_message() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/KioskPasswords/KioskPasswordsTests.cs:line 110
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-1n9g.log
+full log: /tmp/agent-test-6CTK.log
 === M07-put-403-swap GREEN (reverted) ===
 == tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj
 Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 2 ms - GameClub.Shell.Tests.dll (net10.0)
-full log: /tmp/agent-test-apRi.log
+full log: /tmp/agent-test-8dts.log

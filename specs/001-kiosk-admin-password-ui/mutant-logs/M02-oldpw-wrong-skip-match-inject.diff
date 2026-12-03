@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Server/Kiosk/KioskCredentialService.cs b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+index f6a29ee..00d180a 100644
+--- a/src/GameClub.Server/Kiosk/KioskCredentialService.cs
++++ b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+@@ -91,7 +91,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+                     OldPasswordMessages.Required);
+             }
+ 
+-            if (!PasswordMatches(entity, oldPassword))
++            if (false && !PasswordMatches(entity, oldPassword))
+             {
+                 await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+                 await db.SaveChangesAsync(ct);

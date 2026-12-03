@@ -1,5 +1,8 @@
 #if NET48
 using System;
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using GameClub.Shell.KioskPasswords;
 using GameClub.Shell.Shell;
@@ -14,6 +17,18 @@ public sealed class ShellKioskPasswordsDialogTests
     private readonly WpfStaApplicationFixture _fixture;
 
     public ShellKioskPasswordsDialogTests(WpfStaApplicationFixture fixture) => _fixture = fixture;
+
+    [Fact]
+    public void kioskpw_tray_kiosk_item_preceded_by_separator()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var host = new ShellTrayHost(new MainWindow());
+            Assert.True(host.KioskPasswordsItemPrecededBySeparatorForTests);
+            host.Dispose();
+        }, TimeSpan.FromSeconds(15));
+    }
 
     [Fact]
     public void kioskpw_tray_item_present_disabled_when_stopped_enabled_when_running()
@@ -58,13 +73,163 @@ public sealed class ShellKioskPasswordsDialogTests
         _fixture.RunAsync(async () =>
         {
             await Task.Yield();
-            var window = new KioskPasswordsWindow();
+            var window = new KioskPasswordsWindow(new OperatorLoginStubHandler());
             window.Show();
-            var mapped = KioskPasswordLoginMapper.MapHttpResponse(200, "Operator", "operator", null, false);
-            Assert.Equal(KioskPasswordStrings.ErrRole, mapped.Message);
-            Assert.Equal(KioskPasswordDialogStep.Login, mapped.NextStep);
+            window.LoginUsernameBox.Text = "operator";
+            window.LoginPasswordBox.Password = "1234";
+            await window.LoginForTestAsync();
+            Assert.Equal(KioskPasswordStrings.ErrRole, window.LoginErrorForTests);
+            Assert.False(window.IsStep2VisibleForTests);
             window.Close();
         }, TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_manager_login_and_save_succeeds()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var window = new KioskPasswordsWindow(new ManagerLoginSaveStubHandler());
+            window.Show();
+            window.LoginUsernameBox.Text = "manager";
+            window.LoginPasswordBox.Password = "1234";
+            await window.LoginForTestAsync();
+            Assert.True(window.IsStep2VisibleForTests);
+            window.ManagerNewBox.Password = "Abc123";
+            window.ManagerRepeatBox.Password = "Abc123";
+            await window.SaveManagerForTestAsync();
+            Assert.Equal("", window.ManagerErrorForTests);
+            window.Close();
+        }, TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_server_stopped_save_shows_offline()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            KioskPasswordSeams.IsServerRunning = () => false;
+            try
+            {
+                var window = new KioskPasswordsWindow(new CountingPutStubHandler());
+                window.Show();
+                window.PrepareCredentialsStepForTests("manager");
+                await window.SaveManagerForTestAsync();
+                Assert.Equal(KioskPasswordStrings.ErrOffline, window.ManagerErrorForTests);
+                window.Close();
+            }
+            finally
+            {
+                KioskPasswordSeams.IsServerRunning = () => true;
+            }
+        }, TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_put_401_returns_to_login()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var window = new KioskPasswordsWindow(new UnauthorizedPutStubHandler());
+            window.Show();
+            window.PrepareCredentialsStepForTests("manager");
+            await window.SaveManagerForTestAsync();
+            Assert.True(window.IsStep1VisibleForTests);
+            Assert.Equal(KioskPasswordStrings.ErrRelogin, window.LoginErrorForTests);
+            window.Close();
+        }, TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void kioskpw_dialog_double_click_save_sends_single_put()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            await Task.Yield();
+            var handler = new CountingPutStubHandler();
+            var window = new KioskPasswordsWindow(handler);
+            window.Show();
+            window.PrepareCredentialsStepForTests("manager");
+            var first = window.SaveManagerForTestAsync();
+            var second = window.SaveManagerForTestAsync();
+            await Task.WhenAll(first, second);
+            Assert.Equal(1, handler.PutCount);
+            window.Close();
+        }, TimeSpan.FromSeconds(30));
+    }
+
+    private sealed class OperatorLoginStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"role":"Operator","username":"operator"}""", Encoding.UTF8, "application/json"),
+            });
+    }
+
+    private sealed class ManagerLoginSaveStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            }
+
+            if (request.RequestUri?.AbsolutePath.Contains("kiosk-credentials", StringComparison.Ordinal) == true)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"managerSet":false,"operatorSet":false}""", Encoding.UTF8, "application/json"),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"role":"Manager","username":"manager"}""", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private sealed class UnauthorizedPutStubHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"managerSet":false,"operatorSet":false}""", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private sealed class CountingPutStubHandler : HttpMessageHandler
+    {
+        private int _putCount;
+
+        public int PutCount => _putCount;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                System.Threading.Interlocked.Increment(ref _putCount);
+                await Task.Delay(40, cancellationToken);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"managerSet":false,"operatorSet":false}""", Encoding.UTF8, "application/json"),
+            };
+        }
     }
 }
 #endif

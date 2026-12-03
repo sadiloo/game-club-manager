@@ -23,6 +23,11 @@ public static class KioskPasswordValidator
             return KioskPasswordStrings.ErrTooShort;
         }
 
+        if (newPassword.Length > KioskPasswordRules.MaxLength)
+        {
+            return KioskPasswordStrings.ErrCharset;
+        }
+
         if (!IsLatinLettersAndDigitsOnly(newPassword))
         {
             return KioskPasswordStrings.ErrCharset;

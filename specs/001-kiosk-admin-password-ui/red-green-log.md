@@ -27,6 +27,29 @@ New topic tests absent on base (`No test matches` for `FullyQualifiedName~kioskp
 | T051 | AC-M mutants | 10 production mutants → RED on named tests | reverted → GREEN | `mutant-logs/*.log`, `mutants.md` |
 | r2 | `kioskpw_put_mapper_401_*` strengthen | — | asserts `ClearAllFields` (kills M06) | `M06-put-401-no-clear.log` |
 
+## r3 (review `26c03a5` → one commit on top)
+
+| Task | Test(s) | Red | Green | Log |
+|------|---------|-----|-------|-----|
+| F10 | `oldpw_parallel_manager_puts_with_same_old_only_one_succeeds` | absent on base | `ExecuteUpdate` conditional hash + pass | `/tmp/agent-test-UHGi.log` |
+| T1 | hash asserts in `KioskPasswordUiContractTests` | stale tracked reads | `AsNoTracking` + fresh scope | `/tmp/agent-test-UHGi.log` |
+| T2 | WPF operator login | mapper-only stub | stub `HttpMessageHandler` + real window | NOT RUN Linux; build net48 ok |
+| T4 | setup lock IP | `unknown` | fixed TEST-NET IP | `/tmp/agent-test-UHGi.log` |
+| T5 | `KioskPasswordDialogServiceTests` (S1,S2,S3,S8) | absent on base | pass | `/tmp/agent-test-Flhr.log` |
+| F1–F9 | `KioskPasswordDialogService` + window | review gaps | Shell build + 144 Shell tests | `/tmp/agent-test-xiFY.log`, `/tmp/agent-build-c4X7.log` |
+| Gate | full | — | Server **720/720** R+D, Shell **144**, Billing **222**, Kiosk.Core **229**, PackageRemoval **59** | `/tmp/agent-test-SN5g.log`, `/tmp/agent-test-Eb8n.log`, `/tmp/agent-test-DoAG.log`, `/tmp/agent-test-dJXA.log`, `/tmp/agent-test-8m4M.log` |
+
+Detail table: [`per-test-red-r3.md`](./per-test-red-r3.md). Handoff logs mirrored under agent store `handoff/kioskpw-a-r3/`.
+
+## RED / GREEN (r3 review, parent `26c03a5`)
+
+| Area | Test(s) | Red (on 26c03a5) | Green | Log |
+|------|---------|------------------|-------|-----|
+| F10 first-time race | `oldpw_parallel_first_time_manager_create_only_one_succeeds` | Parallel losers 500 or 400 wrong | 1×204, 7×409 conflict | see handoff `agent-test-*.log` |
+| Max 128 | `oldpw_password_length_*`, `kioskpw_validator_accepts_password_length_*` | No cap | 128 ok, 129 `invalid_password` / `ErrCharset` | handoff |
+| Dialog blockers | `kioskpw_dialog_service_login_when_server_stopped_*`, transient failure, `parallel_save_sends_exactly_one_put` | Missing `KioskPasswordDialogService` | pass | handoff |
+| P-7 | `kioskpw_dialog_service_after_first_create_shows_old_field_without_relogin` | Stale `ShowOldField` | `RefreshOldFieldVisibility` after 204 | handoff |
+
 ## T049 — existing credential tests (2026-12-03)
 
 `git diff 8c188639a340530af7aeb06aa47bce0a35dc2eed -- tests/GameClub.Server.Tests/KioskCredentialsApiTests.cs tests/GameClub.Server.Tests/KioskSetupVerifyLockTests.cs` → **empty**

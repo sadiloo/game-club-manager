@@ -79,6 +79,9 @@ public sealed class KioskPasswordDialogState
         {
             Model.Step = KioskPasswordDialogStep.Login;
             Model.HasCookie = false;
+            Model.LoginError = KioskPasswordStrings.ErrRelogin;
+            Model.CallerRole = KioskPasswordCallerRole.Unknown;
+            Model.SignedInUsername = null;
             ClearAllSecrets();
             return;
         }
@@ -94,6 +97,7 @@ public sealed class KioskPasswordDialogState
             ClearBuffer(OldKey(role));
             ClearBuffer(NewKey(role));
             ClearBuffer(RepeatKey(role));
+            RefreshOldFieldVisibility();
             return;
         }
 

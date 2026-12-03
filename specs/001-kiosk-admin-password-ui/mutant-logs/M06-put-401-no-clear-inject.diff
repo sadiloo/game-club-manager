@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+index f446f23..1e66a28 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+@@ -35,7 +35,7 @@ public static class KioskPasswordPutMapper
+             {
+                 StatusCode = 401,
+                 ReturnToLogin = true,
+-                ClearAllFields = true,
++                ClearAllFields = false,
+             };
+         }
+ 

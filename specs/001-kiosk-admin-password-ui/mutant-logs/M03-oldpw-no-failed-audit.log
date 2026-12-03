@@ -7,13 +7,14 @@ Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration:
 Expected: 1
 Actual:   0
   Stack Trace:
-     at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_wrong_old_returns_400_kiosk_old_password_wrong_hash_version_unchanged_audit_failed_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 308
-   at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_wrong_old_returns_400_kiosk_old_password_wrong_hash_version_unchanged_audit_failed_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 311
+     at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_wrong_old_returns_400_kiosk_old_password_wrong_hash_version_unchanged_audit_failed_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 311
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_wrong_old_returns_400_kiosk_old_password_wrong_hash_version_unchanged_audit_failed_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 314
+   at GameClub.Server.Tests.KioskPasswordUiContractTests.oldpw_wrong_old_returns_400_kiosk_old_password_wrong_hash_version_unchanged_audit_failed_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/KioskPasswordUiContractTests.cs:line 314
 --- End of stack trace from previous location ---
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
-full log: /tmp/agent-test-juNk.log
+full log: /tmp/agent-test-CZwS.log
 === M03-oldpw-no-failed-audit GREEN (reverted) ===
 == tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
-full log: /tmp/agent-test-eFFq.log
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-Rz2Z.log

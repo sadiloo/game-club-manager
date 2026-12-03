@@ -7,6 +7,7 @@ using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Kiosk;
 using GameClub.Server.Time;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -301,12 +302,14 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
         Assert.Equal("kiosk_old_password_wrong", body.RootElement.GetProperty("code").GetString());
         Assert.Equal("رمز فعلی اشتباه است.", body.RootElement.GetProperty("message").GetString());
 
-        row = await db.KioskCredentials.SingleAsync(r => r.Role == "manager");
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        row = await verifyDb.KioskCredentials.AsNoTracking().SingleAsync(r => r.Role == "manager");
         Assert.Equal(hashBefore, row.PasswordHash);
         Assert.Equal(updatedBefore, row.UpdatedAtUtc);
-        Assert.Equal(versionBefore, await db.AuditLog.CountAsync(a => a.Action == "kiosk.credential_set"));
-        Assert.Equal(failedBefore + 1, await db.AuditLog.CountAsync(a => a.Action == "kiosk.credential_old_password_failed"));
-        var failed = await db.AuditLog.SingleAsync(a => a.Action == "kiosk.credential_old_password_failed");
+        Assert.Equal(versionBefore, await verifyDb.AuditLog.AsNoTracking().CountAsync(a => a.Action == "kiosk.credential_set"));
+        Assert.Equal(failedBefore + 1, await verifyDb.AuditLog.AsNoTracking().CountAsync(a => a.Action == "kiosk.credential_old_password_failed"));
+        var failed = await verifyDb.AuditLog.AsNoTracking().OrderByDescending(a => a.Id).FirstAsync(a => a.Action == "kiosk.credential_old_password_failed");
         Assert.Contains("manager", failed.DetailsJson);
         Assert.Equal(row.UpdatedByUserId, failed.ActorUserId);
     }
@@ -342,9 +345,11 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("kiosk_old_password_required", body.RootElement.GetProperty("code").GetString());
         Assert.Equal("رمز فعلی را وارد کنید.", body.RootElement.GetProperty("message").GetString());
-        Assert.Equal(hashBefore, (await db.KioskCredentials.SingleAsync(r => r.Role == "manager")).PasswordHash);
-        Assert.Equal(versionBefore, await db.AuditLog.CountAsync(a => a.Action == "kiosk.credential_set"));
-        Assert.True(await db.AuditLog.AnyAsync(a => a.Action == "kiosk.credential_old_password_failed"));
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(hashBefore, (await verifyDb.KioskCredentials.AsNoTracking().SingleAsync(r => r.Role == "manager")).PasswordHash);
+        Assert.Equal(versionBefore, await verifyDb.AuditLog.AsNoTracking().CountAsync(a => a.Action == "kiosk.credential_set"));
+        Assert.True(await verifyDb.AuditLog.AsNoTracking().AnyAsync(a => a.Action == "kiosk.credential_old_password_failed"));
     }
 
     [Fact]
@@ -380,7 +385,9 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
             "/api/operator/kiosk-credentials/manager",
             new { newPassword = "NewPw222" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-        Assert.Equal(hashBefore, (await db.KioskCredentials.SingleAsync(r => r.Role == "manager")).PasswordHash);
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(hashBefore, (await verifyDb.KioskCredentials.AsNoTracking().SingleAsync(r => r.Role == "manager")).PasswordHash);
     }
 
     [Fact]
@@ -396,7 +403,8 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
     public async Task oldpw_wrong_old_does_not_touch_setup_lock_or_login()
     {
         await ResetKioskCredentialsAsync();
-        factory.SimulatedRemoteIpAddress = IPAddress.Parse("198.51.100." + Random.Shared.Next(200, 250));
+        const string clientIp = "198.51.100.77";
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse(clientIp);
         var manager = await factory.CreateOperatorClientAsync("manager", "1234");
         await manager.PutAsJsonAsync("/api/operator/kiosk-credentials/manager", new { newPassword = "OldPw111" });
         await manager.PutAsJsonAsync("/api/operator/kiosk-credentials/operator", new { newPassword = "KioskO2x" });
@@ -405,7 +413,7 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
         {
             var tracker = scope.ServiceProvider.GetRequiredService<KioskSetupLockTracker>();
             var utc = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow.UtcDateTime;
-            tracker.IsLocked("unknown", utc, out var beforeUntil);
+            tracker.IsLocked(clientIp, utc, out var beforeUntil);
             _ = beforeUntil;
             for (var i = 0; i < 5; i++)
             {
@@ -414,7 +422,7 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
                     new { newPassword = "NewPw222", oldPassword = "bad" + i });
             }
 
-            Assert.False(tracker.IsLocked("unknown", utc, out _));
+            Assert.False(tracker.IsLocked(clientIp, utc, out _));
         }
 
         var login = await factory.CreateClient().PostAsJsonAsync(
@@ -479,6 +487,97 @@ public sealed class KioskPasswordUiContractTests(GameClubWebApplicationFactory f
         Assert.Equal(
             HttpStatusCode.Unauthorized,
             (await client.PutAsJsonAsync("/api/operator/kiosk-credentials/manager", new { newPassword = "AnonPw1" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task oldpw_parallel_manager_puts_with_same_old_only_one_succeeds()
+    {
+        await ResetKioskCredentialsAsync();
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        await manager.PutAsJsonAsync("/api/operator/kiosk-credentials/manager", new { newPassword = "OldPw111" });
+
+        var first = manager.PutAsJsonAsync(
+            "/api/operator/kiosk-credentials/manager",
+            new { newPassword = "NewPw222", oldPassword = "OldPw111" });
+        var second = manager.PutAsJsonAsync(
+            "/api/operator/kiosk-credentials/manager",
+            new { newPassword = "NewPw333", oldPassword = "OldPw111" });
+        var responses = await Task.WhenAll(first, second);
+        var codes = new[] { (int)responses[0].StatusCode, (int)responses[1].StatusCode };
+        Assert.Equal(1, codes.Count(c => c == 204));
+        Assert.Equal(1, codes.Count(c => c == 400));
+
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await verifyDb.KioskCredentials.AsNoTracking().SingleAsync(r => r.Role == "manager");
+        var hasher = new PasswordHasher<KioskCredentialEntity>();
+        var matches222 = hasher.VerifyHashedPassword(row, row.PasswordHash, "NewPw222")
+            is not PasswordVerificationResult.Failed;
+        var matches333 = hasher.VerifyHashedPassword(row, row.PasswordHash, "NewPw333")
+            is not PasswordVerificationResult.Failed;
+        Assert.True(matches222 ^ matches333, "Exactly one new password must be stored.");
+    }
+
+    [Fact]
+    public async Task oldpw_parallel_first_time_manager_create_only_one_succeeds()
+    {
+        int[] codes = [];
+        HttpResponseMessage[] responses = [];
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            await ResetKioskCredentialsAsync();
+            var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+            var tasks = Enumerable.Range(0, 8)
+                .Select(i => manager.PutAsJsonAsync(
+                    "/api/operator/kiosk-credentials/manager",
+                    new { newPassword = $"InitPw{attempt}{i:00}" }))
+                .ToArray();
+            responses = await Task.WhenAll(tasks);
+            codes = responses.Select(r => (int)r.StatusCode).ToArray();
+            if (codes.Count(c => c == 204) == 1 && codes.Count(c => c == 409) == 7)
+            {
+                break;
+            }
+        }
+
+        Assert.True(
+            codes.Count(c => c == 204) == 1,
+            $"status codes after retries: [{string.Join(", ", codes)}]");
+        Assert.Equal(7, codes.Count(c => c == 409));
+        Assert.DoesNotContain(codes, c => c >= 500);
+        foreach (var response in responses.Where(r => (int)r.StatusCode == 409))
+        {
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("kiosk_credential_conflict", body.RootElement.GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task oldpw_password_length_128_accepted()
+    {
+        await ResetKioskCredentialsAsync();
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var pw128 = new string('a', 126) + "12";
+        Assert.Equal(128, pw128.Length);
+        var response = await manager.PutAsJsonAsync(
+            "/api/operator/kiosk-credentials/manager",
+            new { newPassword = pw128 });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task oldpw_password_length_129_rejected_invalid_password()
+    {
+        await ResetKioskCredentialsAsync();
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var pw129 = new string('a', 127) + "12";
+        Assert.Equal(129, pw129.Length);
+        var response = await manager.PutAsJsonAsync(
+            "/api/operator/kiosk-credentials/manager",
+            new { newPassword = pw129 });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("invalid_password", body.RootElement.GetProperty("code").GetString());
     }
 
     private async Task<(Guid DeviceId, string DeviceKey, string PublicKey)> PairAsync(string stationId)

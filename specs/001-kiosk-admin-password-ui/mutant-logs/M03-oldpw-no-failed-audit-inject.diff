@@ -1,0 +1,31 @@
+diff --git a/src/GameClub.Server/Kiosk/KioskCredentialService.cs b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+index f6a29ee..8dd7f41 100644
+--- a/src/GameClub.Server/Kiosk/KioskCredentialService.cs
++++ b/src/GameClub.Server/Kiosk/KioskCredentialService.cs
+@@ -83,7 +83,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+         {
+             if (string.IsNullOrEmpty(oldPassword))
+             {
+-                await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
++                // mutant await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+                 await db.SaveChangesAsync(ct);
+                 throw new ApiException(
+                     StatusCodes.Status400BadRequest,
+@@ -93,7 +93,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+ 
+             if (!PasswordMatches(entity, oldPassword))
+             {
+-                await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
++                // mutant await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+                 await db.SaveChangesAsync(ct);
+                 throw new ApiException(
+                     StatusCodes.Status400BadRequest,
+@@ -143,7 +143,7 @@ public sealed class KioskCredentialService(AppDbContext db, IClock clock, AuditS
+                 ct);
+         if (rows == 0)
+         {
+-            await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
++            // mutant await audit.AppendAsync("kiosk.credential_old_password_failed", new { role = normalized }, ct);
+             await db.SaveChangesAsync(ct);
+             throw new ApiException(
+                 StatusCodes.Status400BadRequest,

@@ -1,0 +1,22 @@
+diff --git a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+index f446f23..35ce93c 100644
+--- a/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
++++ b/src/GameClub.Shell/KioskPasswords/KioskPasswordPutMapper.cs
+@@ -79,7 +79,7 @@ public static class KioskPasswordPutMapper
+                 ErrorCode = errorCode,
+                 SectionErrorOld = PickPersianOrFallback(serverMessage, KioskPasswordStrings.ErrOldWrong),
+                 ClearOldField = true,
+-                FocusOldField = true,
++                FocusOldField = false,
+                 KeepOtherSectionFields = true,
+             };
+         }
+@@ -91,7 +91,7 @@ public static class KioskPasswordPutMapper
+                 StatusCode = 400,
+                 ErrorCode = errorCode,
+                 SectionErrorOld = PickPersianOrFallback(serverMessage, KioskPasswordStrings.ErrOldEmpty),
+-                FocusOldField = true,
++                FocusOldField = false,
+                 KeepOtherSectionFields = true,
+             };
+         }
