@@ -447,8 +447,9 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var wrongDone = new CountdownEvent(40);
         var wrongTasks = Enumerable.Range(0, 40).Select(_ => Task.Run(async () =>
         {
-            await PostLoginAsync(factory.CreateClient(), burstUser, WrongPin);
+            var res = await PostLoginAsync(factory.CreateClient(), burstUser, WrongPin);
             wrongDone.Signal();
+            return res;
         })).ToArray();
         var goodTask = Task.Run(async () =>
         {
@@ -456,6 +457,9 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
             return await PostLoginAsync(factory.CreateClient(), burstUser, GoodPin);
         });
         await Task.WhenAll(wrongTasks.Append(goodTask));
+        var wrongResponses = await Task.WhenAll(wrongTasks);
+        Assert.True(wrongResponses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized) <= 5);
+        Assert.True(wrongResponses.All(r => r.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests));
         var goodResponse = await goodTask;
         await AssertLoginLockedAsync(goodResponse);
         Assert.False(goodResponse.Headers.Contains("Set-Cookie"));
@@ -487,6 +491,26 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task wrong_pin_at_exactly_locked_until_returns_401_not_429()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        await LockUserAsync(client, username);
+        var lockedUntil = factory.Clock.UtcNow;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            lockedUntil = tracker.GetState(username, lockedUntil).LockedUntilUtc!.Value;
+        }
+
+        factory.Clock.SetUtc(lockedUntil);
+        await AssertInvalidLoginAsync(await PostLoginAsync(factory.CreateClient(), username, WrongPin));
+    }
+
+    [Fact]
     public async Task login_locked_retry_after_uses_ceil_and_boundary_at_locked_until()
     {
         await S3TestHelpers.ResetAsync(factory);
@@ -512,6 +536,29 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal(expected, mid.GetProperty("retryAfterSeconds").GetInt32());
         factory.Clock.SetUtc(lockedUntil);
         (await PostLoginAsync(factory.CreateClient(), username, GoodPin)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task login_locked_retry_after_subsecond_remainder_uses_ceil_not_floor()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        var t0 = factory.Clock.UtcNow;
+        for (var i = 0; i < 4; i++)
+        {
+            factory.Clock.SetUtc(t0);
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, username, WrongPin));
+        }
+
+        factory.Clock.SetUtc(t0);
+        var body = await AssertLoginLockedAsync(await PostLoginAsync(client, username, WrongPin));
+        var lockedUntil = DateTimeOffset.Parse(body.GetProperty("lockedUntilUtc").GetString()!);
+        var nowSub = lockedUntil.AddSeconds(-1.2);
+        factory.Clock.SetUtc(nowSub);
+        var mid = await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), username, GoodPin));
+        Assert.Equal(2, mid.GetProperty("retryAfterSeconds").GetInt32());
     }
 
     [Fact]

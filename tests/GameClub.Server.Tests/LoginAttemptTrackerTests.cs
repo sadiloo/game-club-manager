@@ -417,36 +417,41 @@ public sealed class LoginAttemptTrackerTests
     {
         var tracker = new LoginAttemptTracker();
         var now = T();
+        const string evictedKey = "gate-000000";
         var longName = new string('z', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
         Assert.False(tracker.HasGateForKey(longName));
-        var tasks = new List<Task>();
-        for (var i = 0; i < LoginAttemptTracker.MaxEntries + 200; i++)
-        {
-            var name = i % 3 == 0
-                ? new string('x', LoginAttemptTracker.MaxTrackableUsernameLength)
-                : $"gate-cap-{i}";
-            if (name.Length > LoginAttemptTracker.MaxTrackableUsernameLength)
-            {
-                continue;
-            }
 
-            tasks.Add(Task.Run(async () =>
+        for (var i = 0; i < LoginAttemptTracker.MaxEntries + 500; i++)
+        {
+            var name = $"gate-{i:D6}";
+            using (await tracker.EnterLoginDecisionAsync(name, now.AddMilliseconds(i)))
             {
-                using (await tracker.EnterLoginDecisionAsync(name, now))
-                {
-                    tracker.RegisterFailure(name, now);
-                }
-            }));
+                tracker.RegisterFailure(name, now.AddMilliseconds(i));
+            }
         }
 
-        await Task.WhenAll(tasks);
-        Assert.False(tracker.HasGateForKey(longName));
+        Assert.False(tracker.HasGateForKey(evictedKey));
+        Assert.Equal(0, tracker.GetState(evictedKey, now.AddHours(1)).FailureCount);
         Assert.InRange(tracker.KeyGateCountForTests, 1, LoginAttemptTracker.MaxEntries);
+        Assert.True(tracker.HasGateForKey($"gate-{(LoginAttemptTracker.MaxEntries + 499):D6}"));
         for (var j = 0; j < 50; j++)
         {
             var untrackable = new string('u', LoginAttemptTracker.MaxTrackableUsernameLength + 1 + j);
             Assert.False(tracker.HasGateForKey(untrackable));
         }
+    }
+
+    [Fact]
+    public void wrong_pin_at_exactly_locked_until_expires_and_counts_not_ignored()
+    {
+        var tracker = new LoginAttemptTracker();
+        var user = "u-x12";
+        var t0 = T();
+        LockAtFifth(tracker, user, t0);
+        var lockedUntil = tracker.GetState(user, t0).LockedUntilUtc!.Value;
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterFailure(user, lockedUntil));
+        Assert.False(tracker.GetState(user, lockedUntil).IsLocked);
+        Assert.Equal(1, tracker.GetState(user, lockedUntil).FailureCount);
     }
 
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)
