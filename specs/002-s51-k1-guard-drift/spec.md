@@ -148,7 +148,12 @@ Each AC maps 1:1 to R*. Tests are **new or updated** in this PR; names are contr
 
 ## Clarifications
 
-*(Empty — populated only from coordinator answers after `/speckit.clarify`.)*
+*(Process / coordinator — not product rules.)*
+
+- **Q1 (orphan scaffold):** Remove the untracked orphan `specs/001-s51-k1-guard-drift/` scaffold (it was never committed).
+- **Q3 (product doc path):** `docs/specs/S51-k1-pc-internet-guard-drift.md` is fine as the product doc path; it is added in the implement commit.
+
+*(Pending answers for `clarify-questions.md` §1–§4.)*
 
 ## Out of Scope
 
