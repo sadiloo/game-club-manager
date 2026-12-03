@@ -40,18 +40,20 @@ Per active profile (`Domain`, `Private`, `Public`):
 
 ## Drift pass phases (Guard)
 
-1. **Capture** — PowerShell JSON stdout: rules in group + profile states.
-2. **Compare** — C# `SetsMatch` + `PlanRepair`; profile drift flag.
-3. **Repair** (optional) — mutating script from plan; skip entirely if noop.
-4. **Verify** — readback script; classify `applied` vs `apply_failed:*`.
+**Sequence:** `capture` → `compare` → (if drift) `repair` → `verify`. If compare is clean, the pass **ends after compare** (clarify Q2 A): no repair, **no verify/readback**, `result=noop`, zero mutating Net* cmdlets.
+
+1. **Capture** — PowerShell JSON stdout: rules in group + profile states (fail-stop; output parsed in C#).
+2. **Compare** — C# only: `SetsMatch`, `PlanRepair`, profile drift flag. **No verify/readback script on this path.**
+3. **Repair** — only when step 2 reports drift; mutating script from plan.
+4. **Verify** — readback script **only after step 3**; classify success vs `apply_failed:*`.
 
 ## Pass outcomes (R7 `result=`)
 
 | Token | Meaning |
 |-------|---------|
-| `noop` | Compare clean; no repair script |
-| `repaired` | Repair + verify succeeded |
-| `failed` | Stop error, parse error, verify fail |
+| `noop` | Compare clean after capture; no repair, no verify; zero mutating Net* cmdlets |
+| `repaired` | Drift detected; repair + verify succeeded |
+| `failed` | Capture/compare parse error, repair stop error, or verify/readback fail (after a repair step) |
 | `command_too_long` | Single step cannot fit after split attempt |
 
 ## Watchdog log lines

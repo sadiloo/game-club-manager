@@ -16,8 +16,8 @@
 |-------|----------|
 | R6 worst case | 10 synthetic paths `C:\Program Files\Example Vendor {n}\App{n}.exe` |
 | R6 runtime | Pre-launch measure; split per clarify (3); else `command_too_long` |
-| R2 noop | Capture-only script; C# compare; zero mutating cmdlet test |
-| R6 split | Sequential `-EncodedCommand` steps; no on-disk scripts |
+| R2 noop | Capture script + C# compare only; end with `result=noop`; no repair, no verify; zero mutating cmdlet test |
+| R6 split | Sequential `-EncodedCommand` per invoked step (capture; optionally repair then verify); no on-disk scripts |
 | R7 logs | `drift_pass_begin` / `drift_pass_end elapsed_ms={n} result={noop\|repaired\|failed\|command_too_long}` |
 
 ## Windows command-line limit
@@ -29,7 +29,7 @@
 - `internet_off_drift_restores_deleted_rule_within_harness_interval` — integration, expects repair within 15s / 3s interval.
 - `InternetFirewallMergedOffScriptBuilderTests` — script shape for apply (extend for drift capture/repair).
 - Category `PcInternetFirewall` on Core + Windows integration tests.
-- T20: replace/wrong test expecting drift after ON — product skips repair while ON under gate.
+- AC-3 (R3): **new** tests for drift skip while ON under gate. PR51 `…skips_reconcile_when_on_apply_holds_firewall_gate` is not on `main` — leave existing `main` tests unchanged unless Rule 1 TEST proof.
 
 ## TDD / DDD placement
 

@@ -5,6 +5,7 @@
 - Branch: implement only after `APPROVED: implement specs/002-s51-k1-guard-drift`.
 - Base: `8c188639` → staging `cursor/s51-k1-guard-drift-staging`.
 - Read order: `design-note.md` → `spec.md` § Clarifications → this plan.
+- Drift pass: **capture → compare → (if drift) repair → verify**; noop ends after compare (`result=noop`, zero mutating cmdlets).
 
 ## Build & test (Linux)
 

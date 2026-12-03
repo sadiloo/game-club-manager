@@ -1,5 +1,11 @@
 # Contract — drift pass logging (R7)
 
+## Pass sequence (orchestration)
+
+1. `capture` (PowerShell) → `compare` (C#).
+2. If no drift: `drift_pass_end` with `result=noop` — **no repair, no verify**.
+3. If drift: `repair` (PowerShell) → `verify` (readback PowerShell) → `drift_pass_end` with `result=repaired` or `failed`.
+
 ## watchdog.log tokens
 
 | Event | When | Example |
@@ -17,4 +23,6 @@
 
 ## Failure honesty (R5)
 
-A pass MUST NOT emit `result=repaired` or `noop` when verify/readback failed; use `failed` or specific `apply_failed` reason in companion `drift_repair_failed` line if needed.
+`result=noop` requires a clean compare after capture only (no verify step ran).
+
+After a repair step, a pass MUST NOT emit `result=repaired` when verify/readback failed; use `failed` or a specific `apply_failed` reason in a companion `drift_repair_failed` line if needed.

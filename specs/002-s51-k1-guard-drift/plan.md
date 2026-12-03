@@ -6,7 +6,7 @@
 
 ## Summary
 
-Replace periodic full OFF **apply** on the drift watchdog with a **compare-first drift pass**: capture rules/profiles via fail-stop PowerShell, compare/plan in **Kiosk.Core**, repair only on drift, verify with readback, under `_firewallGate` with ON skip inside the gate. Measure encoded command length at runtime; split into sequential `-EncodedCommand` steps when needed; fail closed with `command_too_long` if a single step cannot fit at the synthetic worst case (10 PR51-template paths). Log `drift_pass_begin` / `drift_pass_end` with elapsed ms and result.
+Replace periodic full OFF **apply** on the drift watchdog with a **compare-first drift pass**: **capture** (fail-stop PowerShell) → **compare** (C# only) → **if drift:** **repair** → **verify** (readback); **if no drift:** end after compare with `result=noop` and zero mutating Net* cmdlets (no verify step). Under `_firewallGate` with ON skip inside the gate. Measure encoded command length at runtime; split into sequential `-EncodedCommand` steps when needed; fail closed with `command_too_long` if a single step cannot fit at the synthetic worst case (10 PR51-template paths). Log `drift_pass_begin` / `drift_pass_end` with elapsed ms and result.
 
 ## Technical Context
 
@@ -100,21 +100,21 @@ docs/specs/
 
 ### Phase B — Script emission (Core)
 
-1. **Capture script** — fail-stop, JSON rules + profiles; no mutate on clean path.
-2. **Repair script** — from ops list; stable-name update ordering (K3).
-3. **Verify script** — readback aligned with `InternetFirewallOffReadbackModel`.
+1. **Capture script** — fail-stop, JSON rules + profiles; sole PowerShell step on the noop path.
+2. **Repair script** — from ops list; stable-name update ordering (K3); emitted only when compare reports drift.
+3. **Verify script** — readback aligned with `InternetFirewallOffReadbackModel`; **only after a mutating repair step**, never on a clean pass.
 4. **Tests** — `drift_generated_fragments_set_error_action_stop`; noop emits **zero** mutating cmdlet names (AC-2, AC-5).
 
 ### Phase C — PowerShell runner budget (Guard, testable from Core via abstraction)
 
 1. **Measure** encoded length before `Process.Start`.
-2. **Split** script into steps (capture / repair / verify) when over limit (clarify 3).
+2. **Split** per **invoked** step when over limit (clarify 3): noop passes invoke capture only; drifted passes may invoke repair and verify separately.
 3. **`command_too_long`** when single step still exceeds at worst-case synthetic config (clarify 1).
 4. **Tests** — `drift_off_pass_encoded_command_stays_under_windows_limit_at_max_extra_programs` (10 paths); oversized list → `command_too_long`.
 
 ### Phase D — Drift pass orchestration (Guard)
 
-1. **`InternetFirewallDriftRepair`** — sequential steps, single R7 result, stderr/PHASES optional.
+1. **`InternetFirewallDriftRepair`** — orchestrate **capture → compare → (if drift) repair → verify**; on match log `drift_pass_end result=noop` without repair or verify invocations; single R7 outcome per interval.
 2. **Wire `RunDriftWatchdog`** — `RunWithFirewallGate("drift", () => { if (_on) return; ... })` (R3, K7).
 3. **Logging** — `drift_pass_begin` / `drift_pass_end` per contract (AC-7).
 4. **Stop calling full `Apply` on drift** — use drift repair only for periodic pass; keep apply for pipe apply/reconcile paths.
@@ -123,7 +123,7 @@ docs/specs/
 
 1. Update/fix `internet_off_drift_restores_deleted_rule_within_harness_interval`.
 2. Add 2–5 tests: profile disabled, ON skip under gate, noop no rewrite (if not covered in Core).
-3. Fix/remove wrong T20 test expectation (drift skip while ON).
+3. **AC-3 (NEW tests only):** add `drift_pass_skips_repair_while_on_under_firewall_gate` (Core and/or Windows). The PR51 test `…skips_reconcile_when_on_apply_holds_firewall_gate` is **not on `main`** — do not add or modify it. **Do not change assertions** in any existing test on `main`; if a red test seems wrong, Rule 1 proof is required (app output proven correct, red from the test) or it is a **PRODUCT** defect.
 4. **`docs/specs/S51-k1-pc-internet-guard-drift.md`** — product rules R1–R7 + worked example.
 5. **Mutant table** in tasks + verify AC-M killers (K6 call-site if present).
 
@@ -147,7 +147,7 @@ docs/specs/
 
 ## Measurement plan (R6)
 
-1. **AC-6 static:** Build capture+repair+verify scripts for **10×** `C:\Program Files\Example Vendor {n}\App{n}.exe`, 2 server IPs, port 5225; assert each **step** encoded command line &lt; 32,767.
+1. **AC-6 static:** Build capture, repair, and verify script bodies (repair/verify used only on drift paths) for **10×** `C:\Program Files\Example Vendor {n}\App{n}.exe`, 2 server IPs, port 5225; assert each **invoked** step encoded command line &lt; 32,767.
 2. **Runtime:** Before every `InternetPowerShellRunner` launch for drift, compute length; if over, split per Phase C; if one step still over → log `drift_pass_end result=command_too_long`, return failure (no truncate, no crash).
 3. **STOP condition:** If Phase A–C cannot fit **one** step at Q1 worst case after split design, **STOP and report** (do not open S51-K2 without coordinator).
 
@@ -158,7 +158,7 @@ docs/specs/
 | Skip compare; always repair | `drift_repair_plans_no_operations_when_rules_match_desired_set` |
 | `_on` check outside gate | `drift_pass_skips_repair_while_on_under_firewall_gate` |
 | `SilentlyContinue` in drift capture | `drift_generated_fragments_set_error_action_stop` |
-| Success without verify | `drift_off_pass_reports_failure_when_readback_missing_marker` |
+| Success without verify (after repair) | `drift_off_pass_reports_failure_when_readback_missing_marker` |
 | K6 double-invert early reassert | dedicated call-site test if mutant survives |
 
 ## Risks & mitigations
