@@ -12,6 +12,7 @@ internal sealed record PesterRunResult(int ExitCode, string Stdout, string Stder
 internal static class DriftCapturePesterHost
 {
     internal const string ProductScriptEnv = "DRIFT_CAPTURE_PRODUCT_SCRIPT";
+    internal const string PwshOverrideEnv = "CHECKPOINT_PWSH";
 
     internal static string WriteProductCaptureScript()
     {
@@ -22,54 +23,107 @@ internal static class DriftCapturePesterHost
         return path;
     }
 
-    internal static string? ResolvePowerShell()
+    internal static string ResolvePowerShellRequired()
     {
-        foreach (var candidate in new[]
-                 {
-                     Environment.GetEnvironmentVariable("DRIFT_PWSH_PATH"),
-                     "/home/ubuntu/pwsh711/pwsh",
-                     "pwsh",
-                     "powershell",
-                     "powershell.exe",
-                 })
+        if (!TryResolvePowerShell(out var exe, out var reason))
         {
-            if (string.IsNullOrWhiteSpace(candidate))
+            throw new InvalidOperationException(reason);
+        }
+
+        return exe;
+    }
+
+    internal static bool TryResolvePowerShell(out string exe, out string failureReason)
+        => TryResolvePowerShell(Environment.GetEnvironmentVariable(PwshOverrideEnv), out exe, out failureReason);
+
+    internal static bool TryResolvePowerShell(string? overridePath, out string exe, out string failureReason)
+    {
+        exe = "";
+        failureReason = "";
+
+        if (!string.IsNullOrWhiteSpace(overridePath))
+        {
+            if (!File.Exists(overridePath))
             {
-                continue;
+                failureReason =
+                    $"{PwshOverrideEnv} is set to '{overridePath}' but that path does not exist; cannot run pwsh";
+                return false;
             }
 
-            if (candidate.Contains('/') && !File.Exists(candidate))
+            if (!ProbeExecutable(overridePath))
             {
-                continue;
+                failureReason =
+                    $"{PwshOverrideEnv} is set to '{overridePath}' but that file is not a working pwsh executable";
+                return false;
             }
 
-            try
+            exe = overridePath;
+            return true;
+        }
+
+        var fromPath = FindOnPath("pwsh");
+        if (fromPath is not null && ProbeExecutable(fromPath))
+        {
+            exe = fromPath;
+            return true;
+        }
+
+        failureReason = "pwsh not found on PATH; Pester gate cannot run";
+        return false;
+    }
+
+    private static string? FindOnPath(string name)
+    {
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrEmpty(pathEnv))
+        {
+            return null;
+        }
+
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var full = Path.Combine(dir, name);
+            if (File.Exists(full))
             {
-                var psi = new ProcessStartInfo(candidate, "-NoProfile -Command \"$PSVersionTable.PSVersion\"")
+                return full;
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                var withExe = full + ".exe";
+                if (File.Exists(withExe))
                 {
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                using var p = Process.Start(psi);
-                if (p is null)
-                {
-                    continue;
+                    return withExe;
                 }
-
-                p.WaitForExit(15_000);
-                if (p.ExitCode == 0)
-                {
-                    return candidate;
-                }
-            }
-            catch
-            {
-                // next
             }
         }
 
         return null;
+    }
+
+    private static bool ProbeExecutable(string candidate)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(candidate, "-NoProfile -Command \"$PSVersionTable.PSVersion\"")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var p = Process.Start(psi);
+            if (p is null)
+            {
+                return false;
+            }
+
+            p.WaitForExit(15_000);
+            return p.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static PesterRunResult RunPesterFile(string psExe, string pesterPath, string productScriptPath)
@@ -78,11 +132,10 @@ internal static class DriftCapturePesterHost
 $ErrorActionPreference = 'Stop'
 $env:DRIFT_CAPTURE_PRODUCT_SCRIPT = '{productScriptPath.Replace("'", "''")}'
 if (-not (Get-Module -ListAvailable Pester)) {{
-  Install-Module Pester -Force -Scope CurrentUser -MinimumVersion 5.0.0
+  Write-Output 'Pester module is not installed; install Pester 5+ (e.g. Install-Module Pester -Scope CurrentUser) before running the drift capture Pester gate.'
+  exit 2
 }}
-Import-Module Pester -MinimumVersion 5.0.0
-$preserved = Get-Module Pester -ListAvailable | Sort-Object Version -Descending | Select-Object -First 1
-Import-Module $preserved.Path -Force
+Import-Module Pester -MinimumVersion 5.0.0 -ErrorAction Stop
 $result = Invoke-Pester -Path '{pesterPath.Replace("'", "''")}' -PassThru
 Write-Output ""PESTER_EXECUTED_COUNT=$($result.TotalCount)""
 if ($result.FailedCount -gt 0) {{ exit 1 }}

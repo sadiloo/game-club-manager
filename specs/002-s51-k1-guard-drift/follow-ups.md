@@ -1,3 +1,13 @@
+# S51-K1 follow-ups (r5b)
+
+## Known items (r5b)
+
+| ID | Item |
+|----|------|
+| CI | Add explicit `ci.yml` step: assert `pwsh` on PATH (or `CHECKPOINT_PWSH`) and Pester gate `ExecutedCount > 0` on Linux + Windows jobs (not done in r5b). |
+
+---
+
 # S51-K1 follow-ups (r5)
 
 ## Known items (r5)
@@ -5,7 +15,7 @@
 | ID | Item |
 |----|------|
 | N8 | Unchanged — runner `ElapsedMs=0` on `apply_failed:drift_step_runner` (`drift_off_pass_runner_failure_sets_elapsed_ms_zero`). |
-| Pwsh | Linux gates use `DRIFT_PWSH_PATH` or `/home/ubuntu/pwsh711/pwsh`; xUnit Pester wrapper skips **only** when pwsh absent. |
+| Pwsh | Drift pwsh tests require `pwsh` on PATH or `CHECKPOINT_PWSH`; Pester gate never passes vacuously when pwsh is absent (r5b). |
 
 ---
 

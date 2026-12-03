@@ -11,8 +11,7 @@ public sealed class InternetFirewallDriftCapturePwshBehaviorTests
 
     private static void RequirePwsh(out string psExe)
     {
-        psExe = DriftCapturePesterHost.ResolvePowerShell()
-            ?? throw new InvalidOperationException("pwsh required for drift capture pwsh behavior tests");
+        psExe = DriftCapturePesterHost.ResolvePowerShellRequired();
     }
 
     [Fact]

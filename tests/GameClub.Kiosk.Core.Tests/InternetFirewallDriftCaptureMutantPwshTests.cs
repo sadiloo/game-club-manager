@@ -8,8 +8,7 @@ namespace GameClub.Kiosk.Core.Tests;
 public sealed class InternetFirewallDriftCaptureMutantPwshTests
 {
     private static string RequirePwsh()
-        => DriftCapturePesterHost.ResolvePowerShell()
-            ?? throw new InvalidOperationException("pwsh required");
+        => DriftCapturePesterHost.ResolvePowerShellRequired();
 
     [Fact]
     public void drift_b6sneaky_mutant_completes_on_access_denied_while_product_throws()
