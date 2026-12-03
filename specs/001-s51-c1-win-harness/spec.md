@@ -208,7 +208,12 @@ Extending the table is allowed if it matches existing phase labels; MUST NOT rem
 
 ## Clarifications
 
-*(Answers from coordinator via `clarify-questions.md` will be inserted here verbatim after P3.)*
+(بن, technical, 2026-12-03 16:05)
+
+1) B. All integration test traffic uses 55432 with unique gameclub_test_<id> names, matching the Linux rule. 5432 is install and health-check only. Fail loud if 55432 isn't listening, with no fallback to 5432.
+2) A, plus one invariant: the wall-clock deadman deadline must always be later than the sum of the phase caps. The harness asserts that at start and fails loud otherwise (fixes T21). Deadman, WATCHDOG TIMEOUT and GlobalDeadline each get a distinct labelled failure string. No idle detection in this PR (it can go to follow-ups).
+3) C. Every dotnet test phase enforces discovered vs executed with trx/console reconciliation, failing on 0 or early stop. Build phases only log inventory and still fail on build errors.
+4) B. A durable docs/ci/windows-kiosk-integration.md (log markers, failure strings, port rule), linked from README or AGENTS. The feature dir keeps only the Spec Kit artifacts and a link to that page.
 
 ---
 
