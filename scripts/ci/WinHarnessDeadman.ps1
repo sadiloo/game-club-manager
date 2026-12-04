@@ -21,6 +21,24 @@ function Start-CiHarnessDeadmanSupervisor {
     }
 }
 
+function Invoke-CiHarnessShellDeadmanArm {
+    param(
+        [string]$PwshExe,
+        [string[]]$ArgumentList,
+        [string]$WorkingDirectory,
+        [scriptblock]$LogPhase,
+        [string]$StepLabel = 'shell-integration'
+    )
+    $deadmanStart = Start-CiHarnessDeadmanSupervisor -PwshExe $PwshExe -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory
+    if (-not (Test-CiHarnessDeadmanSupervisorStarted -StartResult $deadmanStart)) {
+        throw "CI_DEADMAN arm failed step=$StepLabel"
+    }
+    $line = "CI_DEADMAN armed step=$StepLabel pid=$($deadmanStart.SupervisorPid)"
+    if ($null -ne $LogPhase) { & $LogPhase $line }
+    Write-Host $line
+    return $deadmanStart
+}
+
 function Test-CiHarnessDeadmanSupervisorStarted {
     param([hashtable]$StartResult)
     if ($null -eq $StartResult) { return $false }
