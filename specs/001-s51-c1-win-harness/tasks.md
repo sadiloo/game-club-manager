@@ -258,3 +258,22 @@ T025–T026 last
 | **T-r8-14** | R14 | `WinHarnessPinGuard.Tests.ps1` + `P1_single_pin_site_changed` mutant in gate package |
 
 **Harness Pester after R8**: **136** total (**135** pass, **1** skip off-Windows); pinned **136** in **ci.yml** and eight pin sites.
+
+---
+
+## Phase R9 — Gate r9 (r8 NO-GO blockers B1–B8 + S4d; Option A)
+
+| Task | Blocker | Description |
+| --- | --- | --- |
+| **T-r9-1** | R9-1 [B1] | Evidence integrity: scripted `rev.txt`, `format-patch e03ea5c..HEAD`, bundle, TREE headers, replay-check, evidence-tree-check, docs-only final commit, mutants.md rewrite, red-green-log per task |
+| **T-r9-2** | R9-2 [B2] | Runner masking: AST audit fails empty/missing/parse/trap/`exit (0)`/swallowing catch; Pester-enforced audit; G18/G21/N3e-port RED_ASSERT. **Option A (reviewer ruling):** remove pre-Invoke self-audit from `Assert-WinHarnessPesterSuite.ps1` in its own removal-only commit; keep Pester audit; prove with 2 mutants; if needed use `[Environment]::Exit` so `trap { exit 0 }` cannot mask (own RED first) |
+| **T-r9-3** | R9-3 [B3] | Real temp-git final-newline e2e tests (missing newline, last-of-5, skip-all, disabled, empty diff, git failure, binary skip); G24–G26 RED_ASSERT |
+| **T-r9-4** | R9-4 [B4] | Pure-refactor split `Stop-CiHarnessProcessDescendants` (own commit, no existing-test edit); `CI_PROCESS_TREE_PGREP_MISSING`; Tests A/B; wait-loop poll+timeline (own commit); split mutant; G8/G20/G23/X-tree RED_ASSERT |
+| **T-r9-5** | R9-5 [B5] | AST child-pwsh scan over every `scripts/ci/*.ps1`; allowlist only; move raw Start-Process to helper; remove stale 123 defaults; pin guard; G22 RED_ASSERT |
+| **T-r9-6** | R9-6 [B6] | Exact (file,name) ledger match + 4-alias table; derived counts; no prefix match; ledger.tsv on final tree |
+| **T-r9-7** | R9-7 [B7] | `N3e_assert_exit0__port_gate` RED_ASSERT at runner (not a test-flip port); keep originals |
+| **T-r9-8** | R9-8 [S4d] | `Initialize-CiHarnessTestDatabaseEnv` tests (unset / 5432 replaced / 55432 kept); S4d RED_ASSERT |
+| **T-r9-9** | R9-9 | Every GAP9 mutant (G18–G26 + N3e port) RED_ASSERT+GREEN on final tree; hang mutants reported by id; full ALL + EQUIV runs |
+| **T-r9-optA** | Option A | Own commit removes only the pre-Invoke self-audit from `Assert-WinHarnessPesterSuite.ps1`; Pester audit kept; 2 audit mutants RED_ASSERT; G21 + N3e RED_ASSERT on final HEAD |
+
+**Harness Pester after R9**: pin **N** = discovered `TotalCount` on the final tree (literal at all eight pin sites); N ≥ 140.
