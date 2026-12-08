@@ -12,4 +12,9 @@ Describe "Pester runner must not mask failures (R11, G10)" {
     It "Invoke-WinHarnessPester has no catch that exits 0" {
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:InvokeScript | Should -Be $true
     }
+    It "Assert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)" {
+        $text = Get-Content -LiteralPath $script:AssertScript -Raw
+        $text | Should -Match "throw 'CI_ASSERT_RUNNER_SWALLOWS_FAILURES'"
+        $text | Should -Not -Match "Write-Warning 'ignored'"
+    }
 }
