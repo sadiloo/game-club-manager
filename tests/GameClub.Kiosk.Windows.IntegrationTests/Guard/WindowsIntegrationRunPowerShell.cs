@@ -8,7 +8,7 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 
 internal static class WindowsIntegrationRunPowerShell
 {
-    internal static string Run(string script, bool tolerateNonZeroExit = false)
+    internal static string Run(string script, bool tolerateNonZeroExit = false, int timeoutMs = 60_000)
     {
         var encoded = Convert.ToBase64String(
             Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
