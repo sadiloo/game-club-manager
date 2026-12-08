@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
@@ -14,7 +15,7 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 public sealed class WindowsIntegrationRunPowerShellTests
 {
     [Fact(Timeout = 60_000)]
-    public void run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1()
+    public async Task run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -26,8 +27,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
         var script =
             $"Write-Output '{stdoutMarker}'; [Console]::Error.WriteLine('{stderrMarker}'); exit 1";
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            WindowsIntegrationRunPowerShell.Run(script));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Task.Run(() => WindowsIntegrationRunPowerShell.Run(script)));
 
         Assert.Contains("PowerShell exit 1", ex.Message);
         Assert.Contains(stdoutMarker, ex.Message);
@@ -35,7 +36,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
     }
 
     [Fact(Timeout = 60_000)]
-    public void run_non_zero_exit_includes_final_stderr_marker_after_many_lines()
+    public async Task run_non_zero_exit_includes_final_stderr_marker_after_many_lines()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -51,8 +52,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
             + "for ($i = 0; $i -lt 500; $i++) { [Console]::Error.WriteLine('line_' + $i); } "
             + $"[Console]::Error.WriteLine('{finalStderrMarker}'); exit 1";
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            WindowsIntegrationRunPowerShell.Run(script));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Task.Run(() => WindowsIntegrationRunPowerShell.Run(script)));
 
         Assert.Contains(stdoutMarker, ex.Message);
         Assert.Contains(firstStderrMarker, ex.Message);
@@ -60,7 +61,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
     }
 
     [Fact(Timeout = 120_000)]
-    public void run_timeout_kills_process_tree_and_both_pids_exit()
+    public async Task run_timeout_kills_process_tree_and_both_pids_exit()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -85,7 +86,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             try
             {
-                WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs);
+                await Task.Run(() => WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs));
                 Assert.Fail("Expected harness to abort before the long sleep completed.");
             }
             catch (InvalidOperationException ex)
