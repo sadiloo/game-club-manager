@@ -144,3 +144,15 @@ Parse `dotnet test --filter` from non-comment run lines. Comment-only mutant: ap
 **Classification:** PRODUCT
 - Install guard: `::error::shell-blank-race-checks.yml job 'shell_blank_race_static_checks' must not use system python3 -m pip install for pinned PyYAML (use a venv)` rc=2
 - R-A7: contract assertion `T007 shim must not hard-code /usr/bin/python3...`
+
+---
+
+## stage3-r2 R-B1 + R-A7 GREEN (T021/T026)
+
+Isolated venv install (`python3 -m venv` + `pip --require-hashes`) in both `shell_blank_race_static_checks` and `validate`; `$GITHUB_PATH` venv bin; T007 resolves real `python3` via PATH before shim prepend.
+
+**R-B1 (a):** system `python3 -m pip install --require-hashes` → `error: externally-managed-environment` (PEP 668; `/usr/lib/python3.12/EXTERNALLY-MANAGED` present) rc=1.
+
+**R-B1 (b)/(c):** verbatim venv install → PyYAML 6.0.2; install-guard PASS; probe-policy PASS with venv `python3` first on PATH.
+
+**Mutants:** `z_pyyaml_system_pip_reintroduced` RED rc=2 system-pip `::error::`; `z_pyyaml_validate_install_removed` RED rc=3 missing-venv `::error::`; GREEN after restore.

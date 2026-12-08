@@ -40,7 +40,12 @@ jobs:
         run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
 
       - name: install pinned PyYAML for probe-policy guard
-        run: python3 -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv-shell-blank-pyyaml
+          .venv-shell-blank-pyyaml/bin/python -m pip install --upgrade pip
+          .venv-shell-blank-pyyaml/bin/python -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt
+          echo "$PWD/.venv-shell-blank-pyyaml/bin" >> "$GITHUB_PATH"
 
       - name: shell blank race contract tests
         shell: pwsh

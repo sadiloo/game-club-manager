@@ -706,6 +706,52 @@ $checksMovedMut = $checksMovedMut.Replace(
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_checks_probe_moved_to_other_job" `
     -TargetPath $checksYamlPath -OriginalText $checksYamlOrig -MutatedText $checksMovedMut -GreenHash $checksYamlOrigHash
 
+# R-B1: reintroduce system pip install (must kill pyyaml-install-guard).
+$systemPipMut = [regex]::Replace(
+    $checksYamlOrig,
+    '(?ms)- name: install pinned PyYAML for probe-policy guard\r?\n\s*run: \|\r?\n(?:\s+.*\r?\n)+?',
+    "- name: install pinned PyYAML for probe-policy guard`n        run: python3 -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt`n")
+Write-Host "MUTANT-APPLY name=z_pyyaml_system_pip_reintroduced"
+try {
+    if ($systemPipMut -eq $checksYamlOrig) { throw "mutant z_pyyaml_system_pip_reintroduced produced no blob change" }
+    [System.IO.File]::WriteAllText($checksYamlPath, $systemPipMut)
+    $mutHash = (Get-FileHash -Algorithm SHA256 -Path $checksYamlPath).Hash
+    Write-Host "MUTANT-BLOB name=z_pyyaml_system_pip_reintroduced applied=$($mutHash -ne $checksYamlOrigHash) green_sha=$checksYamlOrigHash mut_sha=$mutHash"
+    $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") 2>&1 | Out-String
+    $rc = $LASTEXITCODE
+    Write-Host "MUTANT-ASSERT-TEXT name=z_pyyaml_system_pip_reintroduced text=$(($out -split "`n" | Where-Object { $_ -match '::error::' } | Select-Object -First 1))"
+    Write-ShellBlankRaceMutantResult -Name "z_pyyaml_system_pip_reintroduced" -Phase "RED" -Pass (($mutHash -ne $checksYamlOrigHash) -and ($rc -ne 0) -and ($out -match "::error::"))
+}
+finally {
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+}
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_pyyaml_system_pip_reintroduced" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+$raceYamlPath = Join-Path $RepoRoot ".github/workflows/shell-blank-race.yml"
+$raceYamlOrig = [System.IO.File]::ReadAllText($raceYamlPath)
+$raceYamlOrigHash = (Get-FileHash -Algorithm SHA256 -Path $raceYamlPath).Hash
+$raceDropMut = [regex]::Replace(
+    $raceYamlOrig,
+    '(?ms)\s*- name: install pinned PyYAML for probe-policy guard\r?\n\s*run: \|\r?\n(?:\s+.*\r?\n)+?',
+    "`n")
+Write-Host "MUTANT-APPLY name=z_pyyaml_validate_install_removed"
+try {
+    if ($raceDropMut -eq $raceYamlOrig) { throw "mutant z_pyyaml_validate_install_removed produced no blob change" }
+    [System.IO.File]::WriteAllText($raceYamlPath, $raceDropMut)
+    $mutHash = (Get-FileHash -Algorithm SHA256 -Path $raceYamlPath).Hash
+    Write-Host "MUTANT-BLOB name=z_pyyaml_validate_install_removed applied=$($mutHash -ne $raceYamlOrigHash) green_sha=$raceYamlOrigHash mut_sha=$mutHash"
+    $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") 2>&1 | Out-String
+    $rc = $LASTEXITCODE
+    Write-Host "MUTANT-ASSERT-TEXT name=z_pyyaml_validate_install_removed text=$(($out -split "`n" | Where-Object { $_ -match '::error::' } | Select-Object -First 1))"
+    Write-ShellBlankRaceMutantResult -Name "z_pyyaml_validate_install_removed" -Phase "RED" -Pass (($mutHash -ne $raceYamlOrigHash) -and ($rc -ne 0) -and ($out -match "::error::"))
+}
+finally {
+    [System.IO.File]::WriteAllText($raceYamlPath, $raceYamlOrig)
+}
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_pyyaml_validate_install_removed" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
 try {
     $checksMut = $checksYamlOrig -replace '(ci_shell_integration_filter_metadata_probe)', 'Category!=ShellBlankRaceCiMetadataProbe&$1'
