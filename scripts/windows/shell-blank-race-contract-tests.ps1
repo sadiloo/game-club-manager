@@ -110,10 +110,68 @@ if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
 if ($LASTEXITCODE -ne 0) { throw "pyyaml install guard failed on clean tree (rc=$LASTEXITCODE)" }
 
 # R-A7 / T007: resolve real python3 via PATH BEFORE prepending the shim directory.
-# Needle is split so this source file does not contain the contiguous forbidden shim text.
-$contractSelf = Get-Content -LiteralPath $PSCommandPath -Raw
-$hardcodedShimExec = 'exec ' + '/usr/bin/python3'
-if ($contractSelf.Contains($hardcodedShimExec)) {
+# Inspect ONLY the shim-generation array piped to Set-Content -Path $pyShim (PowerShell AST).
+# Never scan this check's own text or throw messages.
+$parseTokens = $null
+$parseErrors = $null
+$contractAst = [System.Management.Automation.Language.Parser]::ParseFile(
+    $PSCommandPath,
+    [ref]$parseTokens,
+    [ref]$parseErrors)
+$setContentCmds = $contractAst.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq "Set-Content"
+    }, $true)
+$shimSetContent = $null
+foreach ($cmd in $setContentCmds) {
+    if ($cmd.Extent.Text -like '*$pyShim*') {
+        $shimSetContent = $cmd
+        break
+    }
+}
+if ($null -eq $shimSetContent) {
+    throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+}
+$shimPipeline = $shimSetContent
+while ($null -ne $shimPipeline -and -not ($shimPipeline -is [System.Management.Automation.Language.PipelineAst])) {
+    $shimPipeline = $shimPipeline.Parent
+}
+if ($null -eq $shimPipeline -or $shimPipeline.PipelineElements.Count -lt 2) {
+    throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+}
+$shimArrayExpr = $shimPipeline.PipelineElements[0].Expression
+if (-not ($shimArrayExpr -is [System.Management.Automation.Language.ArrayExpressionAst])) {
+    throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+}
+$shimLiteral = $shimArrayExpr.SubExpression.Statements[0].PipelineElements[0].Expression
+if (-not ($shimLiteral -is [System.Management.Automation.Language.ArrayLiteralAst])) {
+    throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+}
+$shimUsesRealPython3 = $false
+foreach ($shimEl in $shimLiteral.Elements) {
+    if ($shimEl -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+        if ($shimEl.Value -match '^exec\s+\S*python3') {
+            throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+        }
+        continue
+    }
+    if ($shimEl -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {
+        $extentText = $shimEl.Extent.Text
+        $hasRealPython3 = $false
+        foreach ($nested in $shimEl.NestedExpressions) {
+            if ($nested -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                $nested.VariablePath.UserPath -eq "realPython3") {
+                $hasRealPython3 = $true
+                $shimUsesRealPython3 = $true
+            }
+        }
+        if ($extentText -like '*exec*' -and -not $hasRealPython3) {
+            throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+        }
+    }
+}
+if (-not $shimUsesRealPython3) {
     throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
 }
 
