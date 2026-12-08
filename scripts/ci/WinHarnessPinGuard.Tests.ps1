@@ -23,4 +23,16 @@ Describe "Pester suite pin guard (R14)" {
         Get-CiHarnessPesterPinLiteralFromTestFile -TestFilePath (Join-Path $PSScriptRoot 'WinHarnessCiYaml.Tests.ps1') | Should -Be $yamlPin
         Get-CiHarnessPesterPinLiteralFromTestFile -TestFilePath (Join-Path $PSScriptRoot 'WinHarnessDriverBehavior.Tests.ps1') | Should -Be $yamlPin
     }
+    It "no other script under scripts/ci carries a literal ExpectedTotal default (R9-5)" {
+        $allowed = @('Assert-WinHarnessPesterSuite.ps1', 'Invoke-WinHarnessPester.ps1')
+        $stale = [System.Collections.Generic.List[string]]::new()
+        foreach ($f in (Get-ChildItem -Path $PSScriptRoot -Filter '*.ps1' -File)) {
+            if ($f.Name -in $allowed) { continue }
+            $defs = @(Get-CiHarnessAllScriptExpectedTotalDefaults -ScriptPath $f.FullName)
+            if ($defs.Count -gt 0) {
+                $stale.Add("$($f.Name):$($defs -join ',')")
+            }
+        }
+        $stale | Should -BeNullOrEmpty
+    }
 }

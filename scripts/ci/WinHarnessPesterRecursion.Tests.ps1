@@ -24,36 +24,26 @@ Describe "Child pwsh recursion guard (R4)" {
         }
     }
     It "harness Pester child probes use Start-CiHarnessTestPwshProcess helper not raw Start-Process" {
-        $ciDir = $PSScriptRoot
-        $violations = [System.Collections.Generic.List[string]]::new()
-        foreach ($path in (Get-ChildItem -Path $ciDir -Filter '*.Tests.ps1' -File)) {
-            $text = Get-Content -LiteralPath $path.FullName -Raw
-            if ($text -notmatch 'Assert-WinHarnessPesterSuite\.ps1|Invoke-WinHarnessPester\.ps1|WinHarnessPesterChildProbe\.ps1') {
-                continue
-            }
-            $tokens = $null
-            $parseErrors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($path.FullName, [ref]$tokens, [ref]$parseErrors)
-            $calls = $ast.FindAll({
-                $args[0] -is [System.Management.Automation.Language.CommandAst] -and
-                $args[0].GetCommandName() -eq 'Start-Process'
-            }, $true)
-            foreach ($call in $calls) {
-                $extent = $call.Extent.Text
-                if ($extent -notmatch 'pwsh|Assert-WinHarnessPesterSuite|Invoke-WinHarnessPester|WinHarnessPesterChildProbe') {
-                    continue
-                }
-                $parentFn = $call.Parent
-                while ($null -ne $parentFn -and $parentFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
-                    $parentFn = $parentFn.Parent
-                }
-                if ($null -eq $parentFn -or $parentFn.Name -ne 'Start-CiHarnessTestPwshProcess') {
-                    if ($extent -match 'Assert-WinHarnessPesterSuite|Invoke-WinHarnessPester|WinHarnessPesterChildProbe') {
-                        $violations.Add("$($path.Name):$($call.Extent.StartLineNumber)")
-                    }
-                }
-            }
-        }
+        $allScripts = @(Get-ChildItem -Path $PSScriptRoot -Filter '*.ps1' -File | ForEach-Object { $_.FullName })
+        $allowlist = @(
+            'WinHarnessPesterCi.ps1::Start-CiHarnessTestPwshProcess',
+            'WinHarnessPesterCi.ps1::Start-CiHarnessTestPwshProcessDetached',
+            'WinHarnessDeadman.ps1::Start-CiHarnessDeadmanSupervisor',
+            'ps-entry-smoke.ps1::Invoke-CiEntrySmoke'
+        )
+        $violations = @(Find-CiHarnessChildPwshLaunchViolations -ScriptPaths $allScripts -AllowedFileFunctions $allowlist)
         $violations | Should -BeNullOrEmpty
+    }
+    It "AST child-pwsh scan flags raw Start-Process pwsh in a fixture script (R9-5)" {
+        $fixture = Join-Path $TestDrive 'bad-start-process.ps1'
+        Set-Content -LiteralPath $fixture -Value 'Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @("-NoProfile")' -Encoding utf8
+        $violations = @(Find-CiHarnessChildPwshLaunchViolations -ScriptPaths @($fixture) -AllowedFileFunctions @())
+        $violations.Count | Should -BeGreaterThan 0
+    }
+    It "AST child-pwsh scan flags call-operator invocation of pwsh variable in a fixture script (R9-5)" {
+        $fixture = Join-Path $TestDrive 'bad-call-pwsh.ps1'
+        Set-Content -LiteralPath $fixture -Value '$pwsh = "pwsh"; & $pwsh -NoProfile -Command "1"' -Encoding utf8
+        $violations = @(Find-CiHarnessChildPwshLaunchViolations -ScriptPaths @($fixture) -AllowedFileFunctions @())
+        $violations.Count | Should -BeGreaterThan 0
     }
 }
