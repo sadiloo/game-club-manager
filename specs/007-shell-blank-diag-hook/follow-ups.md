@@ -22,3 +22,27 @@ Recorded per brief F; do not change these areas in stage3-r3.
 ## r3-gate A-3 — A7 AST check does not cover resolver hard-code
 
 `scripts/windows/shell-blank-race-contract-tests.ps1` A7 AST check covers only the shim-generation `Set-Content` array. Hard-coding `$realPython3` itself (the PATH resolver line) still passes the check. Out of scope by design for stage3-r4.
+
+---
+
+## stage3-r5 closings and notices (additions only)
+
+### F-1 CLOSED — two unprovable asserts kept with compile-time documentation
+
+Choice: KEEP both asserts in `shell_blank_race_diagnostics_default_structure_only_through_create_default` and document them in-code:
+- `Default must be a static field` — CS0708 (static class cannot declare instance fields).
+- `Default must not be a property` — CS0102 (field and property cannot share the name `Default`).
+Property shape remains killed by `Default field must exist` and by the allow-list test (`unexpected static member: Default`). Commit: stage3-r5 F-1 (tests only).
+
+### r4-gate F-2 — MUTANT-ASSERT-TEXT first Assert line (unchanged)
+
+`shell-blank-race-mutant-suite.ps1` still prints MUTANT-ASSERT-TEXT from the first `Assert.` line, so multi-fail mutants may show an older test's message in that helper line. Kill needle remains the failed-test name filter.
+
+### r4-gate F-4 — guard ::error:: text shared across rules (unchanged)
+
+pyyaml-install-guard still emits one shared `::error::` string per job for forbidden installs (rc=2). Unique per job, not per rule.
+
+### NOTICED BUT NOT TOUCHING (stage3-r5)
+
+- `z_pyyaml_python3x_m_pip_install_*` was already killed on the stage3-r4 base by the bare `pip` token match before B-2 hardening; still listed and still killed after B-2.
+- Probe mutant `z_probe_filter_in_comment_only` mut_sha on Linux pwsh here-string differs from the stage3-r4 recorded mut_sha; green_sha unchanged. Fresh FINAL-tree sha recorded in mutants.md.

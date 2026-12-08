@@ -245,3 +245,40 @@ Ten mutants (C7–C11 × checks/validate) + vacuity `z_diag_default_create_defau
 
 **GREEN:** `b7b232ac14e9e607d6a40413d81b6b2900088340` TREE `bb990233c1a7a0013778f60fc3817b5c60263e6a`  
 Quote-aware `#` (single+double) + ban any system pip install except venv upgrade/pin lines. Each of 10 killed with guard `::error::` rc=2; baseline PASS.
+
+---
+
+## stage3-r5 B-1 exact IL sequence (T040 / B-1)
+
+**Docs:** `52d4f01a6334c2bc32bcf5998ff837aa78576352` — tasks T040–T044 Phase 8.
+
+**RED:** `6f6cf035c877417fd7f1318dbbac5d2c0a1696aa` TREE `227d9482ef54bdbfbb47c1713721cde36f9a0bb6`  
+Added GX-A2/B2/C2 + B-1c suite mutants (kill needle `shell_blank_race_diagnostics_default_structure_`). Per-mutant: each `mutant contract failed: <name> (RED)` (log `logs/b1-red-each.log`). Mut sha match: GX-A2 `739fa851…`, GX-B2 `96a54621…`, GX-C2 `475f207c…`.
+
+**F-1:** `bdfac2d3ef0c451f34cf3468af95a77ee8079d20` TREE `3bf155efb5100345c404d44c4d05df73a75282d2`  
+KEEP + document CS0708/CS0102 on the two unprovable asserts (assert count 14→14; only comment hunks).
+
+**GREEN:** `80b88608ba694c0741d3992928bcc5d8a2b3d904` TREE `731b5adea4ec9956f9e429cb7d20a93b626bbab3`  
+New test `shell_blank_race_diagnostics_default_structure_exact_il_sequence` with BODY markers. GX-A2/C2 killed by new test alone (unique messages); tests frozen from this commit (`git diff 80b88608 HEAD -- tests/` empty).
+
+**RED-proof:** `dfbaf594fcd176346233f5bb41276dec0b2ffc1e` TREE `bcedff20da1d71081f6d11709fbd2ea54c6c0b49`  
+Only `ShellBlankRaceDiagnostics.cs` → GX-A2 form. Exact-IL FAIL: `Default store must be immediately preceded by call CreateDefault` (Release + Debug; markers present).
+
+**Restore:** `fbf9e0160e75682bf743936fb859c439973acaa4` TREE `731b5adea4ec9956f9e429cb7d20a93b626bbab3`  
+Blob matches d4fbe202 (`git diff d4fbe202 HEAD -- src/` empty). Exact-IL PASS.
+
+---
+
+## stage3-r5 B-2 pyyaml-install-guard (T041 / B-2)
+
+**RED:** `06b8ed877c03e3d90102e836eedeb42b8b3d7a79` TREE `c7cbdff9a5d317b9cd16708c550d36b6d4063569`  
+Sixteen mutants (8 bases × checks/validate). Per-mutant: each surviving mutant `mutant contract failed: z_pyyaml_*_<job> (RED)` (log `logs/b2-red-each.log`). GX1–GX5 mut_sha match gate.
+
+**GREEN:** `baca209e3137159f257102dc4222df5bc7a0da15` TREE `994c8ec6a3bdd977cc75ddbdeea94d5b981955f6`  
+Bash word-boundary `#` + every system-pip spelling. Each of 16 killed with guard `::error::` rc=2; GX13 PASS; GX8–GX12 killed; baseline PASS.
+
+---
+
+## stage3-r5 B-3 / F-1 evidence (T042 / T043)
+
+**Evidence commit (this entry's tree):** mutants.md full Error Message rows (no truncation); follow-ups F-1 CLOSED; red-green-log additions. Truncation self-check PASS (`logs/truncation-check.log`).
