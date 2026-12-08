@@ -27,6 +27,46 @@ function Write-CiHarnessIntegrationScriptExitAudit {
     return (Get-CiHarnessIntegrationProcessExitCode -FinalExitCode $FinalExitCode)
 }
 
+function Test-CiHarnessIfStatementMentionsEntrySmoke {
+    param([System.Management.Automation.Language.IfStatementAst]$IfAst)
+    if ($null -eq $IfAst) { return $false }
+    if ($IfAst.Extent.Text -match 'EntrySmoke') { return $true }
+    foreach ($clause in $IfAst.Clauses) {
+        if ($null -ne $clause.Item1 -and $clause.Item1.Extent.Text -match 'EntrySmoke') { return $true }
+    }
+    return $false
+}
+
+function Test-CiHarnessExitZeroAllowedInEntrySmoke {
+    param([System.Management.Automation.Language.ExitStatementAst]$ExitAst)
+    $parent = $ExitAst.Parent
+    while ($null -ne $parent) {
+        if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+            if (Test-CiHarnessIfStatementMentionsEntrySmoke -IfAst $parent) { return $true }
+        }
+        $parent = $parent.Parent
+    }
+    return $false
+}
+
+function Test-CiHarnessExitStatementAllowed {
+    param(
+        [string]$ExitPipelineText,
+        [string[]]$AllowedCommandNames,
+        [System.Management.Automation.Language.ExitStatementAst]$ExitAst
+    )
+    $text = $ExitPipelineText.Trim()
+    if ($text -match '^0\s*$') {
+        return (Test-CiHarnessExitZeroAllowedInEntrySmoke -ExitAst $ExitAst)
+    }
+    if ($text -match '^\d+\s*$' -and $text -ne '') { return $false }
+    foreach ($name in $AllowedCommandNames) {
+        if ($text -match [regex]::Escape($name)) { return $true }
+    }
+    if ($text -match '^\$script:FinalExitCode\s*$') { return $true }
+    return $false
+}
+
 function Test-CiHarnessDriverScriptExitUsesFinalResolver {
     param(
         [string]$ScriptPath,
@@ -38,16 +78,36 @@ function Test-CiHarnessDriverScriptExitUsesFinalResolver {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { return $false }
     $exitStmts = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.ExitStatementAst] }, $true)
+    if ($exitStmts.Count -eq 0) { return $false }
     foreach ($exitAst in $exitStmts) {
         $pipe = $exitAst.Pipeline
-        if ($null -eq $pipe) { continue }
-        $text = $pipe.Extent.Text
-        foreach ($name in $AllowedCommandNames) {
-            if ($text -match [regex]::Escape($name)) { return $true }
+        if ($null -eq $pipe) { return $false }
+        if (-not (Test-CiHarnessExitStatementAllowed -ExitPipelineText $pipe.Extent.Text -AllowedCommandNames $AllowedCommandNames -ExitAst $exitAst)) {
+            return $false
         }
-        if ($text -match '\$script:FinalExitCode' -and $text -notmatch '^\s*0\s*$') { return $true }
     }
-    return $false
+    $assigns = $ast.FindAll({
+        $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+        $args[0].Left.Extent.Text -match '\$script:FinalExitCode'
+    }, $true)
+    $zeroAssignCount = 0
+    foreach ($assign in $assigns) {
+        $rhs = $assign.Right.Extent.Text.Trim()
+        if ($rhs -eq '0') {
+            $zeroAssignCount++
+            if ($zeroAssignCount -gt 1) { return $false }
+            continue
+        }
+        if ($rhs -match 'Write-CiHarnessIntegrationScriptExitAudit') { continue }
+        if ($rhs -match 'Complete-CiHarnessShellJob') { continue }
+        if ($rhs -match 'Update-CiHarnessFinalExitCodeFromTest') { continue }
+        if ($rhs -match '\$proc\.ExitCode') { continue }
+        if ($rhs -match '^\$\w+\.ExitCode') { continue }
+        if ($rhs -match '^\$\w+$') { continue }
+        if ($rhs -match '^\d+$') { continue }
+        return $false
+    }
+    return $true
 }
 
 function Complete-CiHarnessShellJob {

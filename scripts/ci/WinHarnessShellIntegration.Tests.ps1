@@ -49,5 +49,6 @@ Describe "ci-shell harness integration (F2, N1 behavioural)" {
             -LogHost { param($l) [void]$hostLog.Add($l) } -LogPhase { param($l) [void]$phaseLog.Add($l) } | Should -Be 1
         $hostLog | Should -Contain 'SHELL_LIST_TEST one'
         $phaseLog | Should -Contain 'SHELL_LIST discovered=1'
+        $phaseLog | Should -Contain 'SHELL_LIST_TEST one'
     }
 }

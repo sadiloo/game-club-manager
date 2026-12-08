@@ -1,7 +1,17 @@
 # CI entry: require Pester on PATH, run suite, enforce exact total (N3).
 param(
-    [int]$ExpectedTotal = 112
+    [int]$ExpectedTotal = 123,
+    [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"
-& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1") -ExpectedTotal $ExpectedTotal
-exit $LASTEXITCODE
+$invokeArgs = @{ ExpectedTotal = $ExpectedTotal }
+if ($PSBoundParameters.ContainsKey('PesterModuleSearchPath')) {
+    $invokeArgs.PesterModuleSearchPath = $PesterModuleSearchPath
+}
+try {
+    & (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1") @invokeArgs
+    exit 0
+}
+catch {
+    exit 1
+}

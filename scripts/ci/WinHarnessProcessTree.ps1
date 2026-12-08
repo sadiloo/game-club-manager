@@ -1,6 +1,27 @@
 # Process-tree stop for harness watchdog (FR-R2 shell + integration).
 $ErrorActionPreference = "Stop"
 
+function Get-CiHarnessLinuxDescendantPids {
+    param([int]$ParentProcessId)
+    $pgrep = Get-Command pgrep -ErrorAction SilentlyContinue
+    if (-not $pgrep) { return @() }
+    $kids = @(& pgrep -P $ParentProcessId 2>$null | ForEach-Object { [int]$_ })
+    $all = [System.Collections.Generic.List[int]]::new()
+    foreach ($kid in $kids) {
+        if ($kid -le 0) { continue }
+        $all.Add($kid)
+        foreach ($desc in (Get-CiHarnessLinuxDescendantPids -ParentProcessId $kid)) {
+            $all.Add($desc)
+        }
+    }
+    return @($all)
+}
+
+function Stop-CiHarnessLinuxProcess {
+    param([int]$ProcessId, [string]$Signal)
+    & kill $Signal $ProcessId 2>$null
+}
+
 function Stop-CiHarnessProcessTree {
     param([int]$RootProcessId)
     if ($RootProcessId -le 0) { return }
@@ -9,9 +30,16 @@ function Stop-CiHarnessProcessTree {
         $global:LASTEXITCODE = 0
         return
     }
-    & kill -TERM -- "-$RootProcessId" 2>$null
+    $descendants = @(Get-CiHarnessLinuxDescendantPids -ParentProcessId $RootProcessId)
+    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
+        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-TERM'
+    }
+    Stop-CiHarnessLinuxProcess -ProcessId $RootProcessId -Signal '-TERM'
     Start-Sleep -Milliseconds 200
-    & kill -KILL -- "-$RootProcessId" 2>$null
+    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
+        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-KILL'
+    }
+    Stop-CiHarnessLinuxProcess -ProcessId $RootProcessId -Signal '-KILL'
 }
 
 function Test-CiHarnessProcessTreeHasNoChildren {
@@ -21,10 +49,6 @@ function Test-CiHarnessProcessTreeHasNoChildren {
         $children = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ParentProcessId -eq $RootProcessId })
         return ($children.Count -eq 0)
     }
-    $pgrep = Get-Command pgrep -ErrorAction SilentlyContinue
-    if (-not $pgrep) {
-        return $true
-    }
-    $kids = & pgrep -P $RootProcessId 2>$null
-    return ([string]::IsNullOrWhiteSpace(($kids | Out-String).Trim()))
+    $kids = Get-CiHarnessLinuxDescendantPids -ParentProcessId $RootProcessId
+    return ($kids.Count -eq 0)
 }

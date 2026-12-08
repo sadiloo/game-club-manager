@@ -18,6 +18,19 @@
 | M-1 | Remove `CI_WALL_DEADMAN` in deadman supervisor | `handoff/c1-impl/mutant-M1-RED.log` | `mutant-M1-GREEN.log` |
 | M-2 | `dotnet-build-1` cap 226 | `mutant-M2-RED.log` | `mutant-M2-GREEN.log` |
 
+## R7 (T-r7-1..8, parent efc48ee)
+
+| Task | RED | GREEN |
+| --- | --- | --- |
+| T-r7-1 child pwsh / pin 123 | `WinHarnessCiPesterStep.Tests.ps1` child hangs reverted to non-recursive probe + `ChildPwshRecursion` tag | `handoff/c1-r7/full-suite.log` total=123 |
+| T-r7-2 driver wiring | Survivor mutants S1/M8/N1 (name-only) | `WinHarnessDriverWiring.Tests.ps1` + strict `Test-CiHarnessDriverScriptExitUsesFinalResolver` |
+| T-r7-3 dead hook removed | N3e assert exit 0 | `Invoke-WinHarnessPester.ps1` uses `PesterModuleSearchPath` only |
+| T-r7-4 ensure script | S4/S8 ensure survivors | `WinHarnessEnsure55432.Tests.ps1` AST + restored strings |
+| T-r7-5 counts/ports/yaml | S5/S7/A-Pester survivors | `WinHarnessCiPesterStep` / `WinHarnessCiYaml` / M5 ports |
+| T-r7-6 process tree | X-tree-root-only | `WinHarnessProcessTree.ps1` + real pwsh child probe |
+| T-r7-7 mutants | S5/M5 ParseException logs (generator) | `scripts/ci/generate-all-mutant-logs.sh` + `mutants/RESULTS-r7.txt` |
+| T-r7-8 newlines | strip newline | `WinHarnessFinalNewline.Tests.ps1` |
+
 ## AC revert hooks (Pester)
 
 | AC | Revert fails when |

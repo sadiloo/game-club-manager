@@ -1,4 +1,4 @@
-# Ensures PostgreSQL listens on harness test port (5432 remains service install port).
+# Ensures PostgreSQL listens on harness test port from Assert-CiHarnessPostgresTestPort.
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "../ci/WinHarnessPostgres.ps1")
 $port = Assert-CiHarnessPostgresTestPort

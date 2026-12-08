@@ -112,3 +112,22 @@ function Get-CiHarnessPesterExpectedTotalFromWorkflow {
     }
     return $null
 }
+
+function Test-CiHarnessLinuxPyYamlPinStepPresent {
+    param([string]$WorkflowPath)
+    $step = Get-CiWorkflowStepByName -WorkflowPath $WorkflowPath -JobId 'linux' -StepName 'pin python3 PyYAML for harness workflow parse'
+    if ($null -eq $step) { return $false }
+    $run = [string]$step.run
+    if ($run -notmatch 'python3-yaml') { return $false }
+    if ($run -notmatch "import yaml") { return $false }
+    return $true
+}
+
+function Get-CiHarnessPesterDefaultExpectedTotalFromScript {
+    param([string]$ScriptPath)
+    $text = Get-Content -LiteralPath $ScriptPath -Raw
+    if ($text -match '(?m)^\s*\[int\]\$ExpectedTotal\s*=\s*(\d+)') {
+        return [int]$Matches[1]
+    }
+    return $null
+}

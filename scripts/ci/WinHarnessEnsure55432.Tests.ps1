@@ -1,6 +1,8 @@
 #Requires -Modules Pester
 BeforeAll {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
     . (Join-Path $PSScriptRoot "WinHarnessPostgres.ps1")
+    $script:EnsurePath = Join-Path $repoRoot "scripts/windows/ensure-ci-postgres-55432.ps1"
 }
 
 Describe "55432 database provision helpers" {
@@ -29,5 +31,23 @@ Describe "55432 database provision helpers" {
         { Assert-CiHarness55432DatabaseProvisioned -DatabaseName 'gameclub_test_x' -PsqlExecutable 'psql' -Port $port } |
             Should -Not -Throw
         Should -Invoke Invoke-CiHarness55432DatabaseCreateCli -ParameterFilter { $Port -eq $port }
+    }
+}
+
+Describe "ensure-ci-postgres-55432.ps1 wiring (R4)" {
+    It "ensure script assigns port and data only via harness helpers" {
+        Test-CiEnsurePostgres55432ScriptWiring -EnsureScriptPath $script:EnsurePath | Should -Be $true
+        Test-CiEnsurePostgres55432ScriptHasNoForbiddenLiterals -EnsureScriptPath $script:EnsurePath | Should -Be $true
+    }
+    It "ensure script does not use ProgramData\Checkpoint for PG data (S8c)" {
+        $text = Get-Content -LiteralPath $script:EnsurePath -Raw
+        $text | Should -Not -Match 'ProgramData\\Checkpoint'
+        $text | Should -Match 'Get-CiHarnessPostgres55432DataRoot'
+        $text | Should -Match 'Test-CiHarnessPostgresDataRootAllowed'
+    }
+    It "ensure script provisions database when port already listening (S4e)" {
+        $text = Get-Content -LiteralPath $script:EnsurePath -Raw
+        $text | Should -Match 'Test-CiPostgresPortListening\s+-Port\s+\$port'
+        $text | Should -Match 'Assert-CiHarness55432DatabaseProvisioned'
     }
 }

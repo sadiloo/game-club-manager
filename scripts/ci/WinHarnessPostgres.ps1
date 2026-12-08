@@ -191,3 +191,51 @@ function Assert-CiHarness55432DatabaseProvisioned {
     }
     Write-Host "CI_POSTGRES_55432 database ready db=$DatabaseName"
 }
+
+function Get-CiHarnessCommandAstFromAssignRhs {
+    param([System.Management.Automation.Language.StatementAst]$Rhs)
+    if ($Rhs -is [System.Management.Automation.Language.CommandAst]) { return $Rhs }
+    if ($Rhs -is [System.Management.Automation.Language.PipelineAst]) {
+        $el = $Rhs.PipelineElements | Select-Object -First 1
+        if ($el -is [System.Management.Automation.Language.CommandAst]) { return $el }
+    }
+    return $null
+}
+
+function Test-CiEnsurePostgres55432ScriptWiring {
+    param([string]$EnsureScriptPath)
+    if (-not (Test-Path -LiteralPath $EnsureScriptPath)) { return $false }
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($EnsureScriptPath, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) { return $false }
+    $assigns = $ast.FindAll({
+        $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst]
+    }, $true)
+    $portFromAssert = $false
+    $dataFromHelper = $false
+    $dataValidated = $false
+    foreach ($a in $assigns) {
+        $lhs = $a.Left.Extent.Text.Trim()
+        $cmd = Get-CiHarnessCommandAstFromAssignRhs -Rhs $a.Right
+        if ($null -eq $cmd) { continue }
+        $rhsName = $cmd.GetCommandName()
+        if ($lhs -eq '$port' -and $rhsName -eq 'Assert-CiHarnessPostgresTestPort') { $portFromAssert = $true }
+        if ($lhs -eq '$data' -and $rhsName -eq 'Get-CiHarnessPostgres55432DataRoot') { $dataFromHelper = $true }
+    }
+    $cmds = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)
+    foreach ($cmd in $cmds) {
+        if ($cmd.GetCommandName() -eq 'Test-CiHarnessPostgresDataRootAllowed') { $dataValidated = $true }
+    }
+    return ($portFromAssert -and $dataFromHelper -and $dataValidated)
+}
+
+function Test-CiEnsurePostgres55432ScriptHasNoForbiddenLiterals {
+    param([string]$EnsureScriptPath)
+    $text = Get-Content -LiteralPath $EnsureScriptPath -Raw
+    if ($text -match '(?m)\b5432\b') { return $false }
+    if ($text -match '(?m)\b55432\b') { return $false }
+    if ($text -match 'Checkpoint\\pg55432') { return $false }
+    if ($text -match 'ProgramData\\Checkpoint') { return $false }
+    return $true
+}

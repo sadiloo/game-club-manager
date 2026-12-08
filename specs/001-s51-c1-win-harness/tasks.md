@@ -218,3 +218,20 @@ T025–T026 last
 | **T053** | N4 | Full mutant RED/GREEN logs in `handoff/c1-r6/mutants/` |
 
 **Harness Pester after R6**: **112** total (**110** pass, **1** skip off-Windows `WinHarnessPwsh` PATH test).
+
+---
+
+## Phase R7 — Gate r7 (r6 blockers + mutant kill)
+
+| Task | Blocker | Description |
+| --- | --- | --- |
+| **T-r7-1** | R1 | Child pwsh: `-PesterModuleSearchPath`, `__CI_HARNESS_IN_CHILD`, exclude `ChildPwshRecursion` tag; suite finishes total pinned, no nested pwsh |
+| **T-r7-2** | R2 | Strict driver exit resolver (every exit / FinalExitCode assign); AST wiring for integration + shell call sites |
+| **T-r7-3** | R3 | Remove dead `__CI_HARNESS_BLOCK_PESTER` hook; test `Assert-WinHarnessPesterSuite` exits non-zero when Invoke fails (N3e) |
+| **T-r7-4** | R4 | AST tests on `ensure-ci-postgres-55432.ps1`; restore ProgramData + port-already-listening behavioural cases |
+| **T-r7-5** | R5 | S7f totals 111/113; defaults tied to ci.yml pin; S5a/S5b reject bad ports; S7h PyYAML pin step presence |
+| **T-r7-6** | R6 | Linux recursive `Stop-CiHarnessProcessTree`; real no-child-left test; N2c per-test phase-log assert |
+| **T-r7-7** | R7 | Mutant log generator: assertion-fail RED, valid YAML mutants, no ParseException / Passed-1 / empty GREEN |
+| **T-r7-8** | R8 | Final newline on PR-touched text files + automated diff check |
+
+**Harness Pester after R7**: **123** total (**122** pass, **1** skip off-Windows `WinHarnessPwsh` PATH test); pinned in **ci.yml**.
