@@ -61,7 +61,7 @@ function Invoke-WinHarnessPester {
     $cfg.Run.PassThru = $true
     $cfg.Run.Exit = $false
     # Fail fast so a single RED assert cannot burn the wall clock on later ChildPwsh nests (R10-4).
-    $cfg.Run.SkipRemainingOnFailure = 'All'
+    $cfg.Run.SkipRemainingOnFailure = 'Run'
     $cfg.Output.Verbosity = "Normal"
     $exclude = @(Get-CiHarnessPesterExcludeTags)
     if ($exclude.Count -gt 0) {
