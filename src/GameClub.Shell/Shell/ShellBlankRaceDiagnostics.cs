@@ -8,7 +8,13 @@ namespace GameClub.Shell.Shell;
 /// </summary>
 internal static class ShellBlankRaceDiagnostics
 {
-    private static readonly ShellBlankRaceTrace Default = new(Environment.GetEnvironmentVariable, ShellFileLog.Write);
+    private static readonly ShellBlankRaceTrace Default = CreateDefault();
+
+    /// <summary>
+    /// Production construction path: real process env reader + <see cref="ShellFileLog.Write"/>.
+    /// </summary>
+    internal static ShellBlankRaceTrace CreateDefault()
+        => new(Environment.GetEnvironmentVariable, ShellFileLog.Write);
 
     internal static bool Enabled => Default.Enabled;
 

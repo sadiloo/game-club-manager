@@ -830,7 +830,7 @@ $diagPath = Join-Path $RepoRoot "src/GameClub.Shell/Shell/ShellBlankRaceDiagnost
 $diagOrig = ([System.IO.File]::ReadAllText($diagPath) -replace "`r`n", "`n")
 [System.IO.File]::WriteAllText($diagPath, $diagOrig)
 $diagOrigHash = (Get-FileHash -Algorithm SHA256 -Path $diagPath).Hash
-$diagFilter = "FullyQualifiedName~ShellBlankRaceDiagnosticsTests"
+$diagFilter = "FullyQualifiedName~ShellBlankRaceDiagnostics"
 $diagProject = "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
 
 function Get-ShellBlankRaceDiagBlobApplied {
@@ -854,11 +854,16 @@ function Invoke-ShellBlankRaceDiagMutant {
         }
 
         [System.IO.File]::WriteAllText($diagPath, $MutatedText)
-        $applied = Get-ShellBlankRaceDiagBlobApplied -Path $diagPath -GreenHash $diagOrigHash
-        Write-Host "MUTANT-BLOB name=$Name applied=$applied"
+        $mutHash = (Get-FileHash -Algorithm SHA256 -Path $diagPath).Hash
+        $applied = ($mutHash -ne $diagOrigHash)
+        Write-Host "MUTANT-BLOB name=$Name applied=$applied green_sha=$diagOrigHash mut_sha=$mutHash"
         $red = Invoke-ShellBlankRaceDotnetTestWithOutput -ProjectRelativePath $diagProject -Filter $diagFilter
+        $assertLine = ($red.text -split "`n" | Where-Object { $_ -match 'Assert\.|::error::' } | Select-Object -First 1)
+        if ($assertLine) {
+            Write-Host "MUTANT-ASSERT-TEXT name=$Name text=$($assertLine.Trim())"
+        }
         $killed = $applied -and $red.testFailed -and ($red.text -match [regex]::Escape($KillTestNeedle))
-        Write-Host "MUTANT-ASSERT name=$Name red_line=$AssertLabel"
+        Write-Host "MUTANT-ASSERT name=$Name red_line=$AssertLabel rc=$($red.exit)"
         Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass $killed
     }
     finally {
@@ -938,6 +943,13 @@ private static string SanitizeUri(string? uri)
 Invoke-ShellBlankRaceDiagMutant -Name "z_diag_uri_sanitize_broken" -MutatedText $uriMut `
     -KillTestNeedle "shell_blank_race_diagnostics_logs_trace_when_env_is_one" `
     -AssertLabel "logs_trace_when_env_is_one"
+
+$defaultSinkMut = $diagOrig.Replace(
+    'internal static ShellBlankRaceTrace CreateDefault()' + "`n" + '        => new(Environment.GetEnvironmentVariable, ShellFileLog.Write);',
+    'internal static ShellBlankRaceTrace CreateDefault()' + "`n" + '        => new(Environment.GetEnvironmentVariable, _ => { });')
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_sink_dropped" -MutatedText $defaultSinkMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_create_default_writes_through_shell_file_log" `
+    -AssertLabel "create_default_writes_through_shell_file_log"
 
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0

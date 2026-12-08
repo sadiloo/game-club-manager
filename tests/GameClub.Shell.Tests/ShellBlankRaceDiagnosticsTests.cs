@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using GameClub.Shell.Shell;
@@ -13,7 +14,6 @@ public sealed class ShellBlankRaceDiagnosticsTests
     public void shell_blank_race_diagnostics_static_members_match_allow_list()
     {
         // Allow-list: any extra static member fails without naming a removed hook.
-        // CreateDefault is required (production factory); asserted present below and in this set.
         var allowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "Enabled",
@@ -63,15 +63,6 @@ public sealed class ShellBlankRaceDiagnosticsTests
         var traceType = typeof(ShellBlankRaceDiagnostics).Assembly.GetType(
             "GameClub.Shell.Shell.ShellBlankRaceTrace");
         Assert.NotNull(traceType);
-    }
-
-    [Fact]
-    public void shell_blank_race_diagnostics_default_is_off_when_env_unset()
-    {
-        var lines = new List<string>();
-        var trace = new ShellBlankRaceTrace(_ => null, lines.Add);
-        Assert.False(trace.Enabled);
-        Assert.False(ShellBlankRaceDiagnostics.Enabled);
     }
 
     [Theory]
@@ -154,5 +145,69 @@ public sealed class ShellBlankRaceDiagnosticsTests
         Assert.Contains(lines, l => l.Contains("phase=panel-nav-timeout", StringComparison.Ordinal)
             && l.Contains("currentUri=https://cafe.example/timeout", StringComparison.Ordinal)
             && !l.Contains("y=2", StringComparison.Ordinal));
+    }
+}
+
+[CollectionDefinition("shell_blank_race_env", DisableParallelization = true)]
+public sealed class ShellBlankRaceEnvCollection;
+
+/// <summary>
+/// Only allowed process-env mutation for shell-blank diagnostics (Q1 B / R-A6).
+/// </summary>
+[Collection("shell_blank_race_env")]
+public sealed class ShellBlankRaceDiagnosticsEnvTests
+{
+    [Fact]
+    public void shell_blank_race_diagnostics_default_is_off_when_env_unset()
+    {
+        var priorRace = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE");
+        try
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", null);
+            // Production construction path after clear (not the process-static Default cache).
+            var trace = ShellBlankRaceDiagnostics.CreateDefault();
+            Assert.False(trace.Enabled);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", priorRace);
+        }
+    }
+
+    [Fact]
+    public void shell_blank_race_diagnostics_create_default_writes_through_shell_file_log()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "gcm-shell-blank-default-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "logs"));
+        var priorRoot = Environment.GetEnvironmentVariable("CHECKPOINT_SHELL_DATA");
+        var priorRace = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE");
+        try
+        {
+            Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", root);
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", "1");
+            var trace = ShellBlankRaceDiagnostics.CreateDefault();
+            Assert.True(trace.Enabled);
+            trace.LogPresentOffline("present-offline-enter", "panel-unavailable", "about:blank", false);
+            var logPath = Path.Combine(root, "logs", $"shell-{DateTime.Now:yyyyMMdd}.log");
+            Assert.True(File.Exists(logPath));
+            var text = File.ReadAllText(logPath);
+            Assert.Contains("SHELL-BLANK-RACE", text, StringComparison.Ordinal);
+            Assert.Contains("phase=present-offline-enter", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", priorRoot);
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE", priorRace);
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+            catch
+            {
+            }
+        }
     }
 }

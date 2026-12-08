@@ -108,3 +108,13 @@ Re-run of T007 on GREEN tree recorded above (rc=11, clear PyYAML message). Posit
 - `shell_blank_race_diagnostics_static_members_match_allow_list`: `Assert.Contains() Failure` Not found: `"CreateDefault"`
 
 Failed: 2, Passed: 11, Total: 13
+
+---
+
+## stage3-r2 R-A2/A4/A6 GREEN (T022/T024/T025)
+
+**CreateDefault** production seam; `Default = CreateDefault()`; allow-list includes CreateDefault; env collection for default-off + ShellFileLog write-through.
+
+**Tests:** Passed 14/14. Host-independent default-off: PASS under `GCM_SHELL_BLANK_RACE=1` and unset.
+
+**Mutant** `z_diag_default_sink_dropped`: applied blob differs; kills `create_default_writes_through_shell_file_log` (`Assert.True()` on log file existence).
