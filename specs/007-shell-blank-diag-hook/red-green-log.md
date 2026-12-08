@@ -92,3 +92,19 @@ Pinned install step added in `shell_blank_race_static_checks` before contract te
 ## Phase 4 / T019 fail-closed on GREEN
 
 Re-run of T007 on GREEN tree recorded above (rc=11, clear PyYAML message). Positive path rc=0.
+
+---
+
+## stage3-r2 R-A2/A4 RED (T022/T024)
+
+**TREE (docs parent):** `fd75d543c4c1f65737af272e3ce339c31b575155` (07e79de)
+
+**Classification:** PRODUCT — `CreateDefault` missing; allow-list requires it.
+
+**Command:** `scripts/agent/test.sh tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --filter FullyQualifiedName~ShellBlankRaceDiagnosticsTests`
+
+**Failing assertions:**
+- `shell_blank_race_diagnostics_exposes_create_default_factory`: `Assert.NotNull() Failure: Value is null`
+- `shell_blank_race_diagnostics_static_members_match_allow_list`: `Assert.Contains() Failure` Not found: `"CreateDefault"`
+
+Failed: 2, Passed: 11, Total: 13

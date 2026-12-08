@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using GameClub.Shell.Shell;
 using Xunit;
@@ -9,14 +10,51 @@ namespace GameClub.Shell.Tests;
 public sealed class ShellBlankRaceDiagnosticsTests
 {
     [Fact]
-    public void shell_blank_race_diagnostics_exposes_no_test_only_hook()
+    public void shell_blank_race_diagnostics_static_members_match_allow_list()
     {
-        // Name split so product-hook grep stays empty while reflection still targets the hook.
-        var hookName = "IsEnabled" + "ForTests";
-        var prop = typeof(ShellBlankRaceDiagnostics).GetProperty(
-            hookName,
+        // Allow-list: any extra static member fails without naming a removed hook.
+        // CreateDefault is required (production factory); asserted present below and in this set.
+        var allowed = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Enabled",
+            "CreateDefault",
+            "LogNavigationStarting",
+            "LogNavigationCompleted",
+            "LogPresentOffline",
+            "LogPanelNavTimeout",
+        };
+
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var names = typeof(ShellBlankRaceDiagnostics)
+            .GetMembers(flags)
+            .Where(m => m.MemberType is MemberTypes.Method or MemberTypes.Property)
+            .Select(m => m.Name)
+            .Where(n => !n.StartsWith("get_", StringComparison.Ordinal)
+                && !n.StartsWith("set_", StringComparison.Ordinal)
+                && !n.StartsWith("<", StringComparison.Ordinal)
+                && n != ".cctor")
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToArray();
+
+        foreach (var name in names)
+        {
+            Assert.True(allowed.Contains(name), $"unexpected static member: {name}");
+        }
+
+        foreach (var name in allowed)
+        {
+            Assert.Contains(name, names);
+        }
+    }
+
+    [Fact]
+    public void shell_blank_race_diagnostics_exposes_create_default_factory()
+    {
+        var method = typeof(ShellBlankRaceDiagnostics).GetMethod(
+            "CreateDefault",
             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        Assert.Null(prop);
+        Assert.NotNull(method);
     }
 
     [Fact]
@@ -33,10 +71,6 @@ public sealed class ShellBlankRaceDiagnosticsTests
         var lines = new List<string>();
         var trace = new ShellBlankRaceTrace(_ => null, lines.Add);
         Assert.False(trace.Enabled);
-
-        // Process-default path: production Default uses Environment.GetEnvironmentVariable.
-        // This suite must not mutate process env; when the var is unset in the host, Enabled is false.
-        // Production Default is constructed once from process env; this host must leave GCM_SHELL_BLANK_RACE unset.
         Assert.False(ShellBlankRaceDiagnostics.Enabled);
     }
 
@@ -121,5 +155,4 @@ public sealed class ShellBlankRaceDiagnosticsTests
             && l.Contains("currentUri=https://cafe.example/timeout", StringComparison.Ordinal)
             && !l.Contains("y=2", StringComparison.Ordinal));
     }
-
 }
