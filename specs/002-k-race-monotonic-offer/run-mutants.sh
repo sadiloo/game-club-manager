@@ -34,7 +34,7 @@ from pathlib import Path
 g=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\")
 t=g.read_text()
 inject=\"    internal void __MutantResetState() { _watermarkByEpoch.Clear(); _finalGuardReports.Clear(); _lastPayloadByEpoch.Clear(); _epochArrivalSequence.Clear(); _nextEpochSequence = 0; _highestEpochSequence = 0; _currentEpoch = Guid.Empty; }\\n\"
-t=t.replace(\"    internal Guid CurrentDecidedEpoch\", inject + \"    internal Guid CurrentDecidedEpoch\", 1)
+t=t.replace(\"    internal bool TryGetFinalGuardReport\", inject + \"    internal bool TryGetFinalGuardReport\", 1)
 g.write_text(t)
 r=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\")
 r.write_text(r.read_text().replace(\"        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);\",\"        _internetOfferGate.__MutantResetState();\\n        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);\",1))

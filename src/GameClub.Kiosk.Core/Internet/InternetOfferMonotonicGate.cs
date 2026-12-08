@@ -37,8 +37,6 @@ public sealed class InternetOfferMonotonicGate
     internal long WatermarkForTests(Guid epoch)
         => _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
 
-    internal Guid CurrentDecidedEpoch => _currentEpoch;
-
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
         => _finalGuardReports.TryGetValue((epoch, version), out report!);
 
