@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft (Stage 1 — awaiting coordinator answers in `clarify-questions.md`)
+**Status**: Clarified (Stage 2 — plan/tasks/analyze; awaiting implement token)
 
 **Input**: KERNEL-SK topic — CI run `47216622833` lost real PowerShell stderr because `WindowsIntegrationRunPowerShell.Run` can return before async stream readers finish; بن ruling 2026-12-08 (topic 005 item 2): separate small PR, Composer 2.5, no Guard code.
 
@@ -27,7 +27,7 @@ These are fixed for this topic; only implementation mechanics left for plan afte
 
 1. **FR-D1**: Stderr (and stdout) MUST be captured fully before `Run` returns or throws — either wait until both async read loops see EOF, or read both streams synchronously without deadlock (e.g. one stream on a separate task). Plan picks one approach and cites Microsoft Learn for `WaitForExit` vs async redirect.
 2. **FR-D2**: On non-zero exit with `tolerateNonZeroExit == false`, the thrown exception `Message` MUST include exit code, **complete stdout**, and **complete stderr**, each labelled, plus the script text (as today).
-3. **FR-D3**: No retry, no new tolerance, no continue-on-error, no `Thread.Sleep` / `Task.Delay` used as synchronization, no test-only production switch or `*ForTests` member.
+3. **FR-D3**: No retry, no new tolerance, no continue-on-error, no `Thread.Sleep` / `Task.Delay` used as synchronization. Exception: coordinator Q1 allows an **internal** optional timeout parameter (default `60_000`, no caller changes) for the tree-kill timeout test only — not a production or Guard switch.
 4. **FR-D4 (TDD)**: RED first — commit failing test(s) before harness fix; failure because stdout/stderr missing from message (not build/setup). Record expected RED text; Windows CI only for actual runs (`cursor/diag-harness-ps-stderr` per coordinator addendum).
 5. **FR-D5 (mutant)**: Mutant A — drop stderr from exception message → stderr test MUST go RED. Mutant B — restore `WaitForExit(60_000)` without EOF wait → report honestly (may be nondeterministic).
 6. **FR-D6**: One topic only — no `src/GameClub.Kiosk.Guard/**`, no InternetPipeServer, no money/billing/lease code, no caller edits.
@@ -44,8 +44,8 @@ When a firewall integration test runs a PowerShell script that fails, the harnes
 
 **Acceptance Scenarios**:
 
-1. **Given** a script that writes a unique stdout marker, writes a unique stderr marker via `[Console]::Error.WriteLine` (plain text, not CLIXML), then `exit 1`, **When** `Run(script)` is called with default `tolerateNonZeroExit`, **Then** `InvalidOperationException.Message` contains the stderr marker, the stdout marker, and evidence of exit code 1 (exact substring rules fixed in plan after Q4).
-2. **Given** a script that writes many stderr lines ending with a unique final marker, then `exit 1`, **When** `Run(script)` is called, **Then** the message contains the final marker and reflects the full line count (assertion detail in plan).
+1. **Given** a script that writes a unique stdout marker, writes a unique stderr marker via `[Console]::Error.WriteLine` (plain text, not CLIXML), then `exit 1`, **When** `Run(script)` is called with default `tolerateNonZeroExit`, **Then** `InvalidOperationException.Message` **contains** the stderr marker, the stdout marker, and evidence of exit code 1; message field order: exit, stdout, stderr, script (Q4-A).
+2. **Given** a script that writes many stderr lines ending with a unique final marker, then `exit 1`, **When** `Run(script)` is called, **Then** the message contains the final marker and reflects the full line count (assertion detail in plan; no message size cap — Q5-A).
 
 ---
 
@@ -64,10 +64,10 @@ Existing integration tests that rely on exit 0 or `tolerateNonZeroExit: true` ke
 
 ### Edge Cases
 
-- Process exceeds 60_000 ms without exiting — behaviour **not decided in this spec**; coordinator answers Q1 (kill tree, message shape, whether `ExitCode` is read).
-- Very large stdout/stderr — truncation policy **not decided**; coordinator answers Q5.
-- PowerShell-native stderr in CLIXML encoding — **not decided**; coordinator answers Q3 (this feature’s tests use raw `[Console]::Error.WriteLine` only).
-- Hung child with open pipes — out of scope (Guard `InternetPowerShellRunner` has its own timeout tests).
+- Process exceeds deadline without exiting — kill tree via `taskkill /T /F /PID` (NET48 has no `Process.Kill(true)`); throw timeout message with partial streams; **never read `ExitCode`**; failed `taskkill` noted in message (Q1-A). Harness test: parent PowerShell spawns sleeping child; short internal timeout; assert both PIDs gone.
+- Very large stdout/stderr — no cap in exception message (Q5-A); large-payload test uses many lines with final marker.
+- PowerShell CLIXML on stderr — keep raw capture in harness (Q3-A); new tests use `[Console]::Error.WriteLine` only.
+- Hung child with open pipes — timeout test covers tree kill; Guard `InternetPowerShellRunner` hang tests remain separate.
 
 ## Requirements
 
@@ -79,7 +79,7 @@ Existing integration tests that rely on exit 0 or `tolerateNonZeroExit: true` ke
 | **FR-R2** | When exit code ≠ 0 and `tolerateNonZeroExit` is false, `Run` MUST throw `InvalidOperationException` whose `Message` contains the exit code, complete labelled stdout, complete labelled stderr, and the script text. |
 | **FR-R3** | The existing 60_000 ms deadline MUST NOT be widened. If the deadline passes before exit, behaviour follows coordinator answer Q1 (not agent-chosen). |
 | **FR-R4** | Exit code 0 and `tolerateNonZeroExit: true` behaviour MUST match base: same return value (stdout string); **30 call sites** and the `Run` signature MUST NOT change. |
-| **FR-R5** | No retry, no new tolerance, no continue-on-error, no sleep/delay as sync, no test-only switch. |
+| **FR-R5** | No retry, no new tolerance, no continue-on-error, no sleep/delay as sync. Internal optional `timeoutMs` (default `60_000`) allowed for harness tests only; **30 callers** unchanged (default argument). |
 | **FR-R6** | New xUnit tests in `WindowsIntegrationRunPowerShellTests.cs`: `#if NET48`, `[Collection(PcInternetFirewallWindowsIntegrationCollection.Name)]`, `[Trait("Category","PcInternetFirewall")]`; scripts per User Story 1; committed RED before harness fix. |
 
 ### Non-Goals (out of scope)
@@ -118,7 +118,7 @@ Stderr-only in message; stdout omitted; `WaitForExit(60_000)` bool result ignore
 | **AC-3** | Exit 1 message contains exit code, stdout marker, stderr marker | Test asserts + throw site file:line |
 | **AC-4** | No caller, Guard, InternetPipeServer, or money files changed | `git diff --stat 0af6267..HEAD` ⊆ allowed paths |
 | **AC-5** | Test project builds net48 and net10.0 with `-warnaserror` → 0 errors, 0 warnings | Build logs (Linux net48 compile allowed; tests NOT RUN locally) |
-| **AC-M** | Mutant A drops stderr → RED; Mutant B EOF race restored → honest result | Mutant table in `specs/006-harness-ps-stderr/` (Windows CI only after GO) |
+| **AC-M** | Mutant A drops stderr → RED; Mutant B EOF race restored → honest result; Mutant C skips tree kill → timeout PID test RED | Mutant table in `specs/006-harness-ps-stderr/` (Windows CI only after GO) |
 
 ## Assumptions (agent — not coordinator decisions)
 
@@ -130,11 +130,13 @@ Stderr-only in message; stdout omitted; `WaitForExit(60_000)` bool result ignore
 
 ## Clarifications
 
-*(Coordinator answers recorded here verbatim in Stage 2 after `clarify-questions.md` is resolved.)*
+### coordinator ruling 2026-12-08
 
-| Date | Question | Answer |
-|------|----------|--------|
-| — | — | Pending Stage 1 handoff |
+- Q1: A. Kill the tree, then throw a timeout message with the partial streams. ExitCode is never read. NET48 has no Process.Kill(true), so use `taskkill /T /F /PID` and check its exit code; a failed kill goes into the message. Test: a parent PowerShell that spawns a sleeping child. A test-only timeout parameter is allowed (internal, default 60_000, no caller changes). Assert that both PIDs are gone.
+- Q2: A. Keep the async reads, and add a parameterless WaitForExit() after the timed WaitForExit returns true.
+- Q3: A. Keep stderr raw.
+- Q4: A. The order is exit, stdout, stderr, script, and tests use contains.
+- Q5: A. No cap.
 
 ## Docs not updated
 
