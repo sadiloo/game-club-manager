@@ -57,7 +57,7 @@ jobs:
           python3 -c 'import yaml'
       - name: win harness pester self-tests
         shell: pwsh
-        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 140
+        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 143
       - name: ci integration entry smoke
         shell: pwsh
         run: ./scripts/ci/ps-entry-smoke.ps1
