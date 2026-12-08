@@ -52,16 +52,36 @@ public sealed class OperatorAuthService(
                 ThrowLoginLockedForActiveLocks(username, remoteIp, now);
             }
 
-            if (reservation is LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull)
-            {
-                VerifyPinHash(DummyUser, DummyPinHash, pin);
-                ThrowInvalidLogin();
-            }
-
             EnsureNotLockedOrThrow(username, remoteIp, now);
 
             var lookupName = OperatorLoginUsername.NormalizeForLoginLookup(username);
             var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == lookupName && u.IsActive, ct);
+
+            // Clarification 12: a full username table never blocks a correct PIN and never 500s.
+            // Verify without tracking the name; wrong PIN still counts against the client IP.
+            if (reservation is LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull)
+            {
+                if (user is null)
+                {
+                    VerifyPinHash(DummyUser, DummyPinHash, pin);
+                    await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                    EnsureNotLockedOrThrow(username, remoteIp, now);
+                    ThrowInvalidLogin();
+                }
+
+                var capacityResult = VerifyPinHash(user, user.PinHash, pin);
+                if (capacityResult == PasswordVerificationResult.Failed)
+                {
+                    await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                    EnsureNotLockedOrThrow(username, remoteIp, now);
+                    ThrowInvalidLogin();
+                }
+
+                EnsureNotLockedOrThrow(username, remoteIp, now);
+                context.UserId = user.Id;
+                context.Role = user.Role;
+                return user;
+            }
 
             if (user is null)
             {
