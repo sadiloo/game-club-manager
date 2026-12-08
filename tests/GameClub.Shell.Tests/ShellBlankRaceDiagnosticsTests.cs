@@ -99,6 +99,8 @@ public sealed class ShellBlankRaceDiagnosticsTests
         Assert.True(
             defaultField is not null,
             "Default field must exist");
+        // Compile-time guaranteed (CS0708): a static class cannot declare instance fields,
+        // so Default.IsStatic cannot be false in any compilable mutant of this type.
         Assert.True(
             defaultField!.IsStatic,
             "Default must be a static field");
@@ -108,6 +110,8 @@ public sealed class ShellBlankRaceDiagnosticsTests
         Assert.True(
             defaultField.FieldType == traceType,
             "Default field type must be ShellBlankRaceTrace");
+        // Compile-time guaranteed (CS0102): a field and a property cannot share the name Default,
+        // so GetProperty("Default") cannot succeed while GetField("Default") also succeeds.
         Assert.True(
             diagnosticsType.GetProperty("Default", flags) is null,
             "Default must not be a property");
