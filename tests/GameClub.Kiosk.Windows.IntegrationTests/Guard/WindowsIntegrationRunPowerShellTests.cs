@@ -71,8 +71,6 @@ public sealed class WindowsIntegrationRunPowerShellTests
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-child-" + Guid.NewGuid().ToString("N") + ".txt");
         var readyFile = Path.Combine(Path.GetTempPath(), "gcm006-ready-" + Guid.NewGuid().ToString("N") + ".txt");
-        int? parentPid = null;
-        int? childPid = null;
         try
         {
             var parentPath = parentPidFile.Replace("'", "''");
@@ -85,8 +83,6 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 + $"Set-Content -LiteralPath '{readyPath}' -Value 'GCM006_READY'; "
                 + "Start-Sleep 600";
 
-            WaitForReadyMarker(readyFile, deadlineUtc: DateTime.UtcNow.AddSeconds(45));
-
             try
             {
                 WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs);
@@ -97,43 +93,24 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 Assert.Contains("timed out", ex.Message, StringComparison.OrdinalIgnoreCase);
             }
 
-            parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
-            childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
-            AssertEventuallyNotRunning(parentPid.Value, maxWait: TimeSpan.FromSeconds(5));
-            AssertEventuallyNotRunning(childPid.Value, maxWait: TimeSpan.FromSeconds(5));
+            if (!File.Exists(parentPidFile) || !File.Exists(childPidFile))
+            {
+                Assert.Fail("PID marker files were not written before harness returned.");
+            }
+
+            var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
+            var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
+            AssertEventuallyNotRunning(parentPid, maxWait: TimeSpan.FromSeconds(5));
+            AssertEventuallyNotRunning(childPid, maxWait: TimeSpan.FromSeconds(5));
         }
         finally
         {
-            if (parentPid.HasValue)
-            {
-                TryKillProcessTree(parentPid.Value);
-            }
-
-            if (childPid.HasValue)
-            {
-                TryKillProcessTree(childPid.Value);
-            }
-
+            KillSleepersFromPidFiles(parentPidFile, childPidFile);
+            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile);
             TryDeleteFile(parentPidFile);
             TryDeleteFile(childPidFile);
             TryDeleteFile(readyFile);
         }
-    }
-
-    private static void WaitForReadyMarker(string readyFile, DateTime deadlineUtc)
-    {
-        var spin = new SpinWait();
-        while (DateTime.UtcNow < deadlineUtc)
-        {
-            if (File.Exists(readyFile))
-            {
-                return;
-            }
-
-            spin.SpinOnce();
-        }
-
-        throw new TimeoutException($"READY marker file not found: {readyFile}");
     }
 
     private static void AssertEventuallyNotRunning(int pid, TimeSpan maxWait)
@@ -151,6 +128,46 @@ public sealed class WindowsIntegrationRunPowerShellTests
         }
 
         Assert.False(IsProcessRunning(pid), $"Process {pid} still running after {maxWait.TotalSeconds:0} s poll.");
+    }
+
+    private static void KillSleepersFromPidFiles(string parentPidFile, string childPidFile)
+    {
+        foreach (var path in new[] { parentPidFile, childPidFile })
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var pid = int.Parse(File.ReadAllText(path).Trim());
+                TryKillProcessTree(pid);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void AssertNoSleepersFromPidFiles(string parentPidFile, string childPidFile)
+    {
+        foreach (var path in new[] { parentPidFile, childPidFile })
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var pid = int.Parse(File.ReadAllText(path).Trim());
+                Assert.False(IsProcessRunning(pid), $"Sleeper process {pid} still running after finally cleanup (file {path}).");
+            }
+            catch (FormatException)
+            {
+            }
+        }
     }
 
     private static bool IsProcessRunning(int pid)
