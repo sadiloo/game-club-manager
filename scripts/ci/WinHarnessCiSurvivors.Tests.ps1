@@ -49,7 +49,7 @@ Describe "QA survivor gates (behavioural)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 181
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 182
     }
     It "windows shell integration step is strict YAML" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'windows-shell' -StepName 'windows shell integration'

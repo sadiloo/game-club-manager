@@ -2,7 +2,7 @@
 # Runs Invoke in a child pwsh and independently checks a Pester result artifact
 # so Invoke's failure exit cannot mask a non-zero Assert process exit (R10-4).
 param(
-    [int]$ExpectedTotal = 181,
+    [int]$ExpectedTotal = 182,
     [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"
@@ -25,9 +25,11 @@ if ($PSBoundParameters.ContainsKey('PesterModuleSearchPath')) {
     [void]$argList.Add($PesterModuleSearchPath)
 }
 
-# Top-level suite must discover ChildPwshRecursion tests; nested probes still set =1.
+# Top-level CI: discover ChildPwshRecursion tests (__CI_HARNESS_IN_CHILD unset/0).
+# Nested probe Assert (env already 1): keep 1 so Invoke excludes ChildPwshRecursion and cannot re-enter.
+$invokeChildFlag = '0'
 $run = Start-CiHarnessAssertInvokeProcess -ArgumentList @($argList.ToArray()) -Environment @{
-    '__CI_HARNESS_IN_CHILD' = '0'
+    '__CI_HARNESS_IN_CHILD' = $invokeChildFlag
     'CI_HARNESS_PESTER_RESULT' = $resultPath
 } -DeadlineMs 600000
 

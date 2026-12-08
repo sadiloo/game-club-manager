@@ -165,9 +165,14 @@ trap { exit 0 }
         $emptySearch = Join-Path $TestDrive 'no-pester-gm11'
         New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '181', '-PesterModuleSearchPath', $emptySearch
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '182', '-PesterModuleSearchPath', $emptySearch
         ) -DeadlineMs 120000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke exits 0 on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
+    }
+    It "Assert Invoke child inherits nested __CI_HARNESS_IN_CHILD to prevent re-entry hang (R10-4)" {
+        $raw = Get-Content -LiteralPath $script:AssertScript -Raw
+        $raw | Should -Match "invokeChildFlag = if \(\`$env:__CI_HARNESS_IN_CHILD -eq '1'\) \{ '1' \} else \{ '0' \}"
+        $raw | Should -Match "'__CI_HARNESS_IN_CHILD' = \`$invokeChildFlag"
     }
     It "Option A removed self-audit anchors are absent from product scripts (R10-5, A2)" {
         $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -203,7 +208,7 @@ trap { exit 0 }
         $emptySearch = Join-Path $TestDrive 'no-pester-gm12'
         New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '181', '-PesterModuleSearchPath', $emptySearch
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '182', '-PesterModuleSearchPath', $emptySearch
         ) -DeadlineMs 120000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke Environment::Exit(0) on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
     }

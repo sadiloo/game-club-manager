@@ -13,7 +13,7 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 181
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 182
     }
     It "Invoke-WinHarnessPester fails on wrong test count (S7f)" {
         Mock Get-ChildItem { return @([pscustomobject]@{ FullName = '/tmp/fake.Tests.ps1' }) }
