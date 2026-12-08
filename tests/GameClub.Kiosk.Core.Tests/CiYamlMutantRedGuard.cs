@@ -107,7 +107,7 @@ internal static class CiYamlMutantRedGuard
         if (proc.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"Command failed with exit code {proc.ExitCode}: {commandDescription}. stdout: {stdout} stderr: {stderr}");
+                $"Command failed: {commandDescription}");
         }
 
         return stdout;
