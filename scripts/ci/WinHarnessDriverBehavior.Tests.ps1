@@ -136,7 +136,7 @@ Describe "dotnet phase timeout behaviour" {
 Set-Content -LiteralPath `$pidFile -Value @(`$p1.Id, `$p2.Id)
 Wait-Process -Id @(`$p1.Id, `$p2.Id)
 "@
-        $root = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile', '-Command', $rootScript) -PassThru -NoNewWindow
+        $root = Start-CiHarnessTestPwshProcessDetached -ArgumentList @('-NoProfile', '-Command', $rootScript) -DeadlineMs 30000
         $recorded = @()
         $deadline = (Get-Date).AddSeconds(15)
         try {

@@ -153,7 +153,8 @@ function Invoke-CiHarnessPesterChildProcess {
     param(
         [ValidateSet('Invoke', 'Assert')]
         [string]$Mode = 'Invoke',
-        [int]$ExpectedTotal = 123,
+        [Parameter(Mandatory)]
+        [int]$ExpectedTotal,
         [int]$DeadlineMs = 120000
     )
     $probe = Join-Path $PSScriptRoot 'WinHarnessPesterChildProbe.ps1'

@@ -2,7 +2,8 @@
 param(
     [ValidateSet('Invoke', 'Assert')]
     [string]$Mode = 'Invoke',
-    [int]$ExpectedTotal = 123
+    [Parameter(Mandatory)]
+    [int]$ExpectedTotal
 )
 $ErrorActionPreference = "Stop"
 $env:__CI_HARNESS_IN_CHILD = '1'
