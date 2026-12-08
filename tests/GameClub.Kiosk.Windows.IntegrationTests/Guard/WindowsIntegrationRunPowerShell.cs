@@ -66,11 +66,13 @@ internal static class WindowsIntegrationRunPowerShell
         return outText;
     }
 
-    private static string TryTaskKillTree(int pid)
+    // C-SEAM (r6): optional taskKillExe for helper RED tests; default remains real taskkill.exe.
+    // Run calls TryTaskKillTree(proc.Id) unchanged (L6 freeze).
+    internal static string TryTaskKillTree(int pid, string taskKillExe = "taskkill.exe")
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "taskkill.exe",
+            FileName = taskKillExe,
             Arguments = $"/T /F /PID {pid}",
             UseShellExecute = false,
             RedirectStandardOutput = true,
