@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace GameClub.Kiosk.Core.Tests;
 
@@ -61,12 +62,52 @@ internal static class CiYamlMutantRedGuard
 
     internal static string RunProcess(ProcessStartInfo psi, TimeSpan timeout)
     {
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("dotnet list-tests start failed");
-        var stdout = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit((int)timeout.TotalMilliseconds);
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.UseShellExecute = false;
+
+        var commandDescription = string.IsNullOrWhiteSpace(psi.Arguments)
+            ? psi.FileName
+            : $"{psi.FileName} {psi.Arguments}";
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException($"process start failed: {commandDescription}");
+        var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
+        var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+
+        var timeoutMs = (int)Math.Clamp(timeout.TotalMilliseconds, 1, int.MaxValue);
+        if (!proc.WaitForExit(timeoutMs))
+        {
+            try
+            {
+                proc.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            try
+            {
+                proc.WaitForExit(5_000);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            Task.WhenAll(stdoutTask, stderrTask).Wait(5_000);
+            var timedOutStderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
+            throw new TimeoutException(
+                $"Command timed out after {timeoutMs}ms: {commandDescription}. stderr: {timedOutStderr}");
+        }
+
+        Task.WaitAll(stdoutTask, stderrTask);
+        var stdout = stdoutTask.Result;
+        var stderr = stderrTask.Result;
         if (proc.ExitCode != 0)
         {
-            throw new InvalidOperationException($"dotnet list-tests failed: {stdout}");
+            throw new InvalidOperationException(
+                $"Command failed with exit code {proc.ExitCode}: {commandDescription}. stdout: {stdout} stderr: {stderr}");
         }
 
         return stdout;
