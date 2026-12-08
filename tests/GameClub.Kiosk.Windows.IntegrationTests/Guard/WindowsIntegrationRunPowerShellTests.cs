@@ -81,6 +81,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
         const int harnessTimeoutMs = 10_000;
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-child-" + Guid.NewGuid().ToString("N") + ".txt");
+        var parentStartFile = Path.Combine(Path.GetTempPath(), "gcm006-parent-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        var childStartFile = Path.Combine(Path.GetTempPath(), "gcm006-child-start-" + Guid.NewGuid().ToString("N") + ".txt");
         var stdoutGuid = Guid.NewGuid().ToString("N");
         var stderrGuid = Guid.NewGuid().ToString("N");
         var stdoutMarker = "GCM006_TO_STDOUT_" + stdoutGuid;
@@ -89,10 +91,14 @@ public sealed class WindowsIntegrationRunPowerShellTests
         {
             var parentPath = parentPidFile.Replace("'", "''");
             var childPath = childPidFile.Replace("'", "''");
+            var parentStartPath = parentStartFile.Replace("'", "''");
+            var childStartPath = childStartFile.Replace("'", "''");
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
+                + $"Set-Content -LiteralPath '{parentStartPath}' -Value ([DateTime]::UtcNow.ToString('o')); "
                 + "$c = Start-Process powershell.exe -ArgumentList @('-NoProfile','-Command','Start-Sleep 600') -PassThru; "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $c.Id; "
+                + $"Set-Content -LiteralPath '{childStartPath}' -Value $c.StartTime.ToUniversalTime().ToString('o'); "
                 + $"Write-Output ('GCM006_TO_STDOUT_' + '{stdoutGuid}'); "
                 + $"[Console]::Error.WriteLine('GCM006_TO_STDERR_' + '{stderrGuid}'); "
                 + "Start-Sleep 600";
@@ -117,15 +123,19 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
             var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
-            AssertEventuallyNotRunning(parentPid, maxWait: TimeSpan.FromSeconds(5));
-            AssertEventuallyNotRunning(childPid, maxWait: TimeSpan.FromSeconds(5));
+            var parentStart = TryReadStartTimeUtc(parentStartFile);
+            var childStart = TryReadStartTimeUtc(childStartFile);
+            AssertEventuallyNotRunning(parentPid, parentStart, maxWait: TimeSpan.FromSeconds(5));
+            AssertEventuallyNotRunning(childPid, childStart, maxWait: TimeSpan.FromSeconds(5));
         }
         finally
         {
-            KillSleepersFromPidFiles(parentPidFile, childPidFile);
-            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile);
+            KillSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
+            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
             TryDeleteFile(parentPidFile);
             TryDeleteFile(childPidFile);
+            TryDeleteFile(parentStartFile);
+            TryDeleteFile(childStartFile);
         }
     }
 
@@ -492,9 +502,12 @@ public sealed class WindowsIntegrationRunPowerShellTests
         try
         {
             var pid = int.Parse(File.ReadAllText(path).Trim());
-            // RED (pre-GREEN identity): startFile is ignored → kill by PID.
-            // GREEN overwrites this method body to require identity match.
-            _ = startFile;
+            var expectedStart = TryReadStartTimeUtc(startFile);
+            if (!IsTrackedProcessRunning(pid, expectedStart))
+            {
+                return;
+            }
+
             TryKillProcessTree(pid);
         }
         catch
@@ -512,20 +525,61 @@ public sealed class WindowsIntegrationRunPowerShellTests
         try
         {
             var pid = int.Parse(File.ReadAllText(path).Trim());
-            _ = startFile;
-            Assert.False(IsProcessRunning(pid), $"Sleeper process {pid} still running after finally cleanup (file {path}).");
+            var expectedStart = TryReadStartTimeUtc(startFile);
+            Assert.False(
+                IsTrackedProcessRunning(pid, expectedStart),
+                $"Sleeper process {pid} still running after finally cleanup (file {path}).");
         }
         catch (FormatException)
         {
         }
     }
 
+    private static DateTime? TryReadStartTimeUtc(string path)
+    {
+        if (path == null || !File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var text = File.ReadAllText(path).Trim();
+            if (DateTime.TryParse(text, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            {
+                return dt.Kind == DateTimeKind.Unspecified
+                    ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+                    : dt.ToUniversalTime();
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
     private static bool IsTrackedProcessRunning(int pid, DateTime? expectedStartUtc)
     {
-        // RED: ignore identity (expectedStartUtc unused) so mismatch still looks "running".
-        // GREEN replaces with start-time check.
-        _ = expectedStartUtc;
-        return IsProcessRunning(pid);
+        try
+        {
+            var p = Process.GetProcessById(pid);
+            if (!expectedStartUtc.HasValue)
+            {
+                return true;
+            }
+
+            var actual = p.StartTime.ToUniversalTime();
+            return Math.Abs((actual - expectedStartUtc.Value).TotalSeconds) < 3.0;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private static bool IsProcessRunning(int pid)
