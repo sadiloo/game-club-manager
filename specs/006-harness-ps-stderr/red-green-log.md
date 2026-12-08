@@ -76,8 +76,8 @@
 
 ## r7 (fix round — box-gate B1/B2/B3)
 
-**RED_TIP**: `2878c5c244da4d799fc6d5f7be9f5650c556aa8e` (tests blob `ce7d46e92553caf66309aaf0702147b8be6ac155`)  
-**GREEN**: `f94daafe8618954e01544fb7a97beab2b745e0dd` (identity blob `569ced5fc0d7e80e7d5adcdcf415302883253bcb`)  
+**RED_TIP**: `2878c5c244da4d799fc6d5f7be9f5650c556aa8e` (tests blob `ce7d46e92553caf66309aaf0702147b8be6ac155`)
+**GREEN**: `f94daafe8618954e01544fb7a97beab2b745e0dd` (identity blob `569ced5fc0d7e80e7d5adcdcf415302883253bcb`)
 Windows results: **pending CI** (no GO push yet).
 
 | Commit SHA | Branch | Phase / class | Task | Test FQN / focus | Expected | Actual | GitHub run id |
@@ -97,4 +97,3 @@ Windows results: **pending CI** (no GO push yet).
 ### Expected GREEN behaviour (static; pending CI)
 
 T010–T021 pass on GREEN identity. Mutants per `mutants.md`.
-
