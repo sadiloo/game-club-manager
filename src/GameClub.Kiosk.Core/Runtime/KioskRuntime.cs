@@ -593,11 +593,21 @@ public sealed class KioskRuntime : IAsyncDisposable
                     break;
                 }
 
-                if (_internetOfferGate.ShouldSkipDequeuedCommand(
+                // Gate self-locks TryOffer; also take apply lock so dequeue admission cannot
+                // interleave with OfferInternetCommand / PublishInternetReport on this runtime.
+                bool skip;
+                KioskInternetAppliedReport? skipReport;
+                bool skipAsFinal;
+                lock (_internetApplyGate)
+                {
+                    skip = _internetOfferGate.ShouldSkipDequeuedCommand(
                         command!,
                         StationId,
-                        out var skipReport,
-                        out var skipAsFinal))
+                        out skipReport,
+                        out skipAsFinal);
+                }
+
+                if (skip)
                 {
                     if (skipReport is not null)
                     {
