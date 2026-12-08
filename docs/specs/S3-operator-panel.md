@@ -3,6 +3,8 @@ Builds on main: billing engine (PR #1, 7d12f58) + server/DB (PR #4, 639a3c8), sr
 Requirements page: https://cursor.com/canvas/store-41286324-57ec-4671-9dc9-ff322c90e000/6fbd2cb1-5c7e-4126-9fd6-af8ffa19e971
 Rules only from the Page; no new business rules during the PR (new ones → "future rules" backlog, rows 89/90).
 
+Income month day-by-day table: see [income-month-day-table.md](./income-month-day-table.md).
+
 ## In scope
 1. Operator login: a personal account per operator with a username + PIN/password (hashed, no shared PIN); roles owner/manager/operator (ST-1).
 2. Station grid: every active station tile shows a live status (Free / Playing / Paused / Waiting for payment / Manual settle) and, while playing, the live amount from GET /sessions/{id}/live-amount (SS-1, row 77). Tiles keep the station's default player count/mode, which the operator can change before start (SS-1).

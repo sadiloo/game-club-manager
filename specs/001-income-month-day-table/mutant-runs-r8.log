@@ -1,0 +1,36 @@
+# income-11a r8 mutants
+
+######## X3 RED ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t16_first_and_last_jalali_day_settled_and_pending_c2c_invoice_matrix [4 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   60000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t16_first_and_last_jalali_day_settled_and_pending_c2c_invoice_matrix() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 584
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-DqEp.log
+X3 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t16_first_and_last_jalali_day_settled_and_pending_c2c_invoice_matrix
+######## X3 GREEN ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 4 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-X3eC.log
+X3 GREEN ec=0
+
+######## J6-byOperator RED ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:397
+  throw new Error("J6/N1b: byOperator must not show unformatted operator amount");
+        ^
+
+Error: J6/N1b: byOperator must not show unformatted operator amount
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:397:9
+
+Node.js v22.23.5
+J6-byOperator RED ec=1 failed=jsdom:J6/N1b: byOperator must not show unformatted operator amount
+######## J6-byOperator GREEN ########
+income-month-table-selftest: ok
+J6-byOperator GREEN ec=0

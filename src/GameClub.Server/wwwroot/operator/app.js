@@ -106,8 +106,9 @@ function cashTendered() {
 }
 
 async function api(path, options = {}) {
-  const { background, ...fetchOptions } = options;
+  const { background, suppressError, ...fetchOptions } = options;
   const isBackground = background === true;
+  const skipErrorPaint = suppressError === true;
   if (!isBackground) {
     showError("");
   }
@@ -128,7 +129,9 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است.";
     }
-    showError(msg);
+    if (!skipErrorPaint) {
+      showError(msg);
+    }
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
@@ -1659,26 +1662,65 @@ function closeDisplayExpectedCash() {
   return closeBaseExpectedCash + closeSettleExtraToman;
 }
 
-function refreshClosePreviewSummary() {
-  const el = document.getElementById("closePreviewSummary");
-  if (!el || !closePreviewMeta) return;
-  const e = closePreviewMeta.expected || {};
+function destinationCardIdOrdinalCompare(a, b) {
+  const sa = String(a ?? "");
+  const sb = String(b ?? "");
+  const len = Math.min(sa.length, sb.length);
+  for (let i = 0; i < len; i++) {
+    const ca = sa.charCodeAt(i);
+    const cb = sb.charCodeAt(i);
+    if (ca !== cb) return ca - cb;
+  }
+  return sa.length - sb.length;
+}
+
+function closePreviewMutedCaptionLines(meta) {
+  const e = meta.expected || {};
+  const latNum = (n) => {
+    const x = Number(n ?? 0);
+    return Number.isFinite(x) ? x.toLocaleString("en-US") : "0";
+  };
   const cashExpected = closeDisplayExpectedCash();
-  const dest = (closePreviewMeta.destinationCards || [])
-    .map((d) => `${d.destinationCardId}: ${d.totalToman}`)
-    .join("؛ ");
-  const pendInv = (closePreviewMeta.pendingCardToCard || [])
-    .map((p) => `فاکتور ${p.invoiceNumber ?? "—"} → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendWal = (closePreviewMeta.pendingWalletTopUps || [])
-    .map((p) => `کیف → ${p.destinationCardId ?? "—"} ${p.amountToman}`)
-    .join("؛ ");
-  const pendParts = [pendInv, pendWal].filter(Boolean).join(" | ");
-  const recv = closePreviewMeta.received || {};
-  const post = closePreviewMeta.postCloseCorrections || {};
-  const giftIssued = closePreviewMeta.giftIssuedToman ?? 0;
-  el.textContent =
-    `مورد انتظار: نقد ${cashExpected} | کارتخوان ${e.cardReaderExpected ?? 0} | کارت‌به‌کارت تأییدشده ${e.cardToCardConfirmedExpected ?? 0} | معلق ${e.cardToCardPending ?? 0} | دریافتی: نقد ${recv.cashReceived ?? "—"} | کارتخوان ${recv.cardReaderReceived ?? "—"} | هدیه داده‌شده ${giftIssued} | تعدیل اصلاح شارژ (موقت): نقد ${post.cash ?? 0} کارت ${post.card ?? 0} C2C ${post.c2c ?? 0} هدیه ${post.gift ?? 0} | مقصد: ${dest || "—"} | C2C معلق: ${pendParts || "—"}`;
+  const destSorted = [...(meta.destinationCards || [])].sort((a, b) =>
+    destinationCardIdOrdinalCompare(a.destinationCardId, b.destinationCardId)
+  );
+  const destParts = destSorted.map((d) => `${d.destinationCardId}: ${latNum(d.totalToman)}`).join("؛ ");
+  const destSegment = destParts ? `مقصد: ${destParts}` : "مقصد: —";
+  const previewLine = `مورد انتظار: نقد ${latNum(cashExpected)} | کارت‌خوان ${latNum(e.cardReaderExpected ?? 0)} | کارت‌به‌کارت تأییدشده ${latNum(e.cardToCardConfirmedExpected ?? 0)} | ${destSegment}`;
+  const recv = meta.received || {};
+  const post = meta.postCloseCorrections || {};
+  const giftIssued = meta.giftIssuedToman ?? 0;
+  const receivedCaption =
+    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} C2C ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
+  const lines = [
+    { id: "closePreviewPreviewLine", text: previewLine },
+    { id: "closePreviewPendingCaption", text: `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}` },
+    // pendingWalletTopUps: UI still ignores wallet pending; insert «کیف در انتظار تأیید: N» here when product decides (follow-ups.md).
+    { id: "closePreviewReceivedCaption", text: receivedCaption },
+  ];
+  return lines;
+}
+
+function resetClosePreviewAfterClose() {
+  closePreviewMeta = null;
+  refreshClosePreviewSummary();
+}
+
+function refreshClosePreviewSummary() {
+  const host = document.getElementById("closePreviewSummary");
+  if (!host) return;
+  if (!closePreviewMeta) {
+    host.replaceChildren();
+    return;
+  }
+  host.replaceChildren();
+  for (const line of closePreviewMutedCaptionLines(closePreviewMeta)) {
+    const el = document.createElement("p");
+    el.className = "muted";
+    el.id = line.id;
+    el.textContent = line.text;
+    host.append(el);
+  }
 }
 
 function recalcCloseExpectedCash() {
@@ -1748,7 +1790,7 @@ function renderReportsTable(title, headers, rows) {
   return `<h3>${title}</h3><table dir="rtl" border="1" cellpadding="4"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
-function renderIncomeSummary(body) {
+function renderIncomeSummary(body, formatAmount) {
   const rollup = aggregateIncomeBreakdowns(body);
   const merged = {
     ...body,
@@ -1756,28 +1798,33 @@ function renderIncomeSummary(body) {
     byOperator: body.byOperator?.length ? body.byOperator : rollup.byOperator,
     destinationCards: body.destinationCards?.length ? body.destinationCards : rollup.destinationCards,
   };
+  const categoryCell = (n) => {
+    const v = n ?? 0;
+    return formatAmount ? formatAmount(v) : v;
+  };
+  const breakdownCell = (n) => (formatAmount ? formatAmount(n) : n);
   const categories = renderReportsTable(
     "ستون‌های درآمد",
     ["بازی", "بوفه", "خدمات", "گرد کردن", "خدمت ویژه", "هدیه داده‌شده", "شارژ کیف", "دریافتی", "نقد", "کارتخوان", "کارت‌به‌کارت"],
     [
       [
-        merged.playToman ?? 0,
-        merged.buffetToman ?? 0,
-        merged.servicesToman ?? 0,
-        merged.roundingToman ?? 0,
-        merged.surchargeToman ?? 0,
-        merged.giftIssuedToman ?? 0,
-        merged.walletTopUpToman ?? 0,
-        merged.receivedMoneyToman ?? 0,
-        merged.receivedCashToman ?? 0,
-        merged.receivedCardReaderToman ?? 0,
-        merged.receivedCardToCardToman ?? 0,
+        categoryCell(merged.playToman),
+        categoryCell(merged.buffetToman),
+        categoryCell(merged.servicesToman),
+        categoryCell(merged.roundingToman),
+        categoryCell(merged.surchargeToman),
+        categoryCell(merged.giftIssuedToman),
+        categoryCell(merged.walletTopUpToman),
+        categoryCell(merged.receivedMoneyToman),
+        categoryCell(merged.receivedCashToman),
+        categoryCell(merged.receivedCardReaderToman),
+        categoryCell(merged.receivedCardToCardToman),
       ],
     ]
   );
-  const byStation = (merged.byStation || []).map((s) => [s.stationId, s.receivedMoneyToman]);
-  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, o.receivedMoneyToman]);
-  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, d.totalToman]);
+  const byStation = (merged.byStation || []).map((s) => [s.stationId, breakdownCell(s.receivedMoneyToman)]);
+  const byOperator = (merged.byOperator || []).map((o) => [o.operatorId, breakdownCell(o.receivedMoneyToman)]);
+  const dest = (merged.destinationCards || []).map((d) => [d.destinationCardId, breakdownCell(d.totalToman)]);
   return (
     categories +
     renderReportsTable("بر اساس ایستگاه", ["ایستگاه", "دریافتی"], byStation.length ? byStation : [["—", 0]]) +
@@ -1963,7 +2010,7 @@ bindClick("closeShiftBtn", async () => {
     }),
   });
   await refreshShiftState();
-  document.getElementById("closePreviewSummary").textContent = "";
+  resetClosePreviewAfterClose();
   renderCloseSessions([]);
 });
 
@@ -1985,11 +2032,146 @@ bindClick("dailyIncomeBtn", async () => {
   const body = await api(`/api/operator/reports/income/daily?year=${g.year}&month=${g.month}&day=${g.day}`);
   document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
 });
+// --- income month day table ---
+function im11aFmtAmount(n) {
+  if (n == null || n === "") return "0";
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n);
+  return num.toLocaleString("en-US");
+}
+
+var im11aFmtToman = im11aFmtAmount;
+var im11aLatNum = im11aFmtAmount;
+
+var im11aMonthlyIncomeLoadSeq = 0;
+
+async function im11aLoadMonthlyIncomeReports(deps) {
+  const getEl = deps?.getElementById ?? ((id) => document.getElementById(id));
+  const apiFn =
+    deps?.api ??
+    ((path, options) => api(path, { background: true, ...options }));
+  const renderSummary = deps?.renderIncomeSummary ?? renderIncomeSummary;
+  const appendTable = deps?.im11aAppendIncomeMonthDayTable ?? im11aAppendIncomeMonthDayTable;
+  const onError = deps?.showError ?? showError;
+  const jy = Number(getEl("repJy").value);
+  const jm = Number(getEl("repJm").value);
+  const seq = ++im11aMonthlyIncomeLoadSeq;
+  const host = getEl("reportsOut");
+  try {
+    const daysBody = await apiFn(
+      `/api/operator/reports/income/monthly-days?year=${jy}&month=${jm}`,
+      { background: true, suppressError: true }
+    );
+    if (seq !== im11aMonthlyIncomeLoadSeq) return;
+    onError("");
+    const summaryBody = daysBody.monthlyIncome ?? daysBody;
+    host.innerHTML = renderSummary(summaryBody, im11aFmtToman);
+    appendTable(host, daysBody);
+  } catch (e) {
+    if (seq !== im11aMonthlyIncomeLoadSeq) return;
+    onError(String(e.message || e));
+  }
+}
+var im11aIncomeColumnHeaders = [
+  "بازی",
+  "بوفه",
+  "خدمات",
+  "گرد کردن",
+  "خدمت ویژه",
+  "هدیه داده‌شده",
+  "شارژ کیف",
+  "دریافتی",
+  "نقد",
+  "کارتخوان",
+  "کارت‌به‌کارت",
+  "کارت‌به‌کارت در انتظار",
+];
+
+function im11aFmtJalaliDate(jy, jm, jd) {
+  return `${jy}/${jm}/${jd}`;
+}
+
+function im11aIncomeRowAmountCells(row) {
+  const r = row || {};
+  return [
+    r.playToman ?? 0,
+    r.buffetToman ?? 0,
+    r.servicesToman ?? 0,
+    r.roundingToman ?? 0,
+    r.surchargeToman ?? 0,
+    r.giftIssuedToman ?? 0,
+    r.walletTopUpToman ?? 0,
+    r.receivedMoneyToman ?? 0,
+    r.receivedCashToman ?? 0,
+    r.receivedCardReaderToman ?? 0,
+    r.receivedCardToCardToman ?? 0,
+    r.pendingCardToCardToman ?? 0,
+  ];
+}
+
+function im11aRenderIncomeMonthDayTable(body) {
+  const safeBody = body || {};
+  const wrap = document.createElement("div");
+  wrap.className = "im11a-income-month-wrap";
+  wrap.style.overflowX = "auto";
+  const title = document.createElement("h3");
+  title.textContent = "درآمد روزبه‌روز ماه";
+  wrap.appendChild(title);
+
+  const table = document.createElement("table");
+  table.dir = "rtl";
+  table.border = "1";
+  table.cellPadding = "4";
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  const headers = ["روز", ...im11aIncomeColumnHeaders];
+  for (const h of headers) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const row of safeBody.rows || []) {
+    const tr = document.createElement("tr");
+    const dayCell = document.createElement("td");
+    dayCell.textContent = im11aFmtJalaliDate(row.jalaliYear, row.jalaliMonth, row.jalaliDay);
+    tr.appendChild(dayCell);
+    for (const amount of im11aIncomeRowAmountCells(row)) {
+      const td = document.createElement("td");
+      td.textContent = im11aLatNum(amount);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+
+  const total = safeBody.total || {};
+  const totalRow = document.createElement("tr");
+  const totalLabel = document.createElement("td");
+  totalLabel.textContent = "جمع";
+  totalRow.appendChild(totalLabel);
+  for (const amount of im11aIncomeRowAmountCells(total)) {
+    const td = document.createElement("td");
+    td.textContent = im11aLatNum(amount);
+    totalRow.appendChild(td);
+  }
+  tbody.appendChild(totalRow);
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function im11aAppendIncomeMonthDayTable(host, body) {
+  const existing = host.querySelector(".im11a-income-month-wrap");
+  if (existing) existing.remove();
+  host.appendChild(im11aRenderIncomeMonthDayTable(body));
+}
+// --- end income month day table ---
 bindClick("monthlyIncomeBtn", async () => {
-  const jy = Number(document.getElementById("repJy").value);
-  const jm = Number(document.getElementById("repJm").value);
-  const body = await api(`/api/operator/reports/income/monthly?year=${jy}&month=${jm}`);
-  document.getElementById("reportsOut").innerHTML = renderIncomeSummary(body);
+  await im11aLoadMonthlyIncomeReports();
 });
 bindClick("yearlyIncomeBtn", async () => {
   const jy = Number(document.getElementById("repJy").value);
