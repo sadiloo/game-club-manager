@@ -1330,7 +1330,7 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal(expected15, accountMsg);
         Assert.DoesNotContain("IP", accountMsg!, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("حساب", accountMsg!, StringComparison.Ordinal);
-        Assert.DoesNotContain("۵", accountMsg!, StringComparison.Ordinal);
+        Assert.DoesNotContain("رمز اشتباه", accountMsg!, StringComparison.Ordinal);
         Assert.DoesNotContain("۲۰", accountMsg!, StringComparison.Ordinal);
 
         // IP lock (15 min)
