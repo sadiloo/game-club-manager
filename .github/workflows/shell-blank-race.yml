@@ -60,6 +60,14 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-contract-tests.ps1
 
+      - name: shell blank race workflow guard
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-workflow-guard.ps1
+
+      - name: shell blank race final newline check
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-final-newline-check.ps1
+
       - name: resolve test methods
         id: filter
         shell: bash

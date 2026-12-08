@@ -107,18 +107,24 @@ for ($local = 1; $local -le $iterPerShard; $local++) {
             --logger "trx;LogFileName=$trxPath" 2>&1
         $testOutput | Set-Content -Path $consolePath -Encoding UTF8
         $testExit = $LASTEXITCODE
+        $consoleText = ($testOutput | Out-String)
+        $classifyJson = & (Join-Path $PSScriptRoot "shell-blank-race-classify-test-run.ps1") `
+            -TrxPath $trxPath -TestExit $testExit -ExpectedExecuted $expectedExecutedPerRun -ConsoleText $consoleText
+        $classify = $classifyJson | ConvertFrom-Json
+        $outcome = [string]$classify.outcome
+        $artifactSecondary = $classify.artifactSecondary
         $executed = Get-ShellBlankRaceTrxExecutedCount -TrxPath $trxPath
         $counters = Get-ShellBlankRaceTrxCounters -TrxPath $trxPath
         $failedInTrx = if ($null -eq $counters) { -1 } else { [int]$counters.failed }
 
-        $outcome = Get-ShellBlankRaceRunOutcome -Executed $executed -ExpectedExecuted $expectedExecutedPerRun -FailedInTrx $failedInTrx -TestExit $testExit
         switch ($outcome) {
             "INFRA_FAIL" { $infraFailCount++ }
             "TEST_FAIL" { $testFailCount++; $validRuns++ }
             default { $passCount++; $validRuns++ }
         }
 
-        $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local test=$method utc=$utc outcome=$outcome executed=$executed expected=$expectedExecutedPerRun failedInTrx=$failedInTrx testExit=$testExit cpuLoad=$cpuLoadLabel"
+        $secondarySuffix = if ([string]::IsNullOrWhiteSpace($artifactSecondary)) { "" } else { " artifactSecondary=$artifactSecondary" }
+        $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local test=$method utc=$utc outcome=$outcome executed=$executed expected=$expectedExecutedPerRun failedInTrx=$failedInTrx testExit=$testExit cpuLoad=$cpuLoadLabel$secondarySuffix"
         Add-Content -Path $outcomePath -Value $line
         Write-Host $line
 

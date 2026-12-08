@@ -1397,7 +1397,11 @@ public sealed class ShellPanelNavigationFailureTests
             DumpShellDataRootOnFailure(root);
         }
 
-        ArchiveShellBlankRaceIterationArtifacts(root);
+        var archiveError = TryArchiveShellBlankRaceIterationArtifacts(root);
+        if (archiveError is not null)
+        {
+            ShellBlankRaceArtifactReporter.ReportArchiveFailure(testFailed, archiveError);
+        }
 
         Environment.SetEnvironmentVariable("CHECKPOINT_SHELL_DATA", null);
         try
@@ -1412,19 +1416,18 @@ public sealed class ShellPanelNavigationFailureTests
         }
     }
 
-    private static void ArchiveShellBlankRaceIterationArtifacts(string root)
+    private static string? TryArchiveShellBlankRaceIterationArtifacts(string root)
     {
         var destRoot = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
         if (string.IsNullOrWhiteSpace(destRoot))
         {
-            return;
+            return null;
         }
 
         var logsDir = Path.Combine(root, "logs");
         if (!Directory.Exists(logsDir))
         {
-            throw new InvalidOperationException(
-                $"SHELL-BLANK-RACE-ARTIFACT-INFRA: artifact dir requested but logs folder missing: {logsDir}");
+            return $"artifact dir requested but logs folder missing: {logsDir}";
         }
 
         try
@@ -1444,10 +1447,10 @@ public sealed class ShellPanelNavigationFailureTests
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException(
-                $"SHELL-BLANK-RACE-ARTIFACT-INFRA: failed archiving race logs to '{destRoot}': {ex.Message}",
-                ex);
+            return $"failed archiving race logs to '{destRoot}': {ex.Message}";
         }
+
+        return null;
     }
 
     private static void DumpShellDataRootOnFailure(string root)

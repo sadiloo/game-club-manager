@@ -1,0 +1,37 @@
+name: shell-blank-race-checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/shell-blank-race.yml"
+      - ".github/workflows/shell-blank-race-checks.yml"
+      - "scripts/windows/shell-blank-race*.ps1"
+      - "tests/fixtures/shell-blank-race/**"
+      - "tests/GameClub.Shell.Tests/ShellBlankRace*.cs"
+      - "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
+      - "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
+
+jobs:
+  shell_blank_race_static_checks:
+    name: shell blank race scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: trx parser selftest
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
+
+      - name: shell blank race contract tests
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-contract-tests.ps1
+
+      - name: shell blank race workflow guard
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-workflow-guard.ps1
+
+      - name: shell blank race final newline check
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-final-newline-check.ps1
