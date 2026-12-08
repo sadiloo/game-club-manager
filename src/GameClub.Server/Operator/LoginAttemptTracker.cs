@@ -29,6 +29,8 @@ public sealed class LoginAttemptTracker
         public int FailureCount;
         public DateTimeOffset LastFailureAt;
         public DateTimeOffset? LockedUntilUtc;
+        /// <summary>Per-IP sliding window timestamps; unused for username gap entries.</summary>
+        public List<DateTimeOffset>? FailureTimes;
     }
 
     private sealed class GateRef
@@ -338,7 +340,7 @@ public sealed class LoginAttemptTracker
             }
         }
 
-        var entry = _byClientIp.GetOrAdd(key, _ => new Entry());
+        var entry = _byClientIp.GetOrAdd(key, _ => new Entry { FailureTimes = new List<DateTimeOffset>() });
         lock (entry)
         {
             if (IsActivelyLocked(entry, now))
@@ -349,21 +351,76 @@ public sealed class LoginAttemptTracker
             ExpireLockIfNeeded(entry, now);
 
             var policy = _clientIpPolicy.Current;
-            if (entry.LastFailureAt != default && now - entry.LastFailureAt >= policy.FailureWindow)
-            {
-                entry.FailureCount = 0;
-            }
+            entry.FailureTimes ??= new List<DateTimeOffset>();
+            TrimClientIpFailureTimes(entry, now, policy);
 
-            entry.FailureCount++;
-            entry.LastFailureAt = now;
+            entry.FailureTimes.Add(now);
+            entry.FailureCount = entry.FailureTimes.Count;
+            entry.LastFailureAt = entry.FailureTimes[entry.FailureTimes.Count - 1];
+            for (var i = 0; i < entry.FailureTimes.Count; i++)
+            {
+                if (entry.FailureTimes[i] > entry.LastFailureAt)
+                {
+                    entry.LastFailureAt = entry.FailureTimes[i];
+                }
+            }
 
             if (entry.FailureCount >= policy.WrongLimit)
             {
                 entry.LockedUntilUtc = now.Add(policy.LockDuration);
+                entry.FailureCount = policy.WrongLimit;
+                entry.FailureTimes.Clear();
                 return FailureResult.NewlyLocked;
             }
 
+            // Bound memory: at most WrongLimit-1 timestamps while unlocked.
+            var maxKeep = Math.Max(0, policy.WrongLimit - 1);
+            if (entry.FailureTimes.Count > maxKeep)
+            {
+                entry.FailureTimes.RemoveRange(0, entry.FailureTimes.Count - maxKeep);
+                entry.FailureCount = entry.FailureTimes.Count;
+            }
+
             return FailureResult.Counted;
+        }
+    }
+
+    private static void TrimClientIpFailureTimes(Entry entry, DateTimeOffset now, PanelLoginClientIpThresholds policy)
+    {
+        if (entry.FailureTimes is null || entry.FailureTimes.Count == 0)
+        {
+            entry.FailureCount = 0;
+            return;
+        }
+
+        var window = policy.FailureWindow;
+        var kept = 0;
+        for (var i = 0; i < entry.FailureTimes.Count; i++)
+        {
+            // Age exactly equal to the window no longer counts (Clarification 11).
+            if (now - entry.FailureTimes[i] >= window)
+            {
+                continue;
+            }
+
+            entry.FailureTimes[kept++] = entry.FailureTimes[i];
+        }
+
+        if (kept < entry.FailureTimes.Count)
+        {
+            entry.FailureTimes.RemoveRange(kept, entry.FailureTimes.Count - kept);
+        }
+
+        var maxKeep = Math.Max(0, policy.WrongLimit - 1);
+        if (entry.FailureTimes.Count > maxKeep)
+        {
+            entry.FailureTimes.RemoveRange(0, entry.FailureTimes.Count - maxKeep);
+        }
+
+        entry.FailureCount = entry.FailureTimes.Count;
+        if (entry.FailureTimes.Count == 0)
+        {
+            entry.LastFailureAt = default;
         }
     }
 
@@ -806,6 +863,7 @@ public sealed class LoginAttemptTracker
             entry.LockedUntilUtc = null;
             entry.FailureCount = 0;
             entry.LastFailureAt = default;
+            entry.FailureTimes?.Clear();
         }
     }
 
