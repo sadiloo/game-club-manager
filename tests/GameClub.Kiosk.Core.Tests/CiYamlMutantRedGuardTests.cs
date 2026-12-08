@@ -6,12 +6,20 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameClub.Kiosk.Core.Tests;
 
 [Trait("Category", "PcInternetFirewall")]
 public sealed class CiYamlMutantRedGuardTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public CiYamlMutantRedGuardTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
     [Fact]
     public void ci_yaml_guard_run_process_times_out_kills_tree_and_includes_timeout_command_stderr()
     {
@@ -41,18 +49,95 @@ public sealed class CiYamlMutantRedGuardTests
     [Fact]
     public void ci_yaml_guard_run_process_non_zero_exit_throws_with_command_and_stderr()
     {
-        var psi = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd.exe", "/c \"echo guard_nonzero_stderr_marker 1>&2 & exit /b 42\"")
-            : new ProcessStartInfo("/bin/sh", "-c \"echo 'guard_nonzero_stderr_marker' >&2; exit 42\"");
-        psi.RedirectStandardOutput = true;
-        psi.RedirectStandardError = true;
-        psi.UseShellExecute = false;
+        const string markerPrefix = "gcm_nz_";
+        const int exitOperandA = 17;
+        const int exitOperandB = 20;
+        var markerGuid = Guid.NewGuid().ToString("N");
+        var fullMarker = markerPrefix + markerGuid;
+        var expectedExitCode = exitOperandA + exitOperandB;
+        var exitCodePhrase = "exit code " + expectedExitCode;
 
-        var ex = Assert.Throws<InvalidOperationException>(
-            () => CiYamlMutantRedGuard.RunProcess(psi, TimeSpan.FromSeconds(10)));
-        Assert.Contains("42", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(psi.FileName, ex.Message, StringComparison.Ordinal);
-        Assert.Contains("guard_nonzero_stderr_marker", ex.Message, StringComparison.Ordinal);
+        _output.WriteLine($"K1R12_NZ_BODY_START N={expectedExitCode} marker={fullMarker}");
+
+        var scriptPath = WriteNonZeroExitScript(markerPrefix, markerGuid, exitOperandA, exitOperandB);
+        try
+        {
+            var scriptText = File.ReadAllText(scriptPath);
+            Assert.True(
+                !scriptText.Contains(fullMarker, StringComparison.Ordinal)
+                && !scriptText.Contains(exitCodePhrase, StringComparison.Ordinal),
+                "K1R12_NZ_PRECOND_SCRIPT script text must not contain contiguous marker or " + exitCodePhrase);
+
+            var psi = BuildScriptStartInfo(scriptPath);
+            Assert.True(
+                !((psi.FileName ?? string.Empty) + " " + (psi.Arguments ?? string.Empty))
+                    .Contains(fullMarker, StringComparison.Ordinal)
+                && !((psi.FileName ?? string.Empty) + " " + (psi.Arguments ?? string.Empty))
+                    .Contains(exitCodePhrase, StringComparison.Ordinal),
+                "K1R12_NZ_PRECOND_SCRIPT psi FileName/Arguments must not contain contiguous marker or " + exitCodePhrase);
+
+            var ex = Assert.Throws<InvalidOperationException>(
+                () => CiYamlMutantRedGuard.RunProcess(psi, TimeSpan.FromSeconds(10)));
+            _output.WriteLine("K1R12_NZ_RUNPROCESS_THREW " + ex.GetType().FullName);
+            _output.WriteLine("K1R12_NZ_BEFORE_ASSERTS");
+
+            Assert.True(
+                ex.Message.Contains(exitCodePhrase, StringComparison.Ordinal),
+                "K1R12_NZ_EXITCODE expected " + exitCodePhrase + " in: " + ex.Message);
+            Assert.True(
+                ex.Message.Contains(scriptPath, StringComparison.Ordinal),
+                "K1R12_NZ_COMMAND expected script path in: " + ex.Message);
+            Assert.True(
+                ex.Message.Contains(fullMarker, StringComparison.Ordinal),
+                "K1R12_NZ_STDERR expected marker in: " + ex.Message);
+        }
+        finally
+        {
+            DeleteFileBestEffort(scriptPath);
+        }
+    }
+
+    private static string WriteNonZeroExitScript(
+        string markerPrefix,
+        string markerGuid,
+        int exitOperandA,
+        int exitOperandB)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows/cmd branch: compiles under net10.0; runtime PENDING CI / NOT RUN locally.
+            var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-nz-{id}.cmd");
+            var script =
+                "@echo off\r\n" +
+                "set \"PREFIX=" + markerPrefix + "\"\r\n" +
+                "set \"GUID=" + markerGuid + "\"\r\n" +
+                "echo %PREFIX%%GUID% 1>&2\r\n" +
+                "set /a CODE=" + exitOperandA + "+" + exitOperandB + "\r\n" +
+                "exit /b %CODE%\r\n";
+            File.WriteAllText(path, script);
+            return path;
+        }
+        else
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-nz-{id}.sh");
+            var script =
+                "#!/bin/sh\n" +
+                "PREFIX='" + markerPrefix + "'\n" +
+                "GUID='" + markerGuid + "'\n" +
+                "printf '%s%s\\n' \"$PREFIX\" \"$GUID\" >&2\n" +
+                "A=" + exitOperandA + "\n" +
+                "B=" + exitOperandB + "\n" +
+                "exit $((A+B))\n";
+            File.WriteAllText(path, script);
+            var chmod = Process.Start(new ProcessStartInfo("chmod", $"+x \"{path}\"")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+            });
+            chmod?.WaitForExit(10_000);
+            return path;
+        }
     }
 
     private static (string ScriptPath, string PidFile) WriteHangingScriptWithStderr(string stderrMarker)
