@@ -35,7 +35,7 @@ function Test-CiHarnessPrDiffPathsEndWithNewline {
     }
     $names = @(git -C $RepoRoot diff --name-only --diff-filter=d "${MergeBaseCommit}...HEAD" 2>&1)
             if ($LASTEXITCODE -ne 0) {
-                return $true
+                throw "CI_FINAL_NEWLINE git diff failed rc=$LASTEXITCODE"
             }
     if ($names.Count -eq 0) {
         throw 'CI_FINAL_NEWLINE empty diff file list'
