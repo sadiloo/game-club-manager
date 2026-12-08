@@ -1181,6 +1181,50 @@ Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_create_default_no_newobj" 
     -KillTestNeedle $structureNeedle `
     -AssertLabel "default_structure_create_default_no_newobj"
 
+# stage3-r5 B-1 / GX-A2, GX-B2, GX-C2, B-1c (gate-diag-mutants-r4-GX.py.txt anchors).
+# Trailing newline matches gate TAIL_HELPER (PowerShell here-string omits the final newline before "@).
+$gateBypassHelperTail = @"
+
+internal static class GateBypassHelper
+{
+    internal static ShellBlankRaceTrace Pick(ShellBlankRaceTrace ignored)
+        => new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, m => { });
+
+    internal static ShellBlankRaceTrace Make()
+        => new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, m => { });
+}
+"@
+$gateBypassHelperTail = $gateBypassHelperTail + "`n"
+$activatorCreate = '(ShellBlankRaceTrace)System.Activator.CreateInstance(typeof(ShellBlankRaceTrace), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new object[] { (Func<string, string?>)Environment.GetEnvironmentVariable, (Action<string>)(m => { }) }, null)!'
+
+$gxA2Mut = $diagOrig.Replace(
+    $dlLine,
+    "// $dlLine`n    private static readonly ShellBlankRaceTrace Default = GateBypassHelper.Pick(CreateDefault());") + $gateBypassHelperTail
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_comment_plus_helper_pick" -MutatedText $gxA2Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_comment_plus_helper_pick"
+
+$gxC2Mut = $diagOrig.Replace(
+    $dlLine,
+    "// $dlLine`n    private static readonly ShellBlankRaceTrace Default = $activatorCreate ?? CreateDefault();")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_comment_plus_activator_coalesce" -MutatedText $gxC2Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_comment_plus_activator_coalesce"
+
+$gxB2Mut = $diagOrig.Replace(
+    $dlLine,
+    "// $dlLine`n    private static readonly ShellBlankRaceTrace Default = CreateDefault() ?? GateBypassHelper.Make();") + $gateBypassHelperTail
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_comment_plus_helper_coalesce" -MutatedText $gxB2Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_comment_plus_helper_coalesce"
+
+$b1cMut = $diagOrig.Replace(
+    $dlLine,
+    "private static readonly ShellBlankRaceTrace Default = Environment.TickCount != int.MinValue ? GateBypassHelper.Make() : CreateDefault();") + $gateBypassHelperTail
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_branch_bypass_helper" -MutatedText $b1cMut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_branch_bypass_helper"
+
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
 
