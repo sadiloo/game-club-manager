@@ -133,7 +133,19 @@ public sealed class LoginAttemptTracker
     public static bool IsTrackableKey(string? username) => username is not null;
 
     public static string NormalizeClientIp(IPAddress? address)
-        => address?.ToString() ?? string.Empty;
+    {
+        if (address is null)
+        {
+            return string.Empty;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            return address.MapToIPv4().ToString();
+        }
+
+        return address.ToString();
+    }
 
     public static bool IsTrackableClientIp(IPAddress? address)
     {
