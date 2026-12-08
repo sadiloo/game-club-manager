@@ -16,7 +16,6 @@ public sealed class LoginAttemptTracker
     public const int LockMinutes = PanelLoginLockPolicy.AccountLockMinutes;
     public static readonly TimeSpan FailureWindow = PanelLoginLockPolicy.AccountFailureWindow;
     public const int MaxEntries = PanelLoginLockPolicy.MaxTrackerEntries;
-    public const int MaxTrackableUsernameLength = 64;
 
     public const int ClientIpWrongLimit = PanelLoginLockPolicy.ClientIpWrongLimit;
     public const int ClientIpLockMinutes = PanelLoginLockPolicy.ClientIpLockMinutes;
@@ -475,31 +474,6 @@ public sealed class LoginAttemptTracker
         }
 
         TryRemoveIdleClientIpGate(key);
-    }
-
-    public void RegisterClientIpSuccess(IPAddress? clientIp, DateTimeOffset now)
-    {
-        if (!IsTrackableClientIp(clientIp))
-        {
-            return;
-        }
-
-        var key = NormalizeClientIp(clientIp);
-        if (_byClientIp.TryGetValue(key, out var entry))
-        {
-            lock (entry)
-            {
-                ExpireLockIfNeeded(entry, now);
-                if (IsActivelyLocked(entry, now))
-                {
-                    return;
-                }
-
-                entry.FailureCount = 0;
-                entry.LastFailureAt = default;
-                entry.LockedUntilUtc = null;
-            }
-        }
     }
 
     public static int RetryAfterSeconds(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
