@@ -1057,8 +1057,11 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 
     [Fact]
     [Trait("PanelLoginLock", "R6SelfIp")]
+    [Trait("PanelLoginLock", "R6bR7")]
     public async Task manager_cannot_unlock_own_client_ip_returns_403()
     {
+        // Superseded by BQ1 / Clarification 9 (t1301s5128, 2026-12-08 11:46 Tehran):
+        // Manager and Owner MAY unlock the IP lock of their own current client IP (204, lock gone, audit written).
         await S3TestHelpers.ResetAsync(factory);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.74");
         await LockClientIpAsync(factory.CreateClient());
@@ -1068,9 +1071,64 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var res = await manager.PostAsJsonAsync(
             "/api/operator/panel-login-lock/client-ips/unlock",
             new { clientIp = "203.0.113.74" });
-        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
-        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("self_ip_unlock_forbidden", body.GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        Assert.False(tracker.GetClientIpState(IPAddress.Parse("203.0.113.74"), factory.Clock.UtcNow).IsLocked);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var auditRow = await db.AuditLog.SingleAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Contains("203.0.113.74", auditRow.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR7")]
+    public async Task manager_can_unlock_own_client_ip_returns_204_clears_lock_and_audits()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.190");
+        await LockClientIpAsync(factory.CreateClient());
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.191");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.190");
+        var res = await manager.PostAsJsonAsync(
+            "/api/operator/panel-login-lock/client-ips/unlock",
+            new { clientIp = "203.0.113.190" });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        Assert.False(tracker.GetClientIpState(IPAddress.Parse("203.0.113.190"), factory.Clock.UtcNow).IsLocked);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var mgr = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Equal(mgr.Id, row.ActorUserId);
+        Assert.Contains("203.0.113.190", row.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR7")]
+    public async Task owner_can_unlock_own_client_ip_returns_204_clears_lock_and_audits()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.192");
+        await LockClientIpAsync(factory.CreateClient());
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.193");
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.192");
+        var res = await owner.PostAsJsonAsync(
+            "/api/operator/panel-login-lock/client-ips/unlock",
+            new { clientIp = "203.0.113.192" });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        Assert.False(tracker.GetClientIpState(IPAddress.Parse("203.0.113.192"), factory.Clock.UtcNow).IsLocked);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ownerUser = await db.OperatorUsers.SingleAsync(u => u.Username == "owner");
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Equal(ownerUser.Id, row.ActorUserId);
+        Assert.Contains("203.0.113.192", row.DetailsJson, StringComparison.Ordinal);
     }
 
     [Fact]
