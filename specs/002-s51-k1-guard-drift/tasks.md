@@ -281,7 +281,7 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 - [x] T-r12-2 **[IMPL] [A1]** Conditionally remove only the duplicated hang block (section 2) from `drift_probe_product_fail_closed_contract` if PROBE1/2/4 stay killed by `drift_probe_hung_executable_returns_false_without_orphan` alone; otherwise keep and document.
 - [x] T-r12-3 **[DOCS] [A5]** Retitle `mutants.md` for the final r12 tree (drop "(r9)", real test count); add r12 section for B1 mutants + D1 result.
 - [x] T-r12-4 **[EVIDENCE]** Every RED log quotes real assertion text / `K1R12_NZ_*` id, failing test name, summary line; TREE header of that commit's own tree.
-- [ ] T-r12-5 **[VERIFY]** Full verification on the final tree (suites, list-tests, 20 shuffles, mutants, Pester, actionlint, net48, newline, merge-tree, `git diff a8539735 HEAD -- src/` empty).
+- [x] T-r12-5 **[VERIFY]** Full verification on the final tree (suites, list-tests, 20 shuffles, mutants, Pester, actionlint, net48, newline, merge-tree, `git diff a8539735 HEAD -- src/` empty).
 
 ---
 

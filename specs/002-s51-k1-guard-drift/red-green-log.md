@@ -8,7 +8,7 @@
 | T-r12-2 A1/D1 | Working-tree proof with section-2 hang removed: PROBE1/2/4 RED on hung_orphan alone (timeline); PROBE3/5 RED on contract | Commit `1b02032` tree `9ba8ba61`: section-2 hang block removed (20 lines); comment renumbered; proofs re-run on that tree |
 | T-r12-3 A5/M1 | — | This docs commit: mutants.md title/count + r12 section |
 | T-r12-4 evidence | Every RED log under handoff `logs/` quotes Assert/`K1R12_NZ_*`, failing test name, summary; TREE header of that commit | — |
-| T-r12-5 verify | — | Final-tree verification (suites, list-tests, 20 shuffles, mutants, Pester, actionlint, net48, newline, merge-tree, empty `src/` diff) |
+| T-r12-5 verify | — | Final tree `b21e165a` / HEAD docs+impl: Release/Debug 359/359; list-tests :83=154 :151=359; shuffle 20/20 (101..2020) 359/359 no K-RACE; CGMSG4/5/7 + samples RED→GREEN; Pester `drift_pester_gate total=5`; actionlint rc=0; net48 build 0/0; newline PASS + strip FAIL; merge-tree clean; `git diff a8539735 HEAD -- src/` empty; gitleaks no leaks |
 
 ### D1 removed lines (exact; from `drift_probe_product_fail_closed_contract` only)
 
