@@ -1,6 +1,6 @@
 # CI entry: require Pester on PATH, run suite, enforce exact total (N3).
 param(
-    [int]$ExpectedTotal = 170,
+    [int]$ExpectedTotal = 172,
     [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"

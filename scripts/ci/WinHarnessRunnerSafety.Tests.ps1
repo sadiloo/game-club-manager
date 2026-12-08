@@ -20,29 +20,21 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $catches.Count | Should -Be 0
     }
     It "Assert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)" {
+        # Option A: audit is enforced by this Pester suite (not a pre-Invoke self-audit in Assert).
+        # Keep the same test name; stronger checks: Assert has no traps/catches and the suite audit call sites exist.
         $tokens = $null
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AssertScript, [ref]$tokens, [ref]$parseErrors)
         $parseErrors.Count | Should -Be 0
-        $stmts = @($ast.EndBlock.Statements)
-        $auditIdx = -1
-        $invokeIdx = -1
-        for ($i = 0; $i -lt $stmts.Count; $i++) {
-            $st = $stmts[$i]
-            if ($auditIdx -lt 0 -and $st -is [System.Management.Automation.Language.IfStatementAst]) {
-                $cond = $st.Clauses[0].Item1.Extent.Text
-                $body = $st.Clauses[0].Item2
-                $throws = @($body.FindAll({ $args[0] -is [System.Management.Automation.Language.ThrowStatementAst] }, $true))
-                if ($cond -match '^\s*-not\s*\(\s*Test-CiHarnessScriptHasNoSwallowingCatch\b' -and $throws.Count -gt 0) {
-                    $auditIdx = $i
-                }
-            }
-            if ($invokeIdx -lt 0 -and $st.Extent.Text -match 'Invoke-WinHarnessPester\.ps1') {
-                $invokeIdx = $i
-            }
-        }
-        $auditIdx | Should -BeGreaterOrEqual 0
-        $invokeIdx | Should -BeGreaterThan $auditIdx
+        $traps = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.TrapStatementAst] }, $true))
+        $traps.Count | Should -Be 0
+        $catches = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CatchClauseAst] }, $true))
+        $catches.Count | Should -Be 0
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:AssertScript | Should -Be $true
+        $thisFile = $PSCommandPath
+        $raw = Get-Content -LiteralPath $thisFile -Raw
+        ($raw -match 'Test-CiHarnessScriptHasNoSwallowingCatch\s+-ScriptPath\s+\$script:AssertScript') | Should -Be $true
+        ($raw -match 'Test-CiHarnessScriptHasNoSwallowingCatch\s+-ScriptPath\s+\$script:InvokeScript') | Should -Be $true
     }
     It "audit returns false for an empty file (R9-2, G18)" {
         $f = Join-Path $TestDrive 'empty.ps1'
@@ -93,5 +85,33 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $content = '$ErrorActionPreference = "Stop"' + "`n" + '& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")' + "`n" + 'exit 0' + "`n"
         Set-Content -LiteralPath $f -Value $content -NoNewline -Encoding utf8
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $true
+    }
+    It "audit returns true for catch with Environment::Exit(1) (R9-2, Option A, G21)" {
+        $f = Join-Path $TestDrive 'catch-env-exit1.ps1'
+        Set-Content -LiteralPath $f -Value 'try { throw "x" } catch { [Environment]::Exit(1) }' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $true
+    }
+    It "Invoke-WinHarnessPester script entry uses Environment::Exit on failure (R9-2, Option A, G21)" {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:InvokeScript, [ref]$tokens, [ref]$parseErrors)
+        $parseErrors.Count | Should -Be 0
+        $invokes = @($ast.FindAll({
+            $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+            $args[0].Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $args[0].Member.Value -eq 'Exit' -and
+            $args[0].Expression.Extent.Text -match 'Environment'
+        }, $true))
+        $invokes.Count | Should -BeGreaterOrEqual 1
+        $hasNonZero = $false
+        foreach ($im in $invokes) {
+            if ($null -ne $im.Arguments -and $im.Arguments.Count -ge 1) {
+                $a = $im.Arguments[0]
+                if ($a -is [System.Management.Automation.Language.ConstantExpressionAst] -and ($a.Value -is [int]) -and $a.Value -ne 0) {
+                    $hasNonZero = $true
+                }
+            }
+        }
+        $hasNonZero | Should -Be $true
     }
 }
