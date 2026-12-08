@@ -27,7 +27,10 @@ public sealed class InternetOfferMonotonicGate
     private readonly Dictionary<Guid, long> _watermarkByEpoch = new();
     private readonly Dictionary<Guid, InternetCommandPayload> _lastPayloadByEpoch = new();
     private readonly Dictionary<(Guid Epoch, long Version), KioskInternetAppliedReport> _finalGuardReports = new();
+    private readonly Dictionary<Guid, long> _epochArrivalSequence = new();
     private Guid _currentEpoch;
+    private long _nextEpochSequence;
+    private long _highestEpochSequence;
 
     internal Action<InternetCommandPayload, string>? IssuedAtAuditHook { get; set; }
 
@@ -36,8 +39,19 @@ public sealed class InternetOfferMonotonicGate
 
     internal Guid CurrentDecidedEpoch => _currentEpoch;
 
+    internal long HighestEpochSequenceForTests => _highestEpochSequence;
+
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
         => _finalGuardReports.TryGetValue((epoch, version), out report!);
+
+    /// <summary>Order verdicts by kiosk arrival sequence for epoch, then version (never Guid bytes).</summary>
+    public int CompareVerdict(Guid epoch1, long version1, Guid epoch2, long version2)
+    {
+        var seq1 = SequenceOf(epoch1);
+        var seq2 = SequenceOf(epoch2);
+        var epochOrder = seq1.CompareTo(seq2);
+        return epochOrder != 0 ? epochOrder : version1.CompareTo(version2);
+    }
 
     public long HighestFinalGuardVersion(Guid epoch)
     {
@@ -56,6 +70,7 @@ public sealed class InternetOfferMonotonicGate
     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
     {
         var epoch = report.Epoch;
+        EnsureEpochSeen(epoch);
         _currentEpoch = epoch;
         if (!_watermarkByEpoch.TryGetValue(epoch, out var prev) || report.Version > prev)
         {
@@ -82,8 +97,10 @@ public sealed class InternetOfferMonotonicGate
             return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
         }
 
-        if (_currentEpoch != Guid.Empty
-            && payload.Epoch != _currentEpoch
+        EnsureEpochSeen(payload.Epoch);
+        var payloadSeq = SequenceOf(payload.Epoch);
+        if (_highestEpochSequence > 0
+            && payloadSeq < _highestEpochSequence
             && _watermarkByEpoch.ContainsKey(payload.Epoch))
         {
             return SyntheticStale(payload);
@@ -178,6 +195,25 @@ public sealed class InternetOfferMonotonicGate
             queue.Enqueue(kept.Dequeue());
         }
     }
+
+    private long EnsureEpochSeen(Guid epoch)
+    {
+        if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))
+        {
+            seq = ++_nextEpochSequence;
+            _epochArrivalSequence[epoch] = seq;
+        }
+
+        if (seq > _highestEpochSequence)
+        {
+            _highestEpochSequence = seq;
+        }
+
+        return seq;
+    }
+
+    private long SequenceOf(Guid epoch)
+        => _epochArrivalSequence.TryGetValue(epoch, out var seq) ? seq : 0;
 
     private static bool IsIssuedAtUtcValid(InternetCommandPayload payload)
     {

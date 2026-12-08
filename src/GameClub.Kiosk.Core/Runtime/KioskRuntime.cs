@@ -756,7 +756,7 @@ public sealed class KioskRuntime : IAsyncDisposable
             var current = _lastInternetReport;
             if (current is not null
                 && _lastInternetReportGuardDecided
-                && InternetVerdictOrder.Compare(
+                && _internetOfferGate.CompareVerdict(
                     current.Epoch,
                     current.Version,
                     report.Epoch,
@@ -780,7 +780,7 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         var current = _lastInternetReport;
         if (current is not null
-            && InternetVerdictOrder.Compare(
+            && _internetOfferGate.CompareVerdict(
                 current.Epoch,
                 current.Version,
                 report.Epoch,
