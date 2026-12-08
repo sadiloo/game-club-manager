@@ -40,3 +40,20 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | concurrent verify exact | done | 64 parallel → exactly 1 hash after 4 failures |
 | Burst ordering | done | `CountdownEvent(40)` then correct PIN |
 | X7 smoke | done | 32 waves × 2 threads; exact asserts; not counted as kill (بن 16:54) |
+
+## r6b fix round (2026-12-08 AB relaunch)
+
+| ID | Req | Status | Notes |
+|----|-----|--------|-------|
+| T-r6b-1 | R1 | done | RED test + remove unknown-username `user.login_locked` audit branch in `OperatorAuthService` |
+| T-r6b-2 | R2 | done | RED tests + post-eviction capacity check in `LoginAttemptTracker.RegisterClientIpFailure` |
+| T-r6b-3 | R3 | done | Resolve merge conflict in `GameClubWebApplicationFactory.cs` (see T-r6b-10) |
+| T-r6b-4 | R4 | done | Ship role matrix 16/16, mutant killers (K2, E2, E3, M11a, E5, D4, R1–R6), eviction, held-gate, validation, restart tests |
+| T-r6b-5 | R5 | done | RED failure-injection tests + atomic settings PUT (stage+save before memory apply) and unlock (audit before tracker clear) |
+| T-r6b-6 | R6 | done | RED seam test + remove public `ResetForTests()` and parameterless `LoginAttemptTracker()` ctor |
+| T-r6b-7 | R7 | done | RED self-IP unlock tests + remove `self_ip_unlock_forbidden` block (BQ1 / Clarification 9) |
+| T-r6b-8 | R8 | done | RED literal Persian 429 tests + unified message, ceil minutes, Persian digits, max of both locks (BQ2 / Clarification 10) |
+| T-r6b-9 | R9 | done | Spec Clarifications 8–10, FR-003 fix, FR-011..FR-014, plan.md & tasks.md additions only |
+| T-r6b-10 | R10 | done | Normal merge commit of `origin/main` `0af6267` with keep-both factory resolution |
+| T-r6b-11 | R11 | done | Final trailing newlines on all files touched vs `0af6267` |
+| T-r6b-12 | R12 | done | Separate RED commit before every production change; `run_mutants_r6b.py`, `mutants.md`, `red-green-log.md` |

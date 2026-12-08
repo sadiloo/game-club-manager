@@ -31,3 +31,14 @@ Base: `64022c5`. Staging: `cursor/panel-login-lock-r2-staging`.
 
 - X7 smoke exact asserts restored (r3h); not a kill in batch.
 - `run_mutants.py` batch excludes X7; all other mutants must RED.
+
+## r6b (2026-12-08 AB relaunch)
+
+- Merge `origin/main` (`0af6267`) with keep-both resolution in `GameClubWebApplicationFactory.cs` (R3/R10).
+- Remove unknown-username `user.login_locked` audit else-branch in `OperatorAuthService` (R1).
+- Add post-eviction capacity check in `LoginAttemptTracker.RegisterClientIpFailure` (R2).
+- Enforce atomic order of operations in `PanelLoginIpLockSettingsService.UpdateAsync` (stage audit + save in one transaction before `policyState.Apply`) and `PanelLoginLockAdminService.UnlockClientIpAsync` (write audit before `tracker.ClearClientIp`) (R5).
+- Remove public test seams `PanelLoginClientIpPolicyState.ResetForTests()` and parameterless `LoginAttemptTracker()` ctor (R6).
+- Allow Manager and Owner to unlock their own current client IP per BQ1 / Clarification 9 (R7).
+- Implement unified 429 Persian message with rounded-up Persian-digit minutes and max remaining time when both locks apply in `PanelLoginLockPolicy` / `OperatorAuthService` per BQ2 / Clarification 10 (R8).
+- Ship role matrix 16/16, mutant killers (K2, E2, E3, M11a, E5, D4, R1–R6), eviction, held-gate, validation, and bootstrap restart tests (R4); ensure trailing newlines (R11) and TDD RED-before-code commits (R12).
