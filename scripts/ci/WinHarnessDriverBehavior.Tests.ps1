@@ -138,18 +138,25 @@ Wait-Process -Id @(`$p1.Id, `$p2.Id)
 "@
         $root = Start-CiHarnessTestPwshProcessDetached -ArgumentList @('-NoProfile', '-Command', $rootScript) -DeadlineMs 30000
         $recorded = @()
+        $alive = @()
+        $polls = 0
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $deadline = (Get-Date).AddSeconds(15)
         try {
             while ((Get-Date) -lt $deadline) {
+                $polls++
                 if (Test-Path -LiteralPath $pidFile) {
-                    $recorded = @(Get-Content -LiteralPath $pidFile | ForEach-Object { [int]$_ })
+                    $recorded = @(Get-Content -LiteralPath $pidFile | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
                     if ($recorded.Count -ge 2) {
                         $alive = @($recorded | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
                         if ($alive.Count -ge 2) { break }
                     }
                 }
+                Start-Sleep -Milliseconds 50
             }
-            $recorded.Count | Should -Be 2
+            $timeline = "polled=$polls elapsedMs=$($sw.ElapsedMilliseconds) recorded=[$($recorded -join ',')] alive=[$($alive -join ',')]"
+            $recorded.Count | Should -Be 2 -Because "wait loop deadline reached before 2 child PIDs were recorded ($timeline)"
+            $alive.Count | Should -Be 2 -Because "wait loop deadline reached before 2 child PIDs were alive ($timeline)"
             Stop-CiHarnessProcessTree -RootProcessId $root.Id
             Test-CiHarnessProcessTreeHasNoChildren -RootProcessId $root.Id | Should -Be $true
             foreach ($rp in $recorded) {
