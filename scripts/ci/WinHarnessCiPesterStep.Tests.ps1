@@ -57,7 +57,7 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         Get-CiHarnessPesterDefaultExpectedTotalFromScript -ScriptPath $script:AssertScript | Should -Be $pin
         Get-CiHarnessPesterDefaultExpectedTotalFromScript -ScriptPath (Join-Path $PSScriptRoot 'Invoke-WinHarnessPester.ps1') | Should -Be $pin
     }
-    It "N3e Assert-WinHarnessPesterSuite exits non-zero when Invoke fails" {
+    It "N3e Assert-WinHarnessPesterSuite exits non-zero when Invoke fails" -Tag 'ChildPwshRecursion' {
         Invoke-CiHarnessPesterChildProcess -Mode 'Assert' -ExpectedTotal $script:PesterPin -DeadlineMs 60000 |
             Should -Not -Be 0
     }
