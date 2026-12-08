@@ -7,15 +7,13 @@ using System.IO;
 namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 
 /// <summary>
-/// r7 RED stub: r6 helper logic moved as-is (3 s filetime tolerance; missing/unparseable
-/// record = PID-only match). GREEN replaces IsSameProcess with exact equality and
-/// unknown = not same. See specs/006-harness-ps-stderr ASSUMPTIONS / R7-B3.
+/// C-IDENT (r7 GREEN): identity is (PID, OS StartTime.ToFileTimeUtc()) with exact equality.
+/// Missing, empty, or unparseable start record ⇒ UNKNOWN ⇒ not the same process
+/// (never killed, never reported as still running). Residual TOCTOU between the
+/// identity check and taskkill is documented in follow-ups, not solved here.
 /// </summary>
 internal static class WindowsProcessIdentity
 {
-    /// <summary>3 seconds expressed in FILETIME (100 ns) units — stub tolerance only.</summary>
-    private const long StubToleranceFiletime = 30_000_000L;
-
     internal static long? ReadRecordedStart(string path)
     {
         if (path == null || !File.Exists(path))
@@ -60,24 +58,22 @@ internal static class WindowsProcessIdentity
     }
 
     /// <summary>
-    /// Stub: process exists and (no record → PID-only true; record → |Δfiletime| &lt; 3 s).
+    /// True only when the process is running and its OS FILETIME start equals the record exactly.
     /// </summary>
     internal static bool IsSameProcess(int pid, long? recordedStart)
     {
+        if (!recordedStart.HasValue)
+        {
+            return false;
+        }
+
         var osStart = TryGetOsStart(pid);
         if (!osStart.HasValue)
         {
             return false;
         }
 
-        if (!recordedStart.HasValue)
-        {
-            // r6 as-is: missing record → treat as same process (PID only).
-            return true;
-        }
-
-        var delta = osStart.Value - recordedStart.Value;
-        return delta > -StubToleranceFiletime && delta < StubToleranceFiletime;
+        return osStart.Value == recordedStart.Value;
     }
 }
 #endif
