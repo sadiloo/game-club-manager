@@ -1056,7 +1056,7 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     [Fact]
     [Trait("PanelLoginLock", "R6SelfIp")]
     [Trait("PanelLoginLock", "R6bR7")]
-    public async Task manager_cannot_unlock_own_client_ip_returns_403()
+    public async Task manager_unlocks_own_client_ip_returns_204_regression_of_former_403_rule()
     {
         // Superseded by BQ1 / Clarification 9 (t1301s5128, 2026-12-08 11:46 Tehran):
         // Manager and Owner MAY unlock the IP lock of their own current client IP (204, lock gone, audit written).
