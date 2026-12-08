@@ -1,4 +1,4 @@
-# SHELL-BLANK step 2g red/green log
+# SHELL-BLANK step 2h red/green log
 
 ## B1 CI archive proof (TDD)
 
@@ -23,3 +23,10 @@
 - GREEN (R2): assert+archive validated via trx `Failed` + `ErrorInfo` contains PRIMARY; NOTE in trx/console blob; removed console order check.
 - RED (R4/R5): empty-list and git-diff-error newline branches had no contract pins; CI env overrides could vacuous-pass.
 - GREEN: `BASE_REF=HEAD` + no-merge-base fixtures; refuse overrides when `GITHUB_ACTIONS=true`; workflow scan for `GCM_SHELL_RACE_NEWLINE_*`.
+
+## Step 2i (gate 2h NO-GO)
+
+- B1 RED: text `shell-blank-race-ci-filter-guard.ps1` bypass via comment/single-quote filter, trait spacing/const, proof on WindowsShell class — GREEN: `ci-shell-integration-filter.ps1` + `Get-CiShellIntegrationTestFilterForExecution`; guard uses `Invoke-CiShellIntegrationTestRun -ListOnly` (Windows) or `ShellBlankRaceCiShellFilterProbeTests` metadata probe (Linux); dual-category synthetic assertion; mutants `x_filter_ps1_drop_exclusion`, `x_ci_shell_comment_single_quote_filter`, `x_proof_trait_*`.
+- B2 RED: `GITHUB_ACTIONS=true` + `GCM_SHELL_RACE_NEWLINE_*` from `contract-lib.ps1` broke strip-newline GREEN — GREEN: child newline checks clear `GITHUB_ACTIONS`/overrides except dedicated refusal mutants; full contract log `logs/contract-github-actions.log`.
+- B3 RED: dotnet mutants before `setup-dotnet`/`restore` — NETSDK1004 counted as RED — GREEN: checks workflow restores before contract-tests; `Invoke-ShellBlankRaceDotnetTestWithOutput` treats SDK errors as harness fail.
+- B4: archive-proof guard validates Passed+PRIMARY trx and Failed-without-PRIMARY; evidence in `logs/mutant-evidence-2i.log`.
