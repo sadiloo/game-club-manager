@@ -85,3 +85,15 @@ Verbatim mutants (behavioural equivalent — `ShouldSuppressSyntheticOverwriteLo
 | Z2 | `K1_z2` | 4/4 Failed | PASS `mutant-logs/Z2-*.log` |
 | GM1-noprev | `K2_gm1` | 4/4 Failed | PASS |
 | GY7 | `K3_gy7` | 4/4 Failed | PASS |
+
+## r8 (AB relaunch; base `e1c01278` → HEAD)
+
+| Task | RED (mutant / pre-pin) | GREEN (shipped HEAD) |
+|------|------------------------|----------------------|
+| T-r8-1 (B2 / Q5) | Mutant `RJ4-register-on-invalid-issuedat` (`InternetOfferMonotonicGate.cs:89-90`): **6 FAIL** (`Q5_invalid_unseen_offer_lo_hi`, `Q5_invalid_unseen_offer_hi_lo`, `Q5_invalid_unseen_dequeue_lo_hi`, `Q5_invalid_unseen_dequeue_hi_lo`, `KraceRejectionPublishGuardTests.Offer_reject_unseen_epoch_leaves_last_report_unchanged`, `Dequeue_reject_unseen_epoch_leaves_last_report_unchanged`) — `handoff/k-race-ab/mutant-logs/RJ4-register-on-invalid-issuedat-red.log` | PASS (`baseline-green.log`, `post-mutants-green.log`) |
+| T-r8-2 (B3 / Q4 + guard) | Mutant `WRD-crossepoch-dequeue-only-write` (`Gate.cs:133` / `KioskRuntime.cs:608`): **3 FAIL** (`Q4_dequeue_rejected_unseen_lo_hi`, `Q4_dequeue_rejected_unseen_hi_lo`, `KraceRejectionPublishGuardTests.Dequeue_reject_cross_epoch_issued_at_leaves_last_report_unchanged`) — `handoff/k-race-ab/mutant-logs/WRD-crossepoch-dequeue-only-write-red.log`; all `WR-*` reason mutants killed by both offer and dequeue guard tests | PASS |
+| T-r8-3 (mutants.md) | Full `RJ1`–`RJ14` + `4-mutants` re-run against shipped `GameClub.Kiosk.Core.Tests` (`handoff/k-race-ab/mutant-logs/summary.txt`); `RJ3` (6), `RJ4` (6), `RJ5` (6), `RJ6` (32), `RJ7` (1), `RJ10` (12), `RJ11m` (81), `RJ12m` (9), `RJ13m` (6), `Z5-inverse` (4), `W1`–`W8`, `WR-*`, `WRD` all KILLED | PASS |
+| T-r8-4 (`CurrentDecidedEpoch`) | Removed unused `internal Guid CurrentDecidedEpoch => _currentEpoch;` (`InternetOfferMonotonicGate.cs:40`), updated `run-mutants.sh:37` anchor | `net10.0` + `net48` Release `-warnaserror` 0/0 |
+| T-r8-5 (B1 newlines) | Stripped-copy negative test FAILS (`newline-check-fail-stripped.log`) | Final-tree newline check PASSES on all allowed/touched files (`newline-check-pass.log`, `HEAD^{tree}` header) |
+| T-r8-6 (final suite) | — | Final-tree `GameClub.Kiosk.Core.Tests` Debug **335/335**, Release **335/335** (`HEAD^{tree}` header); `net48` Release `-warnaserror` 0/0; `merge-tree` vs `0af6267` clean |
+
