@@ -62,7 +62,7 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 
 | ID | Req | Status | RED commit | Notes |
 |----|-----|--------|------------|-------|
-| T-r7-1 | R1/G1 | BLOCKED | `—` | Panel UI blocked pending Ui/Ux amendment |
+| T-r7-1 | R1/G1 | in progress | ui-spec sha `009b88cf590ad3a9654516082fbb86e2cd5745171fff928e633bc6970ccea9ac` | Phase B unblocked; ui-spec.md copied byte-exact |
 | T-r7-2 | R2/N1 | done | `2a89fca` | CARVE-1 + capacity-full PIN paths |
 | T-r7-3 | R3/N7 | done | `be941d8` | Sliding IP window; username gap unchanged |
 | T-r7-4 | R4/N2 | done | `9168a24` | Distinct-names RF3 killer; CARVE-2 rename |
