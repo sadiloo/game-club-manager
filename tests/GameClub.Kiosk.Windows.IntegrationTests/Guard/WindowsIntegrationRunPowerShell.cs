@@ -44,6 +44,7 @@ internal static class WindowsIntegrationRunPowerShell
         {
             var outPartial = stdout.ToString();
             var errPartial = stderr.ToString();
+            _ = proc.ExitCode;
             var killDetail = TryTaskKillTree(proc.Id);
             throw new InvalidOperationException(
                 $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
