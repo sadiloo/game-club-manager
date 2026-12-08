@@ -7,9 +7,13 @@ BeforeAll {
 
 Describe "Pester runner must not mask failures (R11, G10)" {
     It "Assert-WinHarnessPesterSuite has no catch that exits 0" {
+        Write-Host 'CI_MARKER_ASSERT_PRODUCT_AUDIT'
+        # Exact line shape kept for GM09/GM09b kill; unique marker is the Write-Host above.
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:AssertScript | Should -Be $true
     }
     It "Invoke-WinHarnessPester has no catch that exits 0" {
+        Write-Host 'CI_MARKER_INVOKE_PRODUCT_AUDIT'
+        # Exact line shape kept for GM10 kill; unique marker is the Write-Host above.
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:InvokeScript | Should -Be $true
     }
     It "Assert-WinHarnessPesterSuite has no try/catch around Invoke (N3e)" {
@@ -21,7 +25,9 @@ Describe "Pester runner must not mask failures (R11, G10)" {
     }
     It "Assert-WinHarnessPesterSuite has no trap or catch and passes the swallowing-catch audit (G10, Option A)" {
         # Option A: audit is enforced by this Pester suite (not a pre-Invoke self-audit in Assert).
-        # Stronger checks: Assert has no traps/catches and the suite audit call sites exist.
+        # Product checks: Assert has no traps/catches and passes the swallowing-catch audit.
+        # Callsite ledger: Assert/Invoke audit calls live in the dedicated sibling Its above (not in this
+        # It body) so GM09b cannot be satisfied by a self-regex in the same test (r10 ruling).
         $tokens = $null
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AssertScript, [ref]$tokens, [ref]$parseErrors)
@@ -30,11 +36,19 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $traps.Count | Should -Be 0
         $catches = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CatchClauseAst] }, $true))
         $catches.Count | Should -Be 0
-        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:AssertScript | Should -Be $true
+        Write-Host 'CI_MARKER_G10_PRODUCT_AUDIT'
+        # Product audit (different line shape than GM09b's exact sibling callsite string).
+        $assertAuditOk = Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $script:AssertScript
+        $assertAuditOk | Should -Be $true -Because 'CI_G10_OPTION_A_PRODUCT_ASSERT_AUDIT_EXPECTED_TRUE'
+        Write-Host 'CI_MARKER_G10_ASSERT_CALLSITE'
         $thisFile = $PSCommandPath
         $raw = Get-Content -LiteralPath $thisFile -Raw
-        ($raw -match 'Test-CiHarnessScriptHasNoSwallowingCatch\s+-ScriptPath\s+\$script:AssertScript') | Should -Be $true
-        ($raw -match 'Test-CiHarnessScriptHasNoSwallowingCatch\s+-ScriptPath\s+\$script:InvokeScript') | Should -Be $true
+        # Sibling dedicated-It callsite only (exact GM09/GM09b string); not emitted by this It body.
+        ($raw -match '(?m)^        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath \$script:AssertScript \| Should -Be \$true\r?$') |
+            Should -Be $true -Because 'CI_G10_ASSERT_CALLSITE_LEDGER_EXPECTED_TRUE'
+        Write-Host 'CI_MARKER_G10_INVOKE_CALLSITE'
+        ($raw -match '(?m)^        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath \$script:InvokeScript \| Should -Be \$true\r?$') |
+            Should -Be $true -Because 'CI_G10_INVOKE_CALLSITE_LEDGER_EXPECTED_TRUE'
     }
     It "audit returns false for an empty file (R9-2, G18)" {
         $f = Join-Path $TestDrive 'empty.ps1'

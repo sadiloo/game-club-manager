@@ -28,6 +28,7 @@ Describe "Child pwsh recursion guard (R4)" {
         $allowlist = @(
             'WinHarnessPesterCi.ps1::Start-CiHarnessTestPwshProcess',
             'WinHarnessPesterCi.ps1::Start-CiHarnessTestPwshProcessDetached',
+            'WinHarnessPesterCi.ps1::Start-CiHarnessAssertInvokeProcess',
             'WinHarnessDeadman.ps1::Start-CiHarnessDeadmanSupervisor',
             'ps-entry-smoke.ps1::Invoke-CiEntrySmoke'
         )

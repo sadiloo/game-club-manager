@@ -42,6 +42,28 @@ function Start-CiHarnessTestPwshProcessDetached {
     return $proc
 }
 
+# Production Assert→Invoke child (R10-4): same Start-Process + deadline + tree-kill semantics as the test helper.
+function Start-CiHarnessAssertInvokeProcess {
+    param(
+        [string[]]$ArgumentList,
+        [hashtable]$Environment = @{},
+        [int]$DeadlineMs = 600000
+    )
+    $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
+    $envTable = @{}
+    foreach ($k in $Environment.Keys) { $envTable[$k] = $Environment[$k] }
+    if (-not $envTable.ContainsKey('__CI_HARNESS_IN_CHILD')) {
+        $envTable['__CI_HARNESS_IN_CHILD'] = '1'
+    }
+    $proc = Start-Process -FilePath $pwsh -ArgumentList $ArgumentList -PassThru -NoNewWindow -Environment $envTable
+    $exited = $proc.WaitForExit($DeadlineMs)
+    if (-not $exited) {
+        Stop-CiHarnessProcessTree -RootProcessId $proc.Id
+        return @{ ExitCode = 124; TimedOut = $true; Process = $proc }
+    }
+    return @{ ExitCode = $proc.ExitCode; TimedOut = $false; Process = $proc }
+}
+
 function Find-CiHarnessChildPwshLaunchViolations {
     param(
         [string[]]$ScriptPaths,

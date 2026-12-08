@@ -26,7 +26,7 @@ if ($PSBoundParameters.ContainsKey('PesterModuleSearchPath')) {
 }
 
 # Top-level suite must discover ChildPwshRecursion tests; nested probes still set =1.
-$run = Start-CiHarnessTestPwshProcess -ArgumentList @($argList.ToArray()) -Environment @{
+$run = Start-CiHarnessAssertInvokeProcess -ArgumentList @($argList.ToArray()) -Environment @{
     '__CI_HARNESS_IN_CHILD' = '0'
     'CI_HARNESS_PESTER_RESULT' = $resultPath
 } -DeadlineMs 600000
