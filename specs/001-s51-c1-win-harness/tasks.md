@@ -292,4 +292,4 @@ T025–T026 last
 | **T-r10-6** | R10-6 [A3] | Two NEW AUDIT10 mutants (not G18/G21/GM*): each disables one check inside `Test-CiHarnessScriptHasNoSwallowingCatch`; RED_ASSERT on a Pester audit assert; record in `mutants.md`. |
 | **T-r10-7** | R10-7 | Regressions + evidence: full package ALL + EQUIV RED_ASSERT/accepted; 0 SURVIVED/MASKED/HANG in MUST/REG/GAP/EXTRA/GAP9/PORT/GATE10/AUDIT10; ledger regen; suite AC-1; rev/replay/evidence-tree; docs-only final commit. |
 
-**Harness Pester after R10**: pin **N** = discovered `TotalCount` on the final tree (literal at all eight pin sites); N ≥ 172 + tests added this round.
+**Harness Pester after R10**: pin **N=182** = discovered `TotalCount` on the final tree (literal at all eight pin sites). T-r10-1..7 implemented; evidence on docs-only HEAD.
