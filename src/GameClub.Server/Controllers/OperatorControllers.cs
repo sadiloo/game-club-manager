@@ -559,13 +559,16 @@ public sealed class OperatorPanelController(
     [HttpGet("panel-login-lock/client-ips")]
     public async Task<IActionResult> ListLockedClientIps(CancellationToken ct)
     {
-        var rows = await panelLoginLock.ListLockedClientIpsAsync(ct);
+        var rows = await panelLoginLock.ListLockedClientIpsAsync(
+            HttpContext.Connection.RemoteIpAddress,
+            ct);
         return Ok(rows.Select(r => new
         {
             clientIp = r.ClientIp,
             failureCount = r.FailureCount,
             lockedUntilUtc = r.LockedUntilUtc,
             retryAfterSeconds = r.RetryAfterSeconds,
+            isCurrentClient = r.IsCurrentClient,
         }));
     }
 

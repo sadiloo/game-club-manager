@@ -12,11 +12,21 @@ public sealed class PanelLoginLockAdminService(
     OperatorContext context,
     IClock clock)
 {
-    public async Task<IReadOnlyList<PanelClientIpLockRow>> ListLockedClientIpsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<PanelClientIpLockRow>> ListLockedClientIpsAsync(
+        IPAddress? callerRemoteIp,
+        CancellationToken ct)
     {
         RequireManager();
         await settings.EnsureLoadedAsync(ct);
-        return tracker.ListLockedClientIps(clock.UtcNow);
+        var rows = tracker.ListLockedClientIps(clock.UtcNow);
+        var callerKey = LoginAttemptTracker.NormalizeClientIp(callerRemoteIp);
+        return rows
+            .Select(r => r with
+            {
+                IsCurrentClient = callerKey.Length > 0
+                    && string.Equals(r.ClientIp, callerKey, StringComparison.Ordinal),
+            })
+            .ToList();
     }
 
     public async Task UnlockClientIpAsync(string clientIpText, CancellationToken ct)
@@ -82,4 +92,5 @@ public sealed record PanelClientIpLockRow(
     string ClientIp,
     int FailureCount,
     string LockedUntilUtc,
-    int RetryAfterSeconds);
+    int RetryAfterSeconds,
+    bool IsCurrentClient = false);
