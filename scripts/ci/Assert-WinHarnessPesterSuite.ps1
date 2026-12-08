@@ -6,10 +6,6 @@ param(
     [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot 'WinHarnessRunnerSafety.ps1')
-if (-not (Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $PSCommandPath)) {
-    throw 'CI_ASSERT_RUNNER_SWALLOWS_FAILURES'
-}
 . (Join-Path $PSScriptRoot "WinHarnessPesterCi.ps1")
 
 $resultPath = Join-Path ([System.IO.Path]::GetTempPath()) ("ci-harness-pester-result-" + [guid]::NewGuid().ToString('n') + ".txt")

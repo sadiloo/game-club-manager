@@ -19,9 +19,9 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $catches = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CatchClauseAst] }, $true)
         $catches.Count | Should -Be 0
     }
-    It "Assert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)" {
+    It "Assert-WinHarnessPesterSuite has no trap or catch and passes the swallowing-catch audit (G10, Option A)" {
         # Option A: audit is enforced by this Pester suite (not a pre-Invoke self-audit in Assert).
-        # Keep the same test name; stronger checks: Assert has no traps/catches and the suite audit call sites exist.
+        # Stronger checks: Assert has no traps/catches and the suite audit call sites exist.
         $tokens = $null
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AssertScript, [ref]$tokens, [ref]$parseErrors)

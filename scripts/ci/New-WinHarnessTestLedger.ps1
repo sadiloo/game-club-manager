@@ -34,7 +34,7 @@ try {
         ConvertFrom-CiHarnessR8BaselineLines -Lines (Get-Content -LiteralPath $R8BaselinePath)
     } else { @() }
 
-    $ledger = Build-CiHarnessTestLedger -DiscoveredTests $discovered -R6Entries $r6Entries -R8Entries $r8Entries
+    $ledger = Build-CiHarnessTestLedger -DiscoveredTests $discovered -R6Entries $r6Entries -R8Entries $r8Entries -AliasMap (Get-CiHarnessR6AliasMap) -R8AliasMap (Get-CiHarnessR8AliasMap)
     $allLines = @($header) + @($ledger.Lines)
     $text = ($allLines -join "`n") + "`n"
     if ($OutPath) {

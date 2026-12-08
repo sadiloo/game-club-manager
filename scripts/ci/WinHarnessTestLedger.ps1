@@ -10,6 +10,12 @@ function Get-CiHarnessR6AliasMap {
     }
 }
 
+function Get-CiHarnessR8AliasMap {
+    return @{
+        "WinHarnessRunnerSafety.Tests.ps1`tAssert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)" = 'Assert-WinHarnessPesterSuite has no trap or catch and passes the swallowing-catch audit (G10, Option A)'
+    }
+}
+
 function ConvertFrom-CiHarnessR6NamesLines {
     param([string[]]$Lines)
     $entries = [System.Collections.Generic.List[object]]::new()
@@ -48,7 +54,8 @@ function Build-CiHarnessTestLedger {
         [object[]]$DiscoveredTests,
         [object[]]$R6Entries,
         [object[]]$R8Entries = @(),
-        [hashtable]$AliasMap = (Get-CiHarnessR6AliasMap)
+        [hashtable]$AliasMap = (Get-CiHarnessR6AliasMap),
+        [hashtable]$R8AliasMap = (Get-CiHarnessR8AliasMap)
     )
     $discSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($t in $DiscoveredTests) {
@@ -84,9 +91,13 @@ function Build-CiHarnessTestLedger {
 
     $r8Missing = [System.Collections.Generic.List[string]]::new()
     foreach ($r8 in $R8Entries) {
-        $key = "$($r8.File.Trim())`t$($r8.Name.Trim())"
+        $file = $r8.File.Trim()
+        $r8Name = $r8.Name.Trim()
+        $aliasKey = "$file`t$r8Name"
+        $targetName = if ($null -ne $R8AliasMap -and $R8AliasMap.ContainsKey($aliasKey)) { $R8AliasMap[$aliasKey] } else { $r8Name }
+        $key = "$file`t$targetName"
         if (-not $discSet.Contains($key)) {
-            $r8Missing.Add($key)
+            $r8Missing.Add("$file`t$r8Name")
         }
     }
 
