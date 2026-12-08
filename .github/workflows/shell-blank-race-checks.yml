@@ -10,6 +10,7 @@ on:
       - "scripts/windows/ci-shell-integration-filter.ps1"
       - "tests/fixtures/shell-blank-race/**"
       - "tests/GameClub.Shell.Tests/ShellBlankRace*.cs"
+      - "tests/GameClub.Shell.Tests/ShellBlankRaceCiProbeAssemblyInfo.cs"
       - "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
       - "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
       - "src/GameClub.Shell/MainWindow.xaml.cs"
@@ -70,6 +71,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+
+      - name: restore Shell.Tests for metadata probe
+        run: dotnet restore tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --nologo
+
+      - name: build net48 integration for metadata probe
+        run: dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 -p:EnableWindowsTargeting=true --nologo
+
+      - name: ci-shell metadata probe (windows)
+        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --nologo --filter FullyQualifiedName~ci_shell_integration_filter_metadata_probe
 
       - name: ci-shell list-tests guard
         shell: pwsh

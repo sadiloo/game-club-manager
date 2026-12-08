@@ -66,6 +66,17 @@ finally {
     Remove-Item -Force $lenientTrx -ErrorAction SilentlyContinue
 }
 
+$noNoteConsole = "SHELL-BLANK-RACE-PRIMARY-ASSERT only" + [Environment]::NewLine
+& (Join-Path $PSScriptRoot "shell-blank-race-ci-archive-proof-validate.ps1") `
+    -TrxPath $tempTrx `
+    -ConsoleText $noNoteConsole `
+    -ClassifyOutcome "TEST_FAIL" `
+    -ClassifySecondary "missing logs"
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "::error::archive proof validate must reject trx/console missing archive NOTE"
+    exit 7
+}
+
 $noPrimaryTrx = Join-Path ([IO.Path]::GetTempPath()) ("gcm-proof-guard-noprimary-" + [Guid]::NewGuid().ToString("N") + ".trx")
 try {
     $noPrimaryText = [System.IO.File]::ReadAllText($failTrx) -replace 'SHELL-BLANK-RACE-FIXTURE-FAIL', 'SHELL-BLANK-RACE-FIXTURE-NO-PRIMARY'

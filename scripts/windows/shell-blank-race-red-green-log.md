@@ -30,3 +30,10 @@
 - B2 RED: `GITHUB_ACTIONS=true` + `GCM_SHELL_RACE_NEWLINE_*` from `contract-lib.ps1` broke strip-newline GREEN — GREEN: child newline checks clear `GITHUB_ACTIONS`/overrides except dedicated refusal mutants; full contract log `logs/contract-github-actions.log`.
 - B3 RED: dotnet mutants before `setup-dotnet`/`restore` — NETSDK1004 counted as RED — GREEN: checks workflow restores before contract-tests; `Invoke-ShellBlankRaceDotnetTestWithOutput` treats SDK errors as harness fail.
 - B4: archive-proof guard validates Passed+PRIMARY trx and Failed-without-PRIMARY; evidence in `logs/mutant-evidence-2i.log`.
+
+## Step 2j (gate 2i NO-GO)
+
+- T-2j-1 GREEN: `ShellBlankRaceCiMetadataProbe` category + `ci.yml` exclusion; Windows checks run probe; `shell-blank-race-ci-probe-policy-guard.ps1`.
+- T-2j-2 GREEN: `Invoke-CiShellIntegrationTestRun` pipes dotnet to `Out-Host`, returns `[int]`; `Invoke-ShellBlankRaceCiShellDotnetExitContract` + `x_ci_shell_drop_exit_capture`.
+- T-2j-3 GREEN: trait reader walks base types + assembly traits; `z_proof_class_base_inherits`.
+- T-2j-5/6/7: newline/ci-shell CI param refusal, survivor mutants, archive FORCE-before-dir guard.

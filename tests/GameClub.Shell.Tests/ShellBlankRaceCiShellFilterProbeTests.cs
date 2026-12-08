@@ -8,6 +8,7 @@ using Xunit;
 
 namespace GameClub.Shell.Tests;
 
+[Trait("Category", "ShellBlankRaceCiMetadataProbe")]
 public sealed class ShellBlankRaceCiShellFilterProbeTests
 {
     private const string ProofTestNeedle = "shell_blank_race_ci_proof_primary_assert_with_archive_note";
@@ -103,7 +104,7 @@ public sealed class ShellBlankRaceCiShellFilterProbeTests
                 continue;
             }
 
-            var classTraits = ReadTraits(type);
+            var classTraits = MergeTraits(ReadAssemblyTraits(asm), ReadTypeTraits(type));
             foreach (var method in type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
                 if (method.GetCustomAttributesData().All(a => a.AttributeType.Name is not ("FactAttribute" or "TheoryAttribute")))
@@ -125,33 +126,98 @@ public sealed class ShellBlankRaceCiShellFilterProbeTests
         return matched;
     }
 
+    [Fact]
+    public void read_type_traits_includes_base_class_category_traits()
+    {
+        var method = typeof(ShellBlankRaceTraitProbeDerived).GetMethod(
+            nameof(ShellBlankRaceTraitProbeDerived.ProbeMethod),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)!;
+        var merged = MergeTraits(ReadTypeTraits(typeof(ShellBlankRaceTraitProbeDerived)), ReadTraits(method));
+        Assert.True(merged.TryGetValue("Category", out var cats));
+        Assert.Contains("WindowsShell", cats);
+        Assert.Contains("ChildOnly", cats);
+    }
+
+    [Fact]
+    public void read_assembly_traits_includes_assembly_trait_attributes()
+    {
+        var traits = ReadAssemblyTraits(typeof(ShellBlankRaceCiShellFilterProbeTests).Assembly);
+        Assert.True(traits.TryGetValue("Discoverability", out var values));
+        Assert.Contains("ShellBlankRaceCiProbeAssemblyMarker", values);
+    }
+
+    internal static Dictionary<string, HashSet<string>> ReadAssemblyTraits(Assembly assembly)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var data in assembly.GetCustomAttributesData())
+        {
+            MergeTraitAttributeData(map, data);
+        }
+
+        return map;
+    }
+
+    internal static Dictionary<string, HashSet<string>> ReadTypeTraits(Type type)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            foreach (var data in current.GetCustomAttributesData())
+            {
+                MergeTraitAttributeData(map, data);
+            }
+        }
+
+        return map;
+    }
+
     private static Dictionary<string, HashSet<string>> ReadTraits(MemberInfo member)
     {
         var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var data in member.GetCustomAttributesData())
         {
-            if (data.AttributeType.Name != "TraitAttribute" || data.ConstructorArguments.Count < 2)
-            {
-                continue;
-            }
-
-            var key = data.ConstructorArguments[0].Value as string;
-            var val = data.ConstructorArguments[1].Value as string;
-            if (string.IsNullOrWhiteSpace(key) || val is null)
-            {
-                continue;
-            }
-
-            if (!map.TryGetValue(key, out var set))
-            {
-                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                map[key] = set;
-            }
-
-            set.Add(val);
+            MergeTraitAttributeData(map, data);
         }
 
         return map;
+    }
+
+    private static void MergeTraitAttributeData(
+        Dictionary<string, HashSet<string>> map,
+        CustomAttributeData data)
+    {
+        if (data.AttributeType.Name is not ("TraitAttribute" or "AssemblyTraitAttribute") || data.ConstructorArguments.Count < 2)
+        {
+            return;
+        }
+
+        var key = data.ConstructorArguments[0].Value as string;
+        var val = data.ConstructorArguments[1].Value as string;
+        if (string.IsNullOrWhiteSpace(key) || val is null)
+        {
+            return;
+        }
+
+        if (!map.TryGetValue(key, out var set))
+        {
+            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            map[key] = set;
+        }
+
+        set.Add(val);
+    }
+
+    [Trait("Category", "WindowsShell")]
+    private class ShellBlankRaceTraitProbeBase
+    {
+    }
+
+    private class ShellBlankRaceTraitProbeDerived : ShellBlankRaceTraitProbeBase
+    {
+        [Trait("Category", "ChildOnly")]
+        public void ProbeMethod()
+        {
+        }
     }
 
     private static Dictionary<string, HashSet<string>> MergeTraits(

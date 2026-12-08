@@ -63,7 +63,7 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall" 2>&1 | tee /tmp/linux-net10-test.log
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe" 2>&1 | tee /tmp/linux-net10-test.log
           rc=${PIPESTATUS[0]}
           shell_line=$(grep -E 'GameClub\.Shell\.Tests\.dll' /tmp/linux-net10-test.log | grep -E 'Failed:|Passed!' | tail -1 || true)
           if [ -n "$shell_line" ]; then

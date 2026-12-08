@@ -45,6 +45,52 @@ Write-MutantResult "classify-fail-trx-archive-note" "GREEN" ($classifyFail.outco
 Write-MutantResult "executed-not-expected" "GREEN" ((Get-ShellBlankRaceRunOutcome -Executed 0 -ExpectedExecuted 1 -FailedInTrx 0 -TestExit 0) -eq "INFRA_FAIL")
 Write-MutantResult "failed-in-trx" "GREEN" ((Get-ShellBlankRaceRunOutcome -Executed 1 -ExpectedExecuted 1 -FailedInTrx 1 -TestExit 0) -eq "TEST_FAIL")
 
+. (Join-Path $PSScriptRoot "ci-shell-integration-filter.ps1")
+$listProofHit = [ordered]@{
+    ok     = $true
+    names  = @(
+        "GameClub.Shell.Windows.IntegrationTests.Wpf.ShellBlankRaceCiProofTests.shell_blank_race_ci_proof_primary_assert_with_archive_note",
+        "GameClub.Shell.Windows.IntegrationTests.Wpf.ShellPanelNavigationFailureTests.shell_blank_race_ci_archive_only_emits_infra_marker_without_failing_vstest"
+    )
+    filter = "Category=WindowsShell&Category!=ShellBlankRaceCiProof"
+}
+$listValidation = Test-CiShellIntegrationFilterListResult -ListResult $listProofHit
+if ($listValidation.pass) {
+    throw "Test-CiShellIntegrationFilterListResult must reject proof test names in synthetic list"
+}
+
+$exitContract = Invoke-ShellBlankRaceCiShellDotnetExitContract
+if (-not $exitContract.ok) {
+    throw "ci-shell dotnet exit contract failed: $($exitContract.reason)"
+}
+
+if ((Invoke-ShellBlankRaceCiShellInCiWithParams -RepoRootParam $script:RepoRoot) -ne 20) {
+    throw "ci-shell.ps1 must reject -RepoRootParam when GITHUB_ACTIONS=true (rc=20)"
+}
+
+if ((Invoke-ShellBlankRaceCiShellInCiWithParams -BaseRefParam "HEAD~1") -ne 21) {
+    throw "ci-shell.ps1 must reject -BaseRefParam when GITHUB_ACTIONS=true (rc=21)"
+}
+
+$priorGa = $env:GITHUB_ACTIONS
+$env:GITHUB_ACTIONS = "true"
+try {
+    & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1") `
+        -RepoRootParam $script:RepoRoot | Out-Null
+    if ($LASTEXITCODE -ne 1) {
+        throw "final-newline-check must reject -RepoRootParam when GITHUB_ACTIONS=true (rc=1, got $LASTEXITCODE)"
+    }
+
+    & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1") `
+        -BaseRefParam "HEAD~1" | Out-Null
+    if ($LASTEXITCODE -ne 1) {
+        throw "final-newline-check must reject -BaseRefParam when GITHUB_ACTIONS=true (rc=1, got $LASTEXITCODE)"
+    }
+}
+finally {
+    $env:GITHUB_ACTIONS = $priorGa
+}
+
 & (Join-Path $PSScriptRoot "shell-blank-race-mutant-suite.ps1") -RepoRoot $script:RepoRoot
 
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
@@ -58,6 +104,15 @@ if ($LASTEXITCODE -ne 0) { throw "ci filter guard failed on clean tree" }
 
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
+
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "ci probe policy guard failed on clean tree" }
+
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-shell-source-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "ci-shell source guard failed on clean tree" }
+
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-archive-force-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "archive force guard failed on clean tree" }
 
 if ((Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff) -ne 1) {
     throw "newline check must fail (rc=1) when git diff HEAD...HEAD is empty (BASE_REF=HEAD)"

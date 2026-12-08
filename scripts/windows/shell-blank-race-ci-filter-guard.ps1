@@ -33,6 +33,18 @@ if ($list.ok) {
 
 Write-Host "SHELL-BLANK-RACE-CI-FILTER-GUARD vstest-list unavailable: $($list.reason) (toolingError=$($list.toolingError))"
 
+if ($list.reason -match 'integration build failed') {
+    Write-Host "::error::ci-filter-guard fail-closed on integration build failure (refuse stale metadata probe)"
+    exit 5
+}
+
+$integrationProj = Get-CiShellIntegrationTestProject -RepoRoot $repoRoot
+& dotnet build $integrationProj -c Release -f net48 -p:EnableWindowsTargeting=true --nologo 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "::error::metadata probe requires successful integration build exit=$LASTEXITCODE"
+    exit 5
+}
+
 $probeOutput = @(& dotnet test (Join-Path $repoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
     -c Release -f net10.0 --no-restore --nologo `
     --logger "console;verbosity=detailed" `

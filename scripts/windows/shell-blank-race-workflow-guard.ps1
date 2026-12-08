@@ -68,5 +68,22 @@ if ($checksYaml -match 'GCM_SHELL_RACE_NEWLINE_REPO_ROOT|GCM_SHELL_RACE_NEWLINE_
     exit 4
 }
 
+if ($checksYaml -match '-RepoRootParam|-BaseRefParam') {
+    Write-Host "::error::shell-blank-race-checks.yml must not invoke newline check with -RepoRootParam or -BaseRefParam"
+    exit 5
+}
+
+$listOnlyIdx = $checksYaml.IndexOf("ci-shell.ps1 -ListTestsOnly", [System.StringComparison]::Ordinal)
+$archiveIdx = $checksYaml.IndexOf("shell-blank-race-ci-archive-proof.ps1", [System.StringComparison]::Ordinal)
+if ($listOnlyIdx -lt 0) {
+    Write-Host "::error::shell-blank-race-checks.yml Windows job must run ci-shell.ps1 -ListTestsOnly"
+    exit 6
+}
+
+if ($archiveIdx -lt 0 -or $listOnlyIdx -gt $archiveIdx) {
+    Write-Host "::error::shell-blank-race-checks.yml must run ci-shell.ps1 -ListTestsOnly before archive proof"
+    exit 7
+}
+
 Write-Host "SHELL-BLANK-RACE-WORKFLOW-GUARD PASS shard_count=$shardCount matrix_len=$($matrixIds.Count)"
 exit 0

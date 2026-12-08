@@ -167,8 +167,8 @@ function Invoke-CiShellIntegrationTestRun {
         $args += @("--logger", "trx;LogFileName=$TrxFileName")
     }
 
-    & dotnet @args
-    return $LASTEXITCODE
+    & dotnet @args | Out-Host
+    return [int]$LASTEXITCODE
 }
 
 function Test-CiShellIntegrationFilterListResult {

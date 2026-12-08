@@ -7,6 +7,14 @@ $checksPath = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_CHECKS_YAML))
 }
 $checks = Get-Content -Path $checksPath -Raw
 
+$pathsMatch = [regex]::Match($checks, '(?ms)pull_request:\s*\r?\n\s*paths:\s*\r?\n((?:\s+-\s[^\r\n]*\r?\n)+)')
+if (-not $pathsMatch.Success) {
+    Write-Host "::error::shell-blank-race-checks.yml missing pull_request paths list"
+    exit 2
+}
+
+$pathsBlock = $pathsMatch.Groups[1].Value
+
 $required = @(
     "scripts/windows/shell-blank-race*.ps1",
     "scripts/windows/ci-shell.ps1",
@@ -20,7 +28,7 @@ $required = @(
 
 $missing = New-Object System.Collections.Generic.List[string]
 foreach ($entry in $required) {
-    if ($checks -notmatch [regex]::Escape($entry)) {
+    if ($pathsBlock -notmatch [regex]::Escape($entry)) {
         $missing.Add($entry) | Out-Null
     }
 }

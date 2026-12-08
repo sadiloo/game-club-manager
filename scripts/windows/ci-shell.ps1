@@ -1,6 +1,20 @@
 param(
-    [switch] $ListTestsOnly
+    [switch] $ListTestsOnly,
+    [string] $RepoRootParam = "",
+    [string] $BaseRefParam = ""
 )
+
+if ($env:GITHUB_ACTIONS -eq "true" -or $env:GITHUB_ACTIONS -eq "True") {
+    if (-not [string]::IsNullOrWhiteSpace($RepoRootParam)) {
+        Write-Host "::error::ci-shell.ps1: -RepoRootParam is not allowed in CI"
+        exit 20
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($BaseRefParam)) {
+        Write-Host "::error::ci-shell.ps1: -BaseRefParam is not allowed in CI"
+        exit 21
+    }
+}
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
@@ -139,6 +153,11 @@ try {
     $runExit = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot `
         -ResultsDirectory $artifactDir `
         -TrxFileName "shell-windows.trx"
+    if ($runExit -is [System.Array]) {
+        throw "ci-shell: Invoke-CiShellIntegrationTestRun returned an array (exit code masked); length=$($runExit.Count)"
+    }
+
+    $runExit = [int]$runExit
     if ($runExit -ne 0) {
         $testExitCode = $runExit
     }

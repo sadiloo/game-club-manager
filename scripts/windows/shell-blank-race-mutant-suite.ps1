@@ -406,7 +406,7 @@ Write-ShellBlankRaceMutantResult -Name "x_filter_ps1_drop_exclusion" -Phase "GRE
 
 Write-Host "MUTANT-APPLY name=x_ci_shell_comment_single_quote_filter"
 try {
-    $filterMut = $filterPs1Orig -replace '(?ms)(function Get-CiShellIntegrationTestFilterForExecution \{)\s*return Get-CiShellIntegrationTestFilter\s*(\})', '$1`n    # bypass`n    return ''Category=WindowsShell''`n$2'
+    $filterMut = $filterPs1Orig -replace '(?ms)(function Get-CiShellIntegrationTestFilterForExecution \{)\s*return Get-CiShellIntegrationTestFilter\s*(\})', "`$1`r`n    # bypass`r`n    return 'Category=WindowsShell'`r`n`$2"
     [System.IO.File]::WriteAllText($filterPs1Path, $filterMut)
     Write-ShellBlankRaceMutantResult -Name "x_ci_shell_comment_single_quote_filter" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuardAfterIntegrationBuild) -ne 0)
 }
@@ -584,6 +584,166 @@ Invoke-WithTempScriptMutant -Leaf "shell-blank-race-final-newline-check.ps1" -Na
 } -GreenAssertion {
     (Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_REPO_ROOT" -VarValue $RepoRoot) -ne 0
 }
+
+$filterPath = Join-Path $RepoRoot "scripts/windows/ci-shell-integration-filter.ps1"
+$filterOrigText = [System.IO.File]::ReadAllText($filterPath)
+Write-Host "MUTANT-APPLY name=x_ci_shell_drop_exit_capture"
+try {
+    $filterMut = $filterOrigText -replace '& dotnet @args \| Out-Host\s*\r?\n\s*return \[int\]\$LASTEXITCODE', "& dotnet @args`n    return `$LASTEXITCODE"
+    [System.IO.File]::WriteAllText($filterPath, $filterMut)
+    $contract = Invoke-ShellBlankRaceCiShellDotnetExitContract
+    Write-ShellBlankRaceMutantResult -Name "x_ci_shell_drop_exit_capture" -Phase "RED" -Pass (-not $contract.ok)
+}
+finally {
+    [System.IO.File]::WriteAllText($filterPath, $filterOrigText)
+}
+
+$contractGreen = Invoke-ShellBlankRaceCiShellDotnetExitContract
+Write-ShellBlankRaceMutantResult -Name "x_ci_shell_drop_exit_capture" -Phase "GREEN" -Pass ($contractGreen.ok)
+
+$ciShellPath = Join-Path $RepoRoot "scripts/windows/ci-shell.ps1"
+$ciShellOrig = [System.IO.File]::ReadAllText($ciShellPath)
+Write-Host "MUTANT-APPLY name=z_ci_shell_literal_run"
+try {
+    $ciMut = $ciShellOrig -replace 'Invoke-CiShellIntegrationTestRun -RepoRoot \$repoRoot', 'dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 --no-build --filter "Category=WindowsShell"'
+    [System.IO.File]::WriteAllText($ciShellPath, $ciMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-shell-source-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "z_ci_shell_literal_run" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($ciShellPath, $ciShellOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-shell-source-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_ci_shell_literal_run" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
+try {
+    $checksMut = $checksYamlOrig -replace '(ci_shell_integration_filter_metadata_probe)', 'Category!=ShellBlankRaceCiMetadataProbe&$1'
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "z_probe_excluded_on_windows_checks" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_probe_excluded_on_windows_checks" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=y_proof_trx_note_off"
+try {
+    $validateMut = $validateOrig -replace '(?ms)if \(\$noteHaystack -notmatch ''SHELL-BLANK-RACE-ARTIFACT-NOTE:''\) \{.*?\}\s*', ''
+    [System.IO.File]::WriteAllText($validatePath, $validateMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "y_proof_trx_note_off" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($validatePath, $validateOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "y_proof_trx_note_off" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+$listProofHitSynthetic = [ordered]@{
+    ok     = $true
+    names  = @(
+        "GameClub.Shell.Windows.IntegrationTests.Wpf.ShellBlankRaceCiProofTests.shell_blank_race_ci_proof_primary_assert_with_archive_note",
+        "GameClub.Shell.Windows.IntegrationTests.Wpf.ShellPanelNavigationFailureTests.shell_blank_race_ci_archive_only_emits_infra_marker_without_failing_vstest"
+    )
+    filter = "Category=WindowsShell&Category!=ShellBlankRaceCiProof"
+}
+
+Write-Host "MUTANT-APPLY name=z_listonly_validation_off"
+try {
+    $filterMut = $filterOrigText -replace '(?ms)\s*\$proofHits = @\(\$ListResult\.names \| Where-Object \{ \$_ -match \$proofNeedle \}\)\s*if \(\$proofHits\.Count -gt 0\) \{[^\}]+\}\s*', ''
+    [System.IO.File]::WriteAllText($filterPath, $filterMut)
+    . (Join-Path $RepoRoot "scripts/windows/ci-shell-integration-filter.ps1")
+    $v = Test-CiShellIntegrationFilterListResult -ListResult $listProofHitSynthetic
+    Write-ShellBlankRaceMutantResult -Name "z_listonly_validation_off" -Phase "RED" -Pass $v.pass
+}
+finally {
+    [System.IO.File]::WriteAllText($filterPath, $filterOrigText)
+}
+
+. (Join-Path $RepoRoot "scripts/windows/ci-shell-integration-filter.ps1")
+$vGreen = Test-CiShellIntegrationFilterListResult -ListResult $listProofHitSynthetic
+Write-ShellBlankRaceMutantResult -Name "z_listonly_validation_off" -Phase "GREEN" -Pass (-not $vGreen.pass)
+
+Write-Host "MUTANT-APPLY name=z_windows_listonly_step_removed"
+try {
+    $checksMut = $checksYamlOrig -replace '(?ms)\s*- name: ci-shell list-tests guard\r?\n\s*shell: pwsh\r?\n\s*run: \./scripts/windows/ci-shell\.ps1 -ListTestsOnly\r?\n', "`n"
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "z_windows_listonly_step_removed" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_windows_listonly_step_removed" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=z_pr_paths_drop_ci_shell"
+try {
+    $checksMut = $checksYamlOrig -replace '\s*- "scripts/windows/ci-shell\.ps1"\r?\n', "`n"
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pr-paths-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "z_pr_paths_drop_ci_shell" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pr-paths-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_pr_paths_drop_ci_shell" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=x_force_before_dir_check"
+try {
+    $proofMut = $proofClassOrig -replace '(?ms)if \(!string\.IsNullOrWhiteSpace\(testForce\)\)\s*\{\s*var destRoot = Environment\.GetEnvironmentVariable\("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR"\);\s*if \(string\.IsNullOrWhiteSpace\(destRoot\)\)\s*\{\s*return null;\s*\}\s*return testForce;\s*\}', 'if (!string.IsNullOrWhiteSpace(testForce)) { return testForce; }'
+    [System.IO.File]::WriteAllText($proofClassPath, $proofMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-archive-force-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "x_force_before_dir_check" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($proofClassPath, $proofClassOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-archive-force-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "x_force_before_dir_check" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=z_proof_class_base_inherits"
+try {
+    $proofMut = $proofClassOrig -replace '\[Trait\("Category", "ShellBlankRaceCiProof"\)\]\s*\r?\npublic sealed class ShellBlankRaceCiProofTests', @'
+[Trait("Category", "WindowsShell")]
+public class ShellBlankRaceCiProofWindowsShellBase
+{
+}
+
+public sealed class ShellBlankRaceCiProofTests : ShellBlankRaceCiProofWindowsShellBase
+'@
+    [System.IO.File]::WriteAllText($proofClassPath, $proofMut)
+    Write-ShellBlankRaceMutantResult -Name "z_proof_class_base_inherits" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuardAfterIntegrationBuild) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($proofClassPath, $proofClassOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "z_proof_class_base_inherits" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuardAfterIntegrationBuild) -eq 0)
+
+Write-Host "MUTANT-APPLY name=z_wf_newline_param_override"
+try {
+    $checksMut = $checksYamlOrig -replace '(shell-blank-race-final-newline-check\.ps1)', 'shell-blank-race-final-newline-check.ps1 -BaseRefParam HEAD~1'
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksMut)
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "z_wf_newline_param_override" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+}
+
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "z_wf_newline_param_override" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
 
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0

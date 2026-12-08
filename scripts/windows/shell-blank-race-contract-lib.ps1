@@ -60,6 +60,68 @@ function Invoke-ShellBlankRaceCiFilterGuard {
     return $LASTEXITCODE
 }
 
+function Invoke-ShellBlankRaceCiShellDotnetExitContract {
+    function Invoke-SimulateCiShellRunFixed {
+        "Failed!" | Out-Host
+        return [int]1
+    }
+
+    function Invoke-SimulateCiShellRunBroken {
+        "Failed!"
+        return [int]1
+    }
+
+    $fixed = @(Invoke-SimulateCiShellRunFixed)
+    if ($fixed.Count -ne 1 -or $fixed[0] -ne 1) {
+        return [ordered]@{ ok = $false; reason = "fixed simulation count=$($fixed.Count) value=$($fixed -join ',')"; exit = $fixed }
+    }
+
+    $brokenCapture = @(Invoke-SimulateCiShellRunBroken)
+    if ($brokenCapture.Count -lt 2) {
+        return [ordered]@{ ok = $false; reason = "expected pipeline capture demo count>=2 got $($brokenCapture.Count)"; exit = $brokenCapture }
+    }
+
+    $filterPath = Join-Path $script:RepoRoot "scripts/windows/ci-shell-integration-filter.ps1"
+    $filterText = [System.IO.File]::ReadAllText($filterPath)
+    if ($filterText -notmatch '(?ms)& dotnet @args \| Out-Host\s*\r?\n\s*return \[int\]\$LASTEXITCODE') {
+        return [ordered]@{ ok = $false; reason = "ci-shell integration run must pipe dotnet output to Out-Host before returning exit code"; exit = -1 }
+    }
+
+    $ciShellPath = Join-Path $script:RepoRoot "scripts/windows/ci-shell.ps1"
+    $ciShellText = [System.IO.File]::ReadAllText($ciShellPath)
+    if ($ciShellText -notmatch '\$runExit -is \[System\.Array\]') {
+        return [ordered]@{ ok = $false; reason = "ci-shell.ps1 must reject array run exit values"; exit = -1 }
+    }
+
+    return [ordered]@{ ok = $true; reason = "fixedCount=1 brokenCount=$($brokenCapture.Count)"; exit = 0 }
+}
+
+function Invoke-ShellBlankRaceCiShellInCiWithParams {
+    param(
+        [string] $RepoRootParam = "",
+        [string] $BaseRefParam = ""
+    )
+
+    $args = @("-NoProfile", "-File", (Join-Path $script:RepoRoot "scripts/windows/ci-shell.ps1"), "-ListTestsOnly")
+    if (-not [string]::IsNullOrWhiteSpace($RepoRootParam)) {
+        $args += @("-RepoRootParam", $RepoRootParam)
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($BaseRefParam)) {
+        $args += @("-BaseRefParam", $BaseRefParam)
+    }
+
+    $priorGa = $env:GITHUB_ACTIONS
+    $env:GITHUB_ACTIONS = "true"
+    try {
+        & pwsh @args | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $env:GITHUB_ACTIONS = $priorGa
+    }
+}
+
 function Invoke-ShellBlankRacePrPathsGuard {
     param([string] $ChecksYamlPath)
 
