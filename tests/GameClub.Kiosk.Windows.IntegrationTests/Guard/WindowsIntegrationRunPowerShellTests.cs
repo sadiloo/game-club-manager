@@ -57,5 +57,74 @@ public sealed class WindowsIntegrationRunPowerShellTests
         Assert.Contains(firstStderrMarker, ex.Message);
         Assert.Contains(finalStderrMarker, ex.Message);
     }
+
+    [Fact(Timeout = 60_000)]
+    public void run_timeout_kills_process_tree_and_both_pids_exit()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Fail("Windows-only harness integration.");
+        }
+
+        var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-parent-" + Guid.NewGuid().ToString("N") + ".txt");
+        var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-child-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            var parentPath = parentPidFile.Replace("'", "''");
+            var childPath = childPidFile.Replace("'", "''");
+            var script =
+                $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
+                + "$c = Start-Process powershell.exe -ArgumentList @('-NoProfile','-Command','Start-Sleep 600') -PassThru; "
+                + $"Set-Content -LiteralPath '{childPath}' -Value $c.Id; "
+                + "Start-Sleep 600";
+
+            try
+            {
+                WindowsIntegrationRunPowerShell.Run(script, timeoutMs: 4_000);
+                Assert.Fail("Expected harness to abort before the long sleep completed.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                Assert.Contains("timed out", ex.Message, StringComparison.OrdinalIgnoreCase);
+            }
+
+            var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
+            var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
+            Assert.False(IsProcessRunning(parentPid), $"Parent process {parentPid} still running.");
+            Assert.False(IsProcessRunning(childPid), $"Child process {childPid} still running.");
+        }
+        finally
+        {
+            TryDeleteFile(parentPidFile);
+            TryDeleteFile(childPidFile);
+        }
+    }
+
+    private static bool IsProcessRunning(int pid)
+    {
+        try
+        {
+            _ = Process.GetProcessById(pid);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
+    }
 }
 #endif
