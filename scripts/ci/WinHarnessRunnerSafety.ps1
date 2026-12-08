@@ -8,6 +8,8 @@ function Test-CiHarnessScriptHasNoCatchExitZero {
 
 function Test-CiHarnessScriptHasNoSwallowingCatch {
     param([string]$ScriptPath)
+    $tokens = $null
+    $parseErrors = $null
     if ([string]::IsNullOrWhiteSpace($ScriptPath) -or -not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) {
         return $false
     }
@@ -15,8 +17,6 @@ function Test-CiHarnessScriptHasNoSwallowingCatch {
     if ([string]::IsNullOrWhiteSpace($raw)) {
         return $false
     }
-    $tokens = $null
-    $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$tokens, [ref]$parseErrors)
     if ($null -eq $ast -or ($null -ne $parseErrors -and $parseErrors.Count -gt 0)) {
         return $false
