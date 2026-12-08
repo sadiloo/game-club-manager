@@ -1,9 +1,16 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 123,
+    [int]$ExpectedTotal = 136,
     [string]$PesterModuleSearchPath
 )
+
+function Get-CiHarnessPesterExcludeTags {
+    if ($env:__CI_HARNESS_IN_CHILD -eq '1') {
+        return @('ChildPwshRecursion')
+    }
+    return @()
+}
 
 function Get-CiHarnessPesterListAvailable {
     param([string]$SearchPath)
@@ -28,7 +35,7 @@ function Get-CiHarnessPesterListAvailable {
 function Invoke-WinHarnessPester {
     param(
         [string[]]$ExtraPath,
-        [int]$ExpectedTotal = 123,
+        [int]$ExpectedTotal = 136,
         [string]$PesterModuleSearchPath
     )
     $ErrorActionPreference = "Stop"
@@ -54,8 +61,9 @@ function Invoke-WinHarnessPester {
     $cfg.Run.PassThru = $true
     $cfg.Run.Exit = $false
     $cfg.Output.Verbosity = "Normal"
-    if ($env:__CI_HARNESS_IN_CHILD -eq '1') {
-        $cfg.Filter.ExcludeTag = @('ChildPwshRecursion')
+    $exclude = @(Get-CiHarnessPesterExcludeTags)
+    if ($exclude.Count -gt 0) {
+        $cfg.Filter.ExcludeTag = $exclude
     }
     $r = Invoke-Pester -Configuration $cfg
 

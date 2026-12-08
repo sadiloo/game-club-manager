@@ -13,7 +13,7 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         $step = Get-CiWorkflowStepByName -WorkflowPath $script:WorkflowPath -JobId 'linux' -StepName 'win harness pester self-tests'
         $step | Should -Not -BeNullOrEmpty
         Test-CiWorkflowStepRunsStrict -Step $step | Should -Be $true
-        $script:PesterPin | Should -BeGreaterThan 0
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 136
     }
     It "Invoke-WinHarnessPester fails on wrong test count (S7f)" {
         Mock Get-ChildItem { return @([pscustomobject]@{ FullName = '/tmp/fake.Tests.ps1' }) }
@@ -58,13 +58,7 @@ Describe "CI runs harness Pester self-tests (H-1, S7, N3)" {
         Get-CiHarnessPesterDefaultExpectedTotalFromScript -ScriptPath (Join-Path $PSScriptRoot 'Invoke-WinHarnessPester.ps1') | Should -Be $pin
     }
     It "N3e Assert-WinHarnessPesterSuite exits non-zero when Invoke fails" {
-        $empty = Join-Path $PSScriptRoot '.pester-empty-module-search-n3e'
-        New-Item -ItemType Directory -Force -Path $empty | Out-Null
-        $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
-        $proc = Start-Process -FilePath $pwsh -ArgumentList @(
-            '-NoProfile', '-File', $script:AssertScript, '-ExpectedTotal', "$($script:PesterPin)", '-PesterModuleSearchPath', $empty
-        ) -PassThru -Wait -NoNewWindow
-        $proc.ExitCode | Should -Not -Be 0
-        $proc.ExitCode | Should -Not -Be $null
+        Invoke-CiHarnessPesterChildProcess -Mode 'Assert' -ExpectedTotal $script:PesterPin -DeadlineMs 60000 |
+            Should -Not -Be 0
     }
 }

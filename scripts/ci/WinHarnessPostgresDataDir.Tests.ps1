@@ -12,7 +12,9 @@ Describe "Postgres 55432 data directory (H-6, S5, S8)" {
         try {
             $p = Get-CiHarnessPostgres55432DataRoot
             $p | Should -Match ([regex]::Escape($sentinel))
+            ($p -like "*$sentinel*") | Should -Be $true
             Test-CiHarnessPostgresDataRootAllowed -DataRoot $p | Should -Be $true
+            ($p.Contains('ProgramData')) | Should -Be $false
             $p | Should -Not -Match '\\ProgramData\\Checkpoint'
         }
         finally {

@@ -1,6 +1,23 @@
 # Process-tree stop for harness watchdog (FR-R2 shell + integration).
 $ErrorActionPreference = "Stop"
 
+function Wait-CiHarnessRecordedPidsExited {
+    param(
+        [int[]]$ProcessIds,
+        [int]$DeadlineMs = 2000,
+        [int]$PollMs = 50
+    )
+    $deadline = (Get-Date).AddMilliseconds($DeadlineMs)
+    while ((Get-Date) -lt $deadline) {
+        $alive = @($ProcessIds | Where-Object { $_ -gt 0 } | Where-Object {
+            $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue)
+        })
+        if ($alive.Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds $PollMs
+    }
+    return $false
+}
+
 function Get-CiHarnessLinuxDescendantPids {
     param([int]$ParentProcessId)
     $pgrep = Get-Command pgrep -ErrorAction SilentlyContinue
@@ -31,11 +48,12 @@ function Stop-CiHarnessProcessTree {
         return
     }
     $descendants = @(Get-CiHarnessLinuxDescendantPids -ParentProcessId $RootProcessId)
+    $targets = @($descendants + $RootProcessId)
     foreach ($childPid in ($descendants | Sort-Object -Descending)) {
         Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-TERM'
     }
     Stop-CiHarnessLinuxProcess -ProcessId $RootProcessId -Signal '-TERM'
-    Start-Sleep -Milliseconds 200
+    $null = Wait-CiHarnessRecordedPidsExited -ProcessIds $targets -DeadlineMs 2000 -PollMs 50
     foreach ($childPid in ($descendants | Sort-Object -Descending)) {
         Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-KILL'
     }

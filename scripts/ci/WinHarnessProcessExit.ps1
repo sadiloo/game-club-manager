@@ -1,4 +1,4 @@
-# Harness process exit resolution (integration + shell drivers).
+# Harness process exit resolution (integration + shell drivers) — AST audit.
 $ErrorActionPreference = "Stop"
 if (-not (Get-Command -Name Update-CiHarnessFinalExitCodeFromTest -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot "WinHarnessShellExit.ps1")
@@ -27,44 +27,184 @@ function Write-CiHarnessIntegrationScriptExitAudit {
     return (Get-CiHarnessIntegrationProcessExitCode -FinalExitCode $FinalExitCode)
 }
 
-function Test-CiHarnessIfStatementMentionsEntrySmoke {
-    param([System.Management.Automation.Language.IfStatementAst]$IfAst)
-    if ($null -eq $IfAst) { return $false }
-    if ($IfAst.Extent.Text -match 'EntrySmoke') { return $true }
-    foreach ($clause in $IfAst.Clauses) {
-        if ($null -ne $clause.Item1 -and $clause.Item1.Extent.Text -match 'EntrySmoke') { return $true }
+function Get-CiHarnessCommandAstFromPipeline {
+    param([System.Management.Automation.Language.PipelineAst]$PipelineAst)
+    if ($null -eq $PipelineAst) { return $null }
+    $node = $PipelineAst
+    while ($true) {
+        if ($node -is [System.Management.Automation.Language.ParenExpressionAst]) {
+            $node = $node.Pipeline
+            continue
+        }
+        break
     }
-    return $false
+    if ($node -is [System.Management.Automation.Language.PipelineAst]) {
+        if ($node.PipelineElements.Count -ne 1) { return $null }
+        $el = $node.PipelineElements[0]
+        if ($el -is [System.Management.Automation.Language.CommandAst]) { return $el }
+        if ($el -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $innerCmd = $el.Expression
+            if ($innerCmd -is [System.Management.Automation.Language.CommandAst]) { return $innerCmd }
+        }
+    }
+    return $null
 }
 
-function Test-CiHarnessExitZeroAllowedInEntrySmoke {
+function Get-CiHarnessVariableExpressionFromCondition {
+    param($ConditionAst)
+    if ($null -eq $ConditionAst) { return $null }
+    if ($ConditionAst -is [System.Management.Automation.Language.VariableExpressionAst]) { return $ConditionAst }
+    if ($ConditionAst -is [System.Management.Automation.Language.ParenExpressionAst]) {
+        return (Get-CiHarnessVariableExpressionFromCondition -ConditionAst $ConditionAst.Pipeline)
+    }
+    if ($ConditionAst -is [System.Management.Automation.Language.PipelineAst]) {
+        if ($ConditionAst.PipelineElements.Count -ne 1) { return $null }
+        $el = $ConditionAst.PipelineElements[0]
+        if ($el -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            return $el.Expression
+        }
+    }
+    if ($ConditionAst -is [System.Management.Automation.Language.CommandExpressionAst]) {
+        return $ConditionAst.Expression
+    }
+    return $null
+}
+
+function Test-CiHarnessIfConditionIsExactlyEntrySmoke {
+    param([System.Management.Automation.Language.IfStatementAst]$IfAst)
+    if ($IfAst.Clauses.Count -lt 1) { return $false }
+    $var = Get-CiHarnessVariableExpressionFromCondition -ConditionAst $IfAst.Clauses[0].Condition
+    if ($var -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $var.VariablePath.UserPath -eq 'EntrySmoke') {
+        return $true
+    }
+    $cond = $IfAst.Clauses[0].Condition
+    if ($null -eq $cond) { return $false }
+    $condText = $cond.Extent.Text.Trim()
+    return ($condText -eq '$EntrySmoke' -or $condText -eq '($EntrySmoke)')
+}
+
+function Test-CiHarnessExitZeroIsEntrySmokeOnly {
     param([System.Management.Automation.Language.ExitStatementAst]$ExitAst)
     $parent = $ExitAst.Parent
     while ($null -ne $parent) {
         if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
-            if (Test-CiHarnessIfStatementMentionsEntrySmoke -IfAst $parent) { return $true }
+            if (Test-CiHarnessIfConditionIsExactlyEntrySmoke -IfAst $parent) { return $true }
+            $head = ($parent.Extent.Text -split '\{', 2)[0]
+            if ($head -match 'if\s*\(\s*\$EntrySmoke\s*\)') { return $true }
         }
+        if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { break }
         $parent = $parent.Parent
     }
     return $false
 }
 
-function Test-CiHarnessExitStatementAllowed {
+function Get-CiHarnessExitPipelineLeaf {
+    param($Pipeline)
+    $node = $Pipeline
+    while ($null -ne $node) {
+        if ($node -is [System.Management.Automation.Language.ParenExpressionAst]) {
+            $node = $node.Pipeline
+            continue
+        }
+        if ($node -is [System.Management.Automation.Language.PipelineAst] -and $node.PipelineElements.Count -eq 1) {
+            $node = $node.PipelineElements[0]
+            continue
+        }
+        if ($node -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $node = $node.Expression
+            continue
+        }
+        break
+    }
+    return $node
+}
+
+function Test-CiHarnessExitPipelineAllowed {
     param(
-        [string]$ExitPipelineText,
+        [System.Management.Automation.Language.StatementAst]$Pipeline,
         [string[]]$AllowedCommandNames,
         [System.Management.Automation.Language.ExitStatementAst]$ExitAst
     )
-    $text = $ExitPipelineText.Trim()
-    if ($text -match '^0\s*$') {
-        return (Test-CiHarnessExitZeroAllowedInEntrySmoke -ExitAst $ExitAst)
+    if ($null -eq $Pipeline) { return $false }
+    $leaf = Get-CiHarnessExitPipelineLeaf -Pipeline $Pipeline
+    if ($leaf -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+        return ($leaf.Value -eq 0) -and (Test-CiHarnessExitZeroIsEntrySmokeOnly -ExitAst $ExitAst)
     }
-    if ($text -match '^\d+\s*$' -and $text -ne '') { return $false }
-    foreach ($name in $AllowedCommandNames) {
-        if ($text -match [regex]::Escape($name)) { return $true }
+    if ($leaf -is [System.Management.Automation.Language.VariableExpressionAst]) {
+        return ($leaf.Extent.Text -eq '$script:FinalExitCode')
     }
-    if ($text -match '^\$script:FinalExitCode\s*$') { return $true }
+    if ($leaf -is [System.Management.Automation.Language.CommandAst]) {
+        return ($AllowedCommandNames -contains $leaf.GetCommandName())
+    }
     return $false
+}
+
+function Get-CiHarnessCommandAstFromAssignRhs {
+    param([System.Management.Automation.Language.StatementAst]$Rhs)
+    $node = $Rhs
+    if ($node -is [System.Management.Automation.Language.CommandExpressionAst]) {
+        $node = $node.Expression
+    }
+    if ($node -is [System.Management.Automation.Language.CommandAst]) { return $node }
+    if ($node -is [System.Management.Automation.Language.PipelineAst]) {
+        $el = $node.PipelineElements | Select-Object -First 1
+        if ($el -is [System.Management.Automation.Language.CommandAst]) { return $el }
+    }
+    return $null
+}
+
+function Test-CiHarnessAssignNestedInIf {
+    param([System.Management.Automation.Language.AssignmentStatementAst]$AssignAst)
+    $parent = $AssignAst.Parent
+    while ($null -ne $parent) {
+        if ($parent -is [System.Management.Automation.Language.IfStatementAst]) { return $true }
+        if ($parent -is [System.Management.Automation.Language.CatchClauseAst]) { return $true }
+        if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+        $parent = $parent.Parent
+    }
+    return $false
+}
+
+function Get-CiHarnessAstFromAssignRhs {
+    param([System.Management.Automation.Language.StatementAst]$Rhs)
+    $node = $Rhs
+    if ($node -is [System.Management.Automation.Language.CommandExpressionAst]) {
+        $node = $node.Expression
+    }
+    return $node
+}
+
+function Test-CiHarnessFinalExitCodeAssignRhsAllowed {
+    param([System.Management.Automation.Language.AssignmentStatementAst]$AssignAst)
+    $rhs = Get-CiHarnessAstFromAssignRhs -Rhs $AssignAst.Right
+    $cmd = Get-CiHarnessCommandAstFromAssignRhs -Rhs $AssignAst.Right
+    if ($null -ne $cmd) {
+        $n = $cmd.GetCommandName()
+        if ($n -in @('Complete-CiHarnessShellJob', 'Update-CiHarnessFinalExitCodeFromTest')) {
+            return 'allowed'
+        }
+        return 'rejected'
+    }
+    if ($rhs -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+        if ($rhs.Value -eq 0) { return 'init-zero' }
+        if ($rhs.Value -is [valuetype]) {
+            if (Test-CiHarnessAssignNestedInIf -AssignAst $AssignAst) { return 'allowed' }
+            return 'rejected'
+        }
+        return 'rejected'
+    }
+    if ($rhs -is [System.Management.Automation.Language.MemberExpressionAst]) {
+        if ($rhs.Extent.Text -match '\.ExitCode$') {
+            if (Test-CiHarnessAssignNestedInIf -AssignAst $AssignAst) { return 'allowed' }
+        }
+        return 'rejected'
+    }
+    if ($rhs -is [System.Management.Automation.Language.VariableExpressionAst]) {
+        if (Test-CiHarnessAssignNestedInIf -AssignAst $AssignAst) { return 'allowed' }
+        return 'rejected'
+    }
+    return 'rejected'
 }
 
 function Test-CiHarnessDriverScriptExitUsesFinalResolver {
@@ -81,33 +221,26 @@ function Test-CiHarnessDriverScriptExitUsesFinalResolver {
     if ($exitStmts.Count -eq 0) { return $false }
     foreach ($exitAst in $exitStmts) {
         $pipe = $exitAst.Pipeline
-        if ($null -eq $pipe) { return $false }
-        if (-not (Test-CiHarnessExitStatementAllowed -ExitPipelineText $pipe.Extent.Text -AllowedCommandNames $AllowedCommandNames -ExitAst $exitAst)) {
+        if (-not (Test-CiHarnessExitPipelineAllowed -Pipeline $pipe -AllowedCommandNames $AllowedCommandNames -ExitAst $exitAst)) {
             return $false
         }
     }
-    $assigns = $ast.FindAll({
+    $assigns = @($ast.FindAll({
         $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and
         $args[0].Left.Extent.Text -match '\$script:FinalExitCode'
-    }, $true)
-    $zeroAssignCount = 0
+    }, $true) | Sort-Object { $_.Extent.StartOffset })
+    $seenInitZero = $false
     foreach ($assign in $assigns) {
-        $rhs = $assign.Right.Extent.Text.Trim()
-        if ($rhs -eq '0') {
-            $zeroAssignCount++
-            if ($zeroAssignCount -gt 1) { return $false }
+        $kind = Test-CiHarnessFinalExitCodeAssignRhsAllowed -AssignAst $assign
+        if ($kind -ceq 'init-zero') {
+            if ($seenInitZero) { return $false }
+            $seenInitZero = $true
             continue
         }
-        if ($rhs -match 'Write-CiHarnessIntegrationScriptExitAudit') { continue }
-        if ($rhs -match 'Complete-CiHarnessShellJob') { continue }
-        if ($rhs -match 'Update-CiHarnessFinalExitCodeFromTest') { continue }
-        if ($rhs -match '\$proc\.ExitCode') { continue }
-        if ($rhs -match '^\$\w+\.ExitCode') { continue }
-        if ($rhs -match '^\$\w+$') { continue }
-        if ($rhs -match '^\d+$') { continue }
-        return $false
+        if ($kind -ceq 'rejected') { return $false }
+        if (-not $seenInitZero) { return $false }
     }
-    return $true
+    return $seenInitZero
 }
 
 function Complete-CiHarnessShellJob {

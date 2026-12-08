@@ -35,6 +35,21 @@ Describe "ci-integration driver behaviour" {
             Should -Be 124
         ($logged -join "`n") | Should -Match 'FinalExitCode=124'
     }
+    It "integration exit statement uses harness exit audit helper" {
+        Test-CiHarnessDriverScriptExitUsesFinalResolver -ScriptPath $script:IntegrationPath `
+            -AllowedCommandNames @('Write-CiHarnessIntegrationScriptExitAudit') |
+            Should -Be $true
+    }
+    It "integration watchdog schedules inventory through Invoke-CiHarnessPhaseInventoryIfScheduled" {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:IntegrationPath, [ref]$tokens, [ref]$parseErrors)
+        $calls = $ast.FindAll({
+            $args[0] -is [System.Management.Automation.Language.CommandAst] -and
+            $args[0].GetCommandName() -eq 'Invoke-CiHarnessPhaseInventoryIfScheduled'
+        }, $true)
+        $calls.Count | Should -BeGreaterThan 0
+    }
 }
 
 Describe "ci-shell driver behaviour" {
@@ -77,6 +92,19 @@ Describe "ci-shell driver behaviour" {
             $PhaseCapMs -eq 3184000
         }
     }
+    It "shell inventory helper logs phase discovered count" {
+        $hostLog = [System.Collections.Generic.List[string]]::new()
+        $phaseLog = [System.Collections.Generic.List[string]]::new()
+        $out = @('SHELL_LIST_TEST alpha', 'SHELL_LIST_COUNT=2')
+        Write-CiShellInventoryDiscoveryLogs -InventoryOutput $out `
+            -LogHost { param($l) [void]$hostLog.Add($l) } -LogPhase { param($l) [void]$phaseLog.Add($l) } | Should -Be 2
+        $phaseLog | Should -Contain 'SHELL_LIST discovered=2'
+        $hostLog | Should -Contain 'SHELL_LIST_COUNT=2'
+    }
+    It "shell exit uses Complete-CiHarnessShellJob via driver script resolver" {
+        Test-CiHarnessDriverScriptExitUsesFinalResolver -ScriptPath $script:ShellPath `
+            -AllowedCommandNames @('Complete-CiHarnessShellJob') | Should -Be $true
+    }
 }
 
 Describe "dotnet phase timeout behaviour" {
@@ -100,26 +128,40 @@ Describe "dotnet phase timeout behaviour" {
         Should -Invoke Stop-CiHarnessProcessTree -ParameterFilter { $RootProcessId -eq 424242 }
     }
     It "Stop-CiHarnessProcessTree kills descendant processes on Linux (X-tree-root-only)" -Skip:($IsWindows -or $env:OS -match 'Windows') {
-        $bash = Get-Command bash -ErrorAction SilentlyContinue
-        if (-not $bash) { Set-ItResult -Skipped -Because 'bash required for process-tree probe' }
-        $childScript = @'
-$p1 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
-$p2 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
-Wait-Process -Id @($p1.Id, $p2.Id)
-'@
-        $root = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile', '-Command', $childScript) -PassThru -NoNewWindow
+        $pidFile = [IO.Path]::GetTempFileName()
+        $rootScript = @"
+`$pidFile = '$pidFile'
+`$p1 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
+`$p2 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
+Set-Content -LiteralPath `$pidFile -Value @(`$p1.Id, `$p2.Id)
+Wait-Process -Id @(`$p1.Id, `$p2.Id)
+"@
+        $root = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile', '-Command', $rootScript) -PassThru -NoNewWindow
+        $recorded = @()
+        $deadline = (Get-Date).AddSeconds(15)
         try {
-            Start-Sleep -Milliseconds 500
+            while ((Get-Date) -lt $deadline) {
+                if (Test-Path -LiteralPath $pidFile) {
+                    $recorded = @(Get-Content -LiteralPath $pidFile | ForEach-Object { [int]$_ })
+                    if ($recorded.Count -ge 2) {
+                        $alive = @($recorded | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+                        if ($alive.Count -ge 2) { break }
+                    }
+                }
+            }
+            $recorded.Count | Should -Be 2
             Stop-CiHarnessProcessTree -RootProcessId $root.Id
-            Start-Sleep -Milliseconds 500
-            $sleepKids = @(& pgrep -f '/bin/sleep 60' 2>$null)
-            ($sleepKids | Measure-Object).Count | Should -Be 0
+            Test-CiHarnessProcessTreeHasNoChildren -RootProcessId $root.Id | Should -Be $true
+            foreach ($rp in $recorded) {
+                Get-Process -Id $rp -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+            }
         }
         finally {
-            foreach ($childPid in @(& pgrep -f '/bin/sleep 60' 2>$null)) {
-                & kill -KILL $childPid 2>$null
+            foreach ($rp in $recorded) {
+                Stop-CiHarnessLinuxProcess -ProcessId $rp -Signal '-KILL' -ErrorAction SilentlyContinue 2>$null
             }
             Stop-CiHarnessProcessTree -RootProcessId $root.Id -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
         }
     }
     It "Invoke-CiHarnessDotNetPhase returns 124 on timeout not zero" {
@@ -141,6 +183,6 @@ Describe "Pester CI child process behaviour" {
         Invoke-CiHarnessPesterChildProcess -Mode 'Invoke' -ExpectedTotal $pin | Should -Not -Be 0
     }
     It "ci.yml ExpectedTotal matches enforcement helper" {
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -BeGreaterThan 0
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 136
     }
 }

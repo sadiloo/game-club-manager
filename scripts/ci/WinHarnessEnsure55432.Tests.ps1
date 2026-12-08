@@ -50,4 +50,10 @@ Describe "ensure-ci-postgres-55432.ps1 wiring (R4)" {
         $text | Should -Match 'Test-CiPostgresPortListening\s+-Port\s+\$port'
         $text | Should -Match 'Assert-CiHarness55432DatabaseProvisioned'
     }
+    It "ensure-ci-postgres-55432 must not exit 0 before database provision when port already listening" {
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EnsurePath, [ref]$tokens, [ref]$parseErrors)
+        Test-CiEnsurePostgres55432ScriptListeningBranchHasNoExitReturn -Ast $ast | Should -Be $true
+    }
 }

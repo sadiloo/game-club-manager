@@ -235,3 +235,26 @@ T025–T026 last
 | **T-r7-8** | R8 | Final newline on PR-touched text files + automated diff check |
 
 **Harness Pester after R7**: **123** total (**122** pass, **1** skip off-Windows `WinHarnessPwsh` PATH test); pinned in **ci.yml**.
+
+---
+
+## Phase R8 — Gate r8 (r7 NO-GO blockers, pin N=136)
+
+| Task | Blocker | Description |
+| --- | --- | --- |
+| **T-r8-1** | R1 | Remove broken `generate-all-mutant-logs.sh`; green suite on delivered tree |
+| **T-r8-2** | R2 | Fail-closed `WinHarnessFinalNewline.ps1` + shared merge-base constant + negative tests |
+| **T-r8-3** | R3 | F1g: `discovered=0` with `executed>0` throws for dotnet-test phases |
+| **T-r8-4** | R4 | `Start-CiHarnessTestPwshProcess`, child timeout, recursion AST scan, G12 exclude-tag test |
+| **T-r8-5** | R5 | Strict AST exit/FinalExitCode audit (`init-zero` / `allowed` / `rejected`) |
+| **T-r8-6** | R6 | AST driver wiring (deadman, core-fw testProject, shell dotnet helper, inventory LogPhase) |
+| **T-r8-7** | R7 | AST ensure-postgres wiring + restored listening-branch guard |
+| **T-r8-8** | R8 | Restore four r6 `WinHarnessDriverBehavior` tests; literal pin **136** at eight sites |
+| **T-r8-9** | R9 | Linux process-tree test (own PIDs, polled sync); polled TERM→KILL in `WinHarnessProcessTree` |
+| **T-r8-10** | R10 | Gate runner on final HEAD; update `mutants.md` + `red-green-log.md` |
+| **T-r8-11** | R11 | `WinHarnessRunnerSafety` AST: no catch `exit 0` in suite runners |
+| **T-r8-12** | R12 | PR-diff final-newline check on all touched files |
+| **T-r8-13** | R13 | `test-ledger.tsv` from discovery (112 r6 names + added, 0 deleted) |
+| **T-r8-14** | R14 | `WinHarnessPinGuard.Tests.ps1` + `P1_single_pin_site_changed` mutant in gate package |
+
+**Harness Pester after R8**: **136** total (**135** pass, **1** skip off-Windows); pinned **136** in **ci.yml** and eight pin sites.

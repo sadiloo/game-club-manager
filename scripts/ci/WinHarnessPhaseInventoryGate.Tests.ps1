@@ -20,6 +20,12 @@ Describe "Invoke-CiPhaseInventoryGate" {
                 -Passed 0 -Failed 0 -Skipped 0
         } | Should -Throw '*discovered=0*'
     }
+    It "fails when dotnet-test phase has discovered=0 but executed>0 (F1g)" {
+        {
+            Invoke-CiPhaseInventoryGate -Name 'dotnet-test-net10-server' -Discovered 0 -Executed 3 `
+                -Passed 3 -Failed 0 -Skipped 0
+        } | Should -Throw '*discovered=0*'
+    }
     It "does not require discovery for dotnet-build phases" {
         {
             Invoke-CiPhaseInventoryGate -Name 'dotnet-build-1' -Discovered 0 -Executed 0 `
