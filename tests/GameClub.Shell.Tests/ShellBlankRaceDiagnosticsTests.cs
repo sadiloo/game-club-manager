@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using GameClub.Shell.Shell;
 using Xunit;
 
@@ -8,6 +9,23 @@ namespace GameClub.Shell.Tests;
 [Collection("shell_blank_race_env")]
 public sealed class ShellBlankRaceDiagnosticsTests
 {
+    [Fact]
+    public void shell_blank_race_diagnostics_exposes_no_test_only_hook()
+    {
+        var prop = typeof(ShellBlankRaceDiagnostics).GetProperty(
+            "IsEnabledForTests",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.Null(prop);
+    }
+
+    [Fact]
+    public void shell_blank_race_diagnostics_provides_single_path_trace_type()
+    {
+        var traceType = typeof(ShellBlankRaceDiagnostics).Assembly.GetType(
+            "GameClub.Shell.Shell.ShellBlankRaceTrace");
+        Assert.NotNull(traceType);
+    }
+
     [Fact]
     public void shell_blank_race_diagnostics_respects_env_flag_without_call_site_evaluation()
     {
