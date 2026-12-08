@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using GameClub.Shell.Shell;
 using Xunit;
 
@@ -84,6 +85,299 @@ public sealed class ShellBlankRaceDiagnosticsTests
             "private static readonly ShellBlankRaceTrace Default = new(",
             text,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void shell_blank_race_diagnostics_default_structure_only_through_create_default()
+    {
+        // Structural / IL check: Default is built only via CreateDefault (insensitive to comments/formatting).
+        var diagnosticsType = typeof(ShellBlankRaceDiagnostics);
+        var traceType = typeof(ShellBlankRaceTrace);
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+        var defaultField = diagnosticsType.GetField("Default", flags);
+        Assert.True(
+            defaultField is not null,
+            "Default field must exist");
+        Assert.True(
+            defaultField!.IsStatic,
+            "Default must be a static field");
+        Assert.True(
+            defaultField.IsInitOnly,
+            "Default must be a static readonly field");
+        Assert.True(
+            defaultField.FieldType == traceType,
+            "Default field type must be ShellBlankRaceTrace");
+        Assert.True(
+            diagnosticsType.GetProperty("Default", flags) is null,
+            "Default must not be a property");
+
+        var createDefault = diagnosticsType.GetMethod("CreateDefault", flags);
+        Assert.True(
+            createDefault is not null,
+            "CreateDefault factory must exist");
+
+        var typeInitializer = diagnosticsType.TypeInitializer;
+        Assert.True(
+            typeInitializer is not null,
+            "type initializer must initialize Default");
+
+        var module = diagnosticsType.Module;
+        var cctorStores = CountFieldOps(typeInitializer!, module, defaultField, OpCodes.Stsfld).ToArray();
+        Assert.True(
+            cctorStores.Length == 1,
+            "Default must have exactly one initializing store in the type initializer");
+        Assert.True(
+            !CountFieldOps(typeInitializer!, module, defaultField, OpCodes.Ldsflda).Any(),
+            "Default field-address must not be loaded in the type initializer");
+        Assert.True(
+            CountMethodCalls(typeInitializer!, module, createDefault!).Any(),
+            "type initializer must call CreateDefault");
+        Assert.True(
+            !CountTraceConstructions(typeInitializer!, module, traceType).Any(),
+            $"ShellBlankRaceTrace constructed outside CreateDefault in {typeInitializer!.Name}");
+
+        Assert.True(
+            CountTraceConstructions(createDefault!, module, traceType).Any(),
+            "CreateDefault must construct ShellBlankRaceTrace");
+
+        foreach (var method in EnumerateMethodsWithIl(diagnosticsType))
+        {
+            if (ReferenceEquals(method, typeInitializer))
+            {
+                continue;
+            }
+
+            var outsideStores = CountFieldOps(method, module, defaultField, OpCodes.Stsfld)
+                .Concat(CountFieldOps(method, module, defaultField, OpCodes.Ldsflda))
+                .ToArray();
+            Assert.True(
+                outsideStores.Length == 0,
+                $"Default stored outside the type initializer in {DescribeMember(method)}");
+
+            if (ReferenceEquals(method, createDefault))
+            {
+                continue;
+            }
+
+            var outsideNew = CountTraceConstructions(method, module, traceType).ToArray();
+            Assert.True(
+                outsideNew.Length == 0,
+                $"ShellBlankRaceTrace constructed outside CreateDefault in {DescribeMember(method)}");
+        }
+    }
+
+    private static string DescribeMember(MethodBase method)
+        => method.DeclaringType is null
+            ? method.Name
+            : $"{method.DeclaringType.Name}.{method.Name}";
+
+    private static IEnumerable<MethodBase> EnumerateMethodsWithIl(Type type)
+    {
+        const BindingFlags all =
+            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        foreach (var method in type.GetMethods(all).Cast<MethodBase>()
+                     .Concat(type.GetConstructors(all))
+                     .Append(type.TypeInitializer)
+                     .Where(m => m is not null)!)
+        {
+            if (method!.GetMethodBody() is not null)
+            {
+                yield return method;
+            }
+        }
+
+        foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            foreach (var method in EnumerateMethodsWithIl(nested))
+            {
+                yield return method;
+            }
+        }
+    }
+
+    private static IEnumerable<int> CountFieldOps(MethodBase method, Module module, FieldInfo field, OpCode wanted)
+    {
+        foreach (var (op, token) in ReadInlineTokens(method))
+        {
+            if (op != wanted)
+            {
+                continue;
+            }
+
+            FieldInfo? resolved;
+            try
+            {
+                resolved = module.ResolveField(token);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            if (resolved is not null && resolved.MetadataToken == field.MetadataToken)
+            {
+                yield return token;
+            }
+        }
+    }
+
+    private static IEnumerable<int> CountMethodCalls(MethodBase method, Module module, MethodInfo target)
+    {
+        foreach (var (op, token) in ReadInlineTokens(method))
+        {
+            if (op != OpCodes.Call && op != OpCodes.Callvirt)
+            {
+                continue;
+            }
+
+            MethodBase? resolved;
+            try
+            {
+                resolved = module.ResolveMethod(token);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            if (resolved is not null && resolved.MetadataToken == target.MetadataToken)
+            {
+                yield return token;
+            }
+        }
+    }
+
+    private static IEnumerable<int> CountTraceConstructions(MethodBase method, Module module, Type traceType)
+    {
+        foreach (var (op, token) in ReadInlineTokens(method))
+        {
+            if (op != OpCodes.Newobj)
+            {
+                continue;
+            }
+
+            MethodBase? resolved;
+            try
+            {
+                resolved = module.ResolveMethod(token);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            if (resolved is ConstructorInfo ctor && ctor.DeclaringType == traceType)
+            {
+                yield return token;
+            }
+        }
+    }
+
+    private static IEnumerable<(OpCode Op, int Token)> ReadInlineTokens(MethodBase method)
+    {
+        var body = method.GetMethodBody();
+        if (body is null)
+        {
+            yield break;
+        }
+
+        var il = body.GetILAsByteArray();
+        if (il is null)
+        {
+            yield break;
+        }
+
+        for (var i = 0; i < il.Length;)
+        {
+            var op = ReadOpCode(il, ref i);
+            switch (op.OperandType)
+            {
+                case OperandType.InlineMethod:
+                case OperandType.InlineField:
+                case OperandType.InlineTok:
+                case OperandType.InlineType:
+                case OperandType.InlineSig:
+                {
+                    var token = BitConverter.ToInt32(il, i);
+                    i += 4;
+                    yield return (op, token);
+                    break;
+                }
+                case OperandType.InlineI8:
+                case OperandType.InlineR:
+                    i += 8;
+                    break;
+                case OperandType.InlineSwitch:
+                {
+                    var count = BitConverter.ToInt32(il, i);
+                    i += 4 + (4 * count);
+                    break;
+                }
+                case OperandType.InlineI:
+                case OperandType.InlineBrTarget:
+                case OperandType.InlineString:
+                case OperandType.ShortInlineR:
+                    i += 4;
+                    break;
+                case OperandType.InlineVar:
+                    i += 2;
+                    break;
+                case OperandType.ShortInlineBrTarget:
+                case OperandType.ShortInlineI:
+                case OperandType.ShortInlineVar:
+                    i += 1;
+                    break;
+                case OperandType.InlineNone:
+                    break;
+                default:
+                    throw new InvalidOperationException($"unhandled operand type {op.OperandType} for {op}");
+            }
+        }
+    }
+
+    private static readonly OpCode[] OneByteOpCodes = CreateOneByteOpCodes();
+    private static readonly OpCode[] TwoByteOpCodes = CreateTwoByteOpCodes();
+
+    private static OpCode[] CreateOneByteOpCodes()
+    {
+        var map = new OpCode[0x100];
+        foreach (var field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            var op = (OpCode)field.GetValue(null)!;
+            if (op.Size == 1)
+            {
+                map[(byte)op.Value] = op;
+            }
+        }
+
+        return map;
+    }
+
+    private static OpCode[] CreateTwoByteOpCodes()
+    {
+        var map = new OpCode[0x100];
+        foreach (var field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            var op = (OpCode)field.GetValue(null)!;
+            if (op.Size == 2)
+            {
+                map[(byte)(op.Value & 0xff)] = op;
+            }
+        }
+
+        return map;
+    }
+
+    private static OpCode ReadOpCode(byte[] il, ref int i)
+    {
+        var b = il[i++];
+        if (b == 0xfe)
+        {
+            return TwoByteOpCodes[il[i++]];
+        }
+
+        return OneByteOpCodes[b];
     }
 
     [Fact]
