@@ -42,7 +42,7 @@
 ### Phase 1b: r4 (xUnit `[Fact(Timeout)]` — binding)
 
 - [ ] **T-r4a** T010, T011, T012: `public async Task` with **unchanged** `[Fact(Timeout = 60_000|60_000|120_000)]`; await sync `Run` via `Task.Run` / `Assert.ThrowsAsync`; **no** assert or timeout-value changes.
-- [ ] **T-r4b** After GO push RED tip, CI TRX must show each test duration **> 1 s** and failure text from **product asserts** (not xUnit “only supported for async tests”). See `timeout-sync-audit.md`.
+- [ ] **T-r4b** After GO push RED tip, CI evidence must show each test **body ran** (console markers, e.g. `RunPowerShell stderr exit=1: GCM006_STDERR_…`) and failed on its **own uniquely identifiable assertion message** (not xUnit “only supported for async tests” or any framework error); no minimum duration applies, but a timeout test (T012) must still run at least its own timeout window (`harnessTimeoutMs = 10_000`). PDB stack line offsets do not matter when each message identifies its assert. See `timeout-sync-audit.md`.
 
 ### Phase 1c: r5 (non-vacuous markers — binding)
 
@@ -66,10 +66,10 @@
 
 ## Phase 3: Mutants (diag branch — one commit each, one push each)
 
-- [ ] **T030** **[MUT M1-full]** commit `b4805ad4` → **pending CI** must **RED** T010 or T011.
-- [ ] **T031** **[MUT M2]** commit `43697773` → **pending CI** report honest outcome (T011 may be nondeterministic).
-- [ ] **T032** **[MUT M3]** commit `0c786d70` → **pending CI** must **RED** T012.
-- [ ] **T033** **[MUT M4]** commit `89b401e8` → **pending CI** must **RED** T012.
+- [x] **T030** **[MUT M1-full]** commit `24f17e90ccab70d82a382df16f7e960753078e46` (`diag-006-m1`) → must **RED** T010 or T011 — **KILLED**, CI run 48070270494.
+- [x] **T031** **[MUT M2]** commit `099ee75fcb3fece0b0f2fd8ba33d272fa9590a6c` (`diag-006-m2`) → report honest outcome (T011 may be nondeterministic) — **SURVIVED** 1/1, CI run 48070280008 (see `follow-ups.md`).
+- [x] **T032** **[MUT M3]** commit `1857cf91ba34745dadb040c31947818e0a2d6949` (`diag-006-m3`) → must **RED** T012 — **KILLED**, CI run 48070279014.
+- [x] **T033** **[MUT M4]** commit `5096bcef914a91231b64d28c3e385fa6b01e19e0` (`diag-006-m4`) → must **RED** T012 — **KILLED**, CI run 48070281400.
 
 ---
 
