@@ -89,6 +89,7 @@ description: "Task list for 007-shell-blank-diag-hook (Stage 3 implementation)"
 - **Phase 3**: T014 -> T015 after Phases 1 and 2 are complete.
 - US1 and US2 are independent; executing sequentially keeps RED/GREEN commit history clean and auditable.
 - **Phase 4 (Amendments 1–5)**: T016–T020 bind additional mutants, base env quote, fail-closed-on-GREEN, and TREE headers; execute alongside T004/T005/T007/T008/T012/T014/T015 (no existing task text above is edited).
+- **Phase 5 (stage3-r2)**: T021–T027 after Phase 4 base 38eb4eee; RED then GREEN per behavioural item; docs commit first.
 
 ---
 
@@ -140,3 +141,43 @@ AUTHORITATIVE: "The guard runs in shell_blank_race_static_checks after the pinne
 AUTHORITATIVE: "Every log carries a TREE header; each mutant is reported as applied (blob differs from GREEN) plus RED by assertion."
 
 - [ ] **T020** [P3] Every handoff log (suites, RED/GREEN runs, mutant logs, newline checks, actionlint, gitleaks, build logs) begins with `TREE=<output of git rev-parse HEAD^{tree}>` of the tree that produced it; intermediate-commit logs carry that commit's tree and say so. Mutant evidence: applied (blob differs from GREEN) + RED by assertion. Stage-3 handoff directory (replaces the path named in T015): `/cursor/stores/bot/handoff/shell-blank-ab/stage3-impl/`.
+
+---
+
+## Phase 5: stage3-r2 fixes (gate verdict 2026-12-08; additions only)
+
+Fix round for stage-3 NO-GO B1 and advisories A1–A7. One task per ruling. Do not edit T001–T020 text above. Handoff: `/cursor/stores/bot/handoff/shell-blank-ab/stage3-r2-impl/`.
+
+### R-B1 / B1+A1 — Isolated pinned PyYAML in both jobs (cross-ref T011, T019)
+
+- [ ] **T021** [R-B1] Replace system-pip install with an isolated Python (venv or `actions/setup-python`) in:
+  - `.github/workflows/shell-blank-race-checks.yml` job `shell_blank_race_static_checks` (today system `python3 -m pip install --require-hashes ...` at ~:42-43);
+  - `.github/workflows/shell-blank-race.yml` job `validate` (today no pinned install before contract tests ~:61-63).
+  - Put that interpreter first on PATH for subsequent steps (e.g. venv `bin` → `$GITHUB_PATH`). Never `--break-system-packages`, `|| true`, continue-on-error, or skip. Requirements file unchanged.
+  - Reproduce with TREE logs: (a) system-pip fails with `externally-managed-environment` (or prove non-PEP668); (b) new `run:` text succeeds; (c) contract tests pass with only that python3 on PATH. CI step visibility = PENDING CI.
+  - Add guard/contract check + mutant that goes RED if either job loses the isolated install or reverts to system pip.
+
+### R-A2 — Default → ShellFileLog.Write wiring (cross-ref T004, T016)
+
+- [ ] **T022** [R-A2] Add a test proving the production default trace writes through `ShellFileLog.Write`. Add mutant `z_diag_default_sink_dropped` (gate M6: Default sink `_ => { }`) to the mutant suite; it must be killed by that test. Any new production seam MUST be the path production itself uses to build `Default` (no test-only member/flag/switch). Env mutation only under R-A6 collection pattern.
+
+### R-A3 — YAML-parsed `--filter` (cross-ref T012, T018)
+
+- [ ] **T023** [R-A3] In `shell-blank-race-ci-probe-policy-guard.ps1`, stop substring-matching the exclusion on the whole `run` text. Structurally load YAML, find job/step, parse the actual `dotnet test --filter` argument (ignore `#` comment lines), assert the filter value excludes `Category!=ShellBlankRaceCiMetadataProbe`. Add mutant `z_probe_filter_in_comment_only` (filter removed from command; needle left only in a `#` comment) → RED on `::error::`. Existing probe mutants stay RED.
+
+### R-A4 — No grep-dodging (cross-ref T001, T014)
+
+- [ ] **T024** [R-A4] Revert the `"IsEnabled" + "ForTests"` split (c86cce6 / 38eb4ee) with a NEW commit. Preferred: assert `ShellBlankRaceDiagnostics` static members equal an explicit allow-list so any extra hook member fails (no need for the hook name string). Alternative: one documented name constant with gate rule `grep -rn IsEnabledForTests src/` empty and `tests/` hits exactly that one line — write that rule here if used. Assertion strength must not drop.
+  - Gate rule (allow-list path): `grep -rn IsEnabledForTests src/ tests/` remains empty because the allow-list test never spells the hook name.
+
+### R-A6 — Host-independent default-off (cross-ref T004)
+
+- [ ] **T025** [R-A6] Make `shell_blank_race_diagnostics_default_is_off_when_env_unset` isolate `GCM_SHELL_BLANK_RACE` (save/clear/restore in `finally`). Must pass when the variable is set on the machine — prove with runs under `GCM_SHELL_BLANK_RACE=1` and unset. Because `Default`/`Enabled` are process-cached, assert on a trace built via the production construction path **after** the clear (not the stale static). Keep env-reading tests in a non-parallel xUnit collection (only allowed env mutation; Q1 B).
+
+### R-A7 — T007 shim PATH resolve (cross-ref T007, T019)
+
+- [ ] **T026** [R-A7] In `shell-blank-race-contract-tests.ps1` T007 shim, resolve the real `python3` via PATH **before** the shim directory is prepended (never hard-code `/usr/bin/python3`; shim must not resolve itself). Fail-closed and positive cases still hold on GREEN.
+
+### R-A5 — Full evidence (cross-ref T014, T020)
+
+- [ ] **T027** [R-A5] Evidence quality for stage3-r2 handoff: `builds.log` includes exact command lines; every RED commit has its own TREE-headed log quoting the failing assertion; every `mutants.md` row has name, killing test/check, applied GREEN blob sha ≠ mutant blob sha, verbatim RED assertion/`::error::` + rc, GREEN after revert. No reused misleading RED-evidence scripts. Helper scripts committed or included in handoff (not only `/tmp`).
