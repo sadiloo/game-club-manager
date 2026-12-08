@@ -217,3 +217,31 @@ Mutant `z_diag_default_bypasses_create_default` (G-M6b). `mutant contract failed
 
 **GREEN:** `80e3c8c2ac71b5ce15829779072ab50ca2bd390b` TREE `55ceccaa957785aee1109a142800f55f81901f11`  
 Test `shell_blank_race_diagnostics_default_is_built_through_create_default` kills mutant: `Assert.Contains() Failure: Sub-string not found` (green_sha `070C69AC…` mut_sha `ED9B6FCA…`). Diagnostics 15/15.
+
+---
+
+## stage3-r4 S-R4-A1 structural Default (T035 / A-1)
+
+**Docs:** `2b570e0c240afc59ec2496315eed0df806a56821` — tasks T035–T039 + r3-gate follow-ups.
+
+**RED:** `72f0b77f1a722a4f8d137a606f9a58e88ffd4029` TREE `baf62139ffe41c0969b2e2f85278aaa338daf702`  
+Added seven suite mutants (kill needle `shell_blank_race_diagnostics_default_structure_`). Per-mutant driver: each `mutant contract failed: <name> (RED)` (log `logs/s-r4-a1-red-each.log`).
+
+**GREEN:** `625e2da52e8ea0edec16d987350bf1cd989c9be8` TREE `464dc937fd58a750dd22bc45369772fb01ebd5a6`  
+New IL/Reflection test `shell_blank_race_diagnostics_default_structure_only_through_create_default`. All seven killed by unique assert messages; tests frozen from this commit (`git diff 625e2da HEAD -- tests/` empty).
+
+**RED-proof:** `f0fa7fc31d3cc138ba7c187abfb181416fa73bda` TREE `34003996a57eba4e4424667bb349ba726f4297ee`  
+Only `ShellBlankRaceDiagnostics.cs` → D2 static-ctor reassign. Structure test FAIL: `Default must have exactly one initializing store in the type initializer` (Release + Debug).
+
+**Restore:** `ef44ac8c7c5d1935ef7f3c611de10267fa86263d` TREE `464dc937fd58a750dd22bc45369772fb01ebd5a6`  
+Blob matches 356d68ea (`git diff 356d68ea HEAD -- src/` empty). Structure test PASS.
+
+---
+
+## stage3-r4 S-R4-A2 pyyaml-install-guard (T036 / A-2)
+
+**RED:** `7f1b5da79b40eb2980a2873b4351c29c1de0e0e1` TREE `ed6d07f384c16740096f66e14cd741c073ceb09a`  
+Ten mutants (C7–C11 × checks/validate) + vacuity `z_diag_default_create_default_no_newobj`. Per-mutant: each `mutant contract failed: z_pyyaml_*_<job> (RED)` with PyYAML present (log `logs/s-r4-a2-red-each.log`).
+
+**GREEN:** `b7b232ac14e9e607d6a40413d81b6b2900088340` TREE `bb990233c1a7a0013778f60fc3817b5c60263e6a`  
+Quote-aware `#` (single+double) + ban any system pip install except venv upgrade/pin lines. Each of 10 killed with guard `::error::` rc=2; baseline PASS.
