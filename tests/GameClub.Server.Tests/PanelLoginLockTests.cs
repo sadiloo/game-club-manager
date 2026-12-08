@@ -1429,6 +1429,87 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.InRange(resB.GetProperty("retryAfterSeconds").GetInt32(), 14 * 60 + 1, 15 * 60);
     }
 
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public async Task http_client_ip_sliding_19_at_t0_plus_one_at_14m59s_returns_429()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.230");
+        var t0 = factory.Clock.UtcNow;
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        {
+            factory.Clock.SetUtc(t0);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-sw-{i}-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        }
+
+        factory.Clock.SetUtc(t0.AddMinutes(14).AddSeconds(59));
+        var res = await PostLoginAsync(client, $"r7-sw-last-{Guid.NewGuid():N}"[..16], WrongPin);
+        Console.WriteLine("R7N7-MARKER http_14m59 status=" + (int)res.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, res.StatusCode);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public async Task http_client_ip_sliding_19_at_t0_plus_one_at_15m00_returns_401()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.231");
+        var t0 = factory.Clock.UtcNow;
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        {
+            factory.Clock.SetUtc(t0);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-swb-{i}-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        }
+
+        factory.Clock.SetUtc(t0.AddMinutes(15));
+        var res = await PostLoginAsync(client, $"r7-swb-last-{Guid.NewGuid():N}"[..16], WrongPin);
+        Console.WriteLine("R7N7-MARKER http_15m00 status=" + (int)res.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        Assert.False(IsClientIpLocked("203.0.113.231"));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public async Task http_client_ip_sliding_20_failures_spaced_10_minutes_never_locks()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.232");
+        var t0 = factory.Clock.UtcNow;
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit; i++)
+        {
+            factory.Clock.SetUtc(t0.AddMinutes(10 * i));
+            var res = await PostLoginAsync(client, $"r7-s10-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+            Console.WriteLine("R7N7-MARKER http_spaced10 i=" + i + " status=" + (int)res.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+
+        Assert.False(IsClientIpLocked("203.0.113.232"));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public async Task http_client_ip_sliding_20_failures_spaced_14_minutes_never_locks()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.233");
+        var t0 = factory.Clock.UtcNow;
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit; i++)
+        {
+            factory.Clock.SetUtc(t0.AddMinutes(14 * i));
+            var res = await PostLoginAsync(client, $"r7-s14-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+            Console.WriteLine("R7N7-MARKER http_spaced14 i=" + i + " status=" + (int)res.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+
+        Assert.False(IsClientIpLocked("203.0.113.233"));
+    }
+
+
     private const string ClientIpsUrl = "/api/operator/panel-login-lock/client-ips";
     private const string UnlockClientIpUrl = "/api/operator/panel-login-lock/client-ips/unlock";
     private const string IpSettingsUrl = "/api/operator/panel-login-lock/ip-settings";

@@ -770,4 +770,159 @@ public sealed class LoginAttemptTrackerTests
 
         Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, tracker.RegisterFailure(user, t0));
     }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_19_at_t0_plus_one_at_14m59s_locks()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var ip = IPAddress.Parse("198.51.100.10");
+        var t0 = T();
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 1; i++)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+        }
+
+        var twentieth = t0.AddMinutes(14).AddSeconds(59);
+        var outcome = tracker.RegisterClientIpFailure(ip, twentieth);
+        Console.WriteLine("R7N7-MARKER unit_14m59 outcome=" + outcome);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, outcome);
+        Assert.True(tracker.GetClientIpState(ip, twentieth).IsLocked);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_19_at_t0_plus_one_at_exactly_15m00_does_not_lock()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var ip = IPAddress.Parse("198.51.100.11");
+        var t0 = T();
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 1; i++)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+        }
+
+        var twentieth = t0.Add(LoginAttemptTracker.ClientIpFailureWindow);
+        var outcome = tracker.RegisterClientIpFailure(ip, twentieth);
+        Console.WriteLine("R7N7-MARKER unit_15m00 outcome=" + outcome + " count=" + tracker.GetClientIpState(ip, twentieth).FailureCount);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.False(tracker.GetClientIpState(ip, twentieth).IsLocked);
+        Assert.Equal(1, tracker.GetClientIpState(ip, twentieth).FailureCount);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_20_failures_spaced_10_minutes_never_locks()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var ip = IPAddress.Parse("198.51.100.12");
+        var t0 = T();
+        LoginAttemptTracker.FailureResult last = LoginAttemptTracker.FailureResult.Counted;
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit; i++)
+        {
+            last = tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10 * i));
+            Console.WriteLine("R7N7-MARKER spaced10 i=" + i + " outcome=" + last);
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, last);
+        }
+
+        Assert.False(tracker.GetClientIpState(ip, t0.AddMinutes(10 * 19)).IsLocked);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_20_failures_spaced_14_minutes_never_locks()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var ip = IPAddress.Parse("198.51.100.13");
+        var t0 = T();
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit; i++)
+        {
+            var outcome = tracker.RegisterClientIpFailure(ip, t0.AddMinutes(14 * i));
+            Console.WriteLine("R7N7-MARKER spaced14 i=" + i + " outcome=" + outcome);
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        }
+
+        Assert.False(tracker.GetClientIpState(ip, t0.AddMinutes(14 * 19)).IsLocked);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_failures_age_out_one_by_one_then_lock_on_next()
+    {
+        // Limit 5 for a compact age-out oracle (same sliding rule as defaults).
+        var policy = new PanelLoginClientIpPolicyState();
+        policy.Apply(new PanelLoginClientIpThresholds(5, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)));
+        var tracker = new LoginAttemptTracker(policy);
+        var ip = IPAddress.Parse("198.51.100.14");
+        var u0 = T(minute: 40);
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, u0.AddMinutes(i)));
+        }
+
+        // At u0+15:00 the first failure ages out; four remain after adding the new one → still Counted.
+        var aged = u0.AddMinutes(15);
+        var counted = tracker.RegisterClientIpFailure(ip, aged);
+        Console.WriteLine("R7N7-MARKER age_out counted=" + counted + " fc=" + tracker.GetClientIpState(ip, aged).FailureCount);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, counted);
+        Assert.Equal(4, tracker.GetClientIpState(ip, aged).FailureCount);
+        var locked = tracker.RegisterClientIpFailure(ip, aged.AddSeconds(1));
+        Console.WriteLine("R7N7-MARKER age_out lock=" + locked);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, locked);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_lowered_limit_and_shortened_window_apply_live()
+    {
+        var policy = new PanelLoginClientIpPolicyState();
+        var tracker = new LoginAttemptTracker(policy);
+        var ip = IPAddress.Parse("198.51.100.16");
+        var t0 = T();
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddSeconds(i)));
+        }
+
+        policy.Apply(new PanelLoginClientIpThresholds(5, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15)));
+        var next = tracker.RegisterClientIpFailure(ip, t0.AddSeconds(30));
+        Console.WriteLine("R7N7-MARKER live_limit outcome=" + next);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, next);
+
+        policy.Apply(new PanelLoginClientIpThresholds(20, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)));
+        var ip2 = IPAddress.Parse("198.51.100.17");
+        for (var i = 0; i < 3; i++)
+        {
+            tracker.RegisterClientIpFailure(ip2, t0.AddMinutes(i));
+        }
+
+        policy.Apply(new PanelLoginClientIpThresholds(20, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(15)));
+        var afterShortWindow = tracker.RegisterClientIpFailure(ip2, t0.AddMinutes(3));
+        Console.WriteLine("R7N7-MARKER short_window outcome=" + afterShortWindow + " fc=" + tracker.GetClientIpState(ip2, t0.AddMinutes(3)).FailureCount);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, afterShortWindow);
+        Assert.Equal(2, tracker.GetClientIpState(ip2, t0.AddMinutes(3)).FailureCount); // only last within 2 min + new? t0+1 and t0+2 within 2 min of t0+3; t0 aged; +new = 3?
+        // now=t0+3, window=2min: keep failures with age < 2 => t0+2 (age1), t0+1 (age2) age==2 >= window drops; t0+2 + new = 2. Good.
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N7")]
+    public void client_ip_sliding_tolerates_out_of_order_now_without_throwing()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var ip = IPAddress.Parse("198.51.100.18");
+        var t0 = T();
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10)));
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(5)));
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 3; i++)
+        {
+            tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10).AddSeconds(i + 1));
+        }
+
+        var lockAt = t0.AddMinutes(10).AddSeconds(LoginAttemptTracker.ClientIpWrongLimit);
+        var outcome = tracker.RegisterClientIpFailure(ip, lockAt);
+        Console.WriteLine("R7N7-MARKER ooo outcome=" + outcome);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, outcome);
+        Assert.True(tracker.GetClientIpState(ip, lockAt).IsLocked);
+    }
 }
