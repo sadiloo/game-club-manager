@@ -165,9 +165,9 @@ Base HEAD `51699ae` (tree `4eda544e`). Branch `cursor/k-race-fix-r3`.
 
 Base HEAD `eea358c` (tree `faf6239a`). Branch `cursor/k-race-fix-r7`.
 
-- [ ] **T-r7-1** [R1] Remove `PublishSyntheticStaleReport` from offer/dequeue rejection paths; rejections notify audit hook only; never write `LastInternetReport`.
-- [ ] **T-r7-2** [R2] [RED→GREEN] Port gate probes Q1–Q3, K1–K3 to `KraceMonotonicRejectionProbeTests.cs` (both GUID orders, offer + dequeue).
-- [ ] **T-r7-3** [R3] Kill verbatim mutants Z2, GM1-noprev, GY7 (or document removed-code + equivalent); RJ1–RJ14 table + logs.
-- [ ] **T-r7-4** [R4] Final newlines on all touched files.
-- [ ] **T-r7-5** [R5] Extend `KraceRejectionPublishGuardTests` with behavioural coverage (keep existing assertions).
-- [ ] **T-r7-6** [R6] Full `GameClub.Kiosk.Core.Tests` Debug + Release on final tree; handoff artifacts.
+- [x] **T-r7-1** [R1] Remove `PublishSyntheticStaleReport` from offer/dequeue rejection paths; rejections notify audit hook only; never write `LastInternetReport`.
+- [x] **T-r7-2** [R2] [RED→GREEN] Port gate probes Q1–Q3, K1–K3 to `KraceMonotonicRejectionProbeTests.cs` (both GUID orders, offer + dequeue).
+- [x] **T-r7-3** [R3] Kill verbatim mutants Z2, GM1-noprev, GY7 (or document removed-code + equivalent); RJ1–RJ14 table + logs.
+- [x] **T-r7-4** [R4] Final newlines on all touched files.
+- [x] **T-r7-5** [R5] Extend `KraceRejectionPublishGuardTests` with behavioural coverage (keep existing assertions).
+- [x] **T-r7-6** [R6] Full `GameClub.Kiosk.Core.Tests` Debug + Release on final tree; handoff artifacts.

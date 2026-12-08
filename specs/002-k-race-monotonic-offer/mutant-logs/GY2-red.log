@@ -1,6 +1,6 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals [8 ms]
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 29 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals [14 ms]
   Error Message:
    Assert.Equal() Failure: Values differ
 Expected: RepublishGuardFinal
@@ -10,5 +10,5 @@ Actual:   RejectSyntheticStale
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-ixXx.log
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 29 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-JdvN.log

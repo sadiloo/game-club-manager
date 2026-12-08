@@ -1,3 +1,3 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 33 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-1xaO.log
+Passed!  - Failed:     0, Passed:    25, Skipped:     0, Total:    25, Duration: 81 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-zizV.log

@@ -1,6 +1,6 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 41 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises [30 ms]
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises [29 ms]
   Error Message:
    Assert.DoesNotContain() Failure: Item found in collection
              ↓ (pos 0)
@@ -11,4 +11,4 @@ Found:      1
 --- End of stack trace from previous location ---
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 41 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-2Fkt.log
+full log: /tmp/agent-test-HvGw.log

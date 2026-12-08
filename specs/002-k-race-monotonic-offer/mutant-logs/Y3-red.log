@@ -1,6 +1,6 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_equal_version_at_watermark_republishes_when_highest_final [8 ms]
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 20 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_equal_version_at_watermark_republishes_when_highest_final [9 ms]
   Error Message:
    Assert.Equal() Failure: Values differ
 Expected: RepublishGuardFinal
@@ -10,5 +10,5 @@ Actual:   RejectSyntheticStale
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-m08m.log
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 20 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-cYl8.log

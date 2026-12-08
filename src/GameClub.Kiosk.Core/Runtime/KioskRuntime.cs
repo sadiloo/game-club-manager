@@ -469,7 +469,7 @@ public sealed class KioskRuntime : IAsyncDisposable
             if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
                 && admission.SyntheticStaleReport is not null)
             {
-                PublishSyntheticStaleReport(admission.SyntheticStaleReport);
+                NotifySyntheticStaleRejection(admission.SyntheticStaleReport);
                 return;
             }
 
@@ -605,7 +605,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                         }
                         else
                         {
-                            PublishSyntheticStaleReport(skipReport);
+                            NotifySyntheticStaleRejection(skipReport);
                         }
                     }
 
@@ -733,20 +733,10 @@ public sealed class KioskRuntime : IAsyncDisposable
         }
     }
 
-    private void PublishSyntheticStaleReport(KioskInternetAppliedReport report)
+    /// <summary>Rejected synthetic stale: auditable hook only; never changes <see cref="_lastInternetReport"/> (بن ruling).</summary>
+    private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
     {
-        lock (_internetApplyGate)
-        {
-            if (ShouldSuppressSyntheticOverwriteLocked(report))
-            {
-                TestSyntheticStalePublishedForTests?.Invoke(report);
-                return;
-            }
-
-            TestSyntheticStalePublishedForTests?.Invoke(report);
-            _lastInternetReportGuardDecided = false;
-            Volatile.Write(ref _lastInternetReport, report);
-        }
+        TestSyntheticStalePublishedForTests?.Invoke(report);
     }
 
     private void PublishRepublishedGuardFinalReport(KioskInternetAppliedReport report)
@@ -768,28 +758,6 @@ public sealed class KioskRuntime : IAsyncDisposable
             _lastInternetReportGuardDecided = true;
             Volatile.Write(ref _lastInternetReport, report);
         }
-    }
-
-    private bool ShouldSuppressSyntheticOverwriteLocked(KioskInternetAppliedReport report)
-    {
-        if (_internetOfferGate.CurrentDecidedEpoch != Guid.Empty
-            && report.Epoch != _internetOfferGate.CurrentDecidedEpoch)
-        {
-            return true;
-        }
-
-        var current = _lastInternetReport;
-        if (current is not null
-            && _internetOfferGate.CompareVerdict(
-                current.Epoch,
-                current.Version,
-                report.Epoch,
-                report.Version) >= 0)
-        {
-            return true;
-        }
-
-        return _internetOfferGate.HighestFinalGuardVersion(report.Epoch) > report.Version;
     }
 
     private void ApplyAcknowledgement(KioskHeartbeatAck ack)

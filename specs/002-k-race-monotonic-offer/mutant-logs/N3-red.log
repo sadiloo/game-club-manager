@@ -1,6 +1,6 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 30 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_highest_final_republishes_without_synthetic_hook [21 ms]
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 45 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_highest_final_republishes_without_synthetic_hook [33 ms]
   Error Message:
    Assert.Equal() Failure: Values differ
 Expected: 0
@@ -9,5 +9,5 @@ Actual:   1
      at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_highest_final_republishes_without_synthetic_hook() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 1020
 --- End of stack trace from previous location ---
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 30 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-x8cV.log
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 45 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-sAgv.log

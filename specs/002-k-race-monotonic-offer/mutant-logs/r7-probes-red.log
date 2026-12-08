@@ -1,0 +1,149 @@
+== tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
+Test run for /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/bin/Debug/net10.0/GameClub.Kiosk.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.27]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_dequeue_hi_lo [FAIL]
+[xUnit.net 00:00:00.29]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_offer_lo [FAIL]
+[xUnit.net 00:00:00.29]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_dequeue_hi [FAIL]
+[xUnit.net 00:00:00.29]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_dequeue_lo_hi [FAIL]
+[xUnit.net 00:00:00.30]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_hi [FAIL]
+[xUnit.net 00:00:00.30]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_dequeue_lo [FAIL]
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_dequeue_hi_lo [34 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4254334Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4290711Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K2(Guid e, Guid w, Int64 rejectedVersion, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 152
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_offer_lo [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4447701Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = null, On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4447806Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 5 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.NewerVersionInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 96
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_dequeue_hi [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4453374Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = null, On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4453445Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 5 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.NewerVersionInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 96
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_dequeue_lo_hi [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4457953Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4458092Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K2(Guid e, Guid w, Int64 rejectedVersion, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 152
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_hi [1 ms]
+  Error Message:
+   Assert.Null() Failure: Value is not null
+Expected: null
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4702863Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.FirstInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 80
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_dequeue_lo [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4714663Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = null, On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4714769Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 5 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.NewerVersionInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 96
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_offer_hi_lo [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_dequeue_hi [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_offer_lo [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_offer_hi [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_offer_lo [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_offer_lo_hi [FAIL]
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_offer_hi_lo [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4744357Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4744433Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K2(Guid e, Guid w, Int64 rejectedVersion, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 152
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_dequeue_hi [1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4850842Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4850926Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.TransportThenInvalid(Guid x, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 111
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_offer_lo [< 1 ms]
+  Error Message:
+   Assert.Null() Failure: Value is not null
+Expected: null
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4856640Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.FirstInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 80
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_offer_hi [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4860355Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4860535Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.TransportThenInvalid(Guid x, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 111
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_offer_lo [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4864022Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4864061Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.TransportThenInvalid(Guid x, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 111
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K3_gy7_offer_lo_hi [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4868578Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4868639Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K2(Guid e, Guid w, Int64 rejectedVersion, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 152
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_offer_hi [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_offer_hi [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_dequeue_lo [FAIL]
+[xUnit.net 00:00:00.34]     GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_lo [FAIL]
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q2_newer_version_invalid_offer_hi [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4915975Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = null, On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4916153Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 5 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.NewerVersionInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 96
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_offer_hi [< 1 ms]
+  Error Message:
+   Assert.Null() Failure: Value is not null
+Expected: null
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4921415Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.FirstInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 80
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q3_transport_then_invalid_dequeue_lo [< 1 ms]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4960235Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "pipe_error", On = False, Version = 1 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4960312Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 2 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.TransportThenInvalid(Guid x, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 111
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_lo [< 1 ms]
+  Error Message:
+   Assert.Null() Failure: Value is not null
+Expected: null
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T07:17:16.4973502Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.FirstInvalid(Guid e, Boolean dq) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KraceMonotonicRejectionProbeTests.cs:line 80
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:    16, Passed:     8, Skipped:     0, Total:    24, Duration: 118 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)

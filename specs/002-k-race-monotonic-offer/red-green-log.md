@@ -67,3 +67,21 @@ See `red-green-log-r2.md` and `mutant-logs/X7-*`, `X2-*`, `M1-success-*`.
 **GY7 (verbatim `>=` on suppress):** After B3, admission rejections use `NotifyAdmissionRejectedStale` only; verbatim GY7 differs only when legacy publish paths run — **equivalent** to HEAD on `GateBoxR5Tests` P8.
 
 **Z2 (verbatim other-epoch clause):** With B3, KILLED by observable mutant in `r6-Z2-red.log` when publish + compare suppression is disabled; verbatim clause redundant while compare runs first.
+
+## r7 (base `eea358c` → HEAD)
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r7-2 probes | `--filter FullyQualifiedName~KraceMonotonicRejectionProbeTests` on `9ebdb70` | **24/24** after GREEN |
+| T-r7-1 guard | `KraceRejectionPublishGuardTests` on `eea358c` | PASS (grep + behaviour) |
+| Full suite | — | Debug **321/321**; Release **321/321** (`handoff/k-race-fix-r7/logs/`, tree in header) |
+
+RED log (commit `9ebdb70`): `specs/002-k-race-monotonic-offer/mutant-logs/r7-probes-red.log` — **16 FAIL**, 8 PASS (`/tmp/agent-test-tZIJ.log`).
+
+Verbatim mutants (behavioural equivalent — `ShouldSuppressSyntheticOverwriteLocked` removed; mutant re-introduces `Volatile.Write` in `NotifySyntheticStaleRejection`):
+
+| ID | RED filter | RED | GREEN |
+|----|------------|-----|-------|
+| Z2 | `K1_z2` | 4/4 Failed | PASS `mutant-logs/Z2-*.log` |
+| GM1-noprev | `K2_gm1` | 4/4 Failed | PASS |
+| GY7 | `K3_gy7` | 4/4 Failed | PASS |
