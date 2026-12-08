@@ -1,0 +1,143 @@
+function Write-ShellBlankRaceMutantResult {
+    param([string] $Name, [string] $Phase, [bool] $Pass)
+    $status = if ($Pass) { "GREEN" } else { "RED" }
+    Write-Host "MUTANT-$status name=$Name phase=$Phase"
+    if (-not $Pass) {
+        throw "mutant contract failed: $Name ($Phase)"
+    }
+}
+
+function Copy-ShellBlankRaceScriptTree {
+    param([string] $DestDir)
+
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+    Copy-Item -Path (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race*.ps1") -Destination $DestDir -Force
+    return $DestDir
+}
+
+function Set-ShellBlankRaceScriptText {
+    param([string] $Dir, [string] $Leaf, [string] $Text)
+    Set-Content -Path (Join-Path $Dir $Leaf) -Value $Text -Encoding UTF8 -NoNewline
+    Add-Content -Path (Join-Path $Dir $Leaf) -Value "" -Encoding UTF8
+}
+
+function Get-ShellBlankRaceScriptText {
+    param([string] $Dir, [string] $Leaf)
+    return [System.IO.File]::ReadAllText((Join-Path $Dir $Leaf))
+}
+
+function Invoke-ShellBlankRaceAggregateFromDir {
+    param(
+        [string] $ScriptsDir,
+        [string] $WorkspaceRoot,
+        [int] $ShardCount = 29
+    )
+
+    $env:GCM_SHELL_RACE_SHARD_COUNT = "$ShardCount"
+    $env:GITHUB_WORKSPACE = $WorkspaceRoot
+    & pwsh -NoProfile -File (Join-Path $ScriptsDir "shell-blank-race-aggregate.ps1") | Out-Null
+    return $LASTEXITCODE
+}
+
+function Invoke-ShellBlankRaceWorkflowGuard {
+    param(
+        [string] $WorkflowYamlPath
+    )
+
+    $prior = $env:GCM_SHELL_RACE_WORKFLOW_YAML
+    $env:GCM_SHELL_RACE_WORKFLOW_YAML = $WorkflowYamlPath
+    try {
+        & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $env:GCM_SHELL_RACE_WORKFLOW_YAML = $prior
+    }
+}
+
+function Invoke-ShellBlankRacePrPathsGuard {
+    param([string] $ChecksYamlPath)
+
+    $prior = $env:GCM_SHELL_RACE_CHECKS_YAML
+    $env:GCM_SHELL_RACE_CHECKS_YAML = $ChecksYamlPath
+    try {
+        & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-pr-paths-guard.ps1") | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $env:GCM_SHELL_RACE_CHECKS_YAML = $prior
+    }
+}
+
+function Invoke-ShellBlankRaceNewlineCheck {
+    param([string] $BaseRef = "0af6267abfe993dccb9369e08ddf2e0fd16df162")
+
+    $prior = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $BaseRef
+    try {
+        & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1") | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $prior
+    }
+}
+
+function Invoke-WithTempScriptMutant {
+    param(
+        [string] $Leaf,
+        [scriptblock] $ApplyMutant,
+        [string] $Name,
+        [scriptblock] $RedAssertion,
+        [scriptblock] $GreenAssertion,
+        [switch] $ReloadDotSourceAfterMutate
+    )
+
+    $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("gcm-race-mut-" + [Guid]::NewGuid().ToString("N"))
+    Copy-ShellBlankRaceScriptTree -DestDir $tempDir | Out-Null
+    $path = Join-Path $tempDir $Leaf
+    $original = [System.IO.File]::ReadAllText($path)
+    try {
+        $mutated = & $ApplyMutant $original
+        Set-ShellBlankRaceScriptText -Dir $tempDir -Leaf $Leaf -Text $mutated
+        Write-Host "MUTANT-APPLY name=$Name path=temp/$Leaf"
+        if ($ReloadDotSourceAfterMutate) {
+            . (Join-Path $tempDir "shell-blank-race-outcome.ps1")
+        }
+
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass (& $RedAssertion $tempDir)
+    }
+    finally {
+        Remove-Item -Recurse -Force $tempDir -ErrorAction SilentlyContinue
+        if ($ReloadDotSourceAfterMutate) {
+            . (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-outcome.ps1")
+        }
+    }
+
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass (& $GreenAssertion)
+}
+
+function Invoke-WithTempYamlMutant {
+    param(
+        [string] $SourceRelativePath,
+        [scriptblock] $ApplyMutant,
+        [string] $Name,
+        [scriptblock] $RedAssertion,
+        [scriptblock] $GreenAssertion
+    )
+
+    $tempYaml = Join-Path ([IO.Path]::GetTempPath()) ("gcm-race-yml-" + [Guid]::NewGuid().ToString("N") + ".yml")
+    $source = Join-Path $script:RepoRoot $SourceRelativePath
+    $original = [System.IO.File]::ReadAllText($source)
+    try {
+        $mutated = & $ApplyMutant $original
+        Set-Content -Path $tempYaml -Value $mutated -Encoding UTF8
+        Write-Host "MUTANT-APPLY name=$Name path=$tempYaml"
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass (& $RedAssertion $tempYaml)
+    }
+    finally {
+        Remove-Item -Force $tempYaml -ErrorAction SilentlyContinue
+    }
+
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass (& $GreenAssertion (Join-Path $script:RepoRoot $SourceRelativePath))
+}

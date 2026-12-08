@@ -1,6 +1,12 @@
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-$workflow = Get-Content -Path (Join-Path $repoRoot ".github/workflows/shell-blank-race.yml") -Raw
+$workflowPath = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_WORKFLOW_YAML)) {
+    Join-Path $repoRoot ".github/workflows/shell-blank-race.yml"
+} else {
+    $env:GCM_SHELL_RACE_WORKFLOW_YAML
+}
+
+$workflow = Get-Content -Path $workflowPath -Raw
 
 $aggregateJobAlways = '(?ms)race_aggregate:\r?\n    name: aggregate matrix\r?\n    needs: \[validate, race_shard\]\r?\n    if: always\(\)'
 if (-not ($workflow -match $aggregateJobAlways)) {
@@ -15,10 +21,24 @@ if ($shardCount -lt 1) {
 }
 
 $matrixBlock = [regex]::Match($workflow, '(?ms)shard:\s*\[\s*(.*?)\s*\]').Groups[1].Value
-$matrixIds = [regex]::Matches($matrixBlock, '\d+') | ForEach-Object { [int]$_.Value }
+$matrixIds = @([regex]::Matches($matrixBlock, '\d+') | ForEach-Object { [int]$_.Value })
 if ($matrixIds.Count -ne $shardCount) {
     Write-Host "::error::shard matrix lists $($matrixIds.Count) entries, expected $shardCount"
-    exit 1
+    exit 2
+}
+
+$unique = $matrixIds | Select-Object -Unique
+if ($unique.Count -ne $matrixIds.Count) {
+    Write-Host "::error::shard matrix entries must be unique"
+    exit 2
+}
+
+$maxShard = $shardCount - 1
+foreach ($id in $matrixIds) {
+    if ($id -lt 0 -or $id -gt $maxShard) {
+        Write-Host "::error::shard matrix id $id out of range 0..$maxShard"
+        exit 2
+    }
 }
 
 Write-Host "SHELL-BLANK-RACE-WORKFLOW-GUARD PASS shard_count=$shardCount matrix_len=$($matrixIds.Count)"

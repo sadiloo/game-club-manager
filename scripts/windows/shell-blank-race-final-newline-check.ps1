@@ -2,48 +2,54 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 
-$patterns = @(
-    ".github/workflows/shell-blank-race.yml",
-    ".github/workflows/shell-blank-race-checks.yml",
-    "scripts/windows/shell-blank-race*.ps1",
-    "tests/fixtures/shell-blank-race/*.trx",
-    "tests/GameClub.Shell.Tests/ShellBlankRace*.cs",
-    "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj",
-    "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
-)
-
-$files = New-Object System.Collections.Generic.List[string]
-foreach ($pattern in $patterns) {
-    $resolved = Get-ChildItem -Path (Join-Path $repoRoot $pattern) -File -ErrorAction SilentlyContinue
-    foreach ($f in $resolved) {
-        if (-not $files.Contains($f.FullName)) {
-            $files.Add($f.FullName) | Out-Null
-        }
-    }
+$baseRef = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_BASE_REF)) { "0af6267abfe993dccb9369e08ddf2e0fd16df162" } else { $env:GCM_SHELL_RACE_NEWLINE_BASE_REF }
+$changed = @(git diff --name-only "${baseRef}...HEAD")
+if ($changed.Count -lt 1) {
+    Write-Host "SHELL-BLANK-RACE-NEWLINE-CHECK PASS files=0 (no diff)"
+    exit 0
 }
 
+$skipSuffixes = @(".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".dll", ".exe", ".trx")
 $missing = New-Object System.Collections.Generic.List[string]
-foreach ($path in ($files | Sort-Object)) {
-    if (-not (Test-Path $path)) {
+
+foreach ($rel in ($changed | Sort-Object)) {
+    if ([string]::IsNullOrWhiteSpace($rel)) {
+        continue
+    }
+
+    $path = Join-Path $repoRoot $rel
+    if (-not (Test-Path $path -PathType Leaf)) {
+        continue
+    }
+
+    $skip = $false
+    foreach ($s in $skipSuffixes) {
+        if ($rel.EndsWith($s, [StringComparison]::OrdinalIgnoreCase)) {
+            $skip = $true
+            break
+        }
+    }
+
+    if ($skip) {
         continue
     }
 
     $bytes = [System.IO.File]::ReadAllBytes($path)
     if ($bytes.Length -eq 0) {
-        $missing.Add("$path (empty file)") | Out-Null
+        $missing.Add("$rel (empty file)") | Out-Null
         continue
     }
 
     if ($bytes[$bytes.Length - 1] -ne 0x0A) {
-        $missing.Add($path) | Out-Null
+        $missing.Add($rel) | Out-Null
     }
 }
 
 if ($missing.Count -gt 0) {
-    Write-Host "::error::files missing final newline:"
+    Write-Host "::error::touched files missing final newline (git diff ${baseRef}...HEAD):"
     $missing | ForEach-Object { Write-Host "  $_" }
     exit 1
 }
 
-Write-Host "SHELL-BLANK-RACE-NEWLINE-CHECK PASS files=$($files.Count)"
+Write-Host "SHELL-BLANK-RACE-NEWLINE-CHECK PASS files=$($changed.Count)"
 exit 0

@@ -17,11 +17,11 @@ public sealed class ShellBlankRaceArtifactReporterTests
     }
 
     [Fact]
-    public void archive_failure_without_prior_test_failure_throws_infra()
+    public void archive_failure_without_prior_test_failure_writes_infra_marker_without_throw()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        var err = CaptureStdout(() =>
             ShellBlankRaceArtifactReporter.ReportArchiveFailure(testAlreadyFailed: false, "missing logs dir"));
-        Assert.StartsWith(ShellBlankRaceArtifactReporter.InfraPrefix, ex.Message, StringComparison.Ordinal);
+        Assert.Contains(ShellBlankRaceArtifactReporter.InfraPrefix, err, StringComparison.Ordinal);
     }
 
     private static string CaptureStderr(Action action)
@@ -37,6 +37,22 @@ public sealed class ShellBlankRaceArtifactReporterTests
         finally
         {
             Console.SetError(prior);
+        }
+    }
+
+    private static string CaptureStdout(Action action)
+    {
+        var prior = Console.Out;
+        try
+        {
+            using var writer = new StringWriter();
+            Console.SetOut(writer);
+            action();
+            return writer.ToString();
+        }
+        finally
+        {
+            Console.SetOut(prior);
         }
     }
 }

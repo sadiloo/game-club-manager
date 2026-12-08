@@ -13,7 +13,7 @@ internal static class ShellBlankRaceArtifactReporter
 
     /// <summary>
     /// When <paramref name="testAlreadyFailed"/> is true, writes a secondary note only.
-    /// Otherwise throws so the run is classified as infrastructure failure.
+    /// Otherwise writes an infra marker without failing the test run (shard maps to INFRA_FAIL).
     /// </summary>
     internal static void ReportArchiveFailure(bool testAlreadyFailed, string detail)
     {
@@ -28,6 +28,6 @@ internal static class ShellBlankRaceArtifactReporter
             return;
         }
 
-        throw new InvalidOperationException($"{InfraPrefix} {detail}");
+        Console.WriteLine($"{InfraPrefix} {detail}");
     }
 }

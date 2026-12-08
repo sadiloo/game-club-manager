@@ -71,13 +71,8 @@ function Resolve-ShellBlankRaceFinalOutcome {
     $secondaryNote = Get-ShellBlankRaceArtifactSecondaryNote -ConsoleText $ConsoleText
     $outcome = $BaseOutcome
 
-    if ($hasInfra) {
-        $trxClean = ($Executed -eq $ExpectedExecuted -and $FailedInTrx -eq 0)
-        if ($trxClean -and $BaseOutcome -eq "PASS") {
-            $outcome = "INFRA_FAIL"
-        } elseif ($trxClean -and $TestExit -ne 0) {
-            $outcome = "INFRA_FAIL"
-        }
+    if ($hasInfra -and $FailedInTrx -eq 0 -and $Executed -eq $ExpectedExecuted -and $TestExit -eq 0) {
+        $outcome = "INFRA_FAIL"
     }
 
     return [ordered]@{

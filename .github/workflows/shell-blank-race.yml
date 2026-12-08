@@ -68,6 +68,10 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-final-newline-check.ps1
 
+      - name: shell blank race pr paths guard
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-pr-paths-guard.ps1
+
       - name: resolve test methods
         id: filter
         shell: bash

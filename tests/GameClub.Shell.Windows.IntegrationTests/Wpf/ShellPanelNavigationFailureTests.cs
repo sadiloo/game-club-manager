@@ -1416,12 +1416,50 @@ public sealed class ShellPanelNavigationFailureTests
         }
     }
 
+    [Fact]
+    public void shell_blank_race_ci_archive_only_emits_infra_marker_without_failing_vstest()
+    {
+        var priorForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
+        try
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", "missing logs dir");
+            ExecuteWithShellDataRoot(static () => { });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", priorForce);
+        }
+    }
+
+    [Fact]
+    public void shell_blank_race_ci_primary_assert_stays_primary_when_archive_also_fails()
+    {
+        var priorForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
+        try
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", "missing logs dir");
+            var ex = Assert.ThrowsAny<Exception>(() =>
+                ExecuteWithShellDataRoot(() => Assert.Fail("SHELL-BLANK-RACE-PRIMARY-ASSERT")));
+            Assert.Contains("SHELL-BLANK-RACE-PRIMARY-ASSERT", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", priorForce);
+        }
+    }
+
     private static string? TryArchiveShellBlankRaceIterationArtifacts(string root)
     {
         var destRoot = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
         if (string.IsNullOrWhiteSpace(destRoot))
         {
             return null;
+        }
+
+        var testForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
+        if (!string.IsNullOrWhiteSpace(testForce))
+        {
+            return testForce;
         }
 
         var logsDir = Path.Combine(root, "logs");
