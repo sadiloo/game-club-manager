@@ -249,7 +249,7 @@ T025–T026 last
 | **T-r8-5** | R5 | Strict AST exit/FinalExitCode audit (`init-zero` / `allowed` / `rejected`) |
 | **T-r8-6** | R6 | AST driver wiring (deadman, core-fw testProject, shell dotnet helper, inventory LogPhase) |
 | **T-r8-7** | R7 | AST ensure-postgres wiring + restored listening-branch guard |
-| **T-r8-8** | R8 | Restore four r6 `WinHarnessDriverBehavior` tests; literal pin **139** at eight sites |
+| **T-r8-8** | R8 | Restore four r6 `WinHarnessDriverBehavior` tests; literal pin **140** at eight sites |
 | **T-r8-9** | R9 | Linux process-tree test (own PIDs, polled sync); polled TERM→KILL in `WinHarnessProcessTree` |
 | **T-r8-10** | R10 | Gate runner on final HEAD; update `mutants.md` + `red-green-log.md` |
 | **T-r8-11** | R11 | `WinHarnessRunnerSafety` AST: no catch `exit 0` in suite runners |
