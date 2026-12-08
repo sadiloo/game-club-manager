@@ -145,31 +145,17 @@ public sealed class OperatorAuthService(
         var userOutcome = tracker.RegisterFailure(username, now);
         var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
 
-        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked && user is not null)
         {
-            if (user is not null)
-            {
-                await audit.AppendAsync(
-                    "user.login_locked",
-                    new
-                    {
-                        userId = user.Id,
-                        username = user.Username,
-                        lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
-                    },
-                    ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await audit.AppendAsync(
-                    "user.login_locked",
-                    new
-                    {
-                        username,
-                        lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
-                    },
-                    ct).ConfigureAwait(false);
-            }
+            await audit.AppendAsync(
+                "user.login_locked",
+                new
+                {
+                    userId = user.Id,
+                    username = user.Username,
+                    lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                },
+                ct).ConfigureAwait(false);
         }
 
         if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
