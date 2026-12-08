@@ -1,7 +1,7 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 174,
+    [int]$ExpectedTotal = 175,
     [string]$PesterModuleSearchPath
 )
 
@@ -35,7 +35,7 @@ function Get-CiHarnessPesterListAvailable {
 function Invoke-WinHarnessPester {
     param(
         [string[]]$ExtraPath,
-        [int]$ExpectedTotal = 174,
+        [int]$ExpectedTotal = 175,
         [string]$PesterModuleSearchPath
     )
     $ErrorActionPreference = "Stop"
@@ -83,6 +83,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         Invoke-WinHarnessPester -ExtraPath $ExtraPath -ExpectedTotal $ExpectedTotal -PesterModuleSearchPath $PesterModuleSearchPath
     }
     catch {
+        throw $_
         Write-Host $_
         # Hard process exit so a caller trap { exit 0 } cannot mask failures (R9-2 / G21 / Option A).
         [Environment]::Exit(1)

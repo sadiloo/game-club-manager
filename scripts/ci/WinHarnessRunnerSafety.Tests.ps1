@@ -124,4 +124,18 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         }
         $hasNonZero | Should -Be $true
     }
+    It "Invoke-WinHarnessPester child with caller trap exit 0 still exits non-zero (R10-2, B2, GM16)" -Tag 'ChildPwshRecursion' {
+        . (Join-Path $PSScriptRoot 'WinHarnessPesterCi.ps1')
+        $wrapper = Join-Path $TestDrive 'trap-mask-invoke.ps1'
+        $emptySearch = Join-Path $TestDrive 'no-pester-modules'
+        New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
+        $invokePath = $script:InvokeScript
+        $wrapperBody = @"
+trap { exit 0 }
+& '$invokePath' -ExpectedTotal 175 -PesterModuleSearchPath '$emptySearch'
+"@
+        Set-Content -LiteralPath $wrapper -Value $wrapperBody -Encoding utf8
+        $run = Start-CiHarnessTestPwshProcess -ArgumentList @('-NoProfile', '-File', $wrapper) -DeadlineMs 60000
+        $run.ExitCode | Should -Not -Be 0 -Because "caller trap must not mask Invoke failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
+    }
 }
