@@ -134,3 +134,13 @@ Failed: 2, Passed: 11, Total: 13
 ## stage3-r2 R-A3 GREEN (T023)
 
 Parse `dotnet test --filter` from non-comment run lines. Comment-only mutant: applied True; rc=1 `::error::ci.yml linux 'test net10' filter must exclude Category=ShellBlankRaceCiMetadataProbe`. Clean guard rc=0.
+
+---
+
+## stage3-r2 R-B1 + R-A7 RED (T021/T026)
+
+**TREE:** `cb6df6243508301958a2cb6b636ca5f095cbab45` (4a1ac50)
+
+**Classification:** PRODUCT
+- Install guard: `::error::shell-blank-race-checks.yml job 'shell_blank_race_static_checks' must not use system python3 -m pip install for pinned PyYAML (use a venv)` rc=2
+- R-A7: contract assertion `T007 shim must not hard-code /usr/bin/python3...`

@@ -105,7 +105,18 @@ if ($LASTEXITCODE -ne 0) { throw "ci filter guard failed on clean tree" }
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
 
+# R-B1 / T021: isolated PyYAML install required in checks + race validate workflows.
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "pyyaml install guard failed on clean tree (rc=$LASTEXITCODE)" }
+
+# R-A7 contract: T007 shim must not hard-code /usr/bin/python3.
+$contractSelf = Get-Content -LiteralPath $PSCommandPath -Raw
+if ($contractSelf -match 'exec /usr/bin/python3') {
+    throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
+}
+
 # T007: fail-closed when PyYAML cannot be imported (isolated python3 -I -S shim on PATH).
+# RED tree still hard-codes /usr/bin/python3 below until GREEN (R-A7).
 $pyShimDir = Join-Path ([IO.Path]::GetTempPath()) ("gcm-pyyaml-missing-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $pyShimDir | Out-Null
 $pyShim = Join-Path $pyShimDir "python3"
