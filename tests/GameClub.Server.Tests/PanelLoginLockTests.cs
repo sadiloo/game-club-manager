@@ -1429,6 +1429,419 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.InRange(resB.GetProperty("retryAfterSeconds").GetInt32(), 14 * 60 + 1, 15 * 60);
     }
 
+    private const string ClientIpsUrl = "/api/operator/panel-login-lock/client-ips";
+    private const string UnlockClientIpUrl = "/api/operator/panel-login-lock/client-ips/unlock";
+    private const string IpSettingsUrl = "/api/operator/panel-login-lock/ip-settings";
+
+    private async Task<HttpClient> CreateClientForRoleAsync(string role) => role switch
+    {
+        "owner" => await factory.CreateOperatorClientAsync("owner", "5678"),
+        "manager" => await factory.CreateOperatorClientAsync("manager", "1234"),
+        "operator" => await factory.CreateOperatorClientAsync(),
+        _ => factory.CreateClient(),
+    };
+
+    private async Task LockSpecificIpAsync(string ip)
+    {
+        var prev = factory.SimulatedRemoteIpAddress;
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse(ip);
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit; i++)
+        {
+            await PostLoginAsync(client, $"r6b-ip-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        factory.SimulatedRemoteIpAddress = prev;
+    }
+
+    private bool IsClientIpLocked(string ip)
+    {
+        using var scope = factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>()
+            .GetClientIpState(IPAddress.Parse(ip), factory.Clock.UtcNow).IsLocked;
+    }
+
+    private async Task<PanelLoginIpLockSettingsEntity> ReadIpSettingsRowAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.PanelLoginIpLockSettings.AsNoTracking().SingleAsync();
+    }
+
+    private PanelLoginClientIpThresholds ReadCurrentIpPolicy()
+    {
+        using var scope = factory.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Current;
+    }
+
+    private static void FillAllUserEntriesLocked(LoginAttemptTracker tracker, DateTimeOffset now)
+    {
+        for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
+        {
+            for (var k = 0; k < LoginAttemptTracker.WrongLimit; k++)
+            {
+                tracker.RegisterFailure($"r6b-cap-{i}", now.AddMilliseconds(i));
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task capacity_full_active_locks_real_operator_good_pin_returns_401()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager, $"r6b-real-{Guid.NewGuid():N}"[..16]);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+            Assert.Equal(
+                LoginAttemptTracker.FailureResult.NotTrackedCapacityFull,
+                tracker.RegisterFailure("r6b-probe", factory.Clock.UtcNow));
+        }
+
+        var res = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task capacity_full_unknown_user_verifies_exactly_one_dummy_hash()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+        }
+
+        OperatorAuthService.ResetHashVerificationCountersForTests();
+        var res = await PostLoginAsync(factory.CreateClient(), "r6b-cap-unknown", WrongPin);
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        Assert.Equal(1, OperatorAuthService.HashVerificationsInLastLogin);
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData("owner", 200)]
+    [InlineData("manager", 200)]
+    [InlineData("operator", 403)]
+    [InlineData("anonymous", 401)]
+    public async Task role_matrix_list_locked_client_ips(string role, int expectedStatus)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        await LockSpecificIpAsync("203.0.113.210");
+        var client = await CreateClientForRoleAsync(role);
+        var res = await client.GetAsync(ClientIpsUrl);
+        Assert.Equal(expectedStatus, (int)res.StatusCode);
+        if (expectedStatus == 200)
+        {
+            var rows = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("203.0.113.210", rows.EnumerateArray().Single().GetProperty("clientIp").GetString());
+        }
+
+        if (expectedStatus == 403)
+        {
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("forbidden", body.GetProperty("code").GetString());
+        }
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData("owner", 204)]
+    [InlineData("manager", 204)]
+    [InlineData("operator", 403)]
+    [InlineData("anonymous", 401)]
+    public async Task role_matrix_unlock_client_ip(string role, int expectedStatus)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        await LockSpecificIpAsync("203.0.113.211");
+        var client = await CreateClientForRoleAsync(role);
+        var res = await client.PostAsJsonAsync(UnlockClientIpUrl, new { clientIp = "203.0.113.211" });
+        Assert.Equal(expectedStatus, (int)res.StatusCode);
+        if (expectedStatus == 403)
+        {
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("forbidden", body.GetProperty("code").GetString());
+        }
+
+        Assert.Equal(expectedStatus != 204, IsClientIpLocked("203.0.113.211"));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var auditCount = await db.AuditLog.CountAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Equal(expectedStatus == 204 ? 1 : 0, auditCount);
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData("owner", 200)]
+    [InlineData("manager", 200)]
+    [InlineData("operator", 403)]
+    [InlineData("anonymous", 401)]
+    public async Task role_matrix_get_ip_lock_settings(string role, int expectedStatus)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var client = await CreateClientForRoleAsync(role);
+        var res = await client.GetAsync(IpSettingsUrl);
+        Assert.Equal(expectedStatus, (int)res.StatusCode);
+        if (expectedStatus == 403)
+        {
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("forbidden", body.GetProperty("code").GetString());
+        }
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData("owner", 200)]
+    [InlineData("manager", 200)]
+    [InlineData("operator", 403)]
+    [InlineData("anonymous", 401)]
+    public async Task role_matrix_put_ip_lock_settings(string role, int expectedStatus)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var client = await CreateClientForRoleAsync(role);
+        var res = await client.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit = 7, failureWindowMinutes = 30, lockMinutes = 45 });
+        Assert.Equal(expectedStatus, (int)res.StatusCode);
+        if (expectedStatus == 403)
+        {
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("forbidden", body.GetProperty("code").GetString());
+        }
+
+        var changed = expectedStatus == 200;
+        var row = await ReadIpSettingsRowAsync();
+        Assert.Equal(changed ? 7 : 20, row.WrongLimit);
+        Assert.Equal(changed ? 30 : 15, row.FailureWindowMinutes);
+        Assert.Equal(changed ? 45 : 15, row.LockMinutes);
+        Assert.Equal(changed ? 7 : 20, ReadCurrentIpPolicy().WrongLimit);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var auditCount = await db.AuditLog.CountAsync(a => a.Action == "panel_login_ip_lock.settings_changed");
+        Assert.Equal(changed ? 1 : 0, auditCount);
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData(0, 15, 15)]
+    [InlineData(-1, 15, 15)]
+    [InlineData(501, 15, 15)]
+    [InlineData(20, 0, 15)]
+    [InlineData(20, 1441, 15)]
+    [InlineData(20, 15, 0)]
+    [InlineData(20, 15, 1441)]
+    public async Task out_of_range_ip_lock_settings_rejected_without_side_effects(int wrongLimit, int windowMinutes, int lockMinutes)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        var res = await owner.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit, failureWindowMinutes = windowMinutes, lockMinutes });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_ip_lock_settings", body.GetProperty("code").GetString());
+
+        var row = await ReadIpSettingsRowAsync();
+        Assert.Equal(20, row.WrongLimit);
+        Assert.Equal(15, row.FailureWindowMinutes);
+        Assert.Equal(15, row.LockMinutes);
+        Assert.Equal(PanelLoginClientIpThresholds.FromDefaults(), ReadCurrentIpPolicy());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(0, await db.AuditLog.CountAsync(a => a.Action == "panel_login_ip_lock.settings_changed"));
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData(1, 1, 1)]
+    [InlineData(500, 1440, 1440)]
+    public async Task boundary_ip_lock_settings_accepted(int wrongLimit, int windowMinutes, int lockMinutes)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await manager.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit, failureWindowMinutes = windowMinutes, lockMinutes });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(wrongLimit, body.GetProperty("wrongLimit").GetInt32());
+        Assert.Equal(windowMinutes, body.GetProperty("failureWindowMinutes").GetInt32());
+        Assert.Equal(lockMinutes, body.GetProperty("lockMinutes").GetInt32());
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task ip_lock_settings_audit_records_previous_current_and_actor()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        (await owner.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit = 7, failureWindowMinutes = 30, lockMinutes = 45 }))
+            .EnsureSuccessStatusCode();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ownerUser = await db.OperatorUsers.SingleAsync(u => u.Username == "owner");
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "panel_login_ip_lock.settings_changed");
+        Assert.Equal(ownerUser.Id, row.ActorUserId);
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        var root = doc.RootElement;
+        Assert.Equal(ownerUser.Id.ToString(), root.GetProperty("actorUserId").GetString());
+        Assert.Equal(20, root.GetProperty("previous").GetProperty("WrongLimit").GetInt32());
+        Assert.Equal(15, root.GetProperty("previous").GetProperty("LockMinutes").GetInt32());
+        Assert.Equal(7, root.GetProperty("current").GetProperty("WrongLimit").GetInt32());
+        Assert.Equal(30, root.GetProperty("current").GetProperty("FailureWindowMinutes").GetInt32());
+        Assert.Equal(45, root.GetProperty("current").GetProperty("LockMinutes").GetInt32());
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task configured_ip_lock_minutes_drive_retry_after_and_expiry()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        (await manager.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit = 3, failureWindowMinutes = 15, lockMinutes = 60 }))
+            .EnsureSuccessStatusCode();
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.212");
+        var client = factory.CreateClient();
+        HttpResponseMessage last = null!;
+        for (var i = 0; i < 3; i++)
+        {
+            last = await PostLoginAsync(client, $"r6b-lm-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        var body = await AssertLoginLockedAsync(last);
+        Assert.InRange(body.GetProperty("retryAfterSeconds").GetInt32(), 3500, 3600);
+        factory.Clock.SetUtc(factory.Clock.UtcNow.AddMinutes(30));
+        Assert.True(IsClientIpLocked("203.0.113.212"));
+        factory.Clock.SetUtc(factory.Clock.UtcNow.AddMinutes(31));
+        Assert.False(IsClientIpLocked("203.0.113.212"));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task configured_ip_failure_window_resets_count()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        (await manager.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit = 3, failureWindowMinutes = 2, lockMinutes = 15 }))
+            .EnsureSuccessStatusCode();
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.213");
+        var client = factory.CreateClient();
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r6b-win-{i}-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        }
+
+        factory.Clock.SetUtc(factory.Clock.UtcNow.AddMinutes(3));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r6b-win-x-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        Assert.False(IsClientIpLocked("203.0.113.213"));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task persisted_ip_lock_settings_apply_after_restart_via_bootstrap()
+    {
+        await using var hostA = new GameClubWebApplicationFactory();
+        await S3TestHelpers.ResetAsync(hostA);
+        var manager = await hostA.CreateOperatorClientAsync("manager", "1234");
+        (await manager.PutAsJsonAsync(IpSettingsUrl, new { wrongLimit = 3, failureWindowMinutes = 30, lockMinutes = 45 }))
+            .EnsureSuccessStatusCode();
+
+        var cs = hostA.ConnectionString;
+        await using var hostB = new GameClubWebApplicationFactory
+        {
+            ConnectionStringOverride = cs,
+            PreserveDatabaseOnBootstrap = true,
+        };
+        _ = hostB.CreateClient();
+        using (var scope0 = hostB.Services.CreateScope())
+        {
+            Assert.Equal(
+                PanelLoginClientIpThresholds.FromDefaults(),
+                scope0.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Current);
+        }
+
+        await ActivatorUtilities.CreateInstance<PanelLoginIpLockSettingsBootstrap>(hostB.Services).StartAsync(default);
+        using (var scope = hostB.Services.CreateScope())
+        {
+            var policy = scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Current;
+            Assert.Equal(3, policy.WrongLimit);
+            Assert.Equal(TimeSpan.FromMinutes(30), policy.FailureWindow);
+            Assert.Equal(TimeSpan.FromMinutes(45), policy.LockDuration);
+        }
+
+        hostB.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.214");
+        var client = hostB.CreateClient();
+        HttpResponseMessage last = null!;
+        for (var i = 0; i < 3; i++)
+        {
+            last = await PostLoginAsync(client, $"r6b-rst-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        await AssertLoginLockedAsync(last);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task unlock_non_locked_client_ip_writes_noop_audit()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await manager.PostAsJsonAsync(UnlockClientIpUrl, new { clientIp = "203.0.113.215" });
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action.StartsWith("panel_login_ip_lock."));
+        Assert.Equal("panel_login_ip_lock.client_ip_unlock_noop", row.Action);
+        Assert.Contains("203.0.113.215", row.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("PanelLoginLock", "R6bR4")]
+    [InlineData("not-an-ip")]
+    [InlineData("")]
+    public async Task unlock_invalid_client_ip_returns_400_with_no_audit(string ip)
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await manager.PostAsJsonAsync(UnlockClientIpUrl, new { clientIp = ip });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_client_ip", body.GetProperty("code").GetString());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(0, await db.AuditLog.CountAsync(a => a.Action.StartsWith("panel_login_ip_lock.")));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR4")]
+    public async Task unlock_client_ip_audit_carries_actor_and_clears_only_target_ip()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        await LockSpecificIpAsync("203.0.113.216");
+        await LockSpecificIpAsync("203.0.113.217");
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        (await owner.PostAsJsonAsync(UnlockClientIpUrl, new { clientIp = "203.0.113.216" })).EnsureSuccessStatusCode();
+
+        Assert.False(IsClientIpLocked("203.0.113.216"));
+        Assert.True(IsClientIpLocked("203.0.113.217"));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ownerUser = await db.OperatorUsers.SingleAsync(u => u.Username == "owner");
+        var row = await db.AuditLog.SingleAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Equal(ownerUser.Id, row.ActorUserId);
+        using var doc = JsonDocument.Parse(row.DetailsJson);
+        Assert.Equal(ownerUser.Id.ToString(), doc.RootElement.GetProperty("actorUserId").GetString());
+
+        var list = await (await owner.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(new[] { "203.0.113.217" }, list.EnumerateArray().Select(e => e.GetProperty("clientIp").GetString()).ToArray());
+    }
+
     private sealed class PanelLoginSaveFaultInterceptor : SaveChangesInterceptor
     {
         public string? FailOnAuditAction { get; set; }

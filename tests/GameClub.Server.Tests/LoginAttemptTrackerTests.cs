@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using GameClub.Server.Operator;
 
 namespace GameClub.Server.Tests;
@@ -647,6 +649,116 @@ public sealed class LoginAttemptTrackerTests
 
         var parameterlessCtor = typeof(LoginAttemptTracker).GetConstructor(Type.EmptyTypes);
         Assert.Null(parameterlessCtor);
+    }
+
+    [Fact]
+    public void short_username_tracking_key_is_sha256_hex_of_raw_name()
+    {
+        var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("CaseDup")));
+        Assert.Equal(expected, LoginAttemptTracker.TrackingKey("CaseDup"));
+    }
+
+    [Fact]
+    public void sixty_four_hex_username_equal_to_another_tracking_key_does_not_collide()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var now = T();
+        var otherKeyAsUsername = LoginAttemptTracker.TrackingKey("other");
+        Assert.Equal(64, otherKeyAsUsername.Length);
+        LockAtFifth(tracker, otherKeyAsUsername, now);
+
+        Assert.True(tracker.GetState(otherKeyAsUsername, now).IsLocked);
+        Assert.False(tracker.GetState("other", now).IsLocked);
+        Assert.Equal(0, tracker.GetState("other", now).FailureCount);
+    }
+
+    [Fact]
+    public async Task username_eviction_never_evicts_entry_whose_gate_is_held()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var start = T();
+        var heldUser = "held-oldest";
+        tracker.RegisterFailure(heldUser, start);
+        for (var i = 1; i < LoginAttemptTracker.MaxEntries; i++)
+        {
+            tracker.RegisterFailure($"evict-u-{i}", start.AddMilliseconds(i));
+        }
+
+        var probeAt = start.AddMinutes(1);
+        using (await tracker.EnterLoginDecisionAsync(heldUser, probeAt))
+        {
+            var outcome = tracker.RegisterFailure("evict-newcomer", probeAt);
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+            Assert.Equal(1, tracker.GetState(heldUser, probeAt).FailureCount);
+            Assert.Equal(0, tracker.GetState("evict-u-1", probeAt).FailureCount);
+            Assert.Equal(1, tracker.GetState("evict-newcomer", probeAt).FailureCount);
+        }
+    }
+
+    [Fact]
+    public async Task client_ip_clear_list_and_policy_change_race_with_failures_bounded()
+    {
+        var policy = new PanelLoginClientIpPolicyState();
+        var tracker = new LoginAttemptTracker(policy);
+        var now = T();
+        var ips = Enumerable.Range(0, 64).Select(i => IPAddress.Parse($"198.51.100.{i}")).ToArray();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var writers = Enumerable.Range(0, 4).Select(w => Task.Run(() =>
+        {
+            var n = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                tracker.RegisterClientIpFailure(ips[(n++ + w) % ips.Length], now);
+            }
+        })).ToArray();
+        var admin = Task.Run(() =>
+        {
+            var n = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                tracker.ClearClientIp(ips[n++ % ips.Length], now);
+                _ = tracker.ListLockedClientIps(now);
+                policy.Apply(new PanelLoginClientIpThresholds(1 + n % 30, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)));
+            }
+        });
+        await Task.WhenAll(writers.Append(admin));
+        foreach (var ip in ips)
+        {
+            tracker.ClearClientIp(ip, now);
+            Assert.False(tracker.GetClientIpState(ip, now).IsLocked);
+        }
+
+        Assert.Empty(tracker.ListLockedClientIps(now));
+        Assert.True(tracker.ClientIpEntryCountForTests <= LoginAttemptTracker.MaxClientIpEntries);
+    }
+
+    [Fact]
+    public void lock_policy_rounds_up_minutes_formats_persian_digits_and_picks_max_lock()
+    {
+        var t0 = T();
+        Assert.Equal(1, PanelLoginLockPolicy.RemainingLockMinutes(t0, t0.AddSeconds(1)));
+        Assert.Equal(1, PanelLoginLockPolicy.RemainingLockMinutes(t0, t0.AddSeconds(60)));
+        Assert.Equal(2, PanelLoginLockPolicy.RemainingLockMinutes(t0, t0.AddSeconds(61)));
+        Assert.Equal(15, PanelLoginLockPolicy.RemainingLockMinutes(t0, t0.AddMinutes(15)));
+        Assert.Equal(1, PanelLoginLockPolicy.RemainingLockMinutes(t0, t0));
+
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            PanelLoginLockPolicy.FormatLockMessage(t0, t0.AddSeconds(1)));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            PanelLoginLockPolicy.FormatLockMessage(t0, t0.AddSeconds(60)));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۲ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            PanelLoginLockPolicy.FormatLockMessage(t0, t0.AddSeconds(61)));
+
+        var shortUntil = t0.AddMinutes(5);
+        var longUntil = t0.AddMinutes(45);
+        Assert.Equal(longUntil, PanelLoginLockPolicy.MaxActiveLockUntil(shortUntil, longUntil));
+        Assert.Equal(longUntil, PanelLoginLockPolicy.MaxActiveLockUntil(longUntil, shortUntil));
+        Assert.Equal(shortUntil, PanelLoginLockPolicy.MaxActiveLockUntil(shortUntil, null));
+        Assert.Equal(longUntil, PanelLoginLockPolicy.MaxActiveLockUntil(null, longUntil));
+        Assert.Null(PanelLoginLockPolicy.MaxActiveLockUntil(null, null));
     }
 
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)
