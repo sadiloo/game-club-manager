@@ -12,6 +12,7 @@ on:
       - "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
       - "src/GameClub.Shell/MainWindow.xaml.cs"
       - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs"
 
 jobs:
   shell_blank_race_static_checks:
