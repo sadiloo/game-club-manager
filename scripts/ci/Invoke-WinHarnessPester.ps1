@@ -1,7 +1,7 @@
 # Runs all WinHarness *.Tests.ps1 under scripts/ci (Linux: pass + 1 skip = total).
 param(
     [string[]]$ExtraPath,
-    [int]$ExpectedTotal = 160,
+    [int]$ExpectedTotal = 170,
     [string]$PesterModuleSearchPath
 )
 
@@ -35,7 +35,7 @@ function Get-CiHarnessPesterListAvailable {
 function Invoke-WinHarnessPester {
     param(
         [string[]]$ExtraPath,
-        [int]$ExpectedTotal = 160,
+        [int]$ExpectedTotal = 170,
         [string]$PesterModuleSearchPath
     )
     $ErrorActionPreference = "Stop"

@@ -20,8 +20,77 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $catches.Count | Should -Be 0
     }
     It "Assert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)" {
-        $text = Get-Content -LiteralPath $script:AssertScript -Raw
-        $text | Should -Match "throw 'CI_ASSERT_RUNNER_SWALLOWS_FAILURES'"
-        $text | Should -Not -Match "Write-Warning 'ignored'"
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AssertScript, [ref]$tokens, [ref]$parseErrors)
+        $parseErrors.Count | Should -Be 0
+        $stmts = @($ast.EndBlock.Statements)
+        $auditIdx = -1
+        $invokeIdx = -1
+        for ($i = 0; $i -lt $stmts.Count; $i++) {
+            $st = $stmts[$i]
+            if ($auditIdx -lt 0 -and $st -is [System.Management.Automation.Language.IfStatementAst]) {
+                $cond = $st.Clauses[0].Item1.Extent.Text
+                $body = $st.Clauses[0].Item2
+                $throws = @($body.FindAll({ $args[0] -is [System.Management.Automation.Language.ThrowStatementAst] }, $true))
+                if ($cond -match '^\s*-not\s*\(\s*Test-CiHarnessScriptHasNoSwallowingCatch\b' -and $throws.Count -gt 0) {
+                    $auditIdx = $i
+                }
+            }
+            if ($invokeIdx -lt 0 -and $st.Extent.Text -match 'Invoke-WinHarnessPester\.ps1') {
+                $invokeIdx = $i
+            }
+        }
+        $auditIdx | Should -BeGreaterOrEqual 0
+        $invokeIdx | Should -BeGreaterThan $auditIdx
+    }
+    It "audit returns false for an empty file (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'empty.ps1'
+        Set-Content -LiteralPath $f -Value '' -NoNewline -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for a missing file (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'does-not-exist.ps1'
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for a file with parse errors (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'parse-error.ps1'
+        Set-Content -LiteralPath $f -Value 'if ($true { Write-Host "broken"' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for catch exit 0 (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'catch-exit0.ps1'
+        Set-Content -LiteralPath $f -Value 'try { Write-Host "a" } catch { exit 0 }' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for empty swallowing catch (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'catch-empty.ps1'
+        Set-Content -LiteralPath $f -Value 'try { Write-Host "a" } catch { }' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for trap exit 0 (R9-2, G18, G21)" {
+        $f = Join-Path $TestDrive 'trap-exit0.ps1'
+        Set-Content -LiteralPath $f -Value 'trap { exit 0 }; Write-Host "a"' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for parenthesized exit (0) (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'exit-paren0.ps1'
+        Set-Content -LiteralPath $f -Value 'Write-Host "a"; exit (0)' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for exit LASTEXITCODE (R9-2, G18, N3e)" {
+        $f = Join-Path $TestDrive 'exit-lastexitcode.ps1'
+        Set-Content -LiteralPath $f -Value 'Write-Host "a"; exit $LASTEXITCODE' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for ErrorAction SilentlyContinue on Invoke call (R9-2, G18)" {
+        $f = Join-Path $TestDrive 'invoke-ea.ps1'
+        Set-Content -LiteralPath $f -Value '& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1") -ErrorAction SilentlyContinue; exit 0' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns true for a clean runner fixture ending in exit 0 (R9-2)" {
+        $f = Join-Path $TestDrive 'clean-runner.ps1'
+        Set-Content -LiteralPath $f -Value '$ErrorActionPreference = "Stop"' + "`n" + '& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")' + "`n" + 'exit 0' + "`n" -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $true
     }
 }
