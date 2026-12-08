@@ -31,18 +31,17 @@ public sealed class PanelLoginIpLockSettingsService(
         row.WrongLimit = update.WrongLimit;
         row.FailureWindowMinutes = update.FailureWindowMinutes;
         row.LockMinutes = update.LockMinutes;
-        policyState.Apply(PanelLoginClientIpThresholds.FromEntity(row));
 
-        await audit.AppendAsync(
+        audit.Stage(
             "panel_login_ip_lock.settings_changed",
             new
             {
                 actorUserId = context.UserId,
                 previous,
                 current = Map(row),
-            },
-            ct);
+            });
         await db.SaveChangesAsync(ct);
+        policyState.Apply(PanelLoginClientIpThresholds.FromEntity(row));
         return Map(row);
     }
 

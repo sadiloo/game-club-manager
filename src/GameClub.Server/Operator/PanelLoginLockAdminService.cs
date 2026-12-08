@@ -45,7 +45,6 @@ public sealed class PanelLoginLockAdminService(
 
         var now = clock.UtcNow;
         var before = tracker.GetClientIpState(clientIp, now);
-        tracker.ClearClientIp(clientIp, now);
 
         if (before.IsLocked)
         {
@@ -69,6 +68,8 @@ public sealed class PanelLoginLockAdminService(
                 },
                 ct);
         }
+
+        tracker.ClearClientIp(clientIp, now);
     }
 
     public Task<PanelLoginIpLockSettingsDto> GetIpLockSettingsAsync(CancellationToken ct)
