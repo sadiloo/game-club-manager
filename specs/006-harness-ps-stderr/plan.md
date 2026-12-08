@@ -75,6 +75,8 @@ When `WaitForExit(timeoutMs)` returns `false`:
 
 All methods: `#if NET48`, Windows platform guard (`RuntimeInformation.IsOSPlatform(Windows)` or existing collection pattern), snake_case names.
 
+**r5 (non-vacuous markers)**: T1/T2 scripts must build each marker at PowerShell runtime (`'PREFIX_' + '<guid>'`) so the contiguous full marker never appears in the script text. Exception messages always end with `script: {script}` (FR-D2); inlining the marker made `Assert.Contains` vacuous. Keep asserting on the full marker string; Timeout values unchanged.
+
 | ID | Method (proposed) | Purpose | RED on base? |
 |----|-------------------|---------|--------------|
 | **T1** | `run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1` | GUID stdout + stderr markers via `[Console]::Error.WriteLine`; `exit 1` | **Yes** — stdout absent in message |
@@ -101,8 +103,7 @@ Full TRX quotes → `red-green-log.md` after CI only.
 |----|--------|----------|
 | **M1** | Remove stderr from exception message | T1 or T2 **RED** |
 | **M2** | Omit parameterless `WaitForExit()` after timed exit | T2 may flake **RED**; report honestly if GREEN on CI |
-| **M3** | Skip `taskkill` on timeout (do not call `TryTaskKillTree`) | T3 **RED** (child still running) |
-| **M4** | Read `proc.ExitCode` on timeout path before tree kill | T3 **RED** (wrong exception or processes survive) |
+| **M3** | Skip `taskkill` on timeout | T3 **RED** (child still running) |
 
 ## Commit strategy (Stage 3)
 
@@ -112,7 +113,7 @@ Full TRX quotes → `red-green-log.md` after CI only.
 | 2 | RED-2 | T2 test |
 | 3 | RED-3 | T3 test |
 | 4 | GREEN | Harness fix + all tests pass |
-| 5+ | M1-full, M2, M3, M4 | Separate mutant commits on `cursor/diag-harness-ps-stderr` (each restored before the next locally; coordinator FF-pushes mutant tips only) |
+| 5+ | M1, M2, M3 | Separate mutant commits on `cursor/diag-harness-ps-stderr` |
 
 PR branch `cursor/harness-ps-stderr` fast-forwards same commits after coordinator gates tree SHA.
 
