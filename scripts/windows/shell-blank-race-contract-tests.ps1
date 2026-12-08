@@ -185,7 +185,7 @@ New-Item -ItemType Directory -Force -Path $pyShimDir | Out-Null
 $pyShim = Join-Path $pyShimDir "python3"
 @(
     "#!/bin/sh",
-    "exec /usr/bin/python3 -I -S `"$@`""
+    "exec `"$realPython3`" -I -S `"$@`""
 ) | Set-Content -Path $pyShim -Encoding ascii
 if ($IsWindows -ne $true) {
     & chmod +x $pyShim
