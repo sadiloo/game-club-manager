@@ -1764,6 +1764,20 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Console.WriteLine("R7N1-MARKER capacity_full_wrong_pin lock_status=" + (int)locked.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
         Assert.True(IsClientIpLocked("203.0.113.220"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            var now = factory.Clock.UtcNow;
+            var state = tracker.GetState(username, now);
+            Console.WriteLine("R7N1-MARKER capacity_full_wrong_pin tracked failureCount=" + state.FailureCount
+                + " isLocked=" + state.IsLocked);
+            Assert.False(state.IsLocked);
+            Assert.Equal(0, state.FailureCount);
+            Assert.Equal(
+                LoginAttemptTracker.FailureResult.NotTrackedCapacityFull,
+                tracker.RegisterFailure(username, now));
+        }
     }
 
     [Fact]
