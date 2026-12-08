@@ -212,3 +212,29 @@ Fix round for stage3-r2 NO-GO B1/B2 and advisories A-1/A-2. One task per item. D
 
 - [ ] **T033** [S-EV] Every RED log quotes real failure text with that commit's own TREE; every `mutants.md` row has full green/mut blob shas (not truncated), verbatim RED text + rc, GREEN after revert.
 - [ ] **T034** [F] Write `specs/007-shell-blank-diag-hook/follow-ups.md` (additions only) for out-of-scope items: A-3 probe trailing-comment/echo survivors; A-4 allow-list ignoring static fields; A-6 unused `install-pinned-pyyaml.sh` + unpinned `pip install --upgrade pip`; trx fixture naming removed test (addendum 5). Touch nothing else for these.
+
+---
+
+## Phase 7: stage3-r4 fixes (gate verdict stage3-r3; coordinator ruled A-1 BLOCKER; additions only)
+
+Fix round for stage3-r3 NO-GO (A-1 blocker) and advisories A-2/A-4/A-5, plus follow-up F. One task per item. Do not edit T001–T034 text above. Handoff: `/cursor/stores/bot/handoff/shell-blank-ab/stage3-r4-impl/`.
+
+### S-R4-A1 / A-1 — Structural Default via CreateDefault only (cross-ref T032)
+
+- [ ] **T035** [S-R4-A1 / A-1] Enforce that production `Default` is built ONLY through `CreateDefault()` with a STRUCTURAL/SYNTAX-AWARE check (Reflection IL or C# syntax tree; no source-text/regex needle; no new NuGet). Comments/whitespace/formatting must not matter. Covers: good line only in comment + `new`; static ctor / any later reassignment; field initializers that bypass CreateDefault; Default as property / other member shape. Existing test `shell_blank_race_diagnostics_default_is_built_through_create_default` stays byte-identical. NEW test name starts with `shell_blank_race_diagnostics_default_structure_`; each assert has its own unique rule-naming message; non-vacuous (proves it found Default field, single .cctor store, CreateDefault call). No production change (`git diff 356d68ea HEAD -- src/` empty at end). TDD: RED adds seven suite mutants (`z_diag_default_comment_only_line_plus_new`, `z_diag_default_block_comment_line_plus_new`, `z_diag_default_static_ctor_reassign`, `z_diag_default_other_assignment_site`, `z_diag_default_initializer_coalesce_bypass`, `z_diag_default_property_replaces_field`, `z_diag_default_static_ctor_reassign_via_create_default`) with kill needle `shell_blank_race_diagnostics_default_structure_` (anchors/replacements match gate-mutants-r4-diag.py.txt mut_sha); GREEN adds only the new test (tests then frozen). RED-proof pair: commit changing ONLY `ShellBlankRaceDiagnostics.cs` to D2 form (static ctor reassigns Default); new test fails on own assertion; restore to 356d68ea blob. Existing `z_diag_default_bypasses_create_default` stays killed. Add extra suite mutants for any assert not covered by the seven (non-vacuity gate item b).
+
+### S-R4-A2 / A-2 — pyyaml-install guard quote-aware + ban extra system installs (cross-ref T031)
+
+- [ ] **T036** [S-R4-A2 / A-2] Harden `shell-blank-race-pyyaml-install-guard.ps1`: quote-aware comment stripping for BOTH single and double quotes (a `#` inside quotes is not a comment); forbid any non-comment system pip install line (`pip`/`pip3`/`python3 -m pip` install, with/without sudo, whether or not it names the requirements file), EXCEPT the venv interpreter's upgrade-pip and pinned `--require-hashes -r …requirements.txt` lines; `--break-system-packages` stays forbidden anywhere. Real workflow YAMLs unchanged; guard still PASSes on them. TDD: RED adds 10 named mutants (5 bases × `_checks`/`_validate`): `z_pyyaml_single_quote_hash_hides_sudo_break`, `z_pyyaml_extra_sudo_pip_install_pyyaml`, `z_pyyaml_extra_pip3_install_pyyaml`, `z_pyyaml_single_quote_hash_hides_pip3_break`, `z_pyyaml_extra_system_python_pip_install` (anchors match gate-mutants-r4-guards.py.txt C7–C11 mut_sha); GREEN hardens the guard only. Existing pyyaml mutants and B1-G1..G5 / C1–C6 / A3-own / A3-G3 stay killed. A3-G1/A3-G2 out of scope (follow-up).
+
+### S-R4-EV / A-4 — Evidence quality (cross-ref T033)
+
+- [ ] **T037** [S-R4-EV / A-4] `mutants.md` one row for EVERY pyyaml, probe (`z_probe_filter_in_comment_only`), and diag family mutant on final HEAD: name, killing test/check, FULL 64-hex green sha256, FULL 64-hex mutant sha256 (they differ), COMPLETE verbatim failure text with rc (xUnit `Error Message:` lines joined with ` | `; guard full `::error::` line), and "GREEN after revert". No truncation. Authored text (mutants.md, red-green-log.md, follow-ups.md, tasks.md, commit messages) contains no `/tmp` and no `/agent/` paths. Fresh blob logs only (do not copy stage3-r3 handoff). Every RED log headed with that RED commit's own TREE.
+
+### S-R4-REC / A-5 — Record verified inputs SUMS (cross-ref T020)
+
+- [ ] **T038** [S-R4-REC / A-5] First message quotes `sha256sum SHA256SUMS` value and file count from INPUTS-SUMS-VERIFIED. Handoff contains `inputs-verified.log` (verbatim verify-base.sh output); its INPUTS-SUMS-VERIFIED sha equals the brief L4 expected sha.
+
+### F — Follow-ups only (cross-ref T034)
+
+- [ ] **T039** [F] Additions only to `specs/007-shell-blank-diag-hook/follow-ups.md` with prefix `r3-gate`: A-3 (A7 AST check covers only shim-generation; hard-coding `$realPython3` resolver line passes by design). Older follow-ups stay unchanged. Touch nothing else for these.

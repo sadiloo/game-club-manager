@@ -18,3 +18,7 @@ Recorded per brief F; do not change these areas in stage3-r3.
 ## Addendum 5 — trx fixture names removed test
 
 `tests/fixtures/shell-blank-race/vstest-shell-blank-race.trx` still names `shell_blank_race_diagnostics_respects_env_flag_without_call_site_evaluation`. Readers only require `Counters/@executed >= 1`.
+
+## r3-gate A-3 — A7 AST check does not cover resolver hard-code
+
+`scripts/windows/shell-blank-race-contract-tests.ps1` A7 AST check covers only the shim-generation `Set-Content` array. Hard-coding `$realPython3` itself (the PATH resolver line) still passes the check. Out of scope by design for stage3-r4.
