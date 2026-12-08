@@ -13,7 +13,15 @@ function Test-CiHarnessScriptHasNoSwallowingCatch {
             $exits = $body.FindAll({ $args[0] -is [System.Management.Automation.Language.ExitStatementAst] }, $true)
             foreach ($exit in $exits) {
                 $pipe = $exit.Pipeline
-                if ($pipe -is [System.Management.Automation.Language.CommandExpressionAst]) { $pipe = $pipe.Expression }
+                if ($pipe -is [System.Management.Automation.Language.PipelineAst]) {
+                    $elem = $pipe.PipelineElements[0]
+                    if ($elem -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                        $pipe = $elem.Expression
+                    }
+                }
+                if ($pipe -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $pipe = $pipe.Expression
+                }
                 if ($pipe -is [System.Management.Automation.Language.ConstantExpressionAst] -and $pipe.Value -eq 0) {
                     return $false
                 }

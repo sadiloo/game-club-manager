@@ -183,6 +183,6 @@ Describe "Pester CI child process behaviour" {
         Invoke-CiHarnessPesterChildProcess -Mode 'Invoke' -ExpectedTotal $pin | Should -Not -Be 0
     }
     It "ci.yml ExpectedTotal matches enforcement helper" {
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 136
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 137
     }
 }

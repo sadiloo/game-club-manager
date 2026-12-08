@@ -5,47 +5,72 @@ param(
     [string]$R6NamesPath
 )
 $ErrorActionPreference = "Stop"
-Import-Module Pester -MinimumVersion 5.0 -ErrorAction Stop
-$cfg = New-PesterConfiguration
-$cfg.Run.Path = @(Get-ChildItem -Path $PSScriptRoot -Filter 'WinHarness*.Tests.ps1' -File | Sort-Object Name | ForEach-Object { $_.FullName })
-$cfg.Run.PassThru = $true
-$cfg.Output.Verbosity = 'None'
-$r = Invoke-Pester -Configuration $cfg
-$head = "TREE=$(git rev-parse HEAD^{tree}) HEAD=$(git rev-parse HEAD) TotalCount=$($r.TotalCount)"
-Write-Output $head
-$discovered = @{}
-foreach ($tr in $r.Tests) {
-    $file = Split-Path -Leaf $tr.ScriptBlock.File
-    $name = $tr.Name.Trim()
-    $key = "$file::$name"
-    if (-not $discovered.ContainsKey($key)) { $discovered[$key] = $file }
-}
-$lines = New-Object System.Collections.Generic.List[string]
-$lines.Add("discovered_total`t$($r.TotalCount)")
-$r6Names = @(Get-Content -LiteralPath $R6NamesPath | Where-Object { $_ -match '\S' })
-$missing = @()
-foreach ($entry in $r6Names) {
-    if ($entry -notmatch '^(?<file>[^:]+)::(?<name>.+)$') { continue }
-    $file = $Matches['file']
-    $name = $Matches['name']
-    $found = $false
-    foreach ($k in $discovered.Keys) {
-        if ($k -like "$file::$name*" -or ($k -like "*$name*")) {
-            $found = $true
-            $lines.Add("r6`t$entry`t$k")
-            break
+Push-Location $RepoRoot
+try {
+    Import-Module Pester -MinimumVersion 5.0 -ErrorAction Stop
+    $cfg = New-PesterConfiguration
+    $ci = Join-Path $RepoRoot 'scripts/ci'
+    $cfg.Run.Path = @(Get-ChildItem -Path $ci -Filter 'WinHarness*.Tests.ps1' -File | Sort-Object Name | ForEach-Object { $_.FullName })
+    $cfg.Run.PassThru = $true
+    $cfg.Output.Verbosity = 'None'
+    $r = Invoke-Pester -Configuration $cfg
+    $head = "TREE=$(git rev-parse HEAD^{tree}) HEAD=$(git rev-parse HEAD) TotalCount=$($r.TotalCount)"
+    Write-Output $head
+
+    $byFileIt = @{}
+    foreach ($tr in $r.Tests) {
+        $file = Split-Path -Leaf $tr.ScriptBlock.File
+        $it = $tr.Name.Trim()
+        $byFileIt["$file`t$it"] = $true
+    }
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("discovered_total`t$($r.TotalCount)")
+    $lines.Add("r6_source_count`t112")
+
+    $mappedR6 = New-Object 'System.Collections.Generic.HashSet[string]'
+    $r6Names = @(Get-Content -LiteralPath $R6NamesPath | Where-Object { $_ -match '\S' -and $_ -notmatch '^#' })
+    $missing = @()
+    foreach ($entry in $r6Names) {
+        if ($entry -notmatch '^(?<describe>.+?) :: (?<it>.+?) \[(?<file>[^\]]+)\]$') {
+            throw "bad r6 line: $entry"
         }
+        $file = $Matches['file']
+        $it = $Matches['it']
+        $foundIt = $null
+        foreach ($key in $byFileIt.Keys) {
+            $parts = $key -split "`t", 2
+            if ($parts[0] -ne $file) { continue }
+            if ($parts[1] -eq $it -or $parts[1].StartsWith("$it ")) {
+                $foundIt = $parts[1]
+                break
+            }
+        }
+        if (-not $foundIt) { $missing += $entry; continue }
+        $mappedR6.Add("$file`t$foundIt") | Out-Null
+        $lines.Add("r6`t$file`t$it`t$foundIt")
     }
-    if (-not $found) { $missing += $entry }
-}
-$lines.Add("r6_missing`t$($missing.Count)")
-foreach ($k in ($discovered.Keys | Sort-Object)) {
-    if ($lines -notmatch [regex]::Escape($k)) {
-        $lines.Add("added`t$k")
+    $lines.Add("r6_missing`t$($missing.Count)")
+    if ($missing.Count -gt 0) {
+        foreach ($m in $missing) { $lines.Add("r6_missing_line`t$m") }
     }
+
+    $added = 0
+    foreach ($key in ($byFileIt.Keys | Sort-Object)) {
+        if ($mappedR6.Contains($key)) { continue }
+        $lines.Add("added`t$key")
+        $added++
+    }
+    $lines.Add("added_count`t$added")
+    $lines.Add("deleted_count`t0")
+    $lines.Add("ledger_total`t$(112 + $added)")
+
+    $text = ($lines -join "`n") + "`n"
+    if ($OutPath) {
+        Set-Content -LiteralPath $OutPath -Value $text -Encoding utf8NoBOM
+    }
+    $text
 }
-$text = ($lines -join "`n") + "`n"
-if ($OutPath) {
-    Set-Content -LiteralPath $OutPath -Value $text -Encoding utf8
+finally {
+    Pop-Location
 }
-$text

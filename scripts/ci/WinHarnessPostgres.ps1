@@ -274,17 +274,13 @@ function Test-CiEnsurePostgres55432ScriptWiring {
     $assigns = $ast.FindAll({
         $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst]
     }, $true)
-    $portCount = 0
-    $dataCount = 0
-    foreach ($a in $assigns) {
-        $lhs = $a.Left.Extent.Text.Trim()
-        $cmd = Get-CiHarnessCommandAstFromAssignRhs -Rhs $a.Right
-        if ($null -eq $cmd) { continue }
-        $rhsName = $cmd.GetCommandName()
-        if ($lhs -eq '$port' -and $rhsName -eq 'Assert-CiHarnessPostgresTestPort') { $portCount++ }
-        if ($lhs -eq '$data' -and $rhsName -eq 'Get-CiHarnessPostgres55432DataRoot') { $dataCount++ }
-    }
-    if ($portCount -ne 1 -or $dataCount -ne 1) { return $false }
+    $portAssigns = @($assigns | Where-Object { $_.Left.Extent.Text.Trim() -eq '$port' })
+    $dataAssigns = @($assigns | Where-Object { $_.Left.Extent.Text.Trim() -eq '$data' })
+    if ($portAssigns.Count -ne 1 -or $dataAssigns.Count -ne 1) { return $false }
+    $portCmd = Get-CiHarnessCommandAstFromAssignRhs -Rhs $portAssigns[0].Right
+    $dataCmd = Get-CiHarnessCommandAstFromAssignRhs -Rhs $dataAssigns[0].Right
+    if ($null -eq $portCmd -or $portCmd.GetCommandName() -ne 'Assert-CiHarnessPostgresTestPort') { return $false }
+    if ($null -eq $dataCmd -or $dataCmd.GetCommandName() -ne 'Get-CiHarnessPostgres55432DataRoot') { return $false }
     if (-not (Test-CiEnsurePostgres55432ScriptDataRootGuardAst -Ast $ast)) { return $false }
     if (-not (Test-CiEnsurePostgres55432ScriptListeningBranchHasNoExitReturn -Ast $ast)) { return $false }
     return (Test-CiEnsurePostgres55432ScriptProvisionPresent -Ast $ast)

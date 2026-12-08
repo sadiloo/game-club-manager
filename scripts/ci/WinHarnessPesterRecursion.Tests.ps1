@@ -5,6 +5,11 @@ BeforeAll {
 }
 
 Describe "Child pwsh recursion guard (R4)" {
+    It "Get-CiHarnessPesterListAvailable returns empty when search path has no Pester module (G15)" {
+        $bogus = Join-Path -Path $TestDrive -ChildPath 'empty-pester-search-root'
+        New-Item -ItemType Directory -Force -Path $bogus | Out-Null
+        @(Get-CiHarnessPesterListAvailable -SearchPath $bogus) | Should -BeNullOrEmpty
+    }
     It "sets ChildPwshRecursion exclude tag when __CI_HARNESS_IN_CHILD is set (G12)" {
         $prior = $env:__CI_HARNESS_IN_CHILD
         try {
