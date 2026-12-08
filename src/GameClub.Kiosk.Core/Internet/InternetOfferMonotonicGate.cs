@@ -39,8 +39,6 @@ public sealed class InternetOfferMonotonicGate
 
     internal Guid CurrentDecidedEpoch => _currentEpoch;
 
-    internal long HighestEpochSequenceForTests => _highestEpochSequence;
-
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
         => _finalGuardReports.TryGetValue((epoch, version), out report!);
 
@@ -70,7 +68,7 @@ public sealed class InternetOfferMonotonicGate
     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
     {
         var epoch = report.Epoch;
-        EnsureEpochSeen(epoch);
+        RegisterAdmittedEpoch(epoch);
         _currentEpoch = epoch;
         if (!_watermarkByEpoch.TryGetValue(epoch, out var prev) || report.Version > prev)
         {
@@ -97,11 +95,8 @@ public sealed class InternetOfferMonotonicGate
             return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
         }
 
-        EnsureEpochSeen(payload.Epoch);
         var payloadSeq = SequenceOf(payload.Epoch);
-        if (_highestEpochSequence > 0
-            && payloadSeq < _highestEpochSequence
-            && _watermarkByEpoch.ContainsKey(payload.Epoch))
+        if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
         {
             return SyntheticStale(payload);
         }
@@ -112,6 +107,7 @@ public sealed class InternetOfferMonotonicGate
             if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
                 && payload.Version == HighestFinalGuardVersion(payload.Epoch))
             {
+                RegisterAdmittedEpoch(payload.Epoch);
                 return new InternetOfferAdmissionResult
                 {
                     Decision = InternetOfferDecision.RepublishGuardFinal,
@@ -139,10 +135,12 @@ public sealed class InternetOfferMonotonicGate
                     return SyntheticStale(payload);
                 }
 
+                RegisterAdmittedEpoch(payload.Epoch);
                 return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
             }
         }
 
+        RegisterAdmittedEpoch(payload.Epoch);
         return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
     }
 
@@ -196,7 +194,7 @@ public sealed class InternetOfferMonotonicGate
         }
     }
 
-    private long EnsureEpochSeen(Guid epoch)
+    private void RegisterAdmittedEpoch(Guid epoch)
     {
         if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))
         {
@@ -208,8 +206,6 @@ public sealed class InternetOfferMonotonicGate
         {
             _highestEpochSequence = seq;
         }
-
-        return seq;
     }
 
     private long SequenceOf(Guid epoch)

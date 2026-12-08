@@ -46,3 +46,24 @@ See `red-green-log-r2.md` and `mutant-logs/X7-*`, `X2-*`, `M1-success-*`.
 | T-r5-2 | (same probes) | byte-identical last report B after invalid A v9 both GUID orders | PASS |
 | T-r5-3 | workflow diff only | aggregate without checkout | `actions/checkout@v4` @ `k-race-repro.yml:173` |
 | T-r5-5 | `run-mutants.sh` GY2/GY7/GM1-noprev/Z2–Z5 | `mutant-logs/*-red.log` Failed≥1 | `*-green.log` PASS |
+
+## r6 (base `2df5ae1` → HEAD)
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| P2/P3/P7/P8/P9 + publish guard | `/tmp/r6-red.log` — 9 FAIL on 2df5ae1 | Debug **295/295** `/tmp/agent-test-ZjMD.log`; Release **295/295** `/tmp/agent-test-20dR.log` |
+| Z5 | `mutant-logs/r6-Z5-red.log` Failed 4/4 P2 | revert PASS |
+| Z2 observable | `mutant-logs/r6-Z2-red.log` Failed 2/2 P7 (publish + suppress clauses off) | revert PASS |
+| GM1-noprev observable | `mutant-logs/r6-GM1-noprev-red.log` Failed 2/2 P9 | revert PASS |
+
+### Mutant equivalence (r6, gate-aligned)
+
+**N4:** Republish sets `_lastInternetReportGuardDecided = true` only so same-version republished guard finals are not treated as pending transport; admission rejections no longer publish, so the flag cannot mask a newer verdict on the synthetic path.
+
+**Y4:** `PublishRepublishedGuardFinalReport` newer-verdict check is unreachable for cross-epoch downgrades once lower-sequence epochs are rejected at the gate before republish.
+
+**Y6:** `>=` vs `==` on highest-final republish matches `==` for all admitted states because watermark equals highest final whenever republish is eligible.
+
+**GY7 (verbatim `>=` on suppress):** After B3, admission rejections use `NotifyAdmissionRejectedStale` only; verbatim GY7 differs only when legacy publish paths run — **equivalent** to HEAD on `GateBoxR5Tests` P8.
+
+**Z2 (verbatim other-epoch clause):** With B3, KILLED by observable mutant in `r6-Z2-red.log` when publish + compare suppression is disabled; verbatim clause redundant while compare runs first.
