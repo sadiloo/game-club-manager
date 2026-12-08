@@ -1539,6 +1539,48 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     private const string UnlockClientIpUrl = "/api/operator/panel-login-lock/client-ips/unlock";
     private const string IpSettingsUrl = "/api/operator/panel-login-lock/ip-settings";
 
+    [Fact]
+    [Trait("PanelLoginLock", "R7O3")]
+    public async Task unlock_ipv4_mapped_form_clears_plain_ipv4_lock_and_audits_unlocked()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        await LockSpecificIpAsync("172.30.0.2");
+        Assert.True(IsClientIpLocked("172.30.0.2"));
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await manager.PostAsJsonAsync(UnlockClientIpUrl, new { clientIp = "::ffff:172.30.0.2" });
+        Console.WriteLine("R7O3-MARKER unlock_mapped status=" + (int)res.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        Assert.False(IsClientIpLocked("172.30.0.2"));
+        Assert.False(IsClientIpLocked("::ffff:172.30.0.2"));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.AuditLog.SingleAsync(a => a.Action.StartsWith("panel_login_ip_lock."));
+        Assert.Equal("panel_login_ip_lock.client_ip_unlocked", row.Action);
+        Assert.Contains("172.30.0.2", row.DetailsJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("::ffff:", row.DetailsJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7O3")]
+    public async Task list_locked_client_ips_shows_plain_ipv4_after_mapped_failures()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("::ffff:203.0.113.44");
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit; i++)
+        {
+            await PostLoginAsync(client, $"r7-map-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.80");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var list = await (await manager.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        var row = list.EnumerateArray().Single();
+        Console.WriteLine("R7O3-MARKER list_ip=" + row.GetProperty("clientIp").GetString());
+        Assert.Equal("203.0.113.44", row.GetProperty("clientIp").GetString());
+    }
+
     private async Task<HttpClient> CreateClientForRoleAsync(string role) => role switch
     {
         "owner" => await factory.CreateOperatorClientAsync("owner", "5678"),

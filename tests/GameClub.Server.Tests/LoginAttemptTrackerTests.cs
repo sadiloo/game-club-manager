@@ -771,6 +771,33 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7O3")]
+    public void ipv4_mapped_ipv6_shares_client_ip_entry_with_plain_ipv4()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var t0 = T();
+        var v4 = IPAddress.Parse("203.0.113.40");
+        var mapped = IPAddress.Parse("::ffff:203.0.113.40");
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(mapped, t0));
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(v4, t0.AddSeconds(1)));
+        Console.WriteLine("R7O3-MARKER shared_fc=" + tracker.GetClientIpState(v4, t0.AddSeconds(1)).FailureCount);
+        Assert.Equal(2, tracker.GetClientIpState(v4, t0.AddSeconds(1)).FailureCount);
+        Assert.Equal(2, tracker.GetClientIpState(mapped, t0.AddSeconds(1)).FailureCount);
+        Assert.Equal(1, tracker.ClientIpEntryCountForTests);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7O3")]
+    public void normalize_client_ip_maps_ipv4_mapped_and_keeps_plain_ipv6()
+    {
+        Assert.Equal("203.0.113.41", LoginAttemptTracker.NormalizeClientIp(IPAddress.Parse("::ffff:203.0.113.41")));
+        Assert.Equal("203.0.113.41", LoginAttemptTracker.NormalizeClientIp(IPAddress.Parse("203.0.113.41")));
+        var plainV6 = IPAddress.Parse("2001:db8::1");
+        Assert.Equal(plainV6.ToString(), LoginAttemptTracker.NormalizeClientIp(plainV6));
+        Console.WriteLine("R7O3-MARKER normalize ok");
+    }
+
+    [Fact]
     [Trait("PanelLoginLock", "R7N4N5")]
     public void tracker_has_no_public_max_trackable_username_length_or_register_client_ip_success()
     {
