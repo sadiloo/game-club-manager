@@ -475,24 +475,6 @@ public sealed class KioskRuntime : IAsyncDisposable
                 return;
             }
 
-            if (admission.Decision != InternetOfferDecision.Accept)
-            {
-                return;
-            }
-
-            // A guard verdict for this (epoch, version) -- applied, apply_failed, rejected_* -- is final. The guard
-            // records the version before it applies (InternetPipeServer.HandleApplyLocked), so a resend of the same
-            // version can only come back rejected_stale and would mask the real result. Only transport/pipe errors
-            // (the guard never decided) are retried on a later offer.
-            var prior = Volatile.Read(ref _lastInternetReport);
-            if (prior is not null
-                && prior.Epoch == key.Epoch
-                && prior.Version == key.Version
-                && (_lastInternetReportGuardDecided || string.IsNullOrEmpty(prior.Error)))
-            {
-                return;
-            }
-
             _internetApplyQueue.Enqueue(command);
             EnsureInternetApplyWorkerLocked(_heartbeatCts.Token);
         }
@@ -755,18 +737,6 @@ public sealed class KioskRuntime : IAsyncDisposable
     {
         lock (_internetApplyGate)
         {
-            var current = _lastInternetReport;
-            if (current is not null
-                && _lastInternetReportGuardDecided
-                && _internetOfferGate.CompareVerdict(
-                    current.Epoch,
-                    current.Version,
-                    report.Epoch,
-                    report.Version) > 0)
-            {
-                return;
-            }
-
             _lastInternetReportGuardDecided = true;
             Volatile.Write(ref _lastInternetReport, report);
         }

@@ -8,7 +8,6 @@ namespace GameClub.Kiosk.Core.Internet;
 public enum InternetOfferDecision
 {
     Accept,
-    DuplicateFinalIgnored,
     RejectSyntheticStale,
     RepublishGuardFinal,
 }
@@ -70,18 +69,6 @@ public sealed class InternetOfferMonotonicGate
         lock (_sync)
         {
             return _finalGuardReports.TryGetValue((epoch, version), out report!);
-        }
-    }
-
-    /// <summary>Order verdicts by kiosk arrival sequence for epoch, then version (never Guid bytes).</summary>
-    public int CompareVerdict(Guid epoch1, long version1, Guid epoch2, long version2)
-    {
-        lock (_sync)
-        {
-            var seq1 = SequenceOf(epoch1);
-            var seq2 = SequenceOf(epoch2);
-            var epochOrder = seq1.CompareTo(seq2);
-            return epochOrder != 0 ? epochOrder : version1.CompareTo(version2);
         }
     }
 
@@ -173,15 +160,11 @@ public sealed class InternetOfferMonotonicGate
                     _currentEpoch,
                     appliedVersion,
                     applied);
-                if (admission is not null)
+                // TryRejectBeforeApply returns only rejected_station, rejected_stale, or null.
+                // rejected_station is already handled above; only rejected_stale remains here.
+                if (admission == "rejected_stale")
                 {
-                    if (admission == "rejected_stale")
-                    {
-                        return SyntheticStale(payload);
-                    }
-
-                    RegisterAdmittedEpoch(payload.Epoch);
-                    return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
+                    return SyntheticStale(payload);
                 }
             }
 
