@@ -277,3 +277,19 @@ T025–T026 last
 | **T-r9-optA** | Option A | Own commit removes only the pre-Invoke self-audit from `Assert-WinHarnessPesterSuite.ps1`; Pester audit kept; 2 audit mutants RED_ASSERT; G21 + N3e RED_ASSERT on final HEAD |
 
 **Harness Pester after R9**: pin **N** = discovered `TotalCount` on the final tree (literal at all eight pin sites); N ≥ 140.
+
+---
+
+## Phase R10 — Gate r10 (r9 NO-GO blockers B1–B3 + A1–A3)
+
+| Task | Blocker | Description |
+| --- | --- | --- |
+| **T-r10-1** | R10-1 [B1] | Audit rejects `[Environment]::Exit(0)` / `[System.Environment]::Exit(0)`: negative fixtures in `WinHarnessRunnerSafety.Tests.ps1` assert `Test-CiHarnessScriptHasNoSwallowingCatch` returns `$false`. Kill GM14_audit_accepts_envexit_zero RED_ASSERT. |
+| **T-r10-2** | R10-2 [B2] | Caller `trap { exit 0 }` cannot mask Invoke: child-pwsh behavioural test via `Start-CiHarnessTestPwshProcess` asserts process exit code non-zero. Keep AST test at RunnerSafety :94–115. Kill GM16_invoke_catch_removed_plain_call RED_ASSERT. |
+| **T-r10-3** | R10-3 [B3] | Real temp-git repo where merge base exists but `git diff --name-only` fails: assert exact message `CI_FINAL_NEWLINE git diff failed rc=<rc>` (`Should -Throw -ExpectedMessage`, no wildcards). Keep :106–111 unchanged. Kill GM03_newline_gitdiff_fail_returns_true RED_ASSERT. |
+| **T-r10-4** | R10-4 [A1] | CI entry `Assert-WinHarnessPesterSuite.ps1` process exits non-zero when tests fail even if Invoke's failure exit is `exit 0` / `[Environment]::Exit(0)`: child-pwsh Invoke + independent Pester result artifact check. Behavioural proof on a TestDrive copy. Kill GM11/GM12 MASKED→RED_ASSERT (ports if needed). |
+| **T-r10-5** | R10-5 [A2] | Option A leaves no code path: (1) anchor-absent scan of product `scripts/ci`/`scripts/windows` `*.ps1` for removed self-audit anchors; kill GR10_A2 / GR10_A2b. (2) Rename G10 test to match body; add exactly one r8 alias pair; r6 table unchanged (4 pairs); ledger synthetic tests; update `test-name-mapping.md` (5 aliases). |
+| **T-r10-6** | R10-6 [A3] | Two NEW AUDIT10 mutants (not G18/G21/GM*): each disables one check inside `Test-CiHarnessScriptHasNoSwallowingCatch`; RED_ASSERT on a Pester audit assert; record in `mutants.md`. |
+| **T-r10-7** | R10-7 | Regressions + evidence: full package ALL + EQUIV RED_ASSERT/accepted; 0 SURVIVED/MASKED/HANG in MUST/REG/GAP/EXTRA/GAP9/PORT/GATE10/AUDIT10; ledger regen; suite AC-1; rev/replay/evidence-tree; docs-only final commit. |
+
+**Harness Pester after R10**: pin **N** = discovered `TotalCount` on the final tree (literal at all eight pin sites); N ≥ 172 + tests added this round.
