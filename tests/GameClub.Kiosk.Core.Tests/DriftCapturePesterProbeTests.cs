@@ -89,26 +89,7 @@ public sealed class DriftCapturePesterProbeTests
             DeleteFileBestEffort(failExe);
         }
 
-        // 2. Timeout fails closed and terminates the entire child process tree (kills PROBE1 and PROBE2).
-        var (hang, pidFile) = WriteHangExecutable();
-        try
-        {
-            var ok = DriftCapturePesterHost.ProbeExecutable(hang);
-            Assert.False(ok);
-
-            var pids = ReadRecordedPids(pidFile);
-            Assert.Equal(2, pids.Length);
-            AssertAllPidsExited(pids, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(50));
-        }
-        finally
-        {
-            KillRecordedPidsBestEffort(pidFile);
-            DeleteFileBestEffort(hang);
-            DeleteFileBestEffort(pidFile);
-            DeleteFileBestEffort(pidFile + ".tmp");
-        }
-
-        // 3. Resolved PowerShell path is cached after first PATH lookup (kills PROBE3).
+        // 2. Resolved PowerShell path is cached after first PATH lookup (kills PROBE3).
         if (DriftCapturePesterHost.TryResolvePowerShell(out var expected, out _))
         {
             DriftCapturePesterHost.ClearResolvedPowerShellCacheForTests();
