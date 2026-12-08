@@ -156,3 +156,64 @@ Isolated venv install (`python3 -m venv` + `pip --require-hashes`) in both `shel
 **R-B1 (b)/(c):** verbatim venv install → PyYAML 6.0.2; install-guard PASS; probe-policy PASS with venv `python3` first on PATH.
 
 **Mutants:** `z_pyyaml_system_pip_reintroduced` RED rc=2 system-pip `::error::`; `z_pyyaml_validate_install_removed` RED rc=3 missing-venv `::error::`; GREEN after restore.
+
+---
+
+## stage3-r2 note: 6e65601 T007 needle without self-match (T030 record-only)
+
+**Commit:** `6e65601a7491b607762e07852f633a8ebf6585ce` (no RED of its own).
+
+**Why:** After GREEN `d8f47b2`, full contract failed (`19-green-d8f47b2-contract.log`, `contract_rc=1`) because `-match 'exec /usr/bin/python3'` self-matched the check source. `6e65601` split the needle so the contiguous forbidden text was not in the check lines. Record only; history not rewritten. Superseded structurally by stage3-r3 S-B2 AST check.
+
+---
+
+## stage3-r3 S-B1a RED-proof (T028 / B1 R-A2)
+
+**RED:** `5fe25ed73a28f08c8a300f9828c380ae83ae8591` TREE `690469c26719e6d4ede215b4d32cd5185b560ef2`  
+Reverted only `CreateDefault` sink `ShellFileLog.Write` → `_ => { }` (tests unchanged).  
+**Failure:** `shell_blank_race_diagnostics_create_default_writes_through_shell_file_log` — `Assert.True() Failure` Expected: True Actual: False. Failed: 1, Passed: 0, Total: 1.
+
+**Restore:** `23e51e733c10fd19852c59af0190a804ac5c16ee` TREE `497ab5ccc4b174a350026d9900ada1bc0d75488d`  
+`git diff 6e65601a -- src/GameClub.Shell/Shell/ShellBlankRaceDiagnostics.cs` empty; test Passed: 1.
+
+---
+
+## stage3-r3 S-B1b RED-proof (T029 / B1 R-A6)
+
+**RED:** `3a94807fd3cbe7862018ec59d555d2eb90ba440c` TREE `2ef25b121c3943ac91d3ed2a374aa775299e820b`  
+Reverted only CreateDefault env reader to `_ => "1"` (tests unchanged); ran under `GCM_SHELL_BLANK_RACE=1`.  
+**Failure:** `shell_blank_race_diagnostics_default_is_off_when_env_unset` — `Assert.False() Failure` Expected: False Actual: True. Failed: 1, Passed: 0, Total: 1.
+
+**Restore:** `41a8f3e5789c46d5e6e977b78946abb22c1477c7` TREE `497ab5ccc4b174a350026d9900ada1bc0d75488d`  
+`git diff 6e65601a HEAD -- src/` empty after this restore.
+
+---
+
+## stage3-r3 S-B2 A7 AST check (T030 / B2)
+
+**GREEN fix:** `6e51283d2a9cf6c4fd8f788f5fb512e8c56a0366` — PowerShell AST of `Set-Content -Path $pyShim` array; require nested `$realPython3`; never scan check text.
+
+**RED-proof:** `b4b67243300cc26274483cafe4824409c31fdd3f` TREE `c6d57862e0786fe943e9224c8fc437a7b362c616`  
+Only shim line → `exec /usr/bin/python3 -I -S`; full contract: mutant suite PASS then throw `T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended` (`contract_rc=1`).
+
+**Restore:** `e01eb6d14b317c94c866856459ddd9181b33fc8c` — file matches `6e51283` AST GREEN bytes.
+
+---
+
+## stage3-r3 S-A1 pyyaml-install-guard (T031 / A-1)
+
+**RED:** `4dbca1a58ad8927c9b24e8211e5e5eca74bf8d7f` TREE `a5c7baf44481271c3aea49ebedc3981b39badf96`  
+Added mutants B1-G1/G2/G3/G5. Suite: `mutant contract failed: z_pyyaml_b1_g1_venv_comment_pip3_break (RED)`.
+
+**GREEN:** `152b534640932337aed998f1ec070056c80aa0d3` TREE `1413b9ebc456233d38d9a2a55b24e96deeee391a`  
+Hardened guard (non-comment lines; ban pip3/sudo/break-system-packages; require GITHUB_PATH). All four killed with guard `::error::`; existing pyyaml mutants stay killed.
+
+---
+
+## stage3-r3 S-A2 Default via CreateDefault (T032 / A-2)
+
+**RED:** `bfce8644002ea09dc7d208307b3b0b3b3cd8c306` TREE `25bac0b8c664ae9f841e1b83728c3449c5e1edcd`  
+Mutant `z_diag_default_bypasses_create_default` (G-M6b). `mutant contract failed: z_diag_default_bypasses_create_default (RED)` (survived 14/14-style).
+
+**GREEN:** `80e3c8c2ac71b5ce15829779072ab50ca2bd390b` TREE `55ceccaa957785aee1109a142800f55f81901f11`  
+Test `shell_blank_race_diagnostics_default_is_built_through_create_default` kills mutant: `Assert.Contains() Failure: Sub-string not found` (green_sha `070C69AC…` mut_sha `ED9B6FCA…`). Diagnostics 15/15.
