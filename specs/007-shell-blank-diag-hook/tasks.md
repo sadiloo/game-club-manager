@@ -238,3 +238,29 @@ Fix round for stage3-r3 NO-GO (A-1 blocker) and advisories A-2/A-4/A-5, plus fol
 ### F — Follow-ups only (cross-ref T034)
 
 - [ ] **T039** [F] Additions only to `specs/007-shell-blank-diag-hook/follow-ups.md` with prefix `r3-gate`: A-3 (A7 AST check covers only shim-generation; hard-coding `$realPython3` resolver line passes by design). Older follow-ups stay unchanged. Touch nothing else for these.
+
+---
+
+## Phase 8: stage3-r5 fixes (gate verdict stage3-r4; coordinator ruled B-1/B-2/B-3/F-1 REQUIRED; additions only)
+
+Fix round for stage3-r4 NO-GO blockers B-1, B-2, B-3 and required follow-up F-1. One task per verdict item. Do not edit T001–T039 text above. Handoff: `handoff/sb-stage3-r5/`.
+
+### B-1 / S-R4-A1 core — exact IL `call CreateDefault; stsfld Default` (cross-ref T035, verdict B-1)
+
+- [ ] **T040** [B-1] Enforce that the value stored into `Default` IS the `CreateDefault()` result: in `ShellBlankRaceDiagnostics` type initializer, the single `stsfld Default` is IMMEDIATELY preceded by `call CreateDefault` (same MethodInfo via metadata tokens; nothing between, not even `nop`). No other `stsfld Default` anywhere in assembly `GameClub.Shell` (`Assembly.GetTypes()`; ReflectionTypeLoadException = failure). No branch/switch/leave in the type initializer targets that `stsfld` offset (B-1c). Keep r4 `ldsflda`/`ldflda` rules. NEW test name starts with `shell_blank_race_diagnostics_default_structure_` (e.g. `…_exact_il_sequence`); BODY-RAN markers `SB_R5_IL_*`; unique assert messages; non-vacuous (found field, store, CreateDefault, preceding insn, scanned method count > 0). No production change (`git diff d4fbe202 HEAD -- src/` empty at end). No new package. TDD: RED adds suite mutants `z_diag_default_comment_plus_helper_pick` (GX-A2), `z_diag_default_comment_plus_activator_coalesce` (GX-C2), `z_diag_default_comment_plus_helper_coalesce` (GX-B2), `z_diag_default_branch_bypass_helper` (B-1c) with kill needle `shell_blank_race_diagnostics_default_structure_` (GX mut_sha match gate); F-1 commit (T043) then GREEN adds only the new test (tests frozen after); RED-proof pair on GX-A2 form then restore to d4fbe202 blob. GX-A2/GX-C2 REQUIRED KILLS by the new test alone. r4 diag mutants stay killed.
+
+### B-2 / S-R4-A2 — bash `#` word-boundary + every system-pip spelling (cross-ref T036, verdict B-2)
+
+- [ ] **T041** [B-2] Harden `shell-blank-race-pyyaml-install-guard.ps1`: `#` starts a comment ONLY at start of a word (line start or after unquoted whitespace/`;`/`&`/`|`/`(`/`)`/`<`/`>`); mid-word `#`, `$#`, `${#x}`, `\#`, and `#` inside quotes are not comments. Detect every system pip install spelling: `pip`/`pip3`/`pip3.x`, absolute paths, `python3 -m pip` AND `python3 -mpip` (also `python3.x` and absolute interpreter paths), with/without sudo; `--break-system-packages` stays forbidden; venv upgrade/pin lines stay allowed. Workflow YAMLs unchanged; baseline PASS. TDD: RED adds 16 mutants (8 bases × `_checks`/`_validate`): `z_pyyaml_midword_hash_hides_sudo_pip` (GX1), `z_pyyaml_abs_usr_bin_pip3_install` (GX2), `z_pyyaml_abs_usr_bin_pip_install` (GX3), `z_pyyaml_pip3_11_install`, `z_pyyaml_pip3_12_install` (GX4), `z_pyyaml_python3_mpip_nospace_install` (GX5), `z_pyyaml_python3x_m_pip_install`, `z_pyyaml_abs_python3_mpip_nospace_install` (GX1–GX5 mut_sha match gate); GREEN hardens the guard only. GX13 keeps PASS; GX8–GX12 stay killed; older pyyaml mutants stay killed.
+
+### B-3 / S-R4-EV — no truncation in mutants.md (cross-ref T037, verdict B-3)
+
+- [ ] **T042** [B-3] `mutants.md` one row for EVERY pyyaml, probe (`z_probe_filter_in_comment_only`), and diag family mutant on final HEAD: name, killing test/check (every failing test when several), FULL 64-hex green sha256, FULL 64-hex mutant sha256 (they differ), COMPLETE verbatim failure text with rc (xUnit full `Error Message:` lines joined with ` | `; guard full `::error::`; suite full `mutant contract failed:`), and "GREEN after revert". No row may be a strict prefix of the logged text. Truncation self-check script + output in `logs/`. Fresh FINAL-tree logs only.
+
+### F-1 — two unprovable asserts in r4 structure test (verdict F-1, REQUIRED)
+
+- [ ] **T043** [F-1] For `shell_blank_race_diagnostics_default_structure_only_through_create_default` asserts at "Default must be a static field" and "Default must not be a property": choose KEEP+document (compiler CS0708 / CS0102) OR REMOVE with justification. ONE test-only commit touching only those two spots; no other assert deleted or loosened. Close F-1 in `follow-ups.md` (additions only). Remains between B-1 RED and B-1 GREEN so tests freeze after GREEN still holds.
+
+### T044 / S-R4-REC — record verified inputs SUMS (cross-ref T038)
+
+- [ ] **T044** [T044] First message quotes `sha256sum SHA256SUMS` value and file count from INPUTS-SUMS-VERIFIED (`sha=2712fa76… files=20`). Handoff contains `inputs-verified.log` (verbatim verify-base.sh output); its INPUTS-SUMS-VERIFIED sha equals brief L4.
