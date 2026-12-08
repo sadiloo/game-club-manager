@@ -40,17 +40,7 @@ internal static class WindowsIntegrationRunPowerShell
         };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
-        if (!proc.WaitForExit(timeoutMs))
-        {
-            var outPartial = stdout.ToString();
-            var errPartial = stderr.ToString();
-            var killDetail = TryTaskKillTree(proc.Id);
-            throw new InvalidOperationException(
-                $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
-        }
-
-        proc.WaitForExit();
-        var outText = stdout.ToString();
+        proc.WaitForExit(timeoutMs);
         var errText = stderr.ToString();
         if (!string.IsNullOrWhiteSpace(errText))
         {
@@ -60,32 +50,10 @@ internal static class WindowsIntegrationRunPowerShell
         if (proc.ExitCode != 0 && !tolerateNonZeroExit)
         {
             throw new InvalidOperationException(
-                $"PowerShell exit {proc.ExitCode}. stdout: {outText}. stderr: {errText}. script: {script}");
+                $"PowerShell exit {proc.ExitCode}. stderr: {errText}. script: {script}");
         }
 
-        return outText;
-    }
-
-    private static string TryTaskKillTree(int pid)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "taskkill.exe",
-            Arguments = $"/T /F /PID {pid}",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        using var kill = Process.Start(psi) ?? throw new InvalidOperationException("taskkill");
-        kill.WaitForExit();
-        var err = kill.StandardError.ReadToEnd();
-        if (kill.ExitCode == 0)
-        {
-            return $"taskkill exit 0.";
-        }
-
-        return $"taskkill exit {kill.ExitCode}. taskkill stderr: {err}";
+        return stdout.ToString();
     }
 }
 #endif
