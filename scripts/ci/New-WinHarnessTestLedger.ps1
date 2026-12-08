@@ -5,7 +5,7 @@ param(
     [string]$R6NamesPath
 )
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")
+Import-Module Pester -MinimumVersion 5.0 -ErrorAction Stop
 $cfg = New-PesterConfiguration
 $cfg.Run.Path = @(Get-ChildItem -Path $PSScriptRoot -Filter 'WinHarness*.Tests.ps1' -File | Sort-Object Name | ForEach-Object { $_.FullName })
 $cfg.Run.PassThru = $true
