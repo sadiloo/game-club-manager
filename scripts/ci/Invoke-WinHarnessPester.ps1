@@ -68,6 +68,15 @@ function Invoke-WinHarnessPester {
     $r = Invoke-Pester -Configuration $cfg
 
     $summary = "total=$($r.TotalCount) passed=$($r.PassedCount) failed=$($r.FailedCount) skipped=$($r.SkippedCount)"
+    if (-not [string]::IsNullOrWhiteSpace($env:CI_HARNESS_PESTER_RESULT)) {
+        $artifact = @(
+            "total=$($r.TotalCount)",
+            "passed=$($r.PassedCount)",
+            "failed=$($r.FailedCount)",
+            "skipped=$($r.SkippedCount)"
+        )
+        Set-Content -LiteralPath $env:CI_HARNESS_PESTER_RESULT -Value (($artifact -join "`n") + "`n") -NoNewline -Encoding utf8NoBOM
+    }
     Write-Host "Invoke-WinHarnessPester: $summary"
     if ($r.FailedCount -gt 0 -or ($r.PassedCount + $r.SkippedCount) -ne $r.TotalCount) {
         throw "Invoke-WinHarnessPester: FAILED $summary"
