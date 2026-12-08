@@ -1692,6 +1692,53 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7Clar2F1")]
+    public async Task capacity_full_correct_pin_issues_session_and_does_not_track_username()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager, $"r7-c2f1-{Guid.NewGuid():N}"[..16]);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+            Assert.Equal(
+                LoginAttemptTracker.FailureResult.NotTrackedCapacityFull,
+                tracker.RegisterFailure("r7-c2f1-probe", factory.Clock.UtcNow));
+        }
+
+        Console.WriteLine("R7CLAR2F1-MARKER body-ran username=" + username);
+        var res = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
+        Console.WriteLine("R7CLAR2F1-MARKER capacity_full_correct_pin status=" + (int)res.StatusCode
+            + " set_cookie=" + res.Headers.Contains("Set-Cookie"));
+        Assert.True(
+            res.StatusCode == HttpStatusCode.OK,
+            "Clar2-amended F1: correct PIN at full cap must return 200, got " + (int)res.StatusCode);
+        Assert.True(
+            res.Headers.Contains("Set-Cookie"),
+            "Clar2-amended F1: correct PIN at full cap must issue session cookie");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            var now = factory.Clock.UtcNow;
+            var state = tracker.GetState(username, now);
+            Console.WriteLine("R7CLAR2F1-MARKER tracked failureCount=" + state.FailureCount
+                + " isLocked=" + state.IsLocked
+                + " register=" + tracker.RegisterFailure(username, now));
+            Assert.False(
+                state.IsLocked,
+                "Clar2-amended F1: untracked correct-PIN login must not lock the username");
+            Assert.Equal(
+                0,
+                state.FailureCount);
+            Assert.Equal(
+                LoginAttemptTracker.FailureResult.NotTrackedCapacityFull,
+                tracker.RegisterFailure(username, now));
+        }
+    }
+
+    [Fact]
     [Trait("PanelLoginLock", "R7N1")]
     public async Task capacity_full_active_locks_real_operator_wrong_pin_returns_401_and_counts_ip()
     {
