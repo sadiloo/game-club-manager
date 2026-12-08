@@ -59,3 +59,45 @@ Every production change in r6b was preceded by a separate RED commit (test-only)
 - **Classification (Rule 1)**: PRODUCT defect (`PanelLoginClientIpPolicy.cs:30` and `LoginAttemptTracker.cs:10` exposed public test seams).
 - **FIX commit**: `56530d8e660b49354cce567b77b50c9f14446f31`
 - **GREEN output**: `Passed! - Failed: 0, Passed: 1, Skipped: 0, Total: 1`
+
+
+## r7 fix round (Phase A; base `9b4239a`)
+
+## T-r7-2 (R2/N1) — capacity-full correct PIN returns 200
+- **RED commit**: `2a89fca692af7a7e0f0654430f09ef7d7a74d920`
+- **Tests**: `capacity_full_active_locks_real_operator_good_pin_returns_200`, `capacity_full_active_locks_real_operator_wrong_pin_returns_401_and_counts_ip`, `capacity_full_correct_pin_from_locked_ip_returns_429`, `capacity_full_parallel_correct_and_wrong_pins_return_only_200_or_401_never_500`
+- **RED command**: `scripts/agent/test.sh ... --filter PanelLoginLock=R7N1`
+- **RED output**: `Failed: 3, Passed: 1` — Expected OK Actual Unauthorized; Expected TooManyRequests Actual Unauthorized. Markers `R7N1-MARKER` present.
+- **Classification (Rule 1)**: PRODUCT (`OperatorAuthService.cs` NotTrackableCapacityFull dummy-hash path).
+- **FIX commit**: `0458213`
+- **GREEN output**: `Passed: 5` (incl. capacity_full_unknown_user_verifies_exactly_one_dummy_hash)
+
+## T-r7-3 (R3/N7) — sliding IP window
+- **RED commits**: `be941d8`, sharpened `be8302d`
+- **Tests**: PanelLoginLock=R7N7 (11 tests)
+- **RED output**: `Failed: 8, Passed: 3` on sharpened set (spaced 10/14, 15:00 age-out, age-out-one-by-one, live window, HTTP counterparts).
+- **Classification**: PRODUCT (gap rule in `RegisterClientIpFailure`).
+- **FIX commit**: `a635f84`
+- **GREEN**: `Passed: 11`
+
+## T-r7-4 / T-r7-5 (R4/R5) — RF3 + M28b (mutant-proven)
+- **Commit**: `9168a24` (test-only; green by design on fixed tree)
+- **Mutant RED/GREEN**: see `run_mutants_r7.py` RF3 / M28b logs
+
+## T-r7-6 (R6/N3) — CARVE-3 rename
+- **Commit**: `e10cfa1` (body unchanged)
+
+## T-r7-7 / T-r7-8 (R7/R8)
+- **RED**: `983fafb` surface test `Assert.Empty` failed on MaxTrackableUsernameLength
+- **CARVE-4**: `22e6c19`
+- **FIX**: `8b41dcb` remove members — surface GREEN
+
+## T-r7-9 (R9/O3)
+- **RED**: `9800fc5` Failed: 4
+- **FIX**: `86f6024` Passed: 4
+
+## T-r7-1 (R1/G1)
+- **BLOCKED** pending Ui/Ux amendment (no wwwroot touch)
+
+## T-r7-10 (R10/S1)
+- Loops in progress; see `s1/s1-investigation.md` at handoff
