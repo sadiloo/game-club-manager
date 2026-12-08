@@ -2,7 +2,6 @@ using System.Net;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Services;
 using GameClub.Server.Time;
-using Microsoft.AspNetCore.Http;
 
 namespace GameClub.Server.Operator;
 
@@ -11,8 +10,7 @@ public sealed class PanelLoginLockAdminService(
     PanelLoginIpLockSettingsService settings,
     AuditService audit,
     OperatorContext context,
-    IClock clock,
-    IHttpContextAccessor httpContextAccessor)
+    IClock clock)
 {
     public async Task<IReadOnlyList<PanelClientIpLockRow>> ListLockedClientIpsAsync(CancellationToken ct)
     {
@@ -29,18 +27,6 @@ public sealed class PanelLoginLockAdminService(
         if (!IPAddress.TryParse(clientIpText, out var clientIp))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_client_ip", "Invalid client IP.");
-        }
-
-        var callerIp = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress;
-        if (callerIp is not null
-            && LoginAttemptTracker.IsTrackableClientIp(callerIp)
-            && LoginAttemptTracker.NormalizeClientIp(callerIp)
-                == LoginAttemptTracker.NormalizeClientIp(clientIp))
-        {
-            throw new ApiException(
-                StatusCodes.Status403Forbidden,
-                "self_ip_unlock_forbidden",
-                "Cannot unlock the client IP you are connecting from.");
         }
 
         var now = clock.UtcNow;
