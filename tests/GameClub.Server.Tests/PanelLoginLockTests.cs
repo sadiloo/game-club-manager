@@ -6,8 +6,13 @@ using System.Text.Json;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Operator;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GameClub.Server.Tests;
 
@@ -1175,6 +1180,127 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var rows = await db.AuditLog.Where(a => a.Action.StartsWith("user.login")).ToListAsync();
         Assert.Empty(rows);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR5")]
+    public async Task ip_lock_settings_put_save_failure_leaves_db_policy_and_audit_unchanged()
+    {
+        await using var faultFactory = new FaultInjectingPanelLoginFactory();
+        await S3TestHelpers.ResetAsync(faultFactory);
+        var manager = await faultFactory.CreateOperatorClientAsync("manager", "1234");
+
+        faultFactory.SaveFault.FailOnAuditAction = "panel_login_ip_lock.settings_changed";
+        var res = await manager.PutAsJsonAsync(
+            "/api/operator/panel-login-lock/ip-settings",
+            new { wrongLimit = 7, failureWindowMinutes = 30, lockMinutes = 45 });
+        faultFactory.SaveFault.FailOnAuditAction = null;
+
+        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
+
+        using var scope = faultFactory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.PanelLoginIpLockSettings.AsNoTracking().SingleAsync();
+        Assert.Equal(20, row.WrongLimit);
+        Assert.Equal(15, row.FailureWindowMinutes);
+        Assert.Equal(15, row.LockMinutes);
+
+        var policy = scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Current;
+        Assert.Equal(PanelLoginClientIpThresholds.FromDefaults(), policy);
+
+        var audits = await db.AuditLog.CountAsync(a => a.Action == "panel_login_ip_lock.settings_changed");
+        Assert.Equal(0, audits);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR5")]
+    public async Task ip_lock_settings_put_persists_settings_and_audit_in_one_save()
+    {
+        await using var faultFactory = new FaultInjectingPanelLoginFactory();
+        await S3TestHelpers.ResetAsync(faultFactory);
+        var manager = await faultFactory.CreateOperatorClientAsync("manager", "1234");
+
+        faultFactory.SaveFault.SaveCallCount = 0;
+        var res = await manager.PutAsJsonAsync(
+            "/api/operator/panel-login-lock/ip-settings",
+            new { wrongLimit = 7, failureWindowMinutes = 30, lockMinutes = 45 });
+        res.EnsureSuccessStatusCode();
+
+        Assert.Equal(1, faultFactory.SaveFault.SaveCallCount);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR5")]
+    public async Task unlock_client_ip_audit_failure_leaves_lock_and_audit_unchanged()
+    {
+        await using var faultFactory = new FaultInjectingPanelLoginFactory();
+        await S3TestHelpers.ResetAsync(faultFactory);
+        faultFactory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.180");
+        await LockClientIpAsync(faultFactory.CreateClient());
+        faultFactory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.181");
+        var manager = await faultFactory.CreateOperatorClientAsync("manager", "1234");
+
+        faultFactory.SaveFault.FailOnAuditAction = "panel_login_ip_lock.client_ip_unlocked";
+        var res = await manager.PostAsJsonAsync(
+            "/api/operator/panel-login-lock/client-ips/unlock",
+            new { clientIp = "203.0.113.180" });
+        faultFactory.SaveFault.FailOnAuditAction = null;
+
+        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
+
+        using var scope = faultFactory.Services.CreateScope();
+        var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+        Assert.True(tracker.GetClientIpState(IPAddress.Parse("203.0.113.180"), faultFactory.Clock.UtcNow).IsLocked);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var audits = await db.AuditLog.CountAsync(a => a.Action == "panel_login_ip_lock.client_ip_unlocked");
+        Assert.Equal(0, audits);
+    }
+
+    private sealed class PanelLoginSaveFaultInterceptor : SaveChangesInterceptor
+    {
+        public string? FailOnAuditAction { get; set; }
+
+        public int SaveCallCount { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            SaveCallCount++;
+            if (FailOnAuditAction is not null
+                && eventData.Context is not null
+                && eventData.Context.ChangeTracker.Entries<AuditLogEntry>()
+                    .Any(e => e.State == EntityState.Added && e.Entity.Action == FailOnAuditAction))
+            {
+                throw new InvalidOperationException($"simulated_save_failure:{FailOnAuditAction}");
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class PanelLoginSaveFaultDbContextOptions(PanelLoginSaveFaultInterceptor interceptor)
+        : IDbContextOptionsConfiguration<AppDbContext>
+    {
+        public void Configure(IServiceProvider serviceProvider, DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.AddInterceptors(interceptor);
+    }
+
+    private sealed class FaultInjectingPanelLoginFactory : GameClubWebApplicationFactory
+    {
+        public PanelLoginSaveFaultInterceptor SaveFault { get; } = new();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(SaveFault);
+                services.TryAddEnumerable(
+                    ServiceDescriptor.Singleton<IDbContextOptionsConfiguration<AppDbContext>, PanelLoginSaveFaultDbContextOptions>());
+            });
+        }
     }
 
     private static Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string username, string pin)
