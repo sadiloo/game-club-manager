@@ -40,7 +40,7 @@ internal static class WindowsIntegrationRunPowerShell
         };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
-        proc.WaitForExit(60_000);
+        proc.WaitForExit(timeoutMs);
         var errText = stderr.ToString();
         if (!string.IsNullOrWhiteSpace(errText))
         {
