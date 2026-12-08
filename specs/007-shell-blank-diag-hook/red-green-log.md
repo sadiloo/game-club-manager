@@ -55,7 +55,20 @@ TREE of quote capture (amendments commit): `647fd8cc85fc2e32d707be7c3986873c03e7
 
 ---
 
-## Item 2 RED (T007–T009) — pending
+## Item 2 RED (T007–T009 + T018)
+
+**Classification**: PRODUCT — flat-regex `shell-blank-race-ci-probe-policy-guard.ps1` does not require PyYAML and does not structurally bind job/step/condition.
+
+**Evidence command**: `pwsh -NoProfile -File /tmp/item2-red-evidence.ps1` on TREE before RED commit (`df2c5935…` / HEAD `0a9a517…`).
+
+| Check | Result on flat guard |
+|-------|----------------------|
+| T007 missing-PyYAML shim | rc=0 PASS (no PyYAML message) → contract assertion RED |
+| `z_probe_filter_moved_to_other_job` | rc=0 SURVIVED → mutant RED phase fails |
+| `z_probe_step_wrong_condition` | rc=0 SURVIVED → mutant RED phase fails |
+| `z_probe_step_continue_on_error` | rc=0 SURVIVED → mutant RED phase fails |
+| `z_checks_probe_moved_to_other_job` | rc=0 SURVIVED → mutant RED phase fails |
+| `z_probe_filter_removed` | rc=1 `::error::ci.yml linux dotnet test filter must exclude...` (already killed by flat string check) |
 
 ---
 

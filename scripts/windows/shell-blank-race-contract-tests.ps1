@@ -105,6 +105,31 @@ if ($LASTEXITCODE -ne 0) { throw "ci filter guard failed on clean tree" }
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
 
+# T007: fail-closed when PyYAML cannot be imported (isolated python3 -I -S shim on PATH).
+$pyShimDir = Join-Path ([IO.Path]::GetTempPath()) ("gcm-pyyaml-missing-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $pyShimDir | Out-Null
+$pyShim = Join-Path $pyShimDir "python3"
+@(
+    "#!/bin/sh",
+    "exec /usr/bin/python3 -I -S `"$@`""
+) | Set-Content -Path $pyShim -Encoding ascii
+if ($IsWindows -ne $true) {
+    & chmod +x $pyShim
+}
+$priorPathForPy = $env:PATH
+try {
+    $env:PATH = "$pyShimDir$([IO.Path]::PathSeparator)$priorPathForPy"
+    $pyMissingOut = & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") 2>&1 | Out-String
+    $pyMissingRc = $LASTEXITCODE
+    if ($pyMissingRc -eq 0 -or ($pyMissingOut -notmatch "PyYAML")) {
+        throw "ci probe policy guard must fail closed when PyYAML is missing (rc=$pyMissingRc; out=$pyMissingOut)"
+    }
+}
+finally {
+    $env:PATH = $priorPathForPy
+    Remove-Item -Recurse -Force $pyShimDir -ErrorAction SilentlyContinue
+}
+
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "ci probe policy guard failed on clean tree" }
 

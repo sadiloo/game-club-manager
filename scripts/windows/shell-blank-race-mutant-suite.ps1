@@ -617,10 +617,91 @@ finally {
 & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-shell-source-guard.ps1") | Out-Null
 Write-ShellBlankRaceMutantResult -Name "z_ci_shell_literal_run" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
 
+$ciYamlPath = Join-Path $RepoRoot ".github/workflows/ci.yml"
+$ciYamlOrig = [System.IO.File]::ReadAllText($ciYamlPath)
+$ciYamlOrigHash = (Get-FileHash -Algorithm SHA256 -Path $ciYamlPath).Hash
+$checksYamlOrigHash = (Get-FileHash -Algorithm SHA256 -Path $checksYamlPath).Hash
+
+function Invoke-ShellBlankRaceProbePolicyMutant {
+    param(
+        [string] $Name,
+        [string] $TargetPath,
+        [string] $OriginalText,
+        [string] $MutatedText,
+        [string] $GreenHash
+    )
+
+    Write-Host "MUTANT-APPLY name=$Name"
+    try {
+        if ($MutatedText -eq $OriginalText) {
+            throw "mutant $Name produced no blob change"
+        }
+
+        [System.IO.File]::WriteAllText($TargetPath, $MutatedText)
+        $applied = ((Get-FileHash -Algorithm SHA256 -Path $TargetPath).Hash -ne $GreenHash)
+        Write-Host "MUTANT-BLOB name=$Name applied=$applied"
+        $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") 2>&1 | Out-String
+        $rc = $LASTEXITCODE
+        $killed = $applied -and ($rc -ne 0) -and ($out -match "::error::")
+        Write-Host "MUTANT-ASSERT name=$Name rc=$rc"
+        if ($out -match "::error::[^\r\n]+") {
+            Write-Host ("MUTANT-ERROR name=$Name line=" + ($Matches[0]))
+        }
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass $killed
+    }
+    finally {
+        [System.IO.File]::WriteAllText($TargetPath, $OriginalText)
+    }
+
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+}
+
+# T008: move exclusion from linux test net10 into windows job (string still present → flat guard survives until GREEN).
+$movedFilterMut = $ciYamlOrig.Replace(
+    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe',
+    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall')
+$movedFilterMut = $movedFilterMut.Replace(
+    "      - name: windows shell integration`n        shell: pwsh`n        run: ./scripts/windows/ci-shell.ps1",
+    "      - name: windows shell integration`n        shell: pwsh`n        run: ./scripts/windows/ci-shell.ps1 --filter Category!=ShellBlankRaceCiMetadataProbe")
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_moved_to_other_job" `
+    -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $movedFilterMut -GreenHash $ciYamlOrigHash
+
+# T008: conditional test net10 step.
+$wrongCondMut = $ciYamlOrig.Replace(
+    "      - name: test net10`n        run: |",
+    "      - name: test net10`n        if: false`n        run: |")
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_step_wrong_condition" `
+    -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $wrongCondMut -GreenHash $ciYamlOrigHash
+
+# T018: drop exclusion entirely.
+$removedFilterMut = $ciYamlOrig.Replace(
+    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe',
+    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall')
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_removed" `
+    -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $removedFilterMut -GreenHash $ciYamlOrigHash
+
+# T018: continue-on-error on linux test net10.
+$continueMut = $ciYamlOrig.Replace(
+    "      - name: test net10`n        run: |",
+    "      - name: test net10`n        continue-on-error: true`n        run: |")
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_step_continue_on_error" `
+    -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $continueMut -GreenHash $ciYamlOrigHash
+
+# T008: move metadata probe out of windows archive proof into static checks.
+$checksMovedMut = $checksYamlOrig -replace '(?ms)\s*- name: ci-shell metadata probe \(windows\)\r?\n\s*run: dotnet test tests/GameClub\.Shell\.Tests/GameClub\.Shell\.Tests\.csproj -c Release -f net10\.0 --no-restore --nologo --filter FullyQualifiedName~ci_shell_integration_filter_metadata_probe\r?\n', "`n"
+$checksMovedMut = $checksMovedMut.Replace(
+    "      - name: shell blank race contract tests`n        shell: pwsh",
+    "      - name: ci-shell metadata probe (windows)`n        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --nologo --filter FullyQualifiedName~ci_shell_integration_filter_metadata_probe`n`n      - name: shell blank race contract tests`n        shell: pwsh")
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_checks_probe_moved_to_other_job" `
+    -TargetPath $checksYamlPath -OriginalText $checksYamlOrig -MutatedText $checksMovedMut -GreenHash $checksYamlOrigHash
+
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
 try {
     $checksMut = $checksYamlOrig -replace '(ci_shell_integration_filter_metadata_probe)', 'Category!=ShellBlankRaceCiMetadataProbe&$1'
     [System.IO.File]::WriteAllText($checksYamlPath, $checksMut)
+    $applied = ((Get-FileHash -Algorithm SHA256 -Path $checksYamlPath).Hash -ne $checksYamlOrigHash)
+    Write-Host "MUTANT-BLOB name=z_probe_excluded_on_windows_checks applied=$applied"
     & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-probe-policy-guard.ps1") | Out-Null
     Write-ShellBlankRaceMutantResult -Name "z_probe_excluded_on_windows_checks" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
 }
