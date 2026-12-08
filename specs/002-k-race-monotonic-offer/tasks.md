@@ -185,3 +185,18 @@ Base HEAD `e1c01278` (tree `c63f7408`). Branch `cursor/k-race-ab`.
 - [x] **T-r8-5** [R8-5 / B1] Ensure final newline on `KraceRejectionPublishGuardTests.cs`, `KraceMonotonicRejectionProbeTests.cs`, `run-rj-r7.sh` and every touched/allowed file in `git diff --name-only 0af6267...HEAD`; run final-tree newline check (with `HEAD^{tree}` header) and prove FAIL on a deliberately stripped copy.
 - [x] **T-r8-6** [R8-6] Final-tree `GameClub.Kiosk.Core.Tests` Debug and Release logs with `HEAD^{tree}` header (equal counts, 0 failed), `net48` Release `-warnaserror` build 0/0, clean `merge-tree` vs `0af6267`, clean `git status`, and complete handoff in `/cursor/stores/bot/handoff/k-race-ab/`.
 
+---
+
+# Tasks: k-race-monotonic-offer (r9 fix round)
+
+Base HEAD `411ded1ead7afe22c4b9d52020755731b98ab6d7` (tree `ce40ab5d547a78e43be1d3b963f259f8b3a4bfaf`). Branch `cursor/k-race-ab`. Scope: r8 review blockers B1–B6 + R7 (بن 2026-12-08).
+
+- [ ] **T-r9-1** [B1/R1] Restore `<InternalsVisibleTo Include="GameClub.Kiosk" />` and `<InternalsVisibleTo Include="GameClub.Kiosk.Guard" />` in `GameClub.Kiosk.Core.csproj` (exact main shape). RED: IVT presence test + net48 kiosk/guard CS0518/CS0122 on base. GREEN: both net48 builds 0 errors; warning count matches main; Core.Tests net10+net48 `-warnaserror` 0/0. Mutant: delete either IVT → matching build red.
+- [ ] **T-r9-2** [B2/R2] Race-safe gate entry: take `_internetApplyGate` around worker `ShouldSkipDequeuedCommand` (smaller than self-locking the gate). RED (own commit): deterministic test with barriers/`Monitor.IsEntered` proving dequeue runs outside the apply lock on base (unique assert). GREEN: lock held; test 20/20. Mutant: remove lock → test red. Observation-only `Test*` seam permitted.
+- [ ] **T-r9-3** [B3/R3] Dead code: REMOVE (default) (1) RJ9 non-stale `admission is not null` Accept branch, (2) `DuplicateFinalIgnored` + dead `Decision != Accept` check, (3) `CompareVerdict` + republish CompareVerdict guard, (4) shadowed `prior` dedupe in `OfferInternetCommand`. Record REMOVED in mutants.md with sha + green suite proof. No existing test deleted/edited to pass.
+- [ ] **T-r9-4** [B4/R4] Rewrite `mutants.md`: every row KILLED / EQUIVALENT / REMOVED with true evidence; Z3–Z5 (incl. inverse) killed or REMOVED with target gone; delete false R5_G1/G2 claims; regenerate/delete contradictory Z3/Z4/Z5 logs.
+- [ ] **T-r9-5** [B5/R5] Rewrite `run-mutants.sh`: every table row, exact-once anchor, full Core.Tests suite, no `|| true`, `trap restore EXIT`, summary file, fail on survive/mis-kill. End-to-end evidence + negative survivable-mutant proof. Delete `run-rj-r7.sh` only if fully replaced.
+- [ ] **T-r9-6** [B6/R6] `k-race-repro.yml` `on.push.branches` add `cursor/k-race-ab` (keep workflow_dispatch). Separate R7 job only other change.
+- [ ] **T-r9-7** [R7] Job `krace-r7-flake`: 50× MAIN (`0af6267`) vs 50× HEAD, seeded schedule (default 20261208), one Windows integration test filter, artifact + summary; job fails if schedule incomplete or HEAD fails ≥1. Local: actionlint + schedule dry-run ×2 identical. Outcome A/B recorded by coordinator after push (not this agent).
+- [ ] **T-r9-N** Write `follow-ups.md` with N1–N4, N6 (review text + file:line); N5 rejected noted. No code for those.
+
