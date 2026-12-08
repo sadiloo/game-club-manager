@@ -274,6 +274,26 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7E3")]
+    public void reserve_pin_verify_slot_at_username_capacity_returns_not_trackable_capacity_full()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var start = T();
+        for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
+        {
+            LockAtFifth(tracker, $"cap-rsv-{i}", start.AddMilliseconds(i));
+        }
+
+        var probeAt = start.AddMinutes(1);
+        Console.WriteLine("R7E3-MARKER body-ran reserve_at_capacity");
+        var reservation = tracker.ReservePinVerifySlot("cap-rsv-new", probeAt);
+        Console.WriteLine("R7E3-MARKER reservation=" + reservation);
+        Assert.Equal(
+            LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull,
+            reservation);
+    }
+
+    [Fact]
     public void cap_stale_unlocked_entry_past_failure_window_is_evictable_and_next_failure_starts_at_one()
     {
         var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());

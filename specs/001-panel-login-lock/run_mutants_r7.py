@@ -287,7 +287,7 @@ MUTANTS = [
     ("E2", "client-IP eviction may evict active lock", "FullyQualifiedName~LoginAttemptTrackerTests",
      [(T, FIND_SKIP, "                ExpireLockIfNeeded(candidate, now);", 1, 2),
       (T, EVICT_LOCK, "                if (candidate is null)\n                {\n                    return false;\n                }", 1, 2)]),
-    ("E3", "capacity full -> MayVerify", "FullyQualifiedName~capacity_full_active_locks_real_operator_good_pin_returns_200|FullyQualifiedName~login_uses_connection_remote_ip_not_x_forwarded_for_header",
+    ("E3", "capacity full -> MayVerify", "FullyQualifiedName~reserve_pin_verify_slot_at_username_capacity_returns_not_trackable_capacity_full",
      [(T, "return VerifyReservation.NotTrackableCapacityFull;", "return VerifyReservation.MayVerify;", 0, 1)]),
     ("M11a", "capacity-full path no dummy hash", "FullyQualifiedName~capacity_full_unknown_user_verifies_exactly_one_dummy_hash",
      [(A, "VerifyPinHash(DummyUser, DummyPinHash, pin);", "/*K*/", 0, 2)]),
