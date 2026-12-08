@@ -1,23 +1,8 @@
-# Static guards: CI filters must never select ShellBlankRaceCiProof tests.
+# Behavioural guard: ci-shell filter must list WindowsShell tests and exclude CI proof tests.
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-
-$ciShellPath = if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_CI_SHELL_GUARD_PATH)) {
-    $env:GCM_SHELL_RACE_CI_SHELL_GUARD_PATH
-} else {
-    (Join-Path $repoRoot "scripts/windows/ci-shell.ps1")
-}
-
-$ciShell = [System.IO.File]::ReadAllText($ciShellPath)
-if ($ciShell -notmatch 'Category=WindowsShell&Category!=ShellBlankRaceCiProof') {
-    Write-Host "::error::ci-shell.ps1 must exclude Category=ShellBlankRaceCiProof from the WindowsShell filter"
-    exit 1
-}
-
-if ($ciShell -match '--filter\s+"Category=WindowsShell"\s*`') {
-    Write-Host "::error::ci-shell.ps1 WindowsShell filter must exclude ShellBlankRaceCiProof"
-    exit 2
-}
+Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "ci-shell-integration-filter.ps1")
 
 $racePs1 = [System.IO.File]::ReadAllText((Join-Path $repoRoot "scripts/windows/shell-blank-race.ps1"))
 if ($racePs1 -match 'ShellBlankRaceCiProof') {
@@ -31,49 +16,41 @@ if ($proofScript -notmatch '\$env:GCM_SHELL_BLANK_RACE_ARTIFACT_DIR\s*=\s*\$arti
     exit 4
 }
 
-$beforeTest = ($proofScript -split '& dotnet test')[0]
-if ($beforeTest -notmatch 'GCM_SHELL_BLANK_RACE_ARTIFACT_DIR') {
-    Write-Host "::error::ci-archive-proof.ps1 must assign artifact dir env before dotnet test"
-    exit 5
-}
+$list = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot -ListOnly
+if ($list.ok) {
+    $validation = Test-CiShellIntegrationFilterListResult -ListResult $list
+    if (-not $validation.pass) {
+        foreach ($err in $validation.errors) {
+            Write-Host "::error::$err"
+        }
 
-$integrationDir = Join-Path $repoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf"
-$proofClassPath = Join-Path $integrationDir "ShellBlankRaceCiProofTests.cs"
-if (-not (Test-Path $proofClassPath)) {
-    Write-Host "::error::missing ShellBlankRaceCiProofTests.cs dedicated proof class"
-    exit 6
-}
-
-$proofClassText = [System.IO.File]::ReadAllText($proofClassPath)
-if ($proofClassText -match '\[Trait\("Category",\s*"WindowsShell"\)\]') {
-    Write-Host "::error::ShellBlankRaceCiProofTests must not declare Category=WindowsShell"
-    exit 7
-}
-
-if ($proofClassText -notmatch '\[Trait\("Category",\s*"ShellBlankRaceCiProof"\)\]') {
-    Write-Host "::error::ShellBlankRaceCiProofTests must declare Category=ShellBlankRaceCiProof on the class"
-    exit 8
-}
-
-if ($proofClassText -notmatch 'shell_blank_race_ci_proof_primary_assert_with_archive_note') {
-    Write-Host "::error::ShellBlankRaceCiProofTests must host the primary assert proof test"
-    exit 9
-}
-
-$navPath = Join-Path $integrationDir "ShellPanelNavigationFailureTests.cs"
-$navText = [System.IO.File]::ReadAllText($navPath)
-if ($navText -match 'shell_blank_race_ci_proof_primary_assert_with_archive_note') {
-    Write-Host "::error::proof test must not remain in ShellPanelNavigationFailureTests (WindowsShell class trait inheritance)"
-    exit 10
-}
-
-foreach ($archiveHost in @($navPath, $proofClassPath)) {
-    $archiveText = [System.IO.File]::ReadAllText($archiveHost)
-    if ($archiveText -notmatch '(?ms)GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR.*?GCM_SHELL_BLANK_RACE_ARTIFACT_DIR.*?return testForce') {
-        Write-Host "::error::$([IO.Path]::GetFileName($archiveHost)) FORCE archive path must read artifact dir before returning testForce"
-        exit 11
+        exit 1
     }
+
+    Write-Host "SHELL-BLANK-RACE-CI-FILTER-GUARD PASS mode=vstest-list count=$($list.names.Count)"
+    exit 0
 }
 
-Write-Host "SHELL-BLANK-RACE-CI-FILTER-GUARD PASS"
+Write-Host "SHELL-BLANK-RACE-CI-FILTER-GUARD vstest-list unavailable: $($list.reason) (toolingError=$($list.toolingError))"
+
+$probeOutput = @(& dotnet test (Join-Path $repoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
+    -c Release -f net10.0 --no-restore --nologo `
+    --logger "console;verbosity=detailed" `
+    --filter "FullyQualifiedName~ci_shell_integration_filter_metadata_probe" 2>&1)
+$probeExit = $LASTEXITCODE
+$probeText = $probeOutput | Out-String
+
+if ($probeExit -ne 0) {
+    Write-Host $probeText
+    Write-Host "::error::metadata probe failed exit=$probeExit while vstest list failed: $($list.reason)"
+    exit 2
+}
+
+if ($probeText -notmatch "CI-SHELL-FILTER-PROBE PASS") {
+    Write-Host $probeText
+    Write-Host "::error::metadata probe missing CI-SHELL-FILTER-PROBE PASS"
+    exit 2
+}
+
+Write-Host "SHELL-BLANK-RACE-CI-FILTER-GUARD PASS mode=metadata-probe (linux/net48 list unavailable)"
 exit 0

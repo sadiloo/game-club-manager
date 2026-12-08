@@ -1,6 +1,27 @@
+param(
+    [switch] $ListTestsOnly
+)
+
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "ci-shell-integration-filter.ps1")
+
+if ($ListTestsOnly) {
+    $list = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot -ListOnly
+    $validation = Test-CiShellIntegrationFilterListResult -ListResult $list
+    if (-not $validation.pass) {
+        foreach ($err in $validation.errors) {
+            Write-Host "::error::$err"
+        }
+
+        Write-Host "::error::ci-shell -ListTestsOnly list reason=$($list.reason)"
+        exit 1
+    }
+
+    Write-Host "CI-SHELL-LIST-TESTS PASS filter=$($list.filter) count=$($list.names.Count)"
+    exit 0
+}
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -110,18 +131,16 @@ if (-not $wv2) {
     choco install microsoft-edge-webview2-runtime -y --no-progress
 }
 
-dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 --nologo
+$integrationProj = Get-CiShellIntegrationTestProject -RepoRoot $repoRoot
+dotnet build $integrationProj -c Release -f net48 --nologo
 & (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell
 $testExitCode = 0
 try {
-    dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
-      -c Release -f net48 --no-build --nologo `
-      --filter "Category=WindowsShell&Category!=ShellBlankRaceCiProof" `
-      --logger "console;verbosity=normal" `
-      --results-directory $artifactDir `
-      --logger "trx;LogFileName=shell-windows.trx"
-    if ($LASTEXITCODE -ne 0) {
-        $testExitCode = $LASTEXITCODE
+    $runExit = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot `
+        -ResultsDirectory $artifactDir `
+        -TrxFileName "shell-windows.trx"
+    if ($runExit -ne 0) {
+        $testExitCode = $runExit
     }
 }
 finally {

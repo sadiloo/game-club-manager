@@ -86,38 +86,10 @@ if ($assertPrimary.testExit -eq 0) {
     exit 4
 }
 
-. (Join-Path $PSScriptRoot "shell-blank-race-trx.ps1")
-$assertTrx = Get-ShellBlankRaceTrxFirstUnitTestDetail -TrxPath $assertPrimary.trxPath
-if ($null -eq $assertTrx) {
-    Write-Host "::error::assert-plus-archive: missing trx UnitTestResult"
-    exit 5
-}
-
-if ($assertTrx.outcome -ne "Failed") {
-    Write-Host "::error::assert-plus-archive: trx outcome must be Failed, got $($assertTrx.outcome)"
-    exit 6
-}
-
-if ($assertTrx.errorMessage -notmatch 'SHELL-BLANK-RACE-PRIMARY-ASSERT') {
-    Write-Host "::error::assert-plus-archive: trx ErrorInfo must contain SHELL-BLANK-RACE-PRIMARY-ASSERT"
-    exit 7
-}
-
-$noteHaystack = $assertTrx.combinedText + "`n" + $assertPrimary.consoleText
-if ($noteHaystack -notmatch 'SHELL-BLANK-RACE-ARTIFACT-NOTE:') {
-    Write-Host "::error::assert-plus-archive: trx/console missing archive NOTE"
-    exit 8
-}
-
-if ($assertPrimary.outcome -ne "TEST_FAIL") {
-    Write-Host "::error::assert-plus-archive proof failed outcome=$($assertPrimary.outcome)"
-    exit 9
-}
-
-if ($assertPrimary.artifactSecondary -notmatch "missing logs") {
-    Write-Host "::error::assert-plus-archive missing secondary archive note"
-    exit 10
-}
-
-exit 0
+& (Join-Path $PSScriptRoot "shell-blank-race-ci-archive-proof-validate.ps1") `
+    -TrxPath $assertPrimary.trxPath `
+    -ConsoleText $assertPrimary.consoleText `
+    -ClassifyOutcome $assertPrimary.outcome `
+    -ClassifySecondary $assertPrimary.artifactSecondary
+exit $LASTEXITCODE
 

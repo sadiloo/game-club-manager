@@ -6,6 +6,8 @@ on:
       - ".github/workflows/shell-blank-race.yml"
       - ".github/workflows/shell-blank-race-checks.yml"
       - "scripts/windows/shell-blank-race*.ps1"
+      - "scripts/windows/ci-shell.ps1"
+      - "scripts/windows/ci-shell-integration-filter.ps1"
       - "tests/fixtures/shell-blank-race/**"
       - "tests/GameClub.Shell.Tests/ShellBlankRace*.cs"
       - "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
@@ -24,12 +26,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: restore Shell.Tests for harness probes
+        run: dotnet restore tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --nologo
+
       - name: trx parser selftest
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
 
       - name: shell blank race contract tests
         shell: pwsh
+        env:
+          GITHUB_ACTIONS: true
         run: ./scripts/windows/shell-blank-race-contract-tests.ps1
 
       - name: shell blank race workflow guard
@@ -44,12 +55,8 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-final-newline-check.ps1
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.403
-
       - name: ShellBlankRace dotnet reporter tests
-        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo
+        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo
 
   shell_blank_race_windows_archive_proof:
     name: shell blank race archive proof (windows)
@@ -63,6 +70,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+
+      - name: ci-shell list-tests guard
+        shell: pwsh
+        run: ./scripts/windows/ci-shell.ps1 -ListTestsOnly
 
       - name: archive INFRA vs assert+archive NOTE proof
         shell: pwsh

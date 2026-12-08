@@ -78,7 +78,8 @@ function Invoke-ShellBlankRaceNewlineCheck {
     param(
         [string] $BaseRef = "0af6267abfe993dccb9369e08ddf2e0fd16df162",
         [string] $CheckScriptPath = "",
-        [string] $RepoRootOverride = ""
+        [string] $RepoRootOverride = "",
+        [switch] $PreserveCiEnv
     )
 
     $scriptPath = if ([string]::IsNullOrWhiteSpace($CheckScriptPath)) {
@@ -87,19 +88,75 @@ function Invoke-ShellBlankRaceNewlineCheck {
         $CheckScriptPath
     }
 
-    $priorBase = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
-    $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
-    $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $BaseRef
+    $defaultBase = "0af6267abfe993dccb9369e08ddf2e0fd16df162"
+    $args = @("-NoProfile", "-File", $scriptPath)
     if (-not [string]::IsNullOrWhiteSpace($RepoRootOverride)) {
-        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $RepoRootOverride
+        $args += @("-RepoRootParam", $RepoRootOverride)
     }
+
+    if (-not [string]::IsNullOrWhiteSpace($BaseRef) -and $BaseRef -ne $defaultBase) {
+        $args += @("-BaseRefParam", $BaseRef)
+    }
+
+    $priorGa = $env:GITHUB_ACTIONS
+  $priorBaseEnv = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $priorRepoEnv = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
     try {
-        & pwsh -NoProfile -File $scriptPath | Out-Null
+        if (-not $PreserveCiEnv) {
+            Remove-Item -Path Env:GITHUB_ACTIONS -ErrorAction SilentlyContinue
+        }
+
+        Remove-Item -Path Env:GCM_SHELL_RACE_NEWLINE_BASE_REF -ErrorAction SilentlyContinue
+        Remove-Item -Path Env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT -ErrorAction SilentlyContinue
+        & pwsh @args | Out-Null
         return $LASTEXITCODE
     }
     finally {
-        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
-        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+        $env:GITHUB_ACTIONS = $priorGa
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBaseEnv
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepoEnv
+    }
+}
+
+function Invoke-ShellBlankRaceDotnetTestWithOutput {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $ProjectRelativePath,
+        [Parameter(Mandatory = $true)]
+        [string] $Filter,
+        [switch] $AllowSdkErrors
+    )
+
+    & dotnet restore (Join-Path $script:RepoRoot $ProjectRelativePath) --nologo 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        return [ordered]@{
+            exit          = $LASTEXITCODE
+            text          = "dotnet restore failed"
+            sdkError      = $true
+            testFailed    = $false
+        }
+    }
+
+    $output = @(& dotnet test (Join-Path $script:RepoRoot $ProjectRelativePath) `
+            -c Release -f net10.0 --no-restore --nologo --filter $Filter 2>&1)
+    $exit = $LASTEXITCODE
+    $text = $output | Out-String
+    $sdkError = ($text -match 'NETSDK\d+') -or ($text -match 'error MSB')
+    if ($sdkError -and -not $AllowSdkErrors) {
+        return [ordered]@{
+            exit       = if ($exit -ne 0) { $exit } else { 1 }
+            text       = $text
+            sdkError   = $true
+            testFailed = $false
+        }
+    }
+
+    $testFailed = ($exit -ne 0) -or ($text -match '\[FAIL\]|Failed!\s+-\s+Failed:\s+[1-9]')
+    return [ordered]@{
+        exit       = $exit
+        text       = $text
+        sdkError   = $sdkError
+        testFailed = $testFailed
     }
 }
 
@@ -120,7 +177,7 @@ function Invoke-ShellBlankRaceNewlineCheckInCiWithOverride {
     $env:GITHUB_ACTIONS = "true"
     Set-Item -Path "Env:$VarName" -Value $VarValue
     try {
-        & pwsh -NoProfile -File $scriptPath | Out-Null
+        & pwsh -NoProfile -File $scriptPath 2>&1 | Out-Null
         return $LASTEXITCODE
     }
     finally {

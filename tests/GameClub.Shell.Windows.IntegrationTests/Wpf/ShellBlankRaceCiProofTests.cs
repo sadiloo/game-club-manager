@@ -2,7 +2,6 @@
 using System;
 using System.IO;
 using GameClub.Shell.Shell;
-using GameClub.Shell.Windows.IntegrationTests.Shell;
 using Xunit;
 
 namespace GameClub.Shell.Windows.IntegrationTests.Wpf;
@@ -14,10 +13,6 @@ namespace GameClub.Shell.Windows.IntegrationTests.Wpf;
 [Trait("Category", "ShellBlankRaceCiProof")]
 public sealed class ShellBlankRaceCiProofTests
 {
-    private readonly WpfStaApplicationFixture _fixture;
-
-    public ShellBlankRaceCiProofTests(WpfStaApplicationFixture fixture) => _fixture = fixture;
-
     [Fact]
     public void shell_blank_race_ci_proof_primary_assert_with_archive_note()
     {

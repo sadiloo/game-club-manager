@@ -1,3 +1,8 @@
+param(
+    [string] $RepoRootParam = "",
+    [string] $BaseRefParam = ""
+)
+
 $ErrorActionPreference = "Stop"
 if ($env:GITHUB_ACTIONS -eq "true") {
     if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT)) {
@@ -11,17 +16,22 @@ if ($env:GITHUB_ACTIONS -eq "true") {
     }
 }
 
-$repoRoot = if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT)) {
+$repoRoot = if (-not [string]::IsNullOrWhiteSpace($RepoRootParam)) {
+    (Resolve-Path $RepoRootParam).Path
+} elseif (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT)) {
     (Resolve-Path $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT).Path
 } else {
     (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 }
 Set-Location $repoRoot
 
-$baseRef = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_BASE_REF)) {
-    "0af6267abfe993dccb9369e08ddf2e0fd16df162"
-} else {
+$defaultBase = "0af6267abfe993dccb9369e08ddf2e0fd16df162"
+$baseRef = if (-not [string]::IsNullOrWhiteSpace($BaseRefParam)) {
+    $BaseRefParam
+} elseif (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_BASE_REF)) {
     $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+} else {
+    $defaultBase
 }
 
 git rev-parse --verify "${baseRef}^{commit}" 1>$null 2>$null
@@ -83,4 +93,3 @@ if ($missing.Count -gt 0) {
 
 Write-Host "SHELL-BLANK-RACE-NEWLINE-CHECK PASS files=$($changed.Count)"
 exit 0
-

@@ -1,5 +1,9 @@
 $ErrorActionPreference = "Stop"
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+$repoRoot = if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_REPO_ROOT)) {
+    (Resolve-Path $env:GCM_SHELL_RACE_REPO_ROOT).Path
+} else {
+    (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+}
 $workflowPath = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_WORKFLOW_YAML)) {
     Join-Path $repoRoot ".github/workflows/shell-blank-race.yml"
 } else {
@@ -50,6 +54,18 @@ if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_WORKFLOW_YAML)) {
             exit 3
         }
     }
+}
+
+$checksYamlPath = if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_CHECKS_YAML)) {
+    Join-Path $repoRoot ".github/workflows/shell-blank-race-checks.yml"
+} else {
+    $env:GCM_SHELL_RACE_CHECKS_YAML
+}
+
+$checksYaml = [System.IO.File]::ReadAllText($checksYamlPath)
+if ($checksYaml -match 'GCM_SHELL_RACE_NEWLINE_REPO_ROOT|GCM_SHELL_RACE_NEWLINE_BASE_REF') {
+    Write-Host "::error::shell-blank-race-checks.yml must not set GCM_SHELL_RACE_NEWLINE_* env overrides"
+    exit 4
 }
 
 Write-Host "SHELL-BLANK-RACE-WORKFLOW-GUARD PASS shard_count=$shardCount matrix_len=$($matrixIds.Count)"

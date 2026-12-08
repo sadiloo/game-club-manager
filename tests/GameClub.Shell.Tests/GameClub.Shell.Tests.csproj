@@ -38,7 +38,16 @@
     <None Include="..\..\tests\fixtures\shell-blank-race\vstest-shell-blank-race.trx" Link="Fixtures\vstest-shell-blank-race.trx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Target Name="CopyNet48RefAssembliesForProbe" AfterTargets="Build">
+    <ItemGroup>
+      <Net48Ref Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net48)\build\.NETFramework\v4.8\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Net48Ref)" DestinationFolder="$(OutputPath)ref\net48\" SkipUnchangedFiles="true" />
+  </Target>
+
   <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" GeneratePathProperty="true" />
+    <PackageReference Include="System.Reflection.MetadataLoadContext" Version="8.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />

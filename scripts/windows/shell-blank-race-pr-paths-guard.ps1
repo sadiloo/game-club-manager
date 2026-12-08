@@ -9,6 +9,8 @@ $checks = Get-Content -Path $checksPath -Raw
 
 $required = @(
     "scripts/windows/shell-blank-race*.ps1",
+    "scripts/windows/ci-shell.ps1",
+    "scripts/windows/ci-shell-integration-filter.ps1",
     ".github/workflows/shell-blank-race.yml",
     "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs",
     "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs",

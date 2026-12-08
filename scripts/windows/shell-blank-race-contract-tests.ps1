@@ -1,10 +1,22 @@
 # Behavioral contract tests + mutant suite (temp copies only).
 $ErrorActionPreference = "Stop"
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+$env:GCM_SHELL_RACE_REPO_ROOT = $script:RepoRoot
 Set-Location $script:RepoRoot
 . (Join-Path $PSScriptRoot "shell-blank-race-contract-lib.ps1")
 . (Join-Path $PSScriptRoot "shell-blank-race-outcome.ps1")
 . (Join-Path $PSScriptRoot "shell-blank-race-trx.ps1")
+
+& dotnet restore (Join-Path $script:RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") --nologo 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet restore Shell.Tests failed before contract harness"
+}
+
+& dotnet build (Join-Path $script:RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj") `
+    -c Release -f net48 -p:EnableWindowsTargeting=true --nologo 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet build integration tests failed before filter probe"
+}
 
 function Write-MutantResult {
     param([string] $Name, [string] $Phase, [bool] $Pass)
@@ -44,24 +56,34 @@ if ($LASTEXITCODE -ne 0) { throw "pr paths guard failed on clean tree" }
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-filter-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "ci filter guard failed on clean tree" }
 
-if ((Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff) -eq 0) {
-    throw "newline check must fail when git diff HEAD...HEAD is empty (BASE_REF=HEAD)"
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
+
+if ((Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff) -ne 1) {
+    throw "newline check must fail (rc=1) when git diff HEAD...HEAD is empty (BASE_REF=HEAD)"
 }
 
-if ((Invoke-ShellBlankRaceNewlineCheckOnShallowClone) -eq 0) {
-    throw "newline check must fail on shallow clone (unresolved base)"
+if ((Invoke-ShellBlankRaceNewlineCheckOnShallowClone) -ne 1) {
+    throw "newline check must fail (rc=1) on shallow clone (unresolved base)"
 }
 
-if ((Invoke-ShellBlankRaceNewlineCheckOnNoMergeBase) -eq 0) {
-    throw "newline check must fail when git diff has no merge base"
+if ((Invoke-ShellBlankRaceNewlineCheckOnNoMergeBase) -ne 1) {
+    throw "newline check must fail (rc=1) when git diff has no merge base"
 }
 
-if ((Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_REPO_ROOT" -VarValue $script:RepoRoot) -eq 0) {
-    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_REPO_ROOT when GITHUB_ACTIONS=true"
+$repoOverrideOut = @()
+$repoOverrideRc = Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_REPO_ROOT" -VarValue $script:RepoRoot
+if ($repoOverrideRc -ne 1) {
+    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_REPO_ROOT when GITHUB_ACTIONS=true (rc=1, got $repoOverrideRc)"
 }
 
-if ((Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_BASE_REF" -VarValue "HEAD~1") -eq 0) {
-    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_BASE_REF when GITHUB_ACTIONS=true"
+$baseOverrideRc = Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_BASE_REF" -VarValue "HEAD~1"
+if ($baseOverrideRc -ne 1) {
+    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_BASE_REF when GITHUB_ACTIONS=true (rc=1, got $baseOverrideRc)"
+}
+
+if ((Invoke-ShellBlankRaceNewlineCheck) -ne 0) {
+    throw "default newline check must pass (rc=0) when child clears GITHUB_ACTIONS env"
 }
 
 $dupYaml = Join-Path ([IO.Path]::GetTempPath()) ("gcm-wf-dup-" + [Guid]::NewGuid().ToString("N") + ".yml")
