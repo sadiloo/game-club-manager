@@ -121,6 +121,11 @@ PR branch `cursor/harness-ps-stderr` does **not** fast-forward diag commits. Equ
 
 Grandchild inherits stderr (`UseShellExecute=false`, no redirect), waits on a **handshake file** (not a fixed sleep). The test starts `Run` async, waits until the parent has exited (PID file + process gone), then writes the handshake so the grandchild emits `GCM006_LATE_<guid>` while GREEN’s EOF drain is still open. On M2/M2b (no EOF wait) `Run` returns before the handshake → `Assert.Contains(lateMarker, …)` fails by its own assertion. No timing race on the failure path.
 
+### C-IDENT + harness freeze (r7)
+
+- **Harness freeze**: `WindowsIntegrationRunPowerShell.cs` blob `a20a250e6c02455ed0abba7c5fecc047700760d8` is immutable in r7 (Run body, TryTaskKillTree, CapCapturedStream). Fixes are test-side only.
+- **C-IDENT**: `WindowsProcessIdentity` (`ReadRecordedStart` / `TryGetOsStart` / `IsSameProcess`) compares PID + OS `StartTime.ToFileTimeUtc()` with **exact** equality. Missing/empty/unparseable record ⇒ unknown ⇒ not same. All kill/poll/cleanup paths (T012–T014, helpers) require start-record paths. Tests frozen after RED_TIP; GREEN touches only the identity file (+ specs).
+
 ## Build verification (Stage 3)
 
 ```text

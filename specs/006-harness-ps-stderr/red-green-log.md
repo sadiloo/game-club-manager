@@ -73,3 +73,28 @@
 
 - **Criterion**: a RED proves itself by showing the test **body ran** (console markers: `RunPowerShell stderr exit=1: GCM006_STDERR_…`, `GCM006_STDERR_FIRST_…`, `line_0..line_499`, `GCM006_STDERR_FINAL_…`; r6: `GCM006_T013_BODY`, `GCM006_T014_N1_BODY`, …) and failed on its **own uniquely identifiable assertion message** — not by a minimum duration. A timeout test must still run at least its own timeout window: T012 uses `harnessTimeoutMs = 10_000`. All r5 REDs are the test's own `Assert.Contains` failures (no framework error; TRX error/timeout/aborted = 0).
 - **Stack-trace line numbers are offset**: the PDB line in the TRX stack is not a reliable pointer to the assert. Each failure is identified by its **unique message** (the `Not found:` needle or `GCM006_*` assert text).
+
+## r7 (fix round — box-gate B1/B2/B3)
+
+**RED_TIP**: `2878c5c244da4d799fc6d5f7be9f5650c556aa8e` (tests blob `ce7d46e92553caf66309aaf0702147b8be6ac155`)  
+**GREEN**: `f94daafe8618954e01544fb7a97beab2b745e0dd` (identity blob `569ced5fc0d7e80e7d5adcdcf415302883253bcb`)  
+Windows results: **pending CI** (no GO push yet).
+
+| Commit SHA | Branch | Phase / class | Task | Test FQN / focus | Expected | Actual | GitHub run id |
+|------------|--------|---------------|------|------------------|----------|--------|---------------|
+| `82df0e6` | `cursor/harness-ps-stderr` | DOCS (tasks) | T-r7-* | tasks.md Phase 6 ADDITIONS | n/a | n/a | — |
+| `e910dad` | `cursor/harness-ps-stderr` | REPAIR+RED | T-r7-B1/B2/B3 | T016 async; stub identity; T019–T021; SOURCE | T019/T020 RED by own msgs on stub; T016 body runs | **pending CI** | — |
+| `2878c5c` | `cursor/harness-ps-stderr` | RED tip (REPAIR touch) | T-r7-B2 | selfgate B2 line rename | selfgate PASS | local selfgate PASS | — |
+| `f94daaf` | `cursor/harness-ps-stderr` | GREEN | T-r7-B3 | WindowsProcessIdentity exact equality | T019–T021 pass; all prior pass | **pending CI** | — |
+
+### Expected RED messages on stub (pre-GREEN identity) — static
+
+| Test | Own assertion message | Body marker |
+|------|----------------------|-------------|
+| T019 | `GCM006_N6_TOLERANCE: IsSameProcess must be false when recorded start is real OS start + 1 s.` | `GCM006_T019_BODY` |
+| T020 | `GCM006_N6_UNKNOWN: IsSameProcess must be false for {missing\|empty\|garbage} start record.` | `GCM006_T020_BODY` |
+
+### Expected GREEN behaviour (static; pending CI)
+
+T010–T021 pass on GREEN identity. Mutants per `mutants.md`.
+

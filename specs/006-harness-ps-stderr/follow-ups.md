@@ -11,20 +11,40 @@
 
 ## FU-1 — M2 drain proof (rewritten r6)
 
-**Superseded premise**: FU-1 previously said the drain race "can't be forced deterministically without a production delay seam". That premise is **wrong**. A grandchild that inherits the redirected stderr handle and writes only after a test-owned handshake (C-B1) separates process-exit from pipe-EOF without a production seam. r6 adds T013; M2/M2b MUST go RED. Pending CI on r6 tips.
+**Superseded premise**: FU-1 previously said the drain race "can't be forced deterministically without a production delay seam". That premise is **wrong**. A grandchild that inherits the redirected stderr handle and writes only after a test-owned handshake (C-B1) separates process-exit from pipe-EOF without a production seam. r6 adds T013; M2/M2b MUST go RED. Pending CI on r6/r7 tips.
 
 ## FU-2 — Shell flake (unrelated to 006)
 
 ShellPanelNavigationFailureTests.shell_stopped_in_flight_operator_nav_shows_offline_data_not_about_blank failed once (Assert.NotEqual about:blank, :290) in CI run 48070280008; unrelated to 006 (M2 touches only the Kiosk harness; the same job passed in GREEN, M1, M3 and M4).
 
-## FU-3 — R-N3 StringBuilder lock (r6)
+## FU-3 — R-N3 StringBuilder lock (r7 status: still open)
 
-No deterministic RED-by-assertion was found for concurrent `StringBuilder.AppendLine` vs `ToString` on the timeout path without a production seam or timing flake. Per brief: **no code change** this round. Optional follow-up: lock around Append/ToString if a deterministic RED appears.
+No deterministic RED-by-assertion was found for concurrent `StringBuilder.AppendLine` vs `ToString` on the timeout path without a production seam or timing flake. **r7: no code change** (harness frozen). Optional: lock around Append/ToString if a deterministic RED appears.
 
-## FU-4 — T012 PID-file write window (R-N6 note)
+## FU-4 — T012 PID-file write window (r7 status: still open)
 
-If a slow runner does not finish writing both PID files before the 10 s harness timeout returns, T012 fails loud with "PID marker files were not written". Fixing that without widening `timeoutMs` / Fact Timeout needs a READY handshake before the long sleep (removed as unused in N5) or a longer harness window. Left as follow-up; fails closed (no fake green).
+If a slow runner does not finish writing both PID/start files before the 10 s harness timeout returns, T012 fails loud with "PID marker files were not written". Fixing that without widening `timeoutMs` / Fact Timeout needs a READY handshake before the long sleep or a longer harness window. Left as follow-up; fails closed (no fake green). r7 adds start-record files; same race class applies.
+
+## FU-5 — Grandchild orphans after EOF timeout (r7)
+
+On the EOF-timeout path the parent has already exited, so `taskkill /T /F /PID <parent>` cannot reach an orphaned grandchild that still holds the redirected pipe. Test cleanup (`KillSleepersFromPidFiles` with start-record identity) is the only reaper. Documented; not solved in harness (frozen).
+
+## FU-6 — ManualResetEventSlim disposed on throw (r7)
+
+`using var` disposes `stdoutDone`/`stderrDone` on the throw path while reader callbacks may still call `Set` (net48). Likely benign; PENDING CI. Consider not disposing / guarding if a failure appears.
+
+## FU-7 — WaitHandle.WaitAll on STA threads (r7)
+
+`WaitHandle.WaitAll` throws `NotSupportedException` on STA threads. xUnit uses an MTA pool today — fine. If a future host forces STA, drain will break.
+
+## FU-8 — `-File` ExecutionPolicy dependence (r7)
+
+T013/T014 grandchild scripts use `powershell.exe -File`. CI default policy is OK; locked-down ExecutionPolicy environments may fail script launch. Not changed in r7.
 
 ## Amendment 1 record
 
 L6' SIGNATURE + CALLER FREEZE (بن 2026-12-08 19:22 Asia/Tehran): sha256 `50dd02ba8cde5811d06fea4315a2925a6a12a659990c7ae3babca26d152f0626`.
+
+## r7 harness freeze
+
+Whole harness file blob `a20a250e6c02455ed0abba7c5fecc047700760d8` is frozen for r7; residual TOCTOU between identity check and `taskkill` is documented, not solved.

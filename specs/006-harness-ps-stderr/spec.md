@@ -139,6 +139,7 @@ Stderr-only in message; stdout omitted; `WaitForExit(60_000)` bool result ignore
 - Q5: A. No cap.
 - **بن 2026-12-08 r6 (supersedes Q2 for drain mechanics)**: replace parameterless `WaitForExit()` with EOF-event waits bounded by the remaining `timeoutMs`; on expiry tree-kill and throw a labelled timeout with partial streams. Surviving M2 is not accepted; T013 must kill M2/M2b.
 - **بن 2026-12-08 r6 L6'**: `Run` signature + callers frozen; body may change test-first for N1 drain, N3 (if deterministic RED), F5 cap. Message streams capped (R-F5; default 16_384).
+- **بن 2026-12-08 r7 (box-gate fix round)**: (B1) every timed test is `public async Task` (no sync `void` + Timeout). (B2) tests frozen after RED_TIP; identity is real OS process start (`StartTime.ToFileTimeUtc()`), exact equality, no wall-clock/tolerance. (B3) start-time identity on every kill/poll/cleanup path via `WindowsProcessIdentity`; unknown record = not same. Whole harness file frozen at r6 GREEN blob.
 
 ## Docs not updated
 
