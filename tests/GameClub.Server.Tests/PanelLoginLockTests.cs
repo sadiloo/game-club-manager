@@ -1540,6 +1540,35 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     private const string IpSettingsUrl = "/api/operator/panel-login-lock/ip-settings";
 
     [Fact]
+    [Trait("PanelLoginLock", "R7G1")]
+    public async Task list_locked_client_ips_marks_is_current_client_for_caller_ip_only()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        await LockSpecificIpAsync("203.0.113.250");
+        await LockSpecificIpAsync("203.0.113.251");
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.250");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var list = await (await manager.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        var rows = list.EnumerateArray().OrderBy(e => e.GetProperty("clientIp").GetString()).ToArray();
+        Console.WriteLine("R7G1-MARKER isCurrentClient rows=" + string.Join(",", rows.Select(r => r.GetProperty("clientIp").GetString() + "=" + r.GetProperty("isCurrentClient").GetBoolean())));
+        Assert.Equal(2, rows.Length);
+        Assert.Equal("203.0.113.250", rows[0].GetProperty("clientIp").GetString());
+        Assert.True(rows[0].GetProperty("isCurrentClient").GetBoolean());
+        Assert.Equal("203.0.113.251", rows[1].GetProperty("clientIp").GetString());
+        Assert.False(rows[1].GetProperty("isCurrentClient").GetBoolean());
+
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("::ffff:203.0.113.251");
+        var owner = await factory.CreateOperatorClientAsync("owner", "5678");
+        var list2 = await (await owner.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        var row251 = list2.EnumerateArray().Single(e => e.GetProperty("clientIp").GetString() == "203.0.113.251");
+        Assert.True(row251.GetProperty("isCurrentClient").GetBoolean());
+        var row250 = list2.EnumerateArray().Single(e => e.GetProperty("clientIp").GetString() == "203.0.113.250");
+        Assert.False(row250.GetProperty("isCurrentClient").GetBoolean());
+    }
+
+
+    [Fact]
     [Trait("PanelLoginLock", "R7O3")]
     public async Task unlock_ipv4_mapped_form_clears_plain_ipv4_lock_and_audits_unlocked()
     {
