@@ -333,7 +333,14 @@ public sealed class LoginAttemptTracker
         }
 
         var key = NormalizeClientIp(clientIp);
-        EnsureClientIpMapCapacity(key, now);
+        if (!_byClientIp.ContainsKey(key))
+        {
+            EnsureClientIpMapCapacity(key, now);
+            if (_byClientIp.Count >= MaxClientIpEntries && !_byClientIp.ContainsKey(key))
+            {
+                return FailureResult.NotTrackedCapacityFull;
+            }
+        }
 
         var entry = _byClientIp.GetOrAdd(key, _ => new Entry());
         lock (entry)
