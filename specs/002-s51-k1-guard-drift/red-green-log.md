@@ -12,6 +12,17 @@ Rename recorded (R11-1): `drift_probe_product_fail_closed_contract_in_source` ->
 | T-r11-4 | RED commit `9ef2282`: `scripts/agent/test.sh ... --filter "FullyQualifiedName~CiYamlMutantRedGuardTests"` -> 2/2 FAILED (`No exception was thrown, Expected: typeof(System.TimeoutException)` on timeout; `Not found: "42"` on non-zero exit) | GREEN commit `8b0712d`: `CiYamlMutantRedGuard.RunProcess` async stdout/stderr drain, checks `WaitForExit`, kills tree on timeout, includes timeout/command/stderr; 3/3 PASS (`CiYamlMutantRedGuardTests` + `ci_yml_filters_list_tests_exclude_mutant_red_logs`); `CIGUARD1..3` RED -> GREEN |
 | T-r11-5 | `PROBE1`, `PROBE2`, `PROBE3` RED -> GREEN under deterministic behavioural killers (`drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan`, `drift_probe_resolve_caches_first_success_when_override_cleared`) | All 3 GREEN after revert |
 
+### r11-auto independent verification (fresh agent; parent chain starts at `db955bfacc4260b945956d4bf10f3959f8988acd`, tree `61a7d9a14528c7419be62c6bbbd77b9ca21412ca`)
+
+Inherited commits `9248309..db955bf` treated as candidate only. Reproduced on this tree:
+
+- Core excl MutantRed: Release 359/359, Debug 359/359 (`Category!=MutantRed`).
+- Shuffle 20/20 seeds (101..2020 incl. 505, 808, 202): all 359/359; seed 202 no K-RACE signature.
+- list-tests: ci.yml:83 → 154; :151 → 359; 0 MutantRedLog.
+- Mutants RED→GREEN: PROBE1/2/3, MARK1, CIGUARD1/2/3, plus all required r10 killed set (F1–F9, F11–F13, K4–K9, K12, K15, R6, R7, R9, GUARD1/2/4/5, SPLIT1, P2b, P2f, PP1/2/4/5/6/7, SIM1/2, P2a/c/d/e) — 44/44 batch + PROBE1/2/CIGUARD.
+- CI Pester step rc=0 (`drift_pester_gate total=5`); actionlint rc=0; net48 Windows integration build 0/0; newline PASS on `0af6267...HEAD`, FAIL on stripped copy; merge-tree vs `0af6267` = `61a7d9a1` clean.
+- No product/test code change required beyond inherited commits; this docs commit records verification only.
+
 ## r10 fix round (parent `37e63d2cba999d5348b6759c16fe80327202f073`)
 
 | Task | RED | GREEN |

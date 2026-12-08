@@ -64,6 +64,8 @@ Runner filter: `FullyQualifiedName!~GuardInternetPipeFramingTests&FullyQualified
 
 All r10 killed mutants (`F1-F9`, `F11-F13`, `K4-K9`, `K12`, `K15`, `R6`, `R7`, `R9`, `GUARD1/2/4/5`, `SPLIT1`, `P2b`, `P2f`, `PROBE3`, plus carried r9 `PP1/2/4/5/6/7`, `SIM1/2`, `P2a/c/d/e`) verified KILLED (RED -> GREEN) in r11.
 
-Runner: `scripts/agent/k1-box-mutants/run-r10-mutant-kill.sh` (single-file `git checkout` restore).
+r11-auto re-verified on tree `61a7d9a14528c7419be62c6bbbd77b9ca21412ca` (44/44 batch IDs in `summary-batch.txt` plus PROBE1/PROBE2/CIGUARD1–3). MARK1 anchor: `chunk.AppendLine("'drift_repair_ok'");` drop in `InternetFirewallMergedOffScriptBuilder.cs`.
+
+Runner: `scripts/agent/k1-box-mutants/run-r10-mutant-kill.sh` (single-file `git checkout` restore) + gate `mut_r9.r10` for MARK1/GUARD4/GUARD5.
 
 Regression: `scripts/agent/k1-box-mutants/mut.py` + `run-mut-r8.sh` (paths adapted under repo root for handoff logs).
