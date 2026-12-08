@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace GameClub.Server.Operator;
 
 /// <summary>Panel operator login lock thresholds (per-account and per-client-IP).</summary>
@@ -19,6 +21,43 @@ public static class PanelLoginLockPolicy
 
     public const int MaxTrackerEntries = 10_000;
 
-    public const string InterimLockMessage =
-        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است. مدیر می‌تواند قفل IP را در پنل باز کند.";
+    public static DateTimeOffset? MaxActiveLockUntil(
+        DateTimeOffset? accountLockedUntilUtc,
+        DateTimeOffset? clientIpLockedUntilUtc)
+    {
+        if (accountLockedUntilUtc is null)
+        {
+            return clientIpLockedUntilUtc;
+        }
+
+        if (clientIpLockedUntilUtc is null)
+        {
+            return accountLockedUntilUtc;
+        }
+
+        return accountLockedUntilUtc.Value >= clientIpLockedUntilUtc.Value
+            ? accountLockedUntilUtc
+            : clientIpLockedUntilUtc;
+    }
+
+    public static int RemainingLockMinutes(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
+        => Math.Max(1, (int)Math.Ceiling((lockedUntilUtc - now).TotalMinutes));
+
+    public static string ToPersianDigits(int value)
+    {
+        var ascii = value.ToString(CultureInfo.InvariantCulture);
+        var chars = new char[ascii.Length];
+        for (var i = 0; i < ascii.Length; i++)
+        {
+            chars[i] = ascii[i] is >= '0' and <= '9' ? (char)('\u06F0' + (ascii[i] - '0')) : ascii[i];
+        }
+
+        return new string(chars);
+    }
+
+    public static string FormatLockMessage(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
+    {
+        var minutes = RemainingLockMinutes(now, lockedUntilUtc);
+        return $"ورود موقتاً امکان‌پذیر نیست. لطفاً {ToPersianDigits(minutes)} دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.";
+    }
 }

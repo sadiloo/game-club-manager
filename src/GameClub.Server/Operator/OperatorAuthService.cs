@@ -19,8 +19,6 @@ public sealed class OperatorAuthService(
     IClock clock,
     AuditService audit)
 {
-    private const string InterimLockMessage = PanelLoginLockPolicy.InterimLockMessage;
-
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
     private static readonly OperatorUserEntity DummyUser = new() { Id = Guid.Empty, Username = "__dummy__" };
     private static readonly string DummyPinHash = Hasher.HashPassword(DummyUser, "__dummy-pin-never-used__");
@@ -45,13 +43,13 @@ public sealed class OperatorAuthService(
         var now = clock.UtcNow;
 
         using var clientIpScope = await tracker.EnterClientIpDecisionAsync(remoteIp, now, ct).ConfigureAwait(false);
-        EnsureClientIpNotLockedOrThrow(remoteIp, now);
+        EnsureClientIpNotLockedOrThrow(username, remoteIp, now);
         using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
         {
             var reservation = tracker.ReservePinVerifySlot(username, now);
             if (reservation is LoginAttemptTracker.VerifyReservation.AlreadyLocked)
             {
-                ThrowLoginLockedForKey(username, now);
+                ThrowLoginLockedForActiveLocks(username, remoteIp, now);
             }
 
             if (reservation is LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull)
@@ -60,8 +58,7 @@ public sealed class OperatorAuthService(
                 ThrowInvalidLogin();
             }
 
-            EnsureNotLockedOrThrow(username, now);
-            EnsureClientIpNotLockedOrThrow(remoteIp, now);
+            EnsureNotLockedOrThrow(username, remoteIp, now);
 
             var lookupName = OperatorLoginUsername.NormalizeForLoginLookup(username);
             var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == lookupName && u.IsActive, ct);
@@ -70,69 +67,70 @@ public sealed class OperatorAuthService(
             {
                 VerifyPinHash(DummyUser, DummyPinHash, pin);
                 await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
-                EnsureNotLockedOrThrow(username, now);
-                EnsureClientIpNotLockedOrThrow(remoteIp, now);
+                EnsureNotLockedOrThrow(username, remoteIp, now);
                 ThrowInvalidLogin();
             }
 
             if (reservation is not LoginAttemptTracker.VerifyReservation.MayVerify)
             {
-                ThrowLoginLockedForKey(username, now);
+                ThrowLoginLockedForActiveLocks(username, remoteIp, now);
             }
 
             var result = VerifyPinHash(user, user.PinHash, pin);
             if (result == PasswordVerificationResult.Failed)
             {
                 await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
-                EnsureNotLockedOrThrow(username, now);
-                EnsureClientIpNotLockedOrThrow(remoteIp, now);
+                EnsureNotLockedOrThrow(username, remoteIp, now);
                 ThrowInvalidLogin();
             }
 
-            EnsureNotLockedOrThrow(username, now);
-            EnsureClientIpNotLockedOrThrow(remoteIp, now);
+            EnsureNotLockedOrThrow(username, remoteIp, now);
             tracker.RegisterSuccess(username, now);
-            EnsureNotLockedOrThrow(username, now);
+            EnsureNotLockedOrThrow(username, remoteIp, now);
             context.UserId = user.Id;
             context.Role = user.Role;
             return user;
         }
     }
 
-    private void EnsureNotLockedOrThrow(string username, DateTimeOffset now)
+    private void EnsureNotLockedOrThrow(string username, IPAddress? remoteIp, DateTimeOffset now)
     {
-        var lockState = tracker.GetState(username, now);
-        if (lockState.IsLocked && lockState.LockedUntilUtc is not null)
+        var effectiveUntil = GetMaxActiveLockUntil(username, remoteIp, now);
+        if (effectiveUntil is not null)
         {
-            ThrowLoginLocked(now, lockState.LockedUntilUtc.Value);
+            ThrowLoginLocked(now, effectiveUntil.Value);
         }
     }
 
-    private void ThrowLoginLockedForKey(string username, DateTimeOffset now)
+    private void ThrowLoginLockedForActiveLocks(string username, IPAddress? remoteIp, DateTimeOffset now)
     {
-        var after = tracker.GetState(username, now);
-        if (after.LockedUntilUtc is not null)
+        var effectiveUntil = GetMaxActiveLockUntil(username, remoteIp, now);
+        if (effectiveUntil is not null)
         {
-            ThrowLoginLocked(now, after.LockedUntilUtc.Value);
+            ThrowLoginLocked(now, effectiveUntil.Value);
         }
     }
 
-    private void EnsureClientIpNotLockedOrThrow(IPAddress? remoteIp, DateTimeOffset now)
+    private void EnsureClientIpNotLockedOrThrow(string username, IPAddress? remoteIp, DateTimeOffset now)
     {
-        var lockState = tracker.GetClientIpState(remoteIp, now);
-        if (lockState.IsLocked && lockState.LockedUntilUtc is not null)
+        var ipState = tracker.GetClientIpState(remoteIp, now);
+        if (ipState.IsLocked && ipState.LockedUntilUtc is not null)
         {
-            ThrowLoginLocked(now, lockState.LockedUntilUtc.Value);
+            var userState = tracker.GetState(username, now);
+            var effectiveUntil = PanelLoginLockPolicy.MaxActiveLockUntil(
+                userState.IsLocked ? userState.LockedUntilUtc : null,
+                ipState.LockedUntilUtc);
+            ThrowLoginLocked(now, effectiveUntil!.Value);
         }
     }
 
-    private void ThrowLoginLockedForClientIp(IPAddress? remoteIp, DateTimeOffset now)
+    private DateTimeOffset? GetMaxActiveLockUntil(string username, IPAddress? remoteIp, DateTimeOffset now)
     {
-        var after = tracker.GetClientIpState(remoteIp, now);
-        if (after.LockedUntilUtc is not null)
-        {
-            ThrowLoginLocked(now, after.LockedUntilUtc.Value);
-        }
+        var userState = tracker.GetState(username, now);
+        var ipState = tracker.GetClientIpState(remoteIp, now);
+        return PanelLoginLockPolicy.MaxActiveLockUntil(
+            userState.IsLocked ? userState.LockedUntilUtc : null,
+            ipState.IsLocked ? ipState.LockedUntilUtc : null);
     }
 
     private async Task RecordFailuresAfterWrongPinAsync(
@@ -163,14 +161,10 @@ public sealed class OperatorAuthService(
             await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
         }
 
-        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked
+            || ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
         {
-            ThrowLoginLockedForKey(username, now);
-        }
-
-        if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
-        {
-            ThrowLoginLockedForClientIp(remoteIp, now);
+            ThrowLoginLockedForActiveLocks(username, remoteIp, now);
         }
     }
 
@@ -202,7 +196,8 @@ public sealed class OperatorAuthService(
     private static void ThrowLoginLocked(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
     {
         var seconds = LoginAttemptTracker.RetryAfterSeconds(now, lockedUntilUtc);
-        throw new ApiException(StatusCodes.Status429TooManyRequests, "login_locked", InterimLockMessage)
+        var message = PanelLoginLockPolicy.FormatLockMessage(now, lockedUntilUtc);
+        throw new ApiException(StatusCodes.Status429TooManyRequests, "login_locked", message)
         {
             Extras = new Dictionary<string, object>
             {
