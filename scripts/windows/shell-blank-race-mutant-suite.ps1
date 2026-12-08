@@ -752,6 +752,51 @@ finally {
 & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
 Write-ShellBlankRaceMutantResult -Name "z_pyyaml_validate_install_removed" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
 
+# S-A1 / A-1: gate survivors B1-G1, B1-G2, B1-G3, B1-G5 (checks job).
+$venvLine = "python3 -m venv .venv-shell-blank-pyyaml"
+$pinLine = ".venv-shell-blank-pyyaml/bin/python -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt"
+$gpLine = 'echo "$PWD/.venv-shell-blank-pyyaml/bin" >> "$GITHUB_PATH"'
+$upgradeLine = ".venv-shell-blank-pyyaml/bin/python -m pip install --upgrade pip"
+
+function Invoke-ShellBlankRacePyyamlInstallMutant {
+    param(
+        [Parameter(Mandatory = $true)][string] $Name,
+        [Parameter(Mandatory = $true)][string] $MutatedText
+    )
+    Write-Host "MUTANT-APPLY name=$Name"
+    try {
+        if ($MutatedText -eq $checksYamlOrig) { throw "mutant $Name produced no blob change" }
+        [System.IO.File]::WriteAllText($checksYamlPath, $MutatedText)
+        $mutHash = (Get-FileHash -Algorithm SHA256 -Path $checksYamlPath).Hash
+        Write-Host "MUTANT-BLOB name=$Name applied=$($mutHash -ne $checksYamlOrigHash) green_sha=$checksYamlOrigHash mut_sha=$mutHash"
+        $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") 2>&1 | Out-String
+        $rc = $LASTEXITCODE
+        Write-Host "MUTANT-ASSERT-TEXT name=$Name text=$(($out -split "`n" | Where-Object { $_ -match '::error::' } | Select-Object -First 1))"
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass (($mutHash -ne $checksYamlOrigHash) -and ($rc -ne 0) -and ($out -match "::error::"))
+    }
+    finally {
+        [System.IO.File]::WriteAllText($checksYamlPath, $checksYamlOrig)
+    }
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+}
+
+$g1Mut = $checksYamlOrig.Replace(
+    "$venvLine`n          $upgradeLine`n          $pinLine",
+    "# python3 -m venv (disabled)`n          pip3 install --break-system-packages --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt  # pip install --require-hashes")
+Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g1_venv_comment_pip3_break" -MutatedText $g1Mut
+
+$g2Mut = $checksYamlOrig.Replace(
+    $pinLine,
+    "$pinLine`n          sudo python3 -m pip install --break-system-packages --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt")
+Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g2_sudo_break_system_packages" -MutatedText $g2Mut
+
+$g3Mut = $checksYamlOrig.Replace("`n          $gpLine", "")
+Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g3_github_path_removed" -MutatedText $g3Mut
+
+$g5Mut = $checksYamlOrig.Replace($pinLine, "$pinLine --break-system-packages")
+Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g5_break_on_venv_pin" -MutatedText $g5Mut
+
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
 try {
     $checksMut = $checksYamlOrig -replace '(ci_shell_integration_filter_metadata_probe)', 'Category!=ShellBlankRaceCiMetadataProbe&$1'
