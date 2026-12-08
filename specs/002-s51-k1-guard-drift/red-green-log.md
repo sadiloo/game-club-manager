@@ -1,5 +1,48 @@
 # S51-K1 red-green log
 
+## r12 fix round (plain Auto; base `a8539735ca19d495dfbbef6acf2bc8131ea2d739`, tree `1a21d23e8645f86f4158649f35b42844a9315d23`)
+
+| Task | RED (commit / proof) | GREEN (commit / proof) |
+|------|----------------------|------------------------|
+| T-r12-1 B1'' | Commit B `78c3ef3` tree `58992f21`: CGMSG7 message only; old vacuous test still PASS (vacuity proof). Commit C `7625163` tree `9440d90d`: strengthened test RED on `K1R12_NZ_EXITCODE` with body markers `K1R12_NZ_BODY_START` / `RUNPROCESS_THREW` / `BEFORE_ASSERTS` | Commit D `62b16fa` tree `24df563e`: `CiYamlMutantRedGuard.cs` blob restored to a8539735 (`82bfb4a765d8e935ac93ec5e372c2b5cea67208a`); both guard tests PASS; CGMSG4/5/7 + CGMSG1–3/6 + CIGUARD1–3 + TEST_MUTANT RED→GREEN |
+| T-r12-2 A1/D1 | Working-tree proof with section-2 hang removed: PROBE1/2/4 RED on hung_orphan alone (timeline); PROBE3/5 RED on contract | Commit `1b02032` tree `9ba8ba61`: section-2 hang block removed (20 lines); comment renumbered; proofs re-run on that tree |
+| T-r12-3 A5/M1 | — | This docs commit: mutants.md title/count + r12 section |
+| T-r12-4 evidence | Every RED log under handoff `logs/` quotes Assert/`K1R12_NZ_*`, failing test name, summary; TREE header of that commit | — |
+| T-r12-5 verify | — | Final-tree verification (suites, list-tests, 20 shuffles, mutants, Pester, actionlint, net48, newline, merge-tree, empty `src/` diff) |
+
+### D1 removed lines (exact; from `drift_probe_product_fail_closed_contract` only)
+
+```
+        // 2. Timeout fails closed and terminates the entire child process tree (kills PROBE1 and PROBE2).
+        var (hang, pidFile) = WriteHangExecutable();
+        try
+        {
+            var ok = DriftCapturePesterHost.ProbeExecutable(hang);
+            Assert.False(ok);
+
+            var pids = ReadRecordedPids(pidFile);
+            Assert.Equal(2, pids.Length);
+            AssertAllPidsExited(pids, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(50));
+        }
+        finally
+        {
+            KillRecordedPidsBestEffort(pidFile);
+            DeleteFileBestEffort(hang);
+            DeleteFileBestEffort(pidFile);
+            DeleteFileBestEffort(pidFile + ".tmp");
+        }
+
+        // 3. Resolved PowerShell path is cached after first PATH lookup (kills PROBE3).
+```
+Replaced the section-3 comment with `// 2. Resolved PowerShell path is cached after first PATH lookup (kills PROBE3).` — no other asserts removed.
+
+### B1 mutant RED sample (tree `24df563e`, commit `62b16fa`)
+
+- CGMSG4 → `K1R12_NZ_EXITCODE expected exit code 37 in: Command failed: ...` ; Failed: 1; GREEN after revert Passed: 1
+- CGMSG5 → `K1R12_NZ_STDERR expected marker in: ...` ; Failed: 1; GREEN Passed: 1
+- CGMSG7 → `K1R12_NZ_EXITCODE expected exit code 37 in: Command failed: ...` ; Failed: 1; GREEN Passed: 1
+- TEST_MUTANT → `K1R12_NZ_PRECOND_SCRIPT script text must not contain contiguous marker or exit code 37` ; Failed: 1; GREEN Passed: 1
+
 ## r11 fix round (AB relaunch, base `10f798bba6694cc7c8aaa4384bbb5f8a5e72806b`, tree `05232817fb4aa899be045a04c6fbe91461ab9dfe`)
 
 Rename recorded (R11-1): `drift_probe_product_fail_closed_contract_in_source` -> `drift_probe_product_fail_closed_contract` (body replaced in place; zero source-text reading).

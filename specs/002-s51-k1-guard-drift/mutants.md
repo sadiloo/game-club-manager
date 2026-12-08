@@ -1,6 +1,6 @@
-# S51-K1 box gate mutants (r9)
+# S51-K1 box gate mutants
 
-Runner filter: `FullyQualifiedName!~GuardInternetPipeFramingTests&FullyQualifiedName!~KioskRuntimeInternetApplyTests&Category!=MutantRed` (337 tests at r9).
+Runner filter: `Category!=MutantRed` on `tests/GameClub.Kiosk.Core.Tests` (359 tests at r12; command: `scripts/agent/test.sh ... -c Release --filter "Category!=MutantRed"` → Passed: 359).
 
 ## Equivalent (not killed — intentional product behavior)
 
@@ -69,3 +69,23 @@ r11-auto re-verified on tree `61a7d9a14528c7419be62c6bbbd77b9ca21412ca` (44/44 b
 Runner: `scripts/agent/k1-box-mutants/run-r10-mutant-kill.sh` (single-file `git checkout` restore) + gate `mut_r9.r10` for MARK1/GUARD4/GUARD5.
 
 Regression: `scripts/agent/k1-box-mutants/mut.py` + `run-mut-r8.sh` (paths adapted under repo root for handoff logs).
+
+## r12 (base `a8539735`, GREEN restore tree `24df563e442eec1a0cba5f5a88dd07d8d90e6299`, D1 tree `9ba8ba61aa617546082a3e3ef1cfcfdabfc1342b`)
+
+B1'' non-zero-exit Contains non-vacuity (working-tree mutants on GREEN restore commit `62b16fa`; GREEN blob `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` for `CiYamlMutantRedGuard.cs` unless noted).
+
+| Mutant | Killing test | Assert id / text | GREEN blob | Mutant blob | RED rc |
+|--------|--------------|------------------|------------|-------------|--------|
+| CGMSG4_nonzero_msg_no_exitcode | `ci_yaml_guard_run_process_non_zero_exit_throws_with_command_and_stderr` | K1R12_NZ_EXITCODE | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `eaf0b7b55324645542151a47186fc064f0d4ab76` | Failed: 1 |
+| CGMSG5_nonzero_msg_no_stderr | same | K1R12_NZ_STDERR | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `b1bbdd10f42cd2563fadfbbecf27c4e4dfe5e9fd` | Failed: 1 |
+| CGMSG6_nonzero_msg_no_command | same | K1R12_NZ_COMMAND | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `9703a55557ef55ce117841885b8e79617f260807` | Failed: 1 |
+| CGMSG7_nonzero_msg_only_command | same | K1R12_NZ_EXITCODE | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `703c66f7e600f2789d614f1b9051b10568d4758c` | Failed: 1 |
+| CGMSG1_timeout_msg_no_ms | `ci_yaml_guard_run_process_times_out_kills_tree_and_includes_timeout_command_stderr` | Assert.Contains (ms) | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `0c2f10153553c0a9ca34ee8af7a9e80939ededa6` | Failed: 1 |
+| CGMSG2_timeout_msg_no_command | same | Assert.Contains (command) | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `95b2d76ccc69984dba3d773328d8ce8b0c09b324` | Failed: 1 |
+| CGMSG3_timeout_msg_no_stderr | same | Assert.Contains (stderr) | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `5bc9ce0b10b116bcc55a7da09947746f6d3e66e6` | Failed: 1 |
+| CIGUARD1_waitforexit_unchecked | timeout test | Assert.Throws TimeoutException | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `3250c3917c1d3d20b5d0f6d98e6bd48493fba1f4` | Failed: 1 |
+| CIGUARD2_no_kill_on_timeout | timeout test | Assert.Contains / PID exit | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `2e682e229dff2c554db0a79c88662f480fb33755` | Failed: 1 |
+| CIGUARD3_nonzero_exit_ignored | non-zero test | Assert.Throws InvalidOperationException | `82bfb4a765d8e935ac93ec5e372c2b5cea67208a` | `dfb57c95b86fa38076ce18b56eebc088c9aae9ea` | Failed: 1 |
+| TEST_MUTANT_contiguous_marker_in_script | non-zero test | K1R12_NZ_PRECOND_SCRIPT | tests blob `1052142db9ad410084d36ffd1be720b8bfaefad7` | (contiguous marker injected in script text) | Failed: 1 |
+
+D1 (A1): **done** — removed duplicated hang block from `drift_probe_product_fail_closed_contract` (section 2 → comment renumber only). PROBE1/2/4 stay RED via `drift_probe_hung_executable_returns_false_without_orphan` alone (PID timeline assertion); PROBE3/5 stay RED via remaining contract sections.
