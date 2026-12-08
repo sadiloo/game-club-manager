@@ -1547,9 +1547,13 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         await LockSpecificIpAsync("203.0.113.250");
         await LockSpecificIpAsync("203.0.113.251");
 
-        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.250");
+        // Login from an unlocked IP; then list while simulating the locked caller IP (Rule 1: prior RED was TEST — CreateOperatorClientAsync hit 429).
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.80");
         var manager = await factory.CreateOperatorClientAsync("manager", "1234");
-        var list = await (await manager.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.250");
+        var listRes = await manager.GetAsync(ClientIpsUrl);
+        listRes.EnsureSuccessStatusCode();
+        var list = await listRes.Content.ReadFromJsonAsync<JsonElement>();
         var rows = list.EnumerateArray().OrderBy(e => e.GetProperty("clientIp").GetString()).ToArray();
         Console.WriteLine("R7G1-MARKER isCurrentClient rows=" + string.Join(",", rows.Select(r => r.GetProperty("clientIp").GetString() + "=" + r.GetProperty("isCurrentClient").GetBoolean())));
         Assert.Equal(2, rows.Length);
@@ -1558,9 +1562,12 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal("203.0.113.251", rows[1].GetProperty("clientIp").GetString());
         Assert.False(rows[1].GetProperty("isCurrentClient").GetBoolean());
 
-        factory.SimulatedRemoteIpAddress = IPAddress.Parse("::ffff:203.0.113.251");
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.81");
         var owner = await factory.CreateOperatorClientAsync("owner", "5678");
-        var list2 = await (await owner.GetAsync(ClientIpsUrl)).Content.ReadFromJsonAsync<JsonElement>();
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("::ffff:203.0.113.251");
+        var list2Res = await owner.GetAsync(ClientIpsUrl);
+        list2Res.EnsureSuccessStatusCode();
+        var list2 = await list2Res.Content.ReadFromJsonAsync<JsonElement>();
         var row251 = list2.EnumerateArray().Single(e => e.GetProperty("clientIp").GetString() == "203.0.113.251");
         Assert.True(row251.GetProperty("isCurrentClient").GetBoolean());
         var row250 = list2.EnumerateArray().Single(e => e.GetProperty("clientIp").GetString() == "203.0.113.250");
