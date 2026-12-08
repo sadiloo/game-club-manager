@@ -14,7 +14,7 @@ internal static class ShellBlankRaceDiagnostics
     /// Production construction path: real process env reader + <see cref="ShellFileLog.Write"/>.
     /// </summary>
     internal static ShellBlankRaceTrace CreateDefault()
-        => new(_ => "1", ShellFileLog.Write);
+        => new(Environment.GetEnvironmentVariable, ShellFileLog.Write);
 
     internal static bool Enabled => Default.Enabled;
 
