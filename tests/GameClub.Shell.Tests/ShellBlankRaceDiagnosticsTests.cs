@@ -11,7 +11,7 @@ public sealed class ShellBlankRaceDiagnosticsTests
     [Fact]
     public void shell_blank_race_diagnostics_exposes_no_test_only_hook()
     {
-        // Name split so `grep IsEnabledForTests` stays empty while reflection still targets the hook.
+        // Name split so product-hook grep stays empty while reflection still targets the hook.
         var hookName = "IsEnabled" + "ForTests";
         var prop = typeof(ShellBlankRaceDiagnostics).GetProperty(
             hookName,
