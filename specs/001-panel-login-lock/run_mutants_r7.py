@@ -217,6 +217,11 @@ O3_ORIG = """        if (address.IsIPv4MappedToIPv6)
 
 O3_MUT = """        return address.ToString();"""
 
+# G1: isCurrentClient always false
+ICC_ORIG = """                IsCurrentClient = callerKey.Length > 0
+                    && string.Equals(r.ClientIp, callerKey, StringComparison.Ordinal),"""
+ICC_MUT = """                IsCurrentClient = false,"""
+
 # R7/R8 re-add members
 R7_ORIG = "    public const int MaxEntries = PanelLoginLockPolicy.MaxTrackerEntries;\n"
 R7_MUT = "    public const int MaxEntries = PanelLoginLockPolicy.MaxTrackerEntries;\n    public const int MaxTrackableUsernameLength = 64;\n"
@@ -264,12 +269,14 @@ MUTANTS = [
      [(T, W3_ORIG, W3_MUT, 0, 1)]),
     ("W4", "never drop old IP failures", "FullyQualifiedName~client_ip_sliding_20_failures_spaced_10_minutes_never_locks|FullyQualifiedName~http_client_ip_sliding_20_failures_spaced_10_minutes_never_locks",
      [(T, W4_ORIG, W4_MUT, 0, 1)]),
-    ("N1", "capacity-full blocks correct PIN again", "FullyQualifiedName~capacity_full_active_locks_real_operator_good_pin_returns_200",
+    ("N1", "capacity-full blocks correct PIN again", "FullyQualifiedName~capacity_full_active_locks_real_operator_good_pin_returns_200|FullyQualifiedName~capacity_full_correct_pin_issues_session_and_does_not_track_username",
      [(A, N1_ORIG, N1_MUT, 0, 1)]),
     ("N1b", "wrong PIN at capacity not counted against IP", "FullyQualifiedName~capacity_full_active_locks_real_operator_wrong_pin_returns_401_and_counts_ip",
      [(A, N1B_ORIG, N1B_MUT, 0, 1)]),
     ("O3", "IPv4-mapped normalisation removed", "PanelLoginLock=R7O3",
      [(T, O3_ORIG, O3_MUT, 0, 1)]),
+    ("ICC", "isCurrentClient always false", "FullyQualifiedName~list_locked_client_ips_marks_is_current_client_for_caller_ip_only",
+     [(AD, ICC_ORIG, ICC_MUT, 0, 1)]),
     ("R7", "re-add MaxTrackableUsernameLength", "FullyQualifiedName~tracker_has_no_public_max_trackable_username_length_or_register_client_ip_success",
      [(T, R7_ORIG, R7_MUT, 0, 1)]),
     ("R8", "re-add RegisterClientIpSuccess", "FullyQualifiedName~tracker_has_no_public_max_trackable_username_length_or_register_client_ip_success",

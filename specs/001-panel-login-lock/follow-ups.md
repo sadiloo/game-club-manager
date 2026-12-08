@@ -21,7 +21,8 @@
 | ID | Where | Why not fixed now |
 |----|-------|-------------------|
 | F-1 | `OperatorAuthService.cs:43` | `now` is read before both gate waits; clock can skew vs failure window. Technical follow-up; out of r7 product scope. |
-| F-2 | `PanelLoginIpLockSettingsService.cs:14-18` | Every GET/list/unlock re-applies the DB row to in-memory policy; a GET racing a PUT can re-apply old thresholds. If UI polls these GETs, STOP and ask (review F-2). |
+| F-2 | `PanelLoginIpLockSettingsService.cs:14-18` | Every GET/list/unlock re-applies the DB row to in-memory policy; a GET racing a PUT can re-apply old thresholds. **UI polling AUTHORIZED** (بن 2026-12-08): client-side GET of `client-ips` on open / refresh / 30s / remaining→0 is allowed; no server push. Race note remains a technical follow-up, not a STOP. |
+| S1 | `KioskFixR2AcceptanceTests.f1_awaiting_payment…` / `SessionService.LockSessionRowForUpdateAsync` | Row-lock clash `Session is being updated.` reproduces on **main `0af6267`** (idle A: main 2/200, head 1/200). **Not a panel-lock blocker.** Own product track (money/session), high priority — see `s1/s1-proposal.md`. |
 | F-3 | `DomainServices.cs:1344` | Seed swallows `42P01` (table missing) silently; hides unapplied migration. Outside allowed paths for r7. |
 | F-4 | mutants M49b, M50, M50b | Gate reclaim near-equivalents; optional assert that gate count returns to 0 after N successful distinct-name logins. |
 | F-5 | X7 smoke; per-IP gate; IPv6 /64 | X7 is smoke only (بن); per-IP gate serialises one IP behind shared NAT; IPv6 /64 rotation sidesteps per-IP limits — document only. |
