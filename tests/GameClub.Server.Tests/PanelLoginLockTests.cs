@@ -1487,7 +1487,8 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 
     [Fact]
     [Trait("PanelLoginLock", "R6bR4")]
-    public async Task capacity_full_active_locks_real_operator_good_pin_returns_401()
+    [Trait("PanelLoginLock", "R7N1")]
+    public async Task capacity_full_active_locks_real_operator_good_pin_returns_200()
     {
         await S3TestHelpers.ResetAsync(factory);
         var manager = await factory.CreateOperatorClientAsync("manager", "1234");
@@ -1502,7 +1503,91 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         }
 
         var res = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
-        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        Console.WriteLine("R7N1-MARKER capacity_full_good_pin status=" + (int)res.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N1")]
+    public async Task capacity_full_active_locks_real_operator_wrong_pin_returns_401_and_counts_ip()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.220");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager, $"r7-capw-{Guid.NewGuid():N}"[..16]);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+        }
+
+        var client = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        {
+            var res = await PostLoginAsync(client, username, WrongPin);
+            Console.WriteLine("R7N1-MARKER capacity_full_wrong_pin iter=" + i + " status=" + (int)res.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+
+        var locked = await PostLoginAsync(client, username, WrongPin);
+        Console.WriteLine("R7N1-MARKER capacity_full_wrong_pin lock_status=" + (int)locked.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+        Assert.True(IsClientIpLocked("203.0.113.220"));
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N1")]
+    public async Task capacity_full_correct_pin_from_locked_ip_returns_429()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.221");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager, $"r7-capip-{Guid.NewGuid():N}"[..16]);
+        await LockClientIpAsync(factory.CreateClient());
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+        }
+
+        var res = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
+        Console.WriteLine("R7N1-MARKER capacity_full_ip_locked status=" + (int)res.StatusCode);
+        await AssertLoginLockedAsync(res);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R7N1")]
+    public async Task capacity_full_parallel_correct_and_wrong_pins_return_only_200_or_401_never_500()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.222");
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager, $"r7-capp-{Guid.NewGuid():N}"[..16]);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var tracker = scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>();
+            FillAllUserEntriesLocked(tracker, factory.Clock.UtcNow);
+        }
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 32).Select(i =>
+                PostLoginAsync(factory.CreateClient(), username, i % 2 == 0 ? GoodPin : WrongPin)));
+        for (var i = 0; i < responses.Length; i++)
+        {
+            var res = responses[i];
+            Console.WriteLine("R7N1-MARKER capacity_full_parallel i=" + i + " status=" + (int)res.StatusCode);
+            Assert.True(
+                res.StatusCode is HttpStatusCode.OK or HttpStatusCode.Unauthorized,
+                "R7N1 expected only 200/401 at capacity, got " + (int)res.StatusCode);
+            if (i % 2 == 0)
+            {
+                Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+            }
+        }
     }
 
     [Fact]
