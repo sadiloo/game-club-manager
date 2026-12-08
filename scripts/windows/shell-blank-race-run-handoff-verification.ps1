@@ -27,8 +27,8 @@ function Invoke-Logged {
 }
 
 $head = git rev-parse HEAD
-$tree = git rev-parse HEAD^{tree}
-$mergeTree = git merge-tree --write-tree HEAD 0af6267abfe993dccb9369e08ddf2e0fd16df162
+$tree = git rev-parse 'HEAD^{tree}'
+$mergeTree = git merge-tree --write-tree 0af6267abfe993dccb9369e08ddf2e0fd16df162 HEAD
 @{
     HEAD       = $head
     TREE       = $tree
