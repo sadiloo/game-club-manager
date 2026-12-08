@@ -6,11 +6,25 @@ using System.Reflection;
 using System.Reflection.Emit;
 using GameClub.Shell.Shell;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameClub.Shell.Tests;
 
 public sealed class ShellBlankRaceDiagnosticsTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public ShellBlankRaceDiagnosticsTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
+    private void WriteMarker(string message)
+    {
+        Console.WriteLine(message);
+        _output.WriteLine(message);
+    }
+
     [Fact]
     public void shell_blank_race_diagnostics_static_members_match_allow_list()
     {
@@ -168,6 +182,341 @@ public sealed class ShellBlankRaceDiagnosticsTests
             Assert.True(
                 outsideNew.Length == 0,
                 $"ShellBlankRaceTrace constructed outside CreateDefault in {DescribeMember(method)}");
+        }
+    }
+
+    [Fact]
+    public void shell_blank_race_diagnostics_default_structure_exact_il_sequence()
+    {
+        WriteMarker("SB_R5_IL_BODY_START");
+
+        var diagnosticsType = typeof(ShellBlankRaceDiagnostics);
+        var assembly = diagnosticsType.Assembly;
+        var flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+        var defaultField = diagnosticsType.GetField("Default", flags);
+        Assert.True(
+            defaultField is not null,
+            "exact-IL: Default field must exist");
+        var createDefault = diagnosticsType.GetMethod("CreateDefault", flags);
+        Assert.True(
+            createDefault is not null,
+            "exact-IL: CreateDefault factory must exist");
+
+        var typeInitializer = diagnosticsType.TypeInitializer;
+        Assert.True(
+            typeInitializer is not null,
+            "exact-IL: type initializer must exist");
+
+        var module = diagnosticsType.Module;
+        var cctorInsns = ReadIlInstructions(typeInitializer!).ToArray();
+        var cctorStores = new List<(int Index, IlInsn Insn)>();
+        for (var i = 0; i < cctorInsns.Length; i++)
+        {
+            var insn = cctorInsns[i];
+            if (insn.Op != OpCodes.Stsfld || insn.InlineToken is null)
+            {
+                continue;
+            }
+
+            FieldInfo? resolved;
+            try
+            {
+                resolved = module.ResolveField(insn.InlineToken.Value);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            if (resolved is not null && resolved.MetadataToken == defaultField!.MetadataToken)
+            {
+                cctorStores.Add((i, insn));
+            }
+        }
+
+        Assert.True(
+            cctorStores.Count == 1,
+            "exact-IL: Default must have exactly one stsfld in the type initializer");
+        var (storeIndex, storeInsn) = cctorStores[0];
+        Assert.True(
+            storeIndex > 0,
+            "exact-IL: Default store must have a preceding instruction");
+        var prev = cctorInsns[storeIndex - 1];
+        var prevOperandName = DescribeCallOperand(module, prev);
+        WriteMarker(
+            $"SB_R5_IL_FOUND_STORE offset={storeInsn.Offset} prev={prev.Op.Name ?? prev.Op.ToString()} operand={prevOperandName}");
+
+        Assert.True(
+            prev.Op == OpCodes.Call,
+            "Default store must be immediately preceded by call CreateDefault");
+        Assert.True(
+            prev.InlineToken is not null,
+            "exact-IL: preceding call must carry a method token");
+        MethodBase? prevResolved;
+        try
+        {
+            prevResolved = module.ResolveMethod(prev.InlineToken!.Value);
+        }
+        catch (ArgumentException ex)
+        {
+            Assert.Fail($"exact-IL: failed to resolve preceding call token: {ex.Message}");
+            return;
+        }
+
+        Assert.True(
+            prevResolved is not null
+                && prevResolved.MetadataToken == createDefault!.MetadataToken,
+            "Default store must be immediately preceded by call CreateDefault");
+
+        foreach (var insn in cctorInsns)
+        {
+            if (insn.Op == OpCodes.Ldsflda || insn.Op == OpCodes.Ldflda)
+            {
+                if (insn.InlineToken is null)
+                {
+                    continue;
+                }
+
+                FieldInfo? resolved;
+                try
+                {
+                    resolved = module.ResolveField(insn.InlineToken.Value);
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+
+                Assert.True(
+                    resolved is null || resolved.MetadataToken != defaultField!.MetadataToken,
+                    "Default field-address must not be loaded in the type initializer");
+            }
+        }
+
+        foreach (var target in EnumerateBranchTargets(cctorInsns))
+        {
+            Assert.True(
+                target != storeInsn.Offset,
+                "Default store is a branch target in the type initializer");
+        }
+
+        Type[] types;
+        try
+        {
+            types = assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            var loader = string.Join("; ", ex.LoaderExceptions.Select(e => e?.Message ?? "null"));
+            Assert.Fail($"exact-IL: Assembly.GetTypes failed with ReflectionTypeLoadException: {loader}");
+            return;
+        }
+
+        var scannedMethods = 0;
+        var foreignStores = new List<string>();
+        foreach (var type in types)
+        {
+            foreach (var method in EnumerateMethodsWithIl(type))
+            {
+                scannedMethods++;
+                var isAllowedStore =
+                    ReferenceEquals(method, typeInitializer)
+                    || (method.DeclaringType == diagnosticsType && method.Name == ".cctor");
+                foreach (var insn in ReadIlInstructions(method))
+                {
+                    if (insn.Op != OpCodes.Stsfld || insn.InlineToken is null)
+                    {
+                        continue;
+                    }
+
+                    FieldInfo? resolved;
+                    try
+                    {
+                        resolved = module.ResolveField(insn.InlineToken.Value);
+                    }
+                    catch (ArgumentException)
+                    {
+                        continue;
+                    }
+
+                    if (resolved is null || resolved.MetadataToken != defaultField!.MetadataToken)
+                    {
+                        continue;
+                    }
+
+                    if (isAllowedStore && insn.Offset == storeInsn.Offset && ReferenceEquals(method, typeInitializer))
+                    {
+                        continue;
+                    }
+
+                    foreignStores.Add($"{DescribeMember(method)}@{insn.Offset}");
+                }
+            }
+        }
+
+        WriteMarker($"SB_R5_IL_SCANNED methods={scannedMethods} types={types.Length}");
+        Assert.True(
+            scannedMethods > 0,
+            "exact-IL: assembly method scan must visit a non-zero number of methods");
+        Assert.True(
+            types.Length > 0,
+            "exact-IL: assembly type scan must visit a non-zero number of types");
+        Assert.True(
+            foreignStores.Count == 0,
+            foreignStores.Count == 0
+                ? "exact-IL: no foreign Default stores"
+                : $"Default stored outside the type initializer in {foreignStores[0]}");
+
+        WriteMarker("SB_R5_IL_BEFORE_ASSERTS");
+        Assert.True(
+            cctorStores.Count == 1
+                && prev.Op == OpCodes.Call
+                && prevResolved is not null
+                && prevResolved.MetadataToken == createDefault!.MetadataToken
+                && scannedMethods > 0,
+            "exact-IL: non-vacuous — found Default field, single store, CreateDefault call, preceding insn, and scanned methods");
+    }
+
+    private static string DescribeCallOperand(Module module, IlInsn insn)
+    {
+        if (insn.InlineToken is null)
+        {
+            return insn.Op.Name ?? insn.Op.ToString() ?? "unknown";
+        }
+
+        try
+        {
+            var resolved = module.ResolveMethod(insn.InlineToken.Value);
+            return resolved?.Name ?? $"token:{insn.InlineToken.Value}";
+        }
+        catch (ArgumentException)
+        {
+            return $"token:{insn.InlineToken.Value}";
+        }
+    }
+
+    private static IEnumerable<int> EnumerateBranchTargets(IReadOnlyList<IlInsn> insns)
+    {
+        foreach (var insn in insns)
+        {
+            if (insn.BranchTarget is int single)
+            {
+                yield return single;
+            }
+
+            if (insn.SwitchTargets is null)
+            {
+                continue;
+            }
+
+            foreach (var t in insn.SwitchTargets)
+            {
+                yield return t;
+            }
+        }
+    }
+
+    private sealed class IlInsn
+    {
+        public int Offset { get; init; }
+        public OpCode Op { get; init; }
+        public int? InlineToken { get; init; }
+        public int? BranchTarget { get; init; }
+        public int[]? SwitchTargets { get; init; }
+    }
+
+    private static IEnumerable<IlInsn> ReadIlInstructions(MethodBase method)
+    {
+        var body = method.GetMethodBody();
+        if (body is null)
+        {
+            yield break;
+        }
+
+        var il = body.GetILAsByteArray();
+        if (il is null)
+        {
+            yield break;
+        }
+
+        for (var i = 0; i < il.Length;)
+        {
+            var offset = i;
+            var op = ReadOpCode(il, ref i);
+            int? token = null;
+            int? branch = null;
+            int[]? switches = null;
+            switch (op.OperandType)
+            {
+                case OperandType.InlineMethod:
+                case OperandType.InlineField:
+                case OperandType.InlineTok:
+                case OperandType.InlineType:
+                case OperandType.InlineSig:
+                    token = BitConverter.ToInt32(il, i);
+                    i += 4;
+                    break;
+                case OperandType.InlineI8:
+                case OperandType.InlineR:
+                    i += 8;
+                    break;
+                case OperandType.InlineSwitch:
+                {
+                    var count = BitConverter.ToInt32(il, i);
+                    i += 4;
+                    var baseOffset = i + (4 * count);
+                    switches = new int[count];
+                    for (var s = 0; s < count; s++)
+                    {
+                        var delta = BitConverter.ToInt32(il, i);
+                        i += 4;
+                        switches[s] = baseOffset + delta;
+                    }
+
+                    break;
+                }
+                case OperandType.InlineBrTarget:
+                {
+                    var delta = BitConverter.ToInt32(il, i);
+                    i += 4;
+                    branch = i + delta;
+                    break;
+                }
+                case OperandType.ShortInlineBrTarget:
+                {
+                    var delta = (sbyte)il[i];
+                    i += 1;
+                    branch = i + delta;
+                    break;
+                }
+                case OperandType.InlineI:
+                case OperandType.InlineString:
+                case OperandType.ShortInlineR:
+                    i += 4;
+                    break;
+                case OperandType.InlineVar:
+                    i += 2;
+                    break;
+                case OperandType.ShortInlineI:
+                case OperandType.ShortInlineVar:
+                    i += 1;
+                    break;
+                case OperandType.InlineNone:
+                    break;
+                default:
+                    throw new InvalidOperationException($"unhandled operand type {op.OperandType} for {op}");
+            }
+
+            // leave / leave.s also use InlineBrTarget / ShortInlineBrTarget and are covered via BranchTarget.
+            yield return new IlInsn
+            {
+                Offset = offset,
+                Op = op,
+                InlineToken = token,
+                BranchTarget = branch,
+                SwitchTargets = switches,
+            };
         }
     }
 
