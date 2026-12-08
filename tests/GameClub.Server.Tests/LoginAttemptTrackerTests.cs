@@ -304,7 +304,6 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(15, LoginAttemptTracker.ClientIpLockMinutes);
         Assert.Equal(TimeSpan.FromMinutes(15), LoginAttemptTracker.ClientIpFailureWindow);
         Assert.Equal(LoginAttemptTracker.MaxEntries, LoginAttemptTracker.MaxClientIpEntries);
-        Assert.Equal(64, LoginAttemptTracker.MaxTrackableUsernameLength);
         Assert.Equal("GameClub.Server.Operator", typeof(LoginAttemptTracker).Namespace);
         Assert.DoesNotContain("Kiosk", typeof(LoginAttemptTracker).FullName!, StringComparison.Ordinal);
     }
@@ -499,7 +498,7 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         const string evictedKey = "gate-000000";
-        var longName = new string('z', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
+        var longName = new string('z', 65);
         Assert.False(tracker.HasGateForKey(longName));
         using (await tracker.EnterLoginDecisionAsync(longName, now))
         {

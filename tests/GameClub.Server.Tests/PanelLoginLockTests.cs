@@ -635,7 +635,7 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 
         for (var i = 0; i < 20; i++)
         {
-            var longName = new string('q', LoginAttemptTracker.MaxTrackableUsernameLength + 1) + i.ToString("D4");
+            var longName = new string('q', 64 + 1) + i.ToString("D4");
             await AssertInvalidLoginAsync(await PostLoginAsync(client, longName, WrongPin));
             Assert.True(tracker.HasGateForKey(longName));
         }
@@ -644,12 +644,12 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
-    public async Task trackable_username_length_boundary_64_and_65_both_tracked()
+    public async Task usernames_of_any_length_are_tracked_by_sha256_key()
     {
         await S3TestHelpers.ResetAsync(factory);
         var client = factory.CreateClient();
-        var len64 = new string('a', LoginAttemptTracker.MaxTrackableUsernameLength);
-        var len65 = new string('b', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
+        var len64 = new string('a', 64);
+        var len65 = new string('b', 65);
         await FailLoginTimesAsync(client, len64, 4);
         await AssertLoginLockedAsync(await PostLoginAsync(client, len64, WrongPin));
 
