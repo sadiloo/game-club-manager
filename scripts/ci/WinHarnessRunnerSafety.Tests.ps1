@@ -90,7 +90,8 @@ Describe "Pester runner must not mask failures (R11, G10)" {
     }
     It "audit returns true for a clean runner fixture ending in exit 0 (R9-2)" {
         $f = Join-Path $TestDrive 'clean-runner.ps1'
-        Set-Content -LiteralPath $f -Value '$ErrorActionPreference = "Stop"' + "`n" + '& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")' + "`n" + 'exit 0' + "`n" -Encoding utf8
+        $content = '$ErrorActionPreference = "Stop"' + "`n" + '& (Join-Path $PSScriptRoot "Invoke-WinHarnessPester.ps1")' + "`n" + 'exit 0' + "`n"
+        Set-Content -LiteralPath $f -Value $content -NoNewline -Encoding utf8
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $true
     }
 }
