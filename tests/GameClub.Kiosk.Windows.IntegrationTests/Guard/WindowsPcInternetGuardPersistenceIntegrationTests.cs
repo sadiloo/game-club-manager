@@ -898,28 +898,31 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
     }
 
     [Fact(Timeout = 60_000)]
-    public void internet_off_drift_capture_script_returns_checkpoint_rules_after_apply()
+    public async Task internet_off_drift_capture_script_returns_checkpoint_rules_after_apply()
     {
-        RequireWindowsAdmin();
-        using var rsa = RSA.Create(2048);
-        var pub = ExportPublicKeyPem(rsa);
-        var config = BuildConfig(pub);
-        var applier = new InternetFirewallApplier();
-        try
+        await Task.Run(() =>
         {
-            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
-            var script = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-            var stdout = WindowsIntegrationRunPowerShell.Run(script);
-            Assert.True(
-                InternetFirewallDriftCompare.TryParseCaptureJson(stdout, out var rules, out var profiles),
-                "capture script must emit parseable rules+profiles JSON");
-            Assert.NotEmpty(rules);
-            Assert.Equal(3, profiles.Count);
-        }
-        finally
-        {
-            applier.RunResetScript();
-        }
+            RequireWindowsAdmin();
+            using var rsa = RSA.Create(2048);
+            var pub = ExportPublicKeyPem(rsa);
+            var config = BuildConfig(pub);
+            var applier = new InternetFirewallApplier();
+            try
+            {
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var script = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+                var stdout = WindowsIntegrationRunPowerShell.Run(script);
+                Assert.True(
+                    InternetFirewallDriftCompare.TryParseCaptureJson(stdout, out var rules, out var profiles),
+                    "capture script must emit parseable rules+profiles JSON");
+                Assert.NotEmpty(rules);
+                Assert.Equal(3, profiles.Count);
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
     }
 
     [Fact(Timeout = 90_000)]
@@ -1039,65 +1042,71 @@ $rules | Remove-NetFirewallRule -ErrorAction Stop
     }
 
     [Fact(Timeout = 180_000)]
-    public void internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
+    public async Task internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
     {
-        RequireWindowsAdmin();
-        var applier = new InternetFirewallApplier();
-        var extras = Enumerable.Range(0, 100)
-            .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
-            .ToArray();
-        using var rsa = RSA.Create(2048);
-        var config = BuildConfig(ExportPublicKeyPem(rsa));
-        config.ExtraAllowPrograms = extras;
-        config.ServerPort = 5225;
-        try
+        await Task.Run(() =>
         {
-            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
-            var wipe = @"
+            RequireWindowsAdmin();
+            var applier = new InternetFirewallApplier();
+            var extras = Enumerable.Range(0, 100)
+                .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
+                .ToArray();
+            using var rsa = RSA.Create(2048);
+            var config = BuildConfig(ExportPublicKeyPem(rsa));
+            config.ExtraAllowPrograms = extras;
+            config.ServerPort = 5225;
+            try
+            {
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var wipe = @"
 $ErrorActionPreference = 'Stop'
 $g = 'Checkpoint Internet Off'
 @(Get-NetFirewallRule -Group $g -ErrorAction Stop) | Remove-NetFirewallRule -ErrorAction Stop
 ";
-            WindowsIntegrationRunPowerShell.Run(wipe);
-            var runner = new InternetOffDriftRealPowerShellRunner();
-            var result = InternetFirewallOffDriftPass.Run(
-                InternetFirewallMergedOffScriptBuilder.GroupName,
-                config.ServerIps,
-                config.ServerPort,
-                config.ExtraAllowPrograms,
-                120_000,
-                runner);
-            Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
-            Assert.True(result.PowerShellStepCount > 2, "split repair must invoke multiple steps");
-        }
-        finally
-        {
-            applier.RunResetScript();
-        }
+                WindowsIntegrationRunPowerShell.Run(wipe);
+                var runner = new InternetOffDriftRealPowerShellRunner();
+                var result = InternetFirewallOffDriftPass.Run(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    config.ServerIps,
+                    config.ServerPort,
+                    config.ExtraAllowPrograms,
+                    120_000,
+                    runner);
+                Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
+                Assert.True(result.PowerShellStepCount > 2, "split repair must invoke multiple steps");
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
     }
 
     [Fact(Timeout = 60_000)]
-    public void internet_off_drift_pass_fails_when_product_capture_script_terminates_non_object_not_found()
+    public async Task internet_off_drift_pass_fails_when_product_capture_script_terminates_non_object_not_found()
     {
-        RequireWindowsAdmin();
-        var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
-        var prep = @"
+        await Task.Run(() =>
+        {
+            RequireWindowsAdmin();
+            var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+            var prep = @"
 function Get-NetFirewallRule { throw [System.UnauthorizedAccessException]::new('denied') }
 function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true; DefaultOutboundAction='Block'; AllowLocalFirewallRules='False'} }
 ";
-        var combined = prep + product;
-        var runner = new ProductCaptureWindowsRunner(combined);
-        var result = InternetFirewallOffDriftPass.Run(
-            InternetFirewallMergedOffScriptBuilder.GroupName,
-            ResolveServerIps(),
-            443,
-            [],
-            30_000,
-            runner);
-        Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
-        Assert.NotEqual("noop", result.Outcome);
-        Assert.NotEqual("repaired", result.Outcome);
-        Assert.StartsWith("apply_failed:", result.Outcome, StringComparison.Ordinal);
+            var combined = prep + product;
+            var runner = new ProductCaptureWindowsRunner(combined);
+            var result = InternetFirewallOffDriftPass.Run(
+                InternetFirewallMergedOffScriptBuilder.GroupName,
+                ResolveServerIps(),
+                443,
+                [],
+                30_000,
+                runner);
+            Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
+            Assert.NotEqual("noop", result.Outcome);
+            Assert.NotEqual("repaired", result.Outcome);
+            Assert.StartsWith("apply_failed:", result.Outcome, StringComparison.Ordinal);
+        });
     }
 
     private sealed class ProductCaptureWindowsRunner : IInternetFirewallDriftScriptRunner
