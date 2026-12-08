@@ -1,22 +1,9 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 47 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises [9 ms]
-  Error Message:
-   Assert.Single() Failure: The collection contained 2 items
-Collection: [SignedInternetCommand { Payload = InternetCommandPayload { Epoch = 27b1e27c-620c-4ab0-b4c2-a3388bc66b32, IssuedAtUtc = 2026-12-08T05:10:47.0889171Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }, SignedInternetCommand { Payload = InternetCommandPayload { Epoch = 27b1e27c-620c-4ab0-b4c2-a3388bc66b32, IssuedAtUtc = 2026-12-08T05:10:47.0889213Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }]
-  Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 375
-   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
-   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises [26 ms]
-  Error Message:
-   Assert.DoesNotContain() Failure: Item found in collection
-             ↓ (pos 0)
-Collection: [1]
-Found:      1
-  Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 736
---- End of stack trace from previous location ---
-
-Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 47 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-Z6w5.log
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(50,20): error CS0103: The name 'SequenceOf' does not exist in the current context [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(51,20): error CS0103: The name 'SequenceOf' does not exist in the current context [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(73,9): error CS0103: The name 'EnsureEpochSeen' does not exist in the current context [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(100,9): error CS0103: The name 'EnsureEpochSeen' does not exist in the current context [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(101,26): error CS0103: The name 'SequenceOf' does not exist in the current context [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(33,18): error CS0649: Field 'InternetOfferMonotonicGate._highestEpochSequence' is never assigned to, and will always have its default value 0 [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs(32,18): error CS0169: The field 'InternetOfferMonotonicGate._nextEpochSequence' is never used [/agent/repos/game-club-manager/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj::TargetFramework=net10.0]
+full log: /tmp/agent-test-WEBF.log

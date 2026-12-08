@@ -1,5 +1,5 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 30 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 31 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
   Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_skips_stale_without_guard [21 ms]
   Error Message:
    Assert.NotNull() Failure: Value is null
@@ -7,5 +7,5 @@ Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration:
      at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_skips_stale_without_guard() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 409
 --- End of stack trace from previous location ---
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 30 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-Dc91.log
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 31 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-R5aj.log

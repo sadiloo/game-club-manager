@@ -1,8 +1,21 @@
-# red-green-log — k-race-monotonic-offer
+# red-green-log — k-race-monotonic-offer implement
 
-## r1 implement (base `0855ea0`)
+Base product: `0855ea0`. Branch: `cursor/k-race-fix`.
 
-T004–T014 **FAIL** on 0855ea0-class code; GREEN **240/240** Kiosk.Core.Tests (see historical `/tmp/agent-test-AipV.log`).
+## T015 RED posture (pre-GREEN on base)
+
+| Task | Test | Pre-fix (0855ea0 class) |
+|------|------|-------------------------|
+| T004–T014 | Monotonic + worker_exit | **FAIL** (worker_exit 4 applies; monotonic absent) |
+
+## GREEN (post-implementation)
+
+| Suite | Result | Log |
+|-------|--------|-----|
+| `GameClub.Kiosk.Core.Tests` full | **240/240** | `/tmp/agent-test-AipV.log` |
+| Monotonic filter | **12/12** | included above |
+| Server T002 | **1/1** | `/tmp/agent-test-KOki.log` |
+| 20× monotonic | **stable** | `mutant-logs/shuffle-20x.log` |
 
 ## r2
 
@@ -14,13 +27,22 @@ See `red-green-log-r2.md` and `mutant-logs/X7-*`, `X2-*`, `M1-success-*`.
 |------|-------------|-------------|-------|
 | T-r3-1 | `--filter FullyQualifiedName~probe_p9_v1_ok` on 9145178 product | last report v1 not v2 | PASS on B3 gate |
 | T-r3-2 | `--filter FullyQualifiedName~stale_v1_after_v2_no_extra_guard_apply` on 9145178 | guardCalls 1 | guardCalls 2 PASS |
-| T-r3-5 | `actionlint k-race-repro.yml` | parse error `matrix.shard * 50` | exit 0 `actionlint-r4.log` |
+| T-r3-5 | `actionlint k-race-repro.yml` | parse error `matrix.shard * 50` | exit 0 |
 
-## r4 (base `996fff4` → HEAD)
+## r4 (base `996fff4` → `51699ae`)
 
 | Task | RED command | RED excerpt | GREEN |
 |------|-------------|-------------|-------|
-| T-r4-1 | `--filter FullyQualifiedName~cross_epoch_delayed_old_epoch_v5_ok` with 996fff4 gate/rt | Expected epoch B, Actual A (`/tmp/r4-red-cross-epoch.log`) | PASS 1/1 |
-| T-r4-2 | `--filter FullyQualifiedName~rejected_reoffer_invalid_issued_at` with 996fff4 rt | FAIL line 970 (`/tmp/agent-test-t8oF.log`) | PASS 1/1 |
+| T-r4-1 | `--filter FullyQualifiedName~cross_epoch_delayed_old_epoch_v5_ok` on 996fff4 | Expected epoch B, Actual A | PASS |
+| T-r4-2 | `--filter FullyQualifiedName~rejected_reoffer_invalid_issued_at` on 996fff4 | last report overwritten | PASS |
 | T-r4-4 | `aggregate-cells.sh` 20 shards | `validated=200` per cell | PASS |
-| T-r4-9 N3 | `run-mutants.sh` N3 | `N3-red.log` Failed≥1 | `N3-green.log` PASS |
+
+## r5 (base `51699ae` → HEAD)
+
+| Task | RED command | RED excerpt | GREEN |
+|------|-------------|-------------|-------|
+| T-r5-1 | `--filter FullyQualifiedName~GateProbeR4` on 51699ae | G2 Expected Lo Actual Hi (`/tmp/r5-red-probes.log`) | **272/272** `/tmp/agent-test-LWYM.log` |
+| T-r5-1 guard | `--filter KraceEpochOrderingGuard` on 51699ae | `InternetVerdictOrder` / Guid patterns | PASS after delete |
+| T-r5-2 | (same probes) | byte-identical last report B after invalid A v9 both GUID orders | PASS |
+| T-r5-3 | workflow diff only | aggregate without checkout | `actions/checkout@v4` @ `k-race-repro.yml:173` |
+| T-r5-5 | `run-mutants.sh` GY2/GY7/GM1-noprev/Z2–Z5 | `mutant-logs/*-red.log` Failed≥1 | `*-green.log` PASS |

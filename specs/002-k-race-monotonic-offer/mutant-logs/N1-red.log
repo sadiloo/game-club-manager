@@ -11,4 +11,4 @@ Actual:   RepublishGuardFinal
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
 Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 40 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-6vi9.log
+full log: /tmp/agent-test-LfWt.log
