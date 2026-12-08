@@ -265,6 +265,16 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 
 ---
 
+## Phase 17: r11 — close r10 gate blockers B1', B2', B4', B5' (AB relaunch, base `10f798b`)
+
+- [ ] T-r11-1 **[RED/IMPL] [B1']** Rewrite `drift_probe_product_fail_closed_contract_in_source` in place as a behavioural test (no source reading); preserve all mutant kills (PROBE1, PROBE2, PROBE3).
+- [ ] T-r11-2 **[RED/IMPL] [B2']** Scope `drift_probe_hung_executable_returns_false_without_orphan` to the probe's own child PIDs only (no `Process.GetProcesses()`); poll with fixed interval + deadline + timeline; 20/20 shuffle seeds green (505, 808 included).
+- [ ] T-r11-3 **[RED/IMPL] [B4']** Restore `Assert.Equal(steps.Count, markerCount);` in `InternetFirewallDriftRepairExecutionTests.cs` matching r9 byte for byte; kill MARK1 (RED -> GREEN).
+- [ ] T-r11-4 **[RED/IMPL] [B5']** Fix `CiYamlMutantRedGuard.cs` process execution: check `WaitForExit` result, kill process tree on timeout, drain stdout/stderr asynchronously, report timeout/command/stderr; add timeout and non-zero-exit tests.
+- [ ] T-r11-5 **[RED/IMPL] [B5']** Verify honest deterministic behavioural killers for PROBE1, PROBE2, and PROBE3 (no source grep, no host-wide orphan count).
+
+---
+
 ## Implementation strategy
 
 1. Execute phases 2→9 in order (TDD pairs).
