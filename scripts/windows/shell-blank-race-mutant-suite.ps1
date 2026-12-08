@@ -1052,6 +1052,14 @@ Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_sink_dropped" -MutatedText
     -KillTestNeedle "shell_blank_race_diagnostics_create_default_writes_through_shell_file_log" `
     -AssertLabel "create_default_writes_through_shell_file_log"
 
+# S-A2 / A-2: G-M6b — Default bypasses CreateDefault.
+$defaultBypassMut = $diagOrig.Replace(
+    'private static readonly ShellBlankRaceTrace Default = CreateDefault();',
+    'private static readonly ShellBlankRaceTrace Default = new(Environment.GetEnvironmentVariable, _ => { });')
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_bypasses_create_default" -MutatedText $defaultBypassMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_default_is_built_through_create_default" `
+    -AssertLabel "default_is_built_through_create_default"
+
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
 
