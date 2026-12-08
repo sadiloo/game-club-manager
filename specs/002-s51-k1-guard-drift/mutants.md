@@ -37,4 +37,19 @@ Runner filter: `FullyQualifiedName!~GuardInternetPipeFramingTests&FullyQualified
 | R7_steps_remove_silently_continue | `box_R7_steps_remove_silently_continue_kill` |
 | R9_steps_eap_not_stop | `drift_generated_fragments_set_error_action_stop` |
 
+## r10 gate survivors killed (parent `37e63d2`)
+
+| Mutant | Killing test(s) |
+|--------|-----------------|
+| GUARD1_ci_windows_filter_drops_mutantred | `ci_yml_filters_list_tests_exclude_mutant_red_logs` |
+| GUARD2_ci_ubuntu_filter_drops_mutantred | `ci_yml_filters_list_tests_exclude_mutant_red_logs` |
+| SPLIT1_flush_drops_triggering_line | `drift_repair_split_steps_second_chunk_runs_after_first_ok` |
+| P2b_tcp_no_localport | `drift_in_place_server_tcp_pins_P2b_set_rule_and_tcp_filters` |
+| P2f_new_tcp_no_localport | `drift_new_server_tcp_pins_P2f_localport_on_add` |
+| PROBE1_waitforexit_unchecked | `drift_probe_product_fail_closed_contract_in_source` |
+| PROBE2_no_kill_on_timeout | `drift_probe_hung_executable_returns_false_without_orphan` |
+| PROBE3_no_resolve_cache | `drift_probe_resolve_caches_first_success_when_override_cleared` |
+
+Runner: `scripts/agent/k1-box-mutants/run-r10-mutant-kill.sh` (single-file `git checkout` restore).
+
 Regression: `scripts/agent/k1-box-mutants/mut.py` + `run-mut-r8.sh` (paths adapted under repo root for handoff logs).

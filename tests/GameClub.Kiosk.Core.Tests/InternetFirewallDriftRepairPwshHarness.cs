@@ -40,6 +40,10 @@ function Set-NetFirewallAddressFilter { param($AssociatedNetFirewallRule, $Remot
 }
 function Get-NetFirewallRule { param($Name, $ErrorAction) if ($script:rules.ContainsKey($Name)) { return $script:rules[$Name] } throw 'missing' }
 function Set-NetFirewallProfile { param($Name, $Enabled, $DefaultOutboundAction, $AllowLocalFirewallRules, $ErrorAction) }
+function Write-RuleState {
+  Write-Output ('RULE_COUNT=' + $script:rules.Count)
+  foreach ($k in $script:rules.Keys) { Write-Output ('NAME=' + $k) }
+}
 ";
 
     internal static string BuildStatefulPrefix(

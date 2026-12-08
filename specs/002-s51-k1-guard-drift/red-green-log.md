@@ -1,5 +1,15 @@
 # S51-K1 red-green log
 
+## r10 fix round (parent `37e63d2cba999d5348b6759c16fe80327202f073`)
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r10-1 | check-branch-final-newlines.sh exit 1 on 8 files | all NL + script self NL |
+| T-r10-2 | GUARD1: trait-only guard | `ci_yml_filters_list_tests_exclude_mutant_red_logs` + list-tests |
+| T-r10-3 | SPLIT1: marker-only split test | per-chunk NAME= + RULE_COUNT |
+| T-r10-4 | P2b/P2f survive | `-LocalPort 'Any'` in-place + New TCP pins |
+| T-r10-5 | PROBE1-3 no killers | hung/orphan + cache + source contract |
+
 ## r9 fix round (parent `b01c969c324f9bfe7dc0847b5b9a005731e9ff91`)
 
 | Task | RED | GREEN |

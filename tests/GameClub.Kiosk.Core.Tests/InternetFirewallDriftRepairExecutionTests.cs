@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using GameClub.Kiosk.Core.Guard;
 using Xunit;
 
@@ -49,16 +50,60 @@ public sealed class InternetFirewallDriftRepairExecutionTests
         var ops = InternetFirewallDriftCompare.PlanRepair(desired, []).ToList();
         var steps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(true, ops);
         Assert.True(steps.Count > 1, "precondition: oversized plan must split");
-        var script = new StringBuilder(InternetFirewallDriftRepairPwshHarness.BuildEmptyHarness());
-        foreach (var step in steps)
+        var expectedAdds = ops
+            .Where(o => o.Kind == InternetFirewallDriftRepairOpKind.Add)
+            .Select(o => o.Rule.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var scriptAdds = steps.SelectMany(ExtractNewRuleNamesFromStep).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(expectedAdds, scriptAdds);
+
+        for (var i = 0; i < steps.Count; i++)
         {
-            script.AppendLine(step);
+            var step = steps[i];
+            var namesInStep = ExtractNewRuleNamesFromStep(step).ToList();
+            if (namesInStep.Count == 0)
+            {
+                continue;
+            }
+
+            var chunkScript = new StringBuilder(InternetFirewallDriftRepairPwshHarness.BuildEmptyHarness());
+            chunkScript.AppendLine(step);
+            chunkScript.AppendLine("Write-RuleState");
+            var run = DriftCapturePesterHost.RunEncoded(ps, chunkScript.ToString());
+            Assert.Equal(0, run.ExitCode);
+            foreach (var name in namesInStep)
+            {
+                Assert.Contains($"NAME={name}", run.Stdout, StringComparison.Ordinal);
+            }
         }
 
-        var run = DriftCapturePesterHost.RunEncoded(ps, script.ToString());
-        Assert.Equal(0, run.ExitCode);
-        var markerCount = run.Stdout.Split('\n').Count(l => l.Contains("drift_repair_ok", StringComparison.Ordinal));
-        Assert.Equal(steps.Count, markerCount);
+        var fullScript = new StringBuilder(InternetFirewallDriftRepairPwshHarness.BuildEmptyHarness());
+        foreach (var step in steps)
+        {
+            fullScript.AppendLine(step);
+        }
+
+        fullScript.AppendLine("Write-RuleState");
+        var fullRun = DriftCapturePesterHost.RunEncoded(ps, fullScript.ToString());
+        Assert.Equal(0, fullRun.ExitCode);
+        Assert.Contains($"RULE_COUNT={desired.Count}", fullRun.Stdout, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<string> ExtractNewRuleNamesFromStep(string step)
+    {
+        foreach (var line in step.Split('\n'))
+        {
+            if (!line.Contains("New-NetFirewallRule", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var m = Regex.Match(line, @"-Name\s+'([^']+)'");
+            if (m.Success)
+            {
+                yield return m.Groups[1].Value;
+            }
+        }
     }
 
     [Fact]

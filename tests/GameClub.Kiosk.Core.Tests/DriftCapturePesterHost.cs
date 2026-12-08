@@ -231,7 +231,10 @@ try {{
         return null;
     }
 
-    private static bool ProbeExecutable(string candidate)
+    internal static void ClearResolvedPowerShellCacheForTests()
+        => _resolvedPowerShell = null;
+
+    internal static bool ProbeExecutable(string candidate)
     {
         try
         {

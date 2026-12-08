@@ -1,3 +1,13 @@
+# S51-K1 follow-ups (r10)
+
+## Merge dependency — K-RACE shuffle signature
+
+| ID | Item |
+|----|------|
+| K-RACE | Gate shuffle **seed 202** (and historically seed 101) can red with `KioskRuntimeInternetApplyTests.PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap` (`Expected 2` / `Actual 3`, timing). **K1 must not merge until the K-RACE fix is on `main`.** After that: require **20/20** seeded shuffles incl. **202**, plus load repeats of **101** and **202** with zero reds before K1 merge. |
+
+---
+
 # S51-K1 follow-ups (r5b)
 
 ## Known items (r5b)

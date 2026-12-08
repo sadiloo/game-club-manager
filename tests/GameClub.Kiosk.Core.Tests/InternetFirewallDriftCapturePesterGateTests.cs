@@ -40,27 +40,20 @@ public sealed class InternetFirewallDriftCapturePesterGateTests(ITestOutputHelpe
     }
 
     [Fact]
-    public void ci_pc_internet_firewall_filter_excludes_mutant_red_tests()
+    public void ci_yml_filters_list_tests_exclude_mutant_red_logs()
     {
-        static IEnumerable<string> CategoryTraits(Type type)
-            => type.GetCustomAttributesData()
-                .Where(a => a.AttributeType.Name == "TraitAttribute" && a.ConstructorArguments.Count >= 2)
-                .Where(a => (string?)a.ConstructorArguments[0].Value == "Category")
-                .Select(a => (string?)a.ConstructorArguments[1].Value ?? "");
+        var ubuntu = CiYamlMutantRedGuard.UbuntuPcInternetOffFilter;
+        var windows = CiYamlMutantRedGuard.WindowsSolutionExcludingIntegrationFilter;
+        Assert.Contains("Category!=MutantRed", ubuntu, StringComparison.Ordinal);
+        Assert.Contains("Category!=MutantRed", windows, StringComparison.Ordinal);
 
-        var assembly = typeof(InternetFirewallDriftBoxMutantRedLogTests).Assembly;
-        foreach (var type in assembly.GetTypes())
+        foreach (var filter in new[] { ubuntu, windows })
         {
-            var categories = CategoryTraits(type).ToList();
-            if (!categories.Contains("MutantRed"))
-            {
-                continue;
-            }
-
-            Assert.DoesNotContain("PcInternetFirewall", categories);
-            var testCount = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
-                .Count(m => m.GetCustomAttributes<FactAttribute>().Any() || m.GetCustomAttributes<TheoryAttribute>().Any());
-            Assert.True(testCount > 0, type.FullName);
+            var listed = CiYamlMutantRedGuard.ListTestsForFilter(filter);
+            Assert.NotEmpty(listed);
+            Assert.DoesNotContain(
+                listed,
+                t => t.Contains(nameof(InternetFirewallDriftBoxMutantRedLogTests), StringComparison.Ordinal));
         }
     }
 

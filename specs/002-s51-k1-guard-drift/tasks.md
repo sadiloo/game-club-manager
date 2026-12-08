@@ -255,6 +255,16 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 
 ---
 
+## Phase 16: r10 — r9 gate blockers B1–B5 (parent `37e63d2`)
+
+- [x] T-r10-1 **[IMPL] [B1]** Final newline on 8 r9-touched files + `check-branch-final-newlines.sh` self ends with NL.
+- [x] T-r10-2 **[RED/IMPL] [B2]** `ci_yml_filters_list_tests_exclude_mutant_red` parses real `ci.yml` filters + `dotnet test --list-tests` (kills GUARD1/GUARD2).
+- [x] T-r10-3 **[RED/IMPL] [B3]** Split repair test: every `New-NetFirewallRule` name present after each chunk (kills SPLIT1).
+- [x] T-r10-4 **[RED/IMPL] [B4]** Pin TCP `-LocalPort` in-place (P2b) and New (P2f) script assertions.
+- [x] T-r10-5 **[RED/IMPL] [B5]** Behavioural probe tests: hung-child cleanup (PROBE2), resolve cache (PROBE3), wait-before-exit (PROBE1).
+
+---
+
 ## Implementation strategy
 
 1. Execute phases 2→9 in order (TDD pairs).

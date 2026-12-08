@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace GameClub.Kiosk.Core.Tests;
+
+/// <summary>Parses real CI workflow filters and evaluates them via dotnet test --list-tests.</summary>
+internal static class CiYamlMutantRedGuard
+{
+    private const string WorkflowRelativePath = ".github/workflows/ci.yml";
+
+    internal static string UbuntuPcInternetOffFilter
+        => ExtractDotnetFilterForStep("pc internet off verification unit tests");
+
+    internal static string WindowsSolutionExcludingIntegrationFilter
+        => ExtractDotnetFilterForStep("test every target framework except server and windows kiosk integration");
+
+    internal static IReadOnlyList<string> ListTestsForFilter(string filterExpression)
+    {
+        var repoRoot = FindRepoRoot();
+        var csproj = Path.Combine(repoRoot, "tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj");
+        if (filterExpression.Contains("GameClub.slnx", StringComparison.Ordinal))
+        {
+            return ListTestsFromSolution(repoRoot, filterExpression);
+        }
+
+        return ListTestsFromProject(csproj, filterExpression, framework: "net10.0");
+    }
+
+    private static List<string> ListTestsFromSolution(string repoRoot, string filter)
+    {
+        var psi = new ProcessStartInfo("dotnet", $"test GameClub.slnx -c Release --list-tests --filter \"{filter}\"")
+        {
+            WorkingDirectory = repoRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("dotnet list-tests start failed");
+        var stdout = proc.StandardOutput.ReadToEnd();
+        proc.WaitForExit(120_000);
+        if (proc.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"dotnet slnx list-tests failed: {stdout}");
+        }
+
+        return ParseListTestsLines(stdout);
+    }
+
+    private static List<string> ListTestsFromProject(string csproj, string filter, string framework)
+    {
+        var psi = new ProcessStartInfo(
+            "dotnet",
+            $"test \"{csproj}\" -c Release -f {framework} --list-tests --filter \"{filter}\" --nologo")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("dotnet list-tests start failed");
+        var stdout = proc.StandardOutput.ReadToEnd();
+        proc.WaitForExit(120_000);
+        if (proc.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"dotnet list-tests failed: {stdout}");
+        }
+
+        return ParseListTestsLines(stdout);
+    }
+
+    private static List<string> ParseListTestsLines(string stdout)
+        => stdout
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => line.StartsWith("GameClub.Kiosk.Core.Tests.", StringComparison.Ordinal))
+            .ToList();
+
+    internal static string ExtractDotnetFilterForStep(string stepNameSubstring)
+    {
+        var yaml = File.ReadAllText(Path.Combine(FindRepoRoot(), WorkflowRelativePath));
+        var lines = yaml.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].Contains($"name: {stepNameSubstring}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            for (var j = i; j < Math.Min(i + 12, lines.Length); j++)
+            {
+                var m = Regex.Match(lines[j], @"--filter\s+""([^""]+)""");
+                if (m.Success)
+                {
+                    return m.Groups[1].Value;
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"Could not find --filter for CI step: {stepNameSubstring}");
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, WorkflowRelativePath)))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new FileNotFoundException(WorkflowRelativePath);
+    }
+}

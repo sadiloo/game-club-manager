@@ -20,6 +20,7 @@ public sealed class InternetFirewallDriftInPlaceRepairPinTests
         var script = string.Join('\n', InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, [op]));
         Assert.Contains($"Set-NetFirewallRule -Name '{InternetFirewallCheckpointRuleNames.Server}'", script, System.StringComparison.Ordinal);
         Assert.Contains("Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol TCP", script, System.StringComparison.Ordinal);
+        Assert.Contains("-LocalPort 'Any'", script, System.StringComparison.Ordinal);
         Assert.Contains("-RemotePort '5225'", script, System.StringComparison.Ordinal);
         Assert.Contains("Set-NetFirewallApplicationFilter -AssociatedNetFirewallRule $__gcmRule -Program Any", script, System.StringComparison.Ordinal);
         Assert.Contains("'203.0.113.10'", script, System.StringComparison.Ordinal);
@@ -52,5 +53,19 @@ public sealed class InternetFirewallDriftInPlaceRepairPinTests
         Assert.Contains("Set-NetFirewallPortFilter -AssociatedNetFirewallRule $__gcmRule -Protocol UDP", script, System.StringComparison.Ordinal);
         Assert.Contains("-LocalPort '68' -RemotePort '67'", script, System.StringComparison.Ordinal);
         Assert.Contains("-RemoteAddress 'Any'", script, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void drift_new_server_tcp_pins_P2f_localport_on_add()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var ops = InternetFirewallDriftCompare.PlanRepair(desired, []).ToList();
+        var serverAdd = Assert.Single(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Add
+            && o.Rule.Name == InternetFirewallCheckpointRuleNames.Server);
+        var script = string.Join(
+            '\n',
+            InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, [serverAdd]));
+        Assert.Contains($"-Name '{InternetFirewallCheckpointRuleNames.Server}'", script, System.StringComparison.Ordinal);
+        Assert.Contains("-Protocol TCP -LocalPort 'Any' -RemoteAddress", script, System.StringComparison.Ordinal);
     }
 }
