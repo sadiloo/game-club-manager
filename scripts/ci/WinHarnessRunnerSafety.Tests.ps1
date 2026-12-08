@@ -91,6 +91,16 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         Set-Content -LiteralPath $f -Value 'try { throw "x" } catch { [Environment]::Exit(1) }' -Encoding utf8
         Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $true
     }
+    It "audit returns false for catch Environment::Exit(0) (R10-1, B1, GM14)" {
+        $f = Join-Path $TestDrive 'catch-env-exit0.ps1'
+        Set-Content -LiteralPath $f -Value 'try { throw "x" } catch { [Environment]::Exit(0) }' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
+    It "audit returns false for catch System.Environment::Exit(0) (R10-1, B1, GM14)" {
+        $f = Join-Path $TestDrive 'catch-sys-env-exit0.ps1'
+        Set-Content -LiteralPath $f -Value 'try { throw "x" } catch { [System.Environment]::Exit(0) }' -Encoding utf8
+        Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $f | Should -Be $false
+    }
     It "Invoke-WinHarnessPester script entry uses Environment::Exit on failure (R9-2, Option A, G21)" {
         $tokens = $null
         $parseErrors = $null
