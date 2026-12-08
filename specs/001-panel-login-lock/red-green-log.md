@@ -97,7 +97,11 @@ Every production change in r6b was preceded by a separate RED commit (test-only)
 - **FIX**: `86f6024` Passed: 4
 
 ## T-r7-1 (R1/G1)
-- **BLOCKED** pending Ui/Ux amendment (no wwwroot touch)
+- **UNBLOCKED** by amendment 1 + F-2 polling ruling; ui-spec.md in tree; isCurrentClient RED `d93e1be` / fix pending service field
+
+## Clarification 2 amended (بن 2026-12-08 per F1)
+- **RED**: `08648b0` — `capacity_full_correct_pin_issues_session_and_does_not_track_username` Failed: 1 (against temporary capacity success → `ThrowInvalidLogin`). Assertion: `Clar2-amended F1: correct PIN at full cap must return 200, got 401`. Markers: `R7CLAR2F1-MARKER body-ran` / `status=401 set_cookie=False`. Log: `/tmp/pll-r7-evidence/clar2f1-red-detailed.log`.
+- **GREEN**: existing F1 capacity path restored — Passed: 1 (200 + Set-Cookie + FailureCount 0 + RegisterFailure NotTrackedCapacityFull). Wrong-PIN-at-full-cap still Passed. Log: `/tmp/pll-r7-evidence/clar2f1-green-detailed.log`. Clarification 2 not marked superseded.
 
 ## T-r7-10 (R10/S1)
 - Loops in progress; see `s1/s1-investigation.md` at handoff
