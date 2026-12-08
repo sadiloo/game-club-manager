@@ -145,3 +145,16 @@ Base HEAD `996fff4`. Branch `cursor/k-race-fix-r3`.
 - [x] **T-r4-8** tasks + red-green-log restored/expanded.
 - [x] **T-r4-9** N3 killed; N4 equivalent; Y1–Y8 in run-mutants.sh.
 - [x] **T-r4-10** actionlint log; handoff.
+
+---
+
+# Tasks: k-race-monotonic-offer (r5 fix round)
+
+Base HEAD `51699ae` (tree `4eda544e`). Branch `cursor/k-race-fix-r3`.
+
+- [ ] **T-r5-1** [RED] Gate probes G1–G3 (both GUID orders, offer + dequeue); grep guard (no Guid epoch order in `src/`); gate Y2 pin.
+- [ ] **T-r5-2** [GREEN] Epoch **arrival sequence** (first-seen monotonic); remove `Guid.CompareTo` epoch ordering; document persistence in spec.
+- [ ] **T-r5-3** [GREEN] `krace-aggregate`: `actions/checkout@v4` before aggregate script.
+- [ ] **T-r5-4** Restore r1 `red-green-log.md` text from `b95e32d` verbatim; append r5 rows.
+- [ ] **T-r5-5** `run-mutants.sh`: verbatim **GY2**, **GY7**, **GM1-noprev** from gate tgz; **Z2–Z5**; all RED/GREEN logs.
+- [ ] **T-r5-6** Real `actionlint-r5.log` (command, version, exit 0); remove empty r4 log if still empty.
