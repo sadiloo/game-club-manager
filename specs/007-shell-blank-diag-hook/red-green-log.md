@@ -118,3 +118,13 @@ Failed: 2, Passed: 11, Total: 13
 **Tests:** Passed 14/14. Host-independent default-off: PASS under `GCM_SHELL_BLANK_RACE=1` and unset.
 
 **Mutant** `z_diag_default_sink_dropped`: applied blob differs; kills `create_default_writes_through_shell_file_log` (`Assert.True()` on log file existence).
+
+---
+
+## stage3-r2 R-A3 RED (T023)
+
+**TREE:** `e0d4b1bcf7da526fabe8a3b307c12b7a3e2221b0` (a13ad1c)
+
+**Classification:** PRODUCT — guard substring-matches `run` text, so filter-only-in-`#` comment survives.
+
+**Evidence:** applied True; guard rc=0 `SHELL-BLANK-RACE-CI-PROBE-POLICY-GUARD PASS` under `z_probe_filter_in_comment_only` mutation (green_sha≠mut_sha). Mutant suite RED phase expects kill → fails.

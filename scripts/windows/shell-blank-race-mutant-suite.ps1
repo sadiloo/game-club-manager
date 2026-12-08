@@ -681,6 +681,16 @@ $removedFilterMut = $ciYamlOrig.Replace(
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_removed" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $removedFilterMut -GreenHash $ciYamlOrigHash
 
+# R-A3 / T023: filter only in a shell comment (substring survivors).
+$commentOnlyMut = $ciYamlOrig.Replace(
+    'dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe" 2>&1 | tee /tmp/linux-net10-test.log',
+    @'
+# Category!=ShellBlankRaceCiMetadataProbe (comment only; not on the command)
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall" 2>&1 | tee /tmp/linux-net10-test.log
+'@)
+Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_in_comment_only" `
+    -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $commentOnlyMut -GreenHash $ciYamlOrigHash
+
 # T018: continue-on-error on linux test net10.
 $continueMut = $ciYamlOrig.Replace(
     "      - name: test net10`n        run: |",
