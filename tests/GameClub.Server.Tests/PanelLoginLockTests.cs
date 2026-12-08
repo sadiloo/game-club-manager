@@ -916,7 +916,7 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 
     [Fact]
     [Trait("PanelLoginLock", "F3IpAtomic")]
-    public async Task parallel_distinct_names_one_ip_allow_at_most_one_hash_verify_per_ip_lock_cycle()
+    public async Task parallel_same_name_burst_one_ip_allows_exactly_one_hash_verify()
     {
         await S3TestHelpers.ResetAsync(factory);
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.60");
