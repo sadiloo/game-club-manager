@@ -797,6 +797,64 @@ Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g3_github_path_remov
 $g5Mut = $checksYamlOrig.Replace($pinLine, "$pinLine --break-system-packages")
 Invoke-ShellBlankRacePyyamlInstallMutant -Name "z_pyyaml_b1_g5_break_on_venv_pin" -MutatedText $g5Mut
 
+# S-R4-A2 / A-2: C7-C11 survivors in BOTH jobs (gate-mutants-r4-guards.py.txt anchors).
+function Invoke-ShellBlankRacePyyamlInstallMutantOnFile {
+    param(
+        [Parameter(Mandatory = $true)][string] $Name,
+        [Parameter(Mandatory = $true)][string] $TargetPath,
+        [Parameter(Mandatory = $true)][string] $OriginalText,
+        [Parameter(Mandatory = $true)][string] $GreenHash,
+        [Parameter(Mandatory = $true)][string] $MutatedText
+    )
+    Write-Host "MUTANT-APPLY name=$Name"
+    try {
+        if ($MutatedText -eq $OriginalText) { throw "mutant $Name produced no blob change" }
+        [System.IO.File]::WriteAllText($TargetPath, $MutatedText)
+        $mutHash = (Get-FileHash -Algorithm SHA256 -Path $TargetPath).Hash
+        Write-Host "MUTANT-BLOB name=$Name applied=$($mutHash -ne $GreenHash) green_sha=$GreenHash mut_sha=$mutHash"
+        $out = & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") 2>&1 | Out-String
+        $rc = $LASTEXITCODE
+        Write-Host "MUTANT-ASSERT-TEXT name=$Name text=$(($out -split "`n" | Where-Object { $_ -match '::error::' } | Select-Object -First 1))"
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass (($mutHash -ne $GreenHash) -and ($rc -ne 0) -and ($out -match "::error::"))
+    }
+    finally {
+        [System.IO.File]::WriteAllText($TargetPath, $OriginalText)
+    }
+    & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-pyyaml-install-guard.ps1") | Out-Null
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+}
+
+# raceYamlPath / raceYamlOrig / raceYamlOrigHash already defined above for validate_install_removed.
+$reqRel = "scripts/windows/shell-blank-race-pyyaml-requirements.txt"
+foreach ($job in @(
+        @{ Tag = "checks"; Path = $checksYamlPath; Orig = $checksYamlOrig; Hash = $checksYamlOrigHash },
+        @{ Tag = "validate"; Path = $raceYamlPath; Orig = $raceYamlOrig; Hash = $raceYamlOrigHash }
+    )) {
+    $c7 = $job.Orig.Replace(
+        $pinLine,
+        "$pinLine`n          echo '#'; sudo python3 -m pip install --break-system-packages --require-hashes -r $reqRel")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_single_quote_hash_hides_sudo_break_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c7
+
+    $c8 = $job.Orig.Replace($pinLine, "$pinLine`n          sudo pip install PyYAML==6.0.2")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_extra_sudo_pip_install_pyyaml_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c8
+
+    $c9 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3 install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_extra_pip3_install_pyyaml_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c9
+
+    $c10 = $job.Orig.Replace(
+        $pinLine,
+        "$pinLine`n          echo 'step # 2'; pip3 install --break-system-packages --require-hashes -r $reqRel")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_single_quote_hash_hides_pip3_break_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c10
+
+    $c11 = $job.Orig.Replace($pinLine, "$pinLine`n          python3 -m pip install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_extra_system_python_pip_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c11
+}
+
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
 try {
     $checksMut = $checksYamlOrig -replace '(ci_shell_integration_filter_metadata_probe)', 'Category!=ShellBlankRaceCiMetadataProbe&$1'
@@ -1114,6 +1172,14 @@ $d8Mut = $diagOrig.Replace(
 Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_static_ctor_reassign_via_create_default" -MutatedText $d8Mut `
     -KillTestNeedle $structureNeedle `
     -AssertLabel "default_structure_static_ctor_reassign_via_create_default"
+
+# Non-vacuity for "CreateDefault must construct ShellBlankRaceTrace".
+$createDefaultNoNewMut = $diagOrig.Replace(
+    'internal static ShellBlankRaceTrace CreateDefault()' + "`n" + '        => new(Environment.GetEnvironmentVariable, ShellFileLog.Write);',
+    'internal static ShellBlankRaceTrace CreateDefault()' + "`n" + '        => null!;')
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_create_default_no_newobj" -MutatedText $createDefaultNoNewMut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_create_default_no_newobj"
 
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
