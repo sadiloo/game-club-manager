@@ -86,6 +86,8 @@ public sealed class InternetFirewallDriftRepairExecutionTests
         fullScript.AppendLine("Write-RuleState");
         var fullRun = DriftCapturePesterHost.RunEncoded(ps, fullScript.ToString());
         Assert.Equal(0, fullRun.ExitCode);
+        var markerCount = fullRun.Stdout.Split('\n').Count(l => l.Contains("drift_repair_ok", StringComparison.Ordinal));
+        Assert.Equal(steps.Count, markerCount);
         Assert.Contains($"RULE_COUNT={desired.Count}", fullRun.Stdout, StringComparison.Ordinal);
     }
 
