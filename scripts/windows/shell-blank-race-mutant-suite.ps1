@@ -853,6 +853,39 @@ foreach ($job in @(
     $c11 = $job.Orig.Replace($pinLine, "$pinLine`n          python3 -m pip install pyyaml")
     Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_extra_system_python_pip_install_$($job.Tag)" `
         -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $c11
+
+    # stage3-r5 B-2 / GX1-GX5 + pip3.x / python3.x / abs -mpip (gate-guard-extras-r4-GX.py.txt anchors).
+    $gx1 = $job.Orig.Replace($pinLine, "$pinLine`n          echo step#2; sudo pip install PyYAML==6.0.2")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_midword_hash_hides_sudo_pip_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $gx1
+
+    $gx2 = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/pip3 install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_abs_usr_bin_pip3_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $gx2
+
+    $gx3 = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/pip install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_abs_usr_bin_pip_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $gx3
+
+    $pip311 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3.11 install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_pip3_11_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $pip311
+
+    $gx4 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3.12 install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_pip3_12_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $gx4
+
+    $gx5 = $job.Orig.Replace($pinLine, "$pinLine`n          python3 -mpip install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_python3_mpip_nospace_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $gx5
+
+    $py311 = $job.Orig.Replace($pinLine, "$pinLine`n          python3.11 -m pip install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_python3x_m_pip_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $py311
+
+    $absMpip = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/python3 -mpip install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_abs_python3_mpip_nospace_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $absMpip
 }
 
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
