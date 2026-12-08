@@ -123,6 +123,8 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     internal Action<KioskInternetAppliedReport>? TestSyntheticStalePublishedForTests { get; set; }
 
+    internal object TestInternetApplyGateForTests => _internetApplyGate;
+
     internal int TestInternetApplyWorkerStartCountForTests => Volatile.Read(ref _internetApplyWorkerStartCount);
 
     internal void TestEnqueueInternetCommandForTests(SignedInternetCommand command)

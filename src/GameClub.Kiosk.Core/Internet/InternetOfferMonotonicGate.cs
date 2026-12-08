@@ -34,6 +34,9 @@ public sealed class InternetOfferMonotonicGate
 
     internal Action<InternetCommandPayload, string>? IssuedAtAuditHook { get; set; }
 
+    /// <summary>Observation-only (r9 B2): invoked at the start of every TryOffer; null by default.</summary>
+    internal Action? TestOnGateEnterForTests { get; set; }
+
     internal long WatermarkForTests(Guid epoch)
         => _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
 
@@ -81,6 +84,7 @@ public sealed class InternetOfferMonotonicGate
         SignedInternetCommand command,
         string configuredStationId)
     {
+        TestOnGateEnterForTests?.Invoke();
         var payload = command.Payload;
         if (!IsIssuedAtUtcValid(payload))
         {
