@@ -582,6 +582,61 @@ public sealed class LoginAttemptTrackerTests
         Assert.InRange(tracker.ClientIpEntryCountForTests, 1, LoginAttemptTracker.MaxClientIpEntries);
     }
 
+    [Fact]
+    public void client_ip_cap_full_of_active_locks_returns_not_tracked_capacity_full_and_keeps_oldest_lock()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var start = T();
+        for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries; i++)
+        {
+            var ip = IPAddress.Parse($"198.18.{i / 256}.{i % 256}");
+            for (var k = 0; k < LoginAttemptTracker.ClientIpWrongLimit; k++)
+            {
+                tracker.RegisterClientIpFailure(ip, start.AddMilliseconds(i));
+            }
+        }
+
+        var probeAt = start.AddMinutes(1);
+        var oldestLocked = IPAddress.Parse("198.18.0.0");
+        Assert.True(tracker.GetClientIpState(oldestLocked, probeAt).IsLocked);
+
+        var outcome = tracker.RegisterClientIpFailure(IPAddress.Parse("198.19.0.0"), probeAt);
+        Assert.Equal(LoginAttemptTracker.FailureResult.NotTrackedCapacityFull, outcome);
+        Assert.True(tracker.GetClientIpState(oldestLocked, probeAt).IsLocked);
+        Assert.Equal(LoginAttemptTracker.MaxClientIpEntries, tracker.ClientIpEntryCountForTests);
+    }
+
+    [Fact]
+    public void client_ip_eviction_preserves_oldest_active_lock_and_evicts_oldest_non_locked_entry()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var start = T();
+        var oldestLocked = IPAddress.Parse("198.18.0.0");
+        for (var k = 0; k < LoginAttemptTracker.ClientIpWrongLimit; k++)
+        {
+            tracker.RegisterClientIpFailure(oldestLocked, start);
+        }
+
+        for (var i = 1; i < LoginAttemptTracker.MaxClientIpEntries; i++)
+        {
+            var ip = IPAddress.Parse($"198.18.{i / 256}.{i % 256}");
+            tracker.RegisterClientIpFailure(ip, start.AddMilliseconds(i));
+        }
+
+        var probeAt = start.AddMinutes(1);
+        var oldestNonLocked = IPAddress.Parse("198.18.0.1");
+        Assert.True(tracker.GetClientIpState(oldestLocked, probeAt).IsLocked);
+        Assert.Equal(1, tracker.GetClientIpState(oldestNonLocked, probeAt).FailureCount);
+
+        var newcomer = IPAddress.Parse("198.19.0.1");
+        var outcome = tracker.RegisterClientIpFailure(newcomer, probeAt);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.True(tracker.GetClientIpState(oldestLocked, probeAt).IsLocked);
+        Assert.Equal(0, tracker.GetClientIpState(oldestNonLocked, probeAt).FailureCount);
+        Assert.Equal(1, tracker.GetClientIpState(newcomer, probeAt).FailureCount);
+        Assert.Equal(LoginAttemptTracker.MaxClientIpEntries, tracker.ClientIpEntryCountForTests);
+    }
+
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)
     {
         for (var i = 0; i < 4; i++)
