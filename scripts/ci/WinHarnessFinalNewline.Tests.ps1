@@ -110,6 +110,46 @@ Describe "PR diff final newlines end-to-end on real git repo (R9-3)" {
             Should -Throw '*CI_FINAL_NEWLINE*'
     }
 
+    It "throws exact message when git diff fails after merge base resolves (R10-3, B3, GM03)" {
+        $repo = Join-Path $TestDrive 'nl-diff-fail'
+        $base = New-CiNewlineTestRepo -Root $repo
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'f.txt'), [System.Text.Encoding]::UTF8.GetBytes("ok`n"))
+        & git -C $repo add f.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "f"
+
+        $bin = Join-Path $TestDrive 'git-bin'
+        New-Item -ItemType Directory -Path $bin -Force | Out-Null
+        $realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+        $wrapper = Join-Path $bin 'git'
+        $wrapperBody = @"
+#!/usr/bin/env bash
+REAL='$realGit'
+for a in "`$@"; do
+  if [[ "`$a" == "--name-only" ]]; then
+    echo "forced git diff failure" >&2
+    exit 17
+  fi
+done
+exec "`$REAL" "`$@"
+"@
+        Set-Content -LiteralPath $wrapper -Value $wrapperBody -Encoding utf8NoBOM
+        & chmod +x $wrapper
+
+        $oldPath = $env:PATH
+        try {
+            $env:PATH = "$bin$([System.IO.Path]::PathSeparator)$oldPath"
+            $null = & $wrapper -C $repo diff --name-only --diff-filter=d "${base}...HEAD" 2>&1
+            $rc = $LASTEXITCODE
+            $rc | Should -Be 17
+            $expected = "CI_FINAL_NEWLINE git diff failed rc=$rc"
+            { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+                Should -Throw -ExpectedMessage $expected
+        }
+        finally {
+            $env:PATH = $oldPath
+        }
+    }
+
     It "skips binary files without a final newline" {
         $repo = Join-Path $TestDrive 'nl-binary'
         $base = New-CiNewlineTestRepo -Root $repo
