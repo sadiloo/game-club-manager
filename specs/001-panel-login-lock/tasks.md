@@ -62,7 +62,7 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 
 | ID | Req | Status | RED commit | Notes |
 |----|-----|--------|------------|-------|
-| T-r7-1 | R1/G1 | in progress | ui-spec sha `009b88cf590ad3a9654516082fbb86e2cd5745171fff928e633bc6970ccea9ac` | Phase B unblocked; ui-spec.md copied byte-exact |
+| T-r7-1 | R1/G1 | done | ui-spec `009b88cf…`; isCurrentClient + wwwroot UI + jsdom/E2E | Phase B |
 | T-r7-2 | R2/N1 | done | `2a89fca` | CARVE-1 + capacity-full PIN paths |
 | T-r7-3 | R3/N7 | done | `be941d8` | Sliding IP window; username gap unchanged |
 | T-r7-4 | R4/N2 | done | `9168a24` | Distinct-names RF3 killer; CARVE-2 rename |
@@ -71,7 +71,7 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | T-r7-7 | R7/N4 | done | `983fafb` | Remove MaxTrackableUsernameLength; CARVE-4 |
 | T-r7-8 | R8/N5 | done | `983fafb` | Remove RegisterClientIpSuccess |
 | T-r7-9 | R9/O3 | done | `9800fc5` | IPv4-mapped IPv6 normalisation |
-| T-r7-10 | R10/S1 | pending | `—` | S1 loops in progress |
-| T-r7-11 | R11 | done | `c133360` | Clarifications 11-12, FR-015/016, follow-ups |
-| T-r7-12 | R12 | pending | `a014db6` | run_mutants_r7.py added; logs pending full run |
-| T-r7-13 | R13 | pending | `—` | Hygiene pending final suites |
+| T-r7-10 | R10/S1 | done | idle A head 1/200 main 2/200; load B head 18/100 main 27/100 | Non-blocker; `s1-proposal.md` |
+| T-r7-11 | R11 | done | Clarifications 11–12; Clar 2 amended (not superseded) | |
+| T-r7-12 | R12 | done | `run_mutants_r7.py` full KILLED incl ICC/E3/N1 | `/tmp/panellock-r7-mutants-full` |
+| T-r7-13 | R13 | pending | `—` | Hygiene + final suites at handoff |

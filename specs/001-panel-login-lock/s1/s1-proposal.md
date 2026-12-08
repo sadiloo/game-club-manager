@@ -8,8 +8,8 @@
 |------|-----------|---|------|---------|
 | head (`cursor/panellock-ab`) | A idle | 200 | 1 | `Session is being updated.` |
 | main `0af6267` | A idle | 200 | 2 | same (plus one incomplete log line) |
-| head | B load | 100 | (see FINAL when complete) | same class |
-| main | B load | 100 | (pending) | |
+| head | B load | 100 | 18 | same class |
+| main | B load | 100 | 27 | same class (higher under load) |
 
 Raw logs: `/tmp/pll-r7-s1/{head,main}-A/` (and `-B` when finished); copied into handoff `s1/`.
 

@@ -17,10 +17,10 @@
 |-----------|------|---|------|------|-------------------|
 | A idle | head | 200 | 199 | 1 | `ApiException : Session is being updated.` (run 99) |
 | A idle | main `0af6267` | 200 | 198 | 2 | `ApiException : Session is being updated.` (run 66); one other incomplete Error Message (run 33) |
-| B load (`nproc` busy loops) | head | 100 | (in progress `/tmp/pll-r7-s1/head-B`) | (in progress) | same `Session is being updated.` so far |
-| B load | main | 100 | (pending) | (pending) | |
-| Full suite Release (C) | head | 1 | (pending) | (pending) | |
-| Full suite Debug (C) | head | 1 | (pending) | (pending) | |
+| B load (`nproc` busy loops) | head | 100 | 82 | 18 | `Session is being updated.` |
+| B load | main `0af6267` | 100 | 73 | 27 | same class (higher under load) |
+| Full suite Release (C) | head | 1 | (pending handoff) | (pending) | |
+| Full suite Debug (C) | head | 1 | (pending handoff) | (pending) | |
 
 ### Load A classification (idle)
 Main reproduces at a **similar or higher** rate (2/200 vs head 1/200). Per بن ruling for R10/S1 this is **not a panel-lock blocker**. Track as its own product/money-session issue with `s1-proposal.md`.
