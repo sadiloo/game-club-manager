@@ -1,0 +1,83 @@
+######## m10a (void-only: pending + BuildIncomeForWorkingDayAsync) RED ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:    55, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [449 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   31000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 594
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:    55, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-0oym.log
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [449 ms]
+m10a RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row
+m10a RED: KILLED
+######## m10a (void-only: pending + BuildIncomeForWorkingDayAsync) GREEN ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:    56, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-wGUj.log
+m10a (void-only: pending + BuildIncomeForWorkingDayAsync) GREEN ec=0
+m10a (void-only: pending + BuildIncomeForWorkingDayAsync) GREEN: PASS
+######## m10b (clock-only: drop jalali month filter in IncomeMonthDayPending) RED ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:    55, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending [314 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 18000
+Actual:   68000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 661
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:    55, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-fvc1.log
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [449 ms]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending [314 ms]
+m10b RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending
+m10b RED: KILLED
+######## m10b (clock-only: drop jalali month filter in IncomeMonthDayPending) GREEN ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:    56, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-F3Fo.log
+m10b (clock-only: drop jalali month filter in IncomeMonthDayPending) GREEN ec=0
+m10b (clock-only: drop jalali month filter in IncomeMonthDayPending) GREEN: PASS
+######## m10c (combined void + pending lifecycle + reporting void skip) RED ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     2, Passed:    54, Skipped:     0, Total:    56, Duration: 18 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [460 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   71000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 594
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:17.68]     GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [FAIL]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [534 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 20000
+Actual:   60000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 274
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:    54, Skipped:     0, Total:    56, Duration: 18 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-x3Ht.log
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [449 ms]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10b_pending_outside_jalali_month_excluded_from_month_pending [314 ms]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row [460 ms]
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion [534 ms]
+m10c RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t10a_voided_invoice_excluded_from_month_day_row GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t5_pending_c2c_invoice_column_lifecycle_and_wallet_exclusion
+m10c RED: KILLED
+######## m10c (combined void + pending lifecycle + reporting void skip) GREEN ########
+== tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:    56, Skipped:     0, Total:    56, Duration: 17 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-2kGt.log
+m10c (combined void + pending lifecycle + reporting void skip) GREEN ec=0
+m10c (combined void + pending lifecycle + reporting void skip) GREEN: PASS
+DONE r4 mutant probe

@@ -1,0 +1,442 @@
+# income-11a r5/r5b mutant probes (r5b full run)
+######## m13 RED (drop repeatable-read transaction) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t11_confirm_interleaved_between_reads_keeps_received_plus_pending_invariant [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 300000
+Actual:   295000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t11_confirm_interleaved_between_reads_keeps_received_plus_pending_invariant() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 535
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-fRCJ.log
+m13 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t11_confirm_interleaved_between_reads_keeps_received_plus_pending_invariant
+######## m13 GREEN ########
+m13 GREEN ec=0
+m13 GREEN: PASS
+
+######## m14 RED (disable stale-response seq gate) ########
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [349 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188
+  throw new Error("income summary must use latNum thousands commas");
+        ^
+
+Error: income summary must use latNum thousands commas
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188:9
+
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 361 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-YTCP.log
+m14 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok
+######## m14 GREEN ########
+m14 GREEN ec=1
+m14 GREEN: FAIL
+
+######## m15 RED (skip last-day ValidateJalaliMonth) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t12_extreme_jalali_year_month_returns_400_not_500(year: 9378, month: 10) [3 s]
+  Error Message:
+   Assert.NotEqual() Failure: Values are equal
+Expected: Not InternalServerError
+Actual:       InternalServerError
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t12_extreme_jalali_year_month_returns_400_not_500(Int32 year, Int32 month) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 444
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-mFCo.log
+m15 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t12_extreme_jalali_year_month_returns_400_not_500(year:
+######## m15 GREEN ########
+m15 GREEN ec=0
+m15 GREEN: PASS
+
+######## m16 RED (drop SQL working-day bound) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-oRBc.log
+m16 RED ec=0 failed=(none — compile/setup or equivalent?)
+######## m16 GREEN ########
+m16 GREEN ec=0
+m16 GREEN: PASS
+
+######## X3 RED (Settled C2C counted as pending) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle [2 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 1500
+Actual:   65500
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTablePendingRp2Tests.cs:line 42
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-jsG4.log
+X3 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle
+######## X3 GREEN ########
+X3 GREEN ec=0
+X3 GREEN: PASS
+
+######## X4 RED (year filter dropped in memory) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-RP30.log
+X4 RED ec=0 failed=(none — compile/setup or equivalent?)
+######## X4 GREEN ########
+X4 GREEN ec=0
+X4 GREEN: PASS
+
+######## X5 RED (month total = last line) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 55000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 144
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-1fR5.log
+X5 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup
+######## X5 GREEN ########
+X5 GREEN ec=0
+X5 GREEN: PASS
+
+######## X6 RED (same-day lines overwrite) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-MVMw.log
+X6 RED ec=0 failed=(none — compile/setup or equivalent?)
+######## X6 GREEN ########
+X6 GREEN ec=0
+X6 GREEN: PASS
+
+######## X7 RED (last-day pending lost) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle [2 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 2000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTablePendingRp2Tests.cs:line 43
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-27j4.log
+X7 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle
+######## X7 GREEN ########
+X7 GREEN ec=0
+X7 GREEN: PASS
+
+######## X11 RED (row wallet = 0) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10 [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 10000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableRp7Tests.cs:line 47
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-KMVV.log
+X11 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10
+######## X11 GREEN ########
+X11 GREEN ec=0
+X11 GREEN: PASS
+
+######## X13 RED (row gift = 0) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10 [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 2000
+Actual:   0
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableRp7Tests.cs:line 48
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-sKe4.log
+X13 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableRp7Tests.im11a_t17_rp7_wallet_and_gift_columns_match_shift_income_on_jalali_day_10
+######## X13 GREEN ########
+X13 GREEN ec=0
+X13 GREEN: PASS
+
+######## X15 RED (total pending != sum of rows) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup [3 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 0
+Actual:   1
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableApiTests.cs:line 148
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-fbTD.log
+X15 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableApiTests.im11a_t2_total_equals_sum_of_rows_and_matches_monthly_rollup
+######## X15 GREEN ########
+X15 GREEN ec=0
+X15 GREEN: PASS
+
+######## X16 RED (pending cell dropped in UI) ########
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [321 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:124
+    throw new Error(`${label}: pending cell missing (X16), got ${pendingCell?.textContent}`);
+          ^
+
+Error: 30: pending cell missing (X16), got 0
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:124:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 333 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-xqh2.log
+X16 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok
+######## X16 GREEN ########
+X16 GREEN ec=1
+X16 GREEN: FAIL
+
+######## X17 RED (innerHTML in amount cells) ########
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [391 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188
+  throw new Error("income summary must use latNum thousands commas");
+        ^
+
+Error: income summary must use latNum thousands commas
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188:9
+
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 403 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-KkAw.log
+X17 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok
+######## X17 GREEN ########
+X17 GREEN ec=1
+X17 GREEN: FAIL
+
+######## X18 RED (UI total from last row) ########
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [321 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:128
+    throw new Error(`${label}: total row must use total.pending not last day (X18), got ${totalPendingCell?.textContent}`);
+          ^
+
+Error: 30: total row must use total.pending not last day (X18), got 0
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:128:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 333 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-y4oP.log
+X18 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok
+######## X18 GREEN ########
+X18 GREEN ec=1
+X18 GREEN: FAIL
+
+######## X20 RED (innerHTML in day cell) ########
+  Failed GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok [372 ms]
+  Error Message:
+   node exited 1. cmd: node /agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs; exit=1
+--- stdout ---
+
+--- stderr ---
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188
+  throw new Error("income summary must use latNum thousands commas");
+        ^
+
+Error: income summary must use latNum thousands commas
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:188:9
+
+--
+     at GameClub.Server.Tests.NodeScriptRunner.AssertOk(NodeResult r, String expectedStdout, Boolean requireEmptyStderr) in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/NodeScriptRunner.cs:line 56
+   at GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableUiSelftestTests.cs:line 10
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 383 ms - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-03YU.log
+X20 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableUiSelftestTests.im11a_t9_income_month_day_table_jsdom_selftest_ok
+######## X20 GREEN ########
+X20 GREEN ec=1
+X20 GREEN: FAIL
+
+######## m16 RED (drop SQL working-day bound) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTableQueryShapeTests.im11a_t18_pending_query_sql_contains_working_day_bounds [2 s]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "SELECT p."Id", p."AmountToman", p."Confir"···
+Not found: "WorkingDayYear >"
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTableQueryShapeTests.im11a_t18_pending_query_sql_contains_working_day_bounds() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTableQueryShapeTests.cs:line 19
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-oz3J.log
+m16 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTableQueryShapeTests.im11a_t18_pending_query_sql_contains_working_day_bounds
+######## m16 GREEN ########
+m16 GREEN ec=1
+m16 GREEN: FAIL
+
+######## X4 RED (year filter dropped in memory) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2, Duration: 3 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-FqJf.log
+X4 RED ec=0 failed=(none — compile/setup or equivalent?)
+######## X4 GREEN ########
+X4 GREEN ec=0
+X4 GREEN: PASS
+
+######## X6 RED (same-day lines overwrite) ########
+== /agent/repos/game-club-manager/tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+  Failed GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle [2 s]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 1500
+Actual:   1000
+  Stack Trace:
+     at GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle() in /agent/repos/game-club-manager/tests/GameClub.Server.Tests/IncomeMonthDayTablePendingRp2Tests.cs:line 42
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 2 s - GameClub.Server.Tests.dll (net10.0)
+full log: /tmp/agent-test-eAUg.log
+X6 RED ec=1 failed=GameClub.Server.Tests.IncomeMonthDayTablePendingRp2Tests.im11a_t15_pending_status_matrix_rp2_oracle
+######## X6 GREEN ########
+X6 GREEN ec=0
+X6 GREEN: PASS
+
+######## m14 RED (disable stale-response seq gate) ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:441
+  throw new Error(
+        ^
+
+Error: stale monthly-days response must be dropped; expected month 10 table cash 10,000 got 9,000
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:441:9
+
+Node.js v22.23.5
+m14 RED ec=1 failed=jsdom:stale monthly-days response must be dropped; expected month 10 table cash 10,000 got 9,000
+######## m14 GREEN ########
+m14 GREEN ec=0
+m14 GREEN: PASS
+
+######## X16 RED (pending cell dropped in UI) ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:128
+    throw new Error(`${label}: pending cell missing (X16), got ${pendingCell?.textContent}`);
+          ^
+
+Error: 30: pending cell missing (X16), got 0
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:128:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5
+X16 RED ec=1 failed=jsdom:30: pending cell missing (X16), got 0
+######## X16 GREEN ########
+X16 GREEN ec=0
+X16 GREEN: PASS
+
+######## X17 RED (innerHTML in amount cells) ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:150
+    throw new Error(`${label}: amount cell must not create img nodes (X17 innerHTML)`);
+          ^
+
+Error: xss: amount cell must not create img nodes (X17 innerHTML)
+    at assertTextCellNoHtmlInjection (file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:150:11)
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:199:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5
+X17 RED ec=1 failed=jsdom:xss: amount cell must not create img nodes (X17 innerHTML)
+######## X17 GREEN ########
+X17 GREEN ec=0
+X17 GREEN: PASS
+
+######## X18 RED (UI total from last row) ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:132
+    throw new Error(`${label}: total row must use total.pending not last day (X18), got ${totalPendingCell?.textContent}`);
+          ^
+
+Error: 30: total row must use total.pending not last day (X18), got 0
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:132:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5
+X18 RED ec=1 failed=jsdom:30: total row must use total.pending not last day (X18), got 0
+######## X18 GREEN ########
+X18 GREEN ec=0
+X18 GREEN: PASS
+
+######## X20 RED (innerHTML in day cell) ########
+file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:147
+    throw new Error(`${label}: day cell must not create img nodes (X20 innerHTML)`);
+          ^
+
+Error: xss: day cell must not create img nodes (X20 innerHTML)
+    at assertTextCellNoHtmlInjection (file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:147:11)
+    at file:///agent/repos/game-club-manager/tests/GameClub.Server.Tests/Scripts/income-month-table-selftest.mjs:199:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5
+X20 RED ec=1 failed=jsdom:xss: day cell must not create img nodes (X20 innerHTML)
+######## X20 GREEN ########
+X20 GREEN ec=0
+X20 GREEN: PASS
+

@@ -186,6 +186,11 @@ public static class ServerApplication
         builder.Services.AddScoped<OperatorShiftGate>();
         builder.Services.AddScoped<OperatorShiftCloseService>();
         builder.Services.AddScoped<OperatorReportingService>();
+        builder.Services.AddSingleton<IncomeMonthDayTableBuildCoordinator>();
+        builder.Services.AddSingleton<IIncomeMonthDayTableBuildCoordinator>(sp =>
+            sp.GetRequiredService<IncomeMonthDayTableBuildCoordinator>());
+        builder.Services.AddScoped<IncomeMonthDayPending>();
+        builder.Services.AddScoped<IncomeMonthDayTable>();
         builder.Services.AddScoped<IDeadPcMonitor, DeadPcMonitor>();
         builder.Services.AddHostedService<DeadPcSweepBackgroundService>();
         builder.Services.AddSingleton<IKioskLeaseSigner, KioskLeaseSigner>();

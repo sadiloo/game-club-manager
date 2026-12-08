@@ -131,6 +131,9 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
             SaveTitleSecondSaveFaultInjectionRegistration.Register(services);
             KioskProfileInsertRaceInjectionRegistration.Register(services);
             services.AddSingleton<IStartupFilter>(new MutableRemoteIpStartupFilter());
+            services.AddSingleton<IncomeMonthDayBuildBarrierGate>();
+            services.RemoveAll<IIncomeMonthDayTableBuildCoordinator>();
+            services.AddSingleton<IIncomeMonthDayTableBuildCoordinator, IncomeMonthDayBuildBarrierCoordinator>();
         });
 
         if (FailSelectOneProbe)
