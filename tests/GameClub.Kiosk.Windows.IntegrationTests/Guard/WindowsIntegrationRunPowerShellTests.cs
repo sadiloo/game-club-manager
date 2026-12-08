@@ -22,10 +22,15 @@ public sealed class WindowsIntegrationRunPowerShellTests
             Assert.Fail("Windows-only harness integration.");
         }
 
-        var stdoutMarker = "GCM006_STDOUT_" + Guid.NewGuid().ToString("N");
-        var stderrMarker = "GCM006_STDERR_" + Guid.NewGuid().ToString("N");
+        var stdoutGuid = Guid.NewGuid().ToString("N");
+        var stderrGuid = Guid.NewGuid().ToString("N");
+        var stdoutMarker = "GCM006_STDOUT_" + stdoutGuid;
+        var stderrMarker = "GCM006_STDERR_" + stderrGuid;
+        // Build markers at runtime so the contiguous full marker never appears in script text
+        // (message always ends with "script: {script}" — vacuous if marker is inlined).
         var script =
-            $"Write-Output '{stdoutMarker}'; [Console]::Error.WriteLine('{stderrMarker}'); exit 1";
+            $"Write-Output ('GCM006_STDOUT_' + '{stdoutGuid}'); "
+            + $"[Console]::Error.WriteLine('GCM006_STDERR_' + '{stderrGuid}'); exit 1";
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.Run(() => WindowsIntegrationRunPowerShell.Run(script)));
@@ -43,14 +48,18 @@ public sealed class WindowsIntegrationRunPowerShellTests
             Assert.Fail("Windows-only harness integration.");
         }
 
-        var stdoutMarker = "GCM006_STDOUT_MANY_" + Guid.NewGuid().ToString("N");
-        var firstStderrMarker = "GCM006_STDERR_FIRST_" + Guid.NewGuid().ToString("N");
-        var finalStderrMarker = "GCM006_STDERR_FINAL_" + Guid.NewGuid().ToString("N");
+        var stdoutGuid = Guid.NewGuid().ToString("N");
+        var firstGuid = Guid.NewGuid().ToString("N");
+        var finalGuid = Guid.NewGuid().ToString("N");
+        var stdoutMarker = "GCM006_STDOUT_MANY_" + stdoutGuid;
+        var firstStderrMarker = "GCM006_STDERR_FIRST_" + firstGuid;
+        var finalStderrMarker = "GCM006_STDERR_FINAL_" + finalGuid;
+        // Runtime-concatenated markers — contiguous full strings must come from streams, not script:.
         var script =
-            $"Write-Output '{stdoutMarker}'; "
-            + $"[Console]::Error.WriteLine('{firstStderrMarker}'); "
+            $"Write-Output ('GCM006_STDOUT_MANY_' + '{stdoutGuid}'); "
+            + $"[Console]::Error.WriteLine('GCM006_STDERR_FIRST_' + '{firstGuid}'); "
             + "for ($i = 0; $i -lt 500; $i++) { [Console]::Error.WriteLine('line_' + $i); } "
-            + $"[Console]::Error.WriteLine('{finalStderrMarker}'); exit 1";
+            + $"[Console]::Error.WriteLine('GCM006_STDERR_FINAL_' + '{finalGuid}'); exit 1";
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Task.Run(() => WindowsIntegrationRunPowerShell.Run(script)));
