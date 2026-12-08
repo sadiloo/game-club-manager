@@ -29,3 +29,94 @@ Describe "PR diff final newlines (R8)" {
         $text | Should -Not -Match 'diff --name-only[^\n]*Select-Object\s+-First'
     }
 }
+
+Describe "PR diff final newlines end-to-end on real git repo (R9-3)" {
+    BeforeAll {
+        function New-CiNewlineTestRepo {
+            param([string]$Root)
+            New-Item -ItemType Directory -Path $Root -Force | Out-Null
+            & git -C $Root init -q
+            if ($LASTEXITCODE -ne 0) { throw "git init failed" }
+            [System.IO.File]::WriteAllBytes((Join-Path $Root 'base.txt'), [System.Text.Encoding]::UTF8.GetBytes("base`n"))
+            & git -C $Root add base.txt
+            & git -C $Root -c user.name=t -c user.email=t@t commit -q -m "base"
+            if ($LASTEXITCODE -ne 0) { throw "git base commit failed" }
+            $baseSha = (& git -C $Root rev-parse HEAD).Trim()
+            return $baseSha
+        }
+    }
+
+    It "throws on diffed file without final newline and passes when newline is present" {
+        $repo = Join-Path $TestDrive 'nl-single'
+        $base = New-CiNewlineTestRepo -Root $repo
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'a.txt'), [System.Text.Encoding]::UTF8.GetBytes("ok`n"))
+        & git -C $repo add a.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "with newline"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } | Should -Not -Throw
+
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'b.txt'), [System.Text.Encoding]::UTF8.GetBytes("no-nl"))
+        & git -C $repo add b.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "missing newline"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+            Should -Throw '*CI_FINAL_NEWLINE missing*'
+    }
+
+    It "throws when only the last of 5 diffed files lacks a final newline (G24)" {
+        $repo = Join-Path $TestDrive 'nl-five'
+        $base = New-CiNewlineTestRepo -Root $repo
+        foreach ($name in @('01.txt', '02.txt', '03.txt', '04.txt')) {
+            [System.IO.File]::WriteAllBytes((Join-Path $repo $name), [System.Text.Encoding]::UTF8.GetBytes("ok`n"))
+        }
+        [System.IO.File]::WriteAllBytes((Join-Path $repo '05.txt'), [System.Text.Encoding]::UTF8.GetBytes("missing"))
+        & git -C $repo add 01.txt 02.txt 03.txt 04.txt 05.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "five files"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+            Should -Throw '*CI_FINAL_NEWLINE missing*05.txt*'
+    }
+
+    It "throws on a diffed text file missing newline among passing files (G25)" {
+        $repo = Join-Path $TestDrive 'nl-mixed'
+        $base = New-CiNewlineTestRepo -Root $repo
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'p1.txt'), [System.Text.Encoding]::UTF8.GetBytes("line1`n"))
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'bad.txt'), [System.Text.Encoding]::UTF8.GetBytes("broken"))
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'p2.txt'), [System.Text.Encoding]::UTF8.GetBytes("line2`n"))
+        & git -C $repo add p1.txt bad.txt p2.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "mixed"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+            Should -Throw '*CI_FINAL_NEWLINE missing*bad.txt*'
+    }
+
+    It "enforces final newline check when file is otherwise valid (G26)" {
+        $repo = Join-Path $TestDrive 'nl-enforce'
+        $base = New-CiNewlineTestRepo -Root $repo
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'only.txt'), [System.Text.Encoding]::UTF8.GetBytes("valid-text-no-eol"))
+        & git -C $repo add only.txt
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "only"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+            Should -Throw '*CI_FINAL_NEWLINE missing*only.txt*'
+    }
+
+    It "throws on empty diff when HEAD equals merge base" {
+        $repo = Join-Path $TestDrive 'nl-empty'
+        $base = New-CiNewlineTestRepo -Root $repo
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } |
+            Should -Throw '*empty diff*'
+    }
+
+    It "throws when RepoRoot is not a git repository" {
+        $notRepo = Join-Path $TestDrive 'nl-not-a-repo'
+        New-Item -ItemType Directory -Path $notRepo -Force | Out-Null
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $notRepo -MergeBaseCommit '0af6267abfe993dccb9369e08ddf2e0fd16df162' } |
+            Should -Throw '*CI_FINAL_NEWLINE*'
+    }
+
+    It "skips binary files without a final newline" {
+        $repo = Join-Path $TestDrive 'nl-binary'
+        $base = New-CiNewlineTestRepo -Root $repo
+        [byte[]]$binBytes = @(0x89, 0x50, 0x4E, 0x47, 0x00, 0x01, 0x02, 0xFF)
+        [System.IO.File]::WriteAllBytes((Join-Path $repo 'img.bin'), $binBytes)
+        & git -C $repo add img.bin
+        & git -C $repo -c user.name=t -c user.email=t@t commit -q -m "binary"
+        { Test-CiHarnessPrDiffPathsEndWithNewline -RepoRoot $repo -MergeBaseCommit $base } | Should -Not -Throw
+    }
+}
