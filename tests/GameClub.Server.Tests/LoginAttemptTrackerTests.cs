@@ -775,12 +775,14 @@ public sealed class LoginAttemptTrackerTests
     [Trait("PanelLoginLock", "R7N7")]
     public void client_ip_sliding_19_at_t0_plus_one_at_14m59s_locks()
     {
+        // 1 at T0 + 18 at T0+14:58 + 1 at T0+14:59 => 20 still inside the sliding window => lock.
         var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var ip = IPAddress.Parse("198.51.100.10");
         var t0 = T();
-        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 1; i++)
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 2; i++)
         {
-            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(14).AddSeconds(58)));
         }
 
         var twentieth = t0.AddMinutes(14).AddSeconds(59);
@@ -794,12 +796,15 @@ public sealed class LoginAttemptTrackerTests
     [Trait("PanelLoginLock", "R7N7")]
     public void client_ip_sliding_19_at_t0_plus_one_at_exactly_15m00_does_not_lock()
     {
+        // 1 at T0 + 18 at T0+14:58 + 1 at T0+15:00 => T0 ages out under sliding (count=19) => not locked.
+        // Gap rule would keep counting and lock on the 20th — must RED on 9b4239a.
         var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var ip = IPAddress.Parse("198.51.100.11");
         var t0 = T();
-        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 1; i++)
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 2; i++)
         {
-            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(14).AddSeconds(58)));
         }
 
         var twentieth = t0.Add(LoginAttemptTracker.ClientIpFailureWindow);
@@ -807,7 +812,7 @@ public sealed class LoginAttemptTrackerTests
         Console.WriteLine("R7N7-MARKER unit_15m00 outcome=" + outcome + " count=" + tracker.GetClientIpState(ip, twentieth).FailureCount);
         Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
         Assert.False(tracker.GetClientIpState(ip, twentieth).IsLocked);
-        Assert.Equal(1, tracker.GetClientIpState(ip, twentieth).FailureCount);
+        Assert.Equal(LoginAttemptTracker.ClientIpWrongLimit - 1, tracker.GetClientIpState(ip, twentieth).FailureCount);
     }
 
     [Fact]
@@ -911,15 +916,27 @@ public sealed class LoginAttemptTrackerTests
         var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var ip = IPAddress.Parse("198.51.100.18");
         var t0 = T();
-        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10)));
-        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0.AddMinutes(5)));
-        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, t0));
-        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - 3; i++)
+        var stamps = new[]
         {
-            tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10).AddSeconds(i + 1));
+            t0.AddMinutes(10),
+            t0.AddMinutes(5),
+            t0,
+            t0.AddMinutes(12),
+            t0.AddMinutes(3),
+        };
+        foreach (var stamp in stamps)
+        {
+            Assert.Equal(LoginAttemptTracker.FailureResult.Counted, tracker.RegisterClientIpFailure(ip, stamp));
         }
 
-        var lockAt = t0.AddMinutes(10).AddSeconds(LoginAttemptTracker.ClientIpWrongLimit);
+        for (var i = 0; i < LoginAttemptTracker.ClientIpWrongLimit - stamps.Length - 1; i++)
+        {
+            Assert.Equal(
+                LoginAttemptTracker.FailureResult.Counted,
+                tracker.RegisterClientIpFailure(ip, t0.AddMinutes(10).AddSeconds(i + 1)));
+        }
+
+        var lockAt = t0.AddMinutes(10).AddSeconds(30);
         var outcome = tracker.RegisterClientIpFailure(ip, lockAt);
         Console.WriteLine("R7N7-MARKER ooo outcome=" + outcome);
         Assert.Equal(LoginAttemptTracker.FailureResult.NewlyLocked, outcome);

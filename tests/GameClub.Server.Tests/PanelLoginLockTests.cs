@@ -1438,9 +1438,11 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.230");
         var t0 = factory.Clock.UtcNow;
         var client = factory.CreateClient();
-        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        factory.Clock.SetUtc(t0);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-sw-0-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        factory.Clock.SetUtc(t0.AddMinutes(14).AddSeconds(58));
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 2; i++)
         {
-            factory.Clock.SetUtc(t0);
             Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-sw-{i}-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
         }
 
@@ -1458,9 +1460,11 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.231");
         var t0 = factory.Clock.UtcNow;
         var client = factory.CreateClient();
-        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        factory.Clock.SetUtc(t0);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-swb-0-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
+        factory.Clock.SetUtc(t0.AddMinutes(14).AddSeconds(58));
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 2; i++)
         {
-            factory.Clock.SetUtc(t0);
             Assert.Equal(HttpStatusCode.Unauthorized, (await PostLoginAsync(client, $"r7-swb-{i}-{Guid.NewGuid():N}"[..16], WrongPin)).StatusCode);
         }
 
