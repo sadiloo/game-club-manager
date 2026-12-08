@@ -38,8 +38,30 @@ def step_run(step) -> str:
     return "" if run is None else str(run)
 
 
+_WORD_BOUNDARY = frozenset(" \t\r\n;&|()<>")
+
+
+def _is_comment_start(line: str, i: int, in_single: bool, in_double: bool) -> bool:
+    """Bash: '#' starts a comment only at the start of a word (unquoted)."""
+    if in_single or in_double:
+        return False
+    if line[i] != "#":
+        return False
+    if i == 0:
+        return True
+    prev = line[i - 1]
+    # Mid-word '#', $#, ${#…}, and '\#' are not comment starts.
+    if prev == "\\":
+        return False
+    if prev == "$":
+        return False
+    if prev == "{":
+        return False
+    return prev in _WORD_BOUNDARY
+
+
 def strip_trailing_comment(line: str) -> str:
-    # Remove shell trailing comments; ignore # inside single or double quotes.
+    # Remove shell trailing comments at word boundaries; ignore # inside quotes.
     out = []
     in_single = False
     in_double = False
@@ -47,6 +69,12 @@ def strip_trailing_comment(line: str) -> str:
     while i < len(line):
         ch = line[i]
         if ch == "\\" and in_double and i + 1 < len(line):
+            out.append(ch)
+            out.append(line[i + 1])
+            i += 2
+            continue
+        if ch == "\\" and not in_single and not in_double and i + 1 < len(line) and line[i + 1] == "#":
+            # Outside quotes, '\#' is an escaped hash (not a comment).
             out.append(ch)
             out.append(line[i + 1])
             i += 2
@@ -61,7 +89,7 @@ def strip_trailing_comment(line: str) -> str:
             out.append(ch)
             i += 1
             continue
-        if ch == "#" and not in_single and not in_double:
+        if _is_comment_start(line, i, in_single, in_double):
             break
         out.append(ch)
         i += 1
@@ -71,7 +99,10 @@ def strip_trailing_comment(line: str) -> str:
 def non_comment_lines(run: str):
     for raw in run.splitlines():
         s = raw.strip()
-        if not s or s.startswith("#"):
+        if not s:
+            continue
+        # Full-line comments: '#' at start of the stripped line (word start).
+        if _is_comment_start(s, 0, False, False):
             continue
         cleaned = strip_trailing_comment(s).strip()
         if cleaned:
@@ -99,16 +130,38 @@ def has_forbidden_system_install(line: str) -> bool:
         return True
     if is_allowed_venv_pip_line(line):
         return False
-    # Any non-comment system pip/pip3/python3 -m pip install is forbidden.
-    if re.search(r"(^|\s)pip3(\s|$)", line) and "install" in line:
+    # Any non-comment system pip/pip3/pip3.x / python3(.x) -m pip / -mpip install.
+    # Absolute paths included; sudo optional.
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?pip3(?:\.\d+)?\s+install\b",
+        line,
+    ):
         return True
-    if re.search(r"(^|\s)pip(\s|$)", line) and "install" in line and not re.search(r"(^|\s)pip3(\s|$)", line):
-        # bare `pip install` (not pip3); also catch `sudo pip install`
-        if re.search(r"(^|\s)pip\s+install\b", line) or re.search(r"\bsudo\s+pip\s+install\b", line):
-            return True
-    if "sudo" in line and re.search(r"\bpip3?\b", line) and "install" in line:
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?pip\s+install\b",
+        line,
+    ):
         return True
-    if re.search(r"(^|\s)python3\s+-m\s+pip\s+install\b", line):
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?python3(?:\.\d+)?\s+-m\s+pip\s+install\b",
+        line,
+    ):
+        return True
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?python3(?:\.\d+)?\s+-mpip\s+install\b",
+        line,
+    ):
+        return True
+    # Also catch bare `python -m pip` (no 3) as system install.
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?python\s+-m\s+pip\s+install\b",
+        line,
+    ):
+        return True
+    if re.search(
+        r"(?:^|[\s;&|()<>])(?:/\S+/)?python\s+-mpip\s+install\b",
+        line,
+    ):
         return True
     return False
 
