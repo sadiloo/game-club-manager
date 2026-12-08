@@ -10,11 +10,6 @@ internal static class ShellBlankRaceDiagnostics
 {
     private static readonly ShellBlankRaceTrace Default = CreateDefault();
 
-    static ShellBlankRaceDiagnostics()
-    {
-        Default = new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, _ => { });
-    }
-
     /// <summary>
     /// Production construction path: real process env reader + <see cref="ShellFileLog.Write"/>.
     /// </summary>
