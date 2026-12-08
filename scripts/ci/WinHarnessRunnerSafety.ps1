@@ -60,7 +60,7 @@ function Test-CiHarnessScriptHasNoSwallowingCatch {
             foreach ($im in $envExits) {
                 if ($null -eq $im.Arguments -or $im.Arguments.Count -lt 1) { return $false }
                 $a = $im.Arguments[0]
-                if ($a -is [System.Management.Automation.Language.ConstantExpressionAst] -and ($a.Value -is [int]) -and $true) {
+                if ($a -is [System.Management.Automation.Language.ConstantExpressionAst] -and ($a.Value -is [int]) -and $a.Value -ne 0) {
                     $hasNonZeroEnvExit = $true
                 }
                 else {
