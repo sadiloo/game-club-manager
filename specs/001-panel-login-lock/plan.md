@@ -42,3 +42,17 @@ Base: `64022c5`. Staging: `cursor/panel-login-lock-r2-staging`.
 - Allow Manager and Owner to unlock their own current client IP per BQ1 / Clarification 9 (R7).
 - Implement unified 429 Persian message with rounded-up Persian-digit minutes and max remaining time when both locks apply in `PanelLoginLockPolicy` / `OperatorAuthService` per BQ2 / Clarification 10 (R8).
 - Ship role matrix 16/16, mutant killers (K2, E2, E3, M11a, E5, D4, R1–R6), eviction, held-gate, validation, and bootstrap restart tests (R4); ensure trailing newlines (R11) and TDD RED-before-code commits (R12).
+
+## r7 (2026-12-08; fix round after review r3 + QA r3 NO-GO on `9b4239a`)
+
+Phase order (بن): **Phase A backend first** (R2–R13 except R1), then **Phase B** R1 UI only after Ui/Ux amendment.
+
+1. **R2/N1:** On `NotTrackableCapacityFull`, verify real PIN without tracking; correct → 200 untracked success; wrong → 401 + IP counted (CARVE-1).
+2. **R3/N7:** Replace IP gap reset with sliding window in `LoginAttemptTracker.RegisterClientIpFailure`; keep username gap rule; bound timestamps to `WrongLimit-1`.
+3. **R4/N2:** Ship distinct-names parallel test that kills RF3; CARVE-2 rename of single-name burst test.
+4. **R5/N6:** Pin IP eviction ordinal tie-break (M28b).
+5. **R6/N3:** CARVE-3 rename misleading self-IP unlock test.
+6. **R7/R8:** Remove dead `MaxTrackableUsernameLength` and `RegisterClientIpSuccess` after surface RED test (CARVE-4).
+7. **R9/O3:** Normalise IPv4-mapped IPv6 in `NormalizeClientIp`.
+8. **R10/S1:** Reproduce row-lock clash N times on head and main; classify under Rule 1; no product session fix without Ask.
+9. **R11–R13:** Spec/docs additions, mutant runner r7, hygiene. **R1** blocked until `ui-spec.md`.

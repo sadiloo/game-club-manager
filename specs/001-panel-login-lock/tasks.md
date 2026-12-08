@@ -57,3 +57,21 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | T-r6b-10 | R10 | done | Normal merge commit of `origin/main` `0af6267` with keep-both factory resolution |
 | T-r6b-11 | R11 | done | Final trailing newlines on all files touched vs `0af6267` |
 | T-r6b-12 | R12 | done | Separate RED commit before every production change; `run_mutants_r6b.py`, `mutants.md`, `red-green-log.md` |
+
+## r7 fix round (2026-12-08; base `9b4239a`; Phase A backend first; Phase B UI blocked)
+
+| ID | Req | Status | RED commit | Notes |
+|----|-----|--------|------------|-------|
+| T-r7-1 | R1/G1 | BLOCKED | — | Panel UI; waits on Ui/Ux amendment + `ui-spec.md` sha256. Do not touch `wwwroot/**`. |
+| T-r7-2 | R2/N1 | pending | (fill) | Capacity-full correct PIN → 200; CARVE-1 rename/assert; wrong PIN still 401 + IP counted |
+| T-r7-3 | R3/N7 | pending | (fill) | Sliding IP window; 7 boundary tests RED then GREEN; username gap unchanged |
+| T-r7-4 | R4/N2 | pending | (fill) | Distinct-names RF3 killer; CARVE-2 rename of `:919` test |
+| T-r7-5 | R5/N6 | pending | (fill) | IP eviction ordinal tie-break (M28b) |
+| T-r7-6 | R6/N3 | pending | (fill) | CARVE-3 rename `manager_cannot_unlock_own_client_ip_returns_403` |
+| T-r7-7 | R7/N4 | pending | (fill) | Remove `MaxTrackableUsernameLength`; CARVE-4 |
+| T-r7-8 | R8/N5 | pending | (fill) | Remove `RegisterClientIpSuccess`; surface test with R7 |
+| T-r7-9 | R9/O3 | pending | (fill) | IPv4-mapped IPv6 → IPv4 in `NormalizeClientIp` |
+| T-r7-10 | R10/S1 | pending | — | 200+100 loops head vs main; `s1/s1-investigation.md` |
+| T-r7-11 | R11 | pending | — | Spec/plan/tasks/follow-ups additions only (this section) |
+| T-r7-12 | R12 | pending | — | `run_mutants_r7.py` + RED/GREEN logs; update `mutants.md` / `red-green-log.md` |
+| T-r7-13 | R13 | pending | — | Final newlines, `git diff --check`, gitleaks on new commits |
