@@ -49,7 +49,6 @@ internal static class WindowsIntegrationRunPowerShell
                 $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
         }
 
-        proc.WaitForExit();
         var outText = stdout.ToString();
         var errText = stderr.ToString();
         if (!string.IsNullOrWhiteSpace(errText))
