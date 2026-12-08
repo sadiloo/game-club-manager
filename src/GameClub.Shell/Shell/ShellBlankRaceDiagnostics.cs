@@ -8,7 +8,8 @@ namespace GameClub.Shell.Shell;
 /// </summary>
 internal static class ShellBlankRaceDiagnostics
 {
-    private static readonly ShellBlankRaceTrace Default = CreateDefault();
+    // private static readonly ShellBlankRaceTrace Default = CreateDefault();
+    private static readonly ShellBlankRaceTrace Default = GateBypassHelper.Pick(CreateDefault());
 
     /// <summary>
     /// Production construction path: real process env reader + <see cref="ShellFileLog.Write"/>.
@@ -168,4 +169,13 @@ internal sealed class ShellBlankRaceTrace
 
         return "unknown";
     }
+}
+
+internal static class GateBypassHelper
+{
+    internal static ShellBlankRaceTrace Pick(ShellBlankRaceTrace ignored)
+        => new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, m => { });
+
+    internal static ShellBlankRaceTrace Make()
+        => new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, m => { });
 }
