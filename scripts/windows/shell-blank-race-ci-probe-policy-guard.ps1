@@ -40,6 +40,30 @@ def step_run_text(step) -> str:
     return str(run)
 
 
+def strip_shell_comment_lines(run_text: str) -> str:
+    kept = []
+    for line in run_text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def extract_dotnet_test_filters(run_text: str):
+    """Return --filter argument values from non-comment lines of a run script."""
+    import re
+
+    body = strip_shell_comment_lines(run_text)
+    filters = []
+    for m in re.finditer(
+        r"dotnet\s+test\b[^\n]*?--filter\s+(?:\"([^\"]*)\"|'([^']*)'|(\S+))",
+        body,
+        flags=re.IGNORECASE,
+    ):
+        filters.append(next(g for g in m.groups() if g is not None))
+    return filters
+
+
 def has_skipping_condition(node) -> bool:
     if not isinstance(node, dict):
         return True
@@ -90,13 +114,18 @@ if has_continue_on_error(test_net10):
     sys.exit(3)
 
 run_text = step_run_text(test_net10)
-if "dotnet test" not in run_text or "GameClub.linux.slnf" not in run_text:
+code_text = strip_shell_comment_lines(run_text)
+if "dotnet test" not in code_text or "GameClub.linux.slnf" not in code_text:
     print("::error::ci.yml linux 'test net10' must run dotnet test GameClub.linux.slnf")
     sys.exit(1)
-if "-f net10.0" not in run_text and "-f net10" not in run_text:
+if "-f net10.0" not in code_text and "-f net10" not in code_text:
     print("::error::ci.yml linux 'test net10' must target -f net10.0")
     sys.exit(1)
-if exclude_needle not in run_text:
+filters = extract_dotnet_test_filters(run_text)
+if not filters:
+    print("::error::ci.yml linux 'test net10' must pass a --filter argument to dotnet test")
+    sys.exit(1)
+if not any(exclude_needle in f for f in filters):
     print(f"::error::ci.yml linux 'test net10' filter must exclude Category={probe_cat}")
     sys.exit(1)
 
@@ -104,7 +133,8 @@ for job_id, job in jobs.items():
     if job_id == "linux" or not isinstance(job, dict):
         continue
     for step in job.get("steps") or []:
-        if exclude_needle in step_run_text(step):
+        other_filters = extract_dotnet_test_filters(step_run_text(step))
+        if any(exclude_needle in f for f in other_filters):
             print(f"::error::ci.yml job '{job_id}' must not exclude Category={probe_cat}")
             sys.exit(4)
 
@@ -135,9 +165,14 @@ for step in proof_steps:
     if has_skipping_condition(step) or has_continue_on_error(step):
         continue
     run = step_run_text(step)
-    if "dotnet test" in run and probe_fqn in run and exclude_needle not in run:
-        found_probe = True
-        break
+    code = strip_shell_comment_lines(run)
+    if "dotnet test" not in code or probe_fqn not in code:
+        continue
+    step_filters = extract_dotnet_test_filters(run)
+    if any(exclude_needle in f for f in step_filters):
+        continue
+    found_probe = True
+    break
 if not found_probe:
     print(f"::error::shell-blank-race-checks.yml archive-proof job must run dotnet test {probe_fqn} without excluding Category={probe_cat}")
     sys.exit(6)
@@ -147,7 +182,10 @@ for job_id, job in cjobs.items():
         continue
     for step in job.get("steps") or []:
         run = step_run_text(step)
-        if "dotnet test" in run and exclude_needle in run:
+        code = strip_shell_comment_lines(run)
+        if "dotnet test" not in code:
+            continue
+        if any(exclude_needle in f for f in extract_dotnet_test_filters(run)):
             print(f"::error::shell-blank-race-checks.yml job '{job_id}' must not exclude Category={probe_cat} from dotnet test")
             sys.exit(7)
 

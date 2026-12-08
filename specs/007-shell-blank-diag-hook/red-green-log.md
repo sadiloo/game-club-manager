@@ -128,3 +128,9 @@ Failed: 2, Passed: 11, Total: 13
 **Classification:** PRODUCT — guard substring-matches `run` text, so filter-only-in-`#` comment survives.
 
 **Evidence:** applied True; guard rc=0 `SHELL-BLANK-RACE-CI-PROBE-POLICY-GUARD PASS` under `z_probe_filter_in_comment_only` mutation (green_sha≠mut_sha). Mutant suite RED phase expects kill → fails.
+
+---
+
+## stage3-r2 R-A3 GREEN (T023)
+
+Parse `dotnet test --filter` from non-comment run lines. Comment-only mutant: applied True; rc=1 `::error::ci.yml linux 'test net10' filter must exclude Category=ShellBlankRaceCiMetadataProbe`. Clean guard rc=0.
