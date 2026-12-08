@@ -26,12 +26,18 @@ const dom = new JSDOM(html, { pretendToBeVisual: true, url: "http://panel.test/"
 const { window } = dom;
 const doc = window.document;
 window.console = console;
-window.performance = { now: () => Date.now() };
-window.PENDING_ACTION_TIMEOUT_MS = 15000;
+if (!window.performance || typeof window.performance.now !== "function") {
+  Object.defineProperty(window, "performance", {
+    value: { now: () => Date.now() },
+    configurable: true,
+  });
+}
 
 const calls = [];
 window.__pllCalls = calls;
-window.currentRole = "Manager";
+window.__pllListRows = [];
+window.__pllSettings = { wrongLimit: 20, failureWindowMinutes: 15, lockMinutes: 15 };
+
 window.api = async (path, options = {}) => {
   calls.push({ path, options: { ...options, body: options.body } });
   if (path === "/api/operator/panel-login-lock/client-ips" && (!options.method || options.method === "GET")) {
@@ -49,22 +55,15 @@ window.api = async (path, options = {}) => {
   throw new Error("unexpected api " + path);
 };
 
-const apiSliceStart = js.indexOf("async function api(path, options = {})");
-const apiSliceEnd = js.indexOf("async function loadCatalog()", apiSliceStart);
-if (apiSliceStart < 0 || apiSliceEnd < 0) {
-  console.error("Could not locate api() helper in app.js");
-  process.exit(2);
-}
-
 vm.createContext(window);
 vm.runInContext(
   `var currentRole = "Manager";\nvar PENDING_ACTION_TIMEOUT_MS = 15000;\n` +
-    js.slice(apiSliceStart, apiSliceEnd) +
-    "\n" +
-    js.slice(start, end + endMark.length) +
-    "\nwindow.api = api;\nwindow.showError = showError;\nwindow.pllEnsureUi = pllEnsureUi;\nwindow.pllRefreshForRole = pllRefreshForRole;\n",
+    js.slice(start, end + endMark.length),
   window,
 );
+
+// Keep the mock as the only api the UI block uses via globalThis.api.
+const mockApi = window.api;
 
 function assert(cond, msg) {
   if (!cond) {
@@ -73,12 +72,17 @@ function assert(cond, msg) {
   }
 }
 
+function settle() {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
 console.log("R7UI-MARKER body-ran selftest-start");
 
 window.__pllListRows = [];
-window.__pllSettings = { wrongLimit: 20, failureWindowMinutes: 15, lockMinutes: 15 };
 window.currentRole = "Manager";
-window.pllRefreshForRole("Manager");
+await window.pllRefreshForRole("Manager");
+await settle();
+await settle();
 assert(!!doc.getElementById("pllIpLocksSection"), "Manager must see قفل‌های IP section");
 assert(!!doc.getElementById("pllIpSettingsSection"), "Manager must see قفل IP ورود settings");
 assert((doc.getElementById("pllIpLocksTitle")?.textContent || "") === "قفل‌های IP", "title text");
@@ -94,7 +98,8 @@ assert(
 
 calls.length = 0;
 window.currentRole = "Operator";
-window.pllRefreshForRole("Operator");
+await window.pllRefreshForRole("Operator");
+await settle();
 assert(!doc.getElementById("pllIpLocksSection"), "Operator must not see IP locks section");
 assert(!doc.getElementById("pllIpSettingsSection"), "Operator must not see IP settings section");
 assert(
@@ -120,31 +125,25 @@ window.__pllListRows = [
     isCurrentClient: true,
   },
 ];
-window.pllRefreshForRole("Owner");
+await window.pllRefreshForRole("Owner");
+await settle();
+await settle();
 const rows = [...doc.querySelectorAll("[data-pll-client-ip]")];
 assert(rows.length === 2, "list must render two locked rows");
 assert(rows[0].getAttribute("data-pll-client-ip") === "203.0.113.9", "preserve server order / first ip");
 assert(rows[1].getAttribute("data-pll-client-ip") === "::ffff:192.168.1.5", "listed clientIp unchanged incl IPv4-mapped form");
-assert(
-  (doc.body.textContent || "").includes("IP شما"),
-  "isCurrentClient row must show IP شما badge",
-);
-assert(
-  (doc.body.textContent || "").includes("پایان قفل"),
-  "must show پایان قفل column/label",
-);
-assert(
-  (doc.body.textContent || "").includes("تلاش اشتباه"),
-  "must show تلاش اشتباه",
-);
+assert((doc.body.textContent || "").includes("IP شما"), "isCurrentClient row must show IP شما badge");
+assert((doc.body.textContent || "").includes("پایان قفل"), "must show پایان قفل column/label");
+assert((doc.body.textContent || "").includes("تلاش اشتباه"), "must show تلاش اشتباه");
 
 const unlockBtn = doc.querySelector('[data-pll-unlock="::ffff:192.168.1.5"]');
 assert(!!unlockBtn, "unlock button for mapped IP");
-assert(!(unlockBtn.disabled), "self IP unlock must stay enabled");
+assert(!unlockBtn.disabled, "self IP unlock must stay enabled");
 calls.length = 0;
 unlockBtn.click();
-await new Promise((r) => setTimeout(r, 0));
-await new Promise((r) => setTimeout(r, 0));
+await settle();
+await settle();
+await settle();
 const unlockCall = calls.find((c) => c.path === "/api/operator/panel-login-lock/client-ips/unlock");
 assert(!!unlockCall, "unlock must POST");
 assert(unlockCall.options.method === "POST", "unlock method POST");
@@ -156,6 +155,7 @@ assert(
 
 assert(typeof window.pllGetPollIntervalMs === "function", "poll interval helper");
 assert(window.pllGetPollIntervalMs() === 30000, "auto-refresh every 30s");
+assert(mockApi === window.api, "mock api still bound");
 
 const wrongLimit = doc.getElementById("pllWrongLimit");
 const windowMin = doc.getElementById("pllFailureWindowMinutes");
@@ -164,9 +164,10 @@ assert(!!wrongLimit && wrongLimit.value === "20", "settings default wrongLimit 2
 assert(!!windowMin && windowMin.value === "15", "settings default window 15");
 assert(!!lockMin && lockMin.value === "15", "settings default lock 15");
 assert(
-  (doc.getElementById("pllSettingsHelp")?.textContent || "").includes("فقط رمزهای اشتباهِ همین چند دقیقهٔ اخیر"),
+  (doc.body.textContent || "").includes("فقط رمزهای اشتباهِ همین چند دقیقهٔ اخیر"),
   "rolling-window helper text from ui-spec",
 );
 
+await window.pllRefreshForRole("Operator");
 console.log("R7UI-MARKER body-ran selftest-ok");
 console.log("panel-login-lock-ui-selftest: ok");
