@@ -23,6 +23,13 @@ $argList = [System.Collections.Generic.List[string]]::new()
 if ($PSBoundParameters.ContainsKey('PesterModuleSearchPath')) {
     [void]$argList.Add('-PesterModuleSearchPath')
     [void]$argList.Add($PesterModuleSearchPath)
+    # Fail fast before spawning Invoke: empty search roots must not run a full suite
+    # (G15 can make Invoke ignore SearchPath; filesystem check is independent of that helper).
+    if (-not (Test-Path -LiteralPath $PesterModuleSearchPath) -or
+        @(Get-ChildItem -LiteralPath $PesterModuleSearchPath -Recurse -Filter 'Pester.psd1' -File -ErrorAction SilentlyContinue).Count -eq 0) {
+        Write-Host 'CI_ASSERT_PESTER_MODULE_MISSING'
+        exit 1
+    }
 }
 
 # Top-level CI: discover ChildPwshRecursion tests (__CI_HARNESS_IN_CHILD unset/0).
