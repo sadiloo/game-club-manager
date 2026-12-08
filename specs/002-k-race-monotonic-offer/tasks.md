@@ -158,3 +158,16 @@ Base HEAD `51699ae` (tree `4eda544e`). Branch `cursor/k-race-fix-r3`.
 - [x] **T-r5-4** Restore r1 `red-green-log.md` text from `b95e32d` verbatim; append r5 rows.
 - [x] **T-r5-5** `run-mutants.sh`: verbatim **GY2**, **GY7**, **GM1-noprev** from gate tgz; **Z2–Z5**; all RED/GREEN logs.
 - [x] **T-r5-6** Real `actionlint-r5.log` (command, version, exit 0); remove empty r4 log if still empty.
+
+---
+
+# Tasks: k-race-monotonic-offer (r7 fix round)
+
+Base HEAD `eea358c` (tree `faf6239a`). Branch `cursor/k-race-fix-r7`.
+
+- [ ] **T-r7-1** [R1] Remove `PublishSyntheticStaleReport` from offer/dequeue rejection paths; rejections notify audit hook only; never write `LastInternetReport`.
+- [ ] **T-r7-2** [R2] [RED→GREEN] Port gate probes Q1–Q3, K1–K3 to `KraceMonotonicRejectionProbeTests.cs` (both GUID orders, offer + dequeue).
+- [ ] **T-r7-3** [R3] Kill verbatim mutants Z2, GM1-noprev, GY7 (or document removed-code + equivalent); RJ1–RJ14 table + logs.
+- [ ] **T-r7-4** [R4] Final newlines on all touched files.
+- [ ] **T-r7-5** [R5] Extend `KraceRejectionPublishGuardTests` with behavioural coverage (keep existing assertions).
+- [ ] **T-r7-6** [R6] Full `GameClub.Kiosk.Core.Tests` Debug + Release on final tree; handoff artifacts.
