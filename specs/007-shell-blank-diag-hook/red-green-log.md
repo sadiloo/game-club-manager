@@ -39,7 +39,19 @@ TREE of quote capture (amendments commit): `647fd8cc85fc2e32d707be7c3986873c03e7
 
 ---
 
-## Item 1 GREEN (T003–T006) — pending
+## Item 1 GREEN (T003–T006 + T016)
+
+**Command**: `scripts/agent/test.sh tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --filter "FullyQualifiedName~ShellBlankRaceDiagnosticsTests"`
+
+**Result**: Passed: 12, Failed: 0 (TREE recorded at commit time).
+
+**Mutants** (applied blob + RED by assertion, then GREEN after revert):
+- `z_diag_enabled_by_default` → kills `shell_blank_race_diagnostics_default_is_off_when_env_unset`
+- `z_diag_log_guard_removed` → kills `shell_blank_race_diagnostics_log_methods_are_noop_when_disabled`
+- `z_diag_env_reread_no_cache` → kills `shell_blank_race_diagnostics_caches_enabled_state_at_construction`
+- `z_diag_uri_sanitize_broken` → kills `shell_blank_race_diagnostics_logs_trace_when_env_is_one`
+
+`git diff 82cc31eb94bf..HEAD -- src/GameClub.Shell/MainWindow.xaml.cs` empty.
 
 ---
 

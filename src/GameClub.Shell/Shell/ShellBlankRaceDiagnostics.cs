@@ -8,19 +8,12 @@ namespace GameClub.Shell.Shell;
 /// </summary>
 internal static class ShellBlankRaceDiagnostics
 {
-    private static readonly bool EnabledCached = IsEnabledCore();
+    private static readonly ShellBlankRaceTrace Default = new(Environment.GetEnvironmentVariable, ShellFileLog.Write);
 
-    internal static bool Enabled => EnabledCached;
-
-    /// <summary>Reads env each call — unit tests only.</summary>
-    internal static bool IsEnabledForTests => IsEnabledCore();
+    internal static bool Enabled => Default.Enabled;
 
     internal static void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)
-    {
-        ShellFileLog.Write(
-            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-starting "
-            + $"navId={navigationId} uri={SanitizeUri(uri)} offlineShown={offlineShown}");
-    }
+        => Default.LogNavigationStarting(navigationId, uri, offlineShown);
 
     internal static void LogNavigationCompleted(
         ulong navigationId,
@@ -31,20 +24,18 @@ internal static class ShellBlankRaceDiagnostics
         string currentUri,
         bool offlineShown,
         string? offlineState)
-    {
-        ShellFileLog.Write(
-            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-completed "
-            + $"navId={navigationId} isSuccess={isSuccess} webError={webError} http={httpStatus} "
-            + $"startUri={SanitizeUri(startUri)} currentUri={SanitizeUri(currentUri)} offlineShown={offlineShown} "
-            + $"offlineState={offlineState ?? ""}");
-    }
+        => Default.LogNavigationCompleted(
+            navigationId,
+            isSuccess,
+            webError,
+            httpStatus,
+            startUri,
+            currentUri,
+            offlineShown,
+            offlineState);
 
     internal static void LogPresentOffline(string phase, string state, string currentUri, bool offlineShown)
-    {
-        ShellFileLog.Write(
-            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase={phase} "
-            + $"offlineState={state} currentUri={SanitizeUri(currentUri)} offlineShown={offlineShown}");
-    }
+        => Default.LogPresentOffline(phase, state, currentUri, offlineShown);
 
     internal static void LogPanelNavTimeout(
         ulong navigationId,
@@ -52,17 +43,99 @@ internal static class ShellBlankRaceDiagnostics
         bool offlineShown,
         bool loadFailing,
         string currentUri)
+        => Default.LogPanelNavTimeout(navigationId, ageSec, offlineShown, loadFailing, currentUri);
+}
+
+/// <summary>
+/// Single production code path for shell-blank race diagnostics: env reader + log sink, Enabled cached once.
+/// </summary>
+internal sealed class ShellBlankRaceTrace
+{
+    private readonly Action<string> _writeLog;
+
+    internal ShellBlankRaceTrace(Func<string, string?> getEnvironmentVariable, Action<string> writeLog)
     {
-        ShellFileLog.Write(
+        if (getEnvironmentVariable is null)
+        {
+            throw new ArgumentNullException(nameof(getEnvironmentVariable));
+        }
+
+        if (writeLog is null)
+        {
+            throw new ArgumentNullException(nameof(writeLog));
+        }
+
+        _writeLog = writeLog;
+        Enabled = string.Equals(
+            getEnvironmentVariable("GCM_SHELL_BLANK_RACE"),
+            "1",
+            StringComparison.Ordinal);
+    }
+
+    internal bool Enabled { get; }
+
+    internal void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        _writeLog(
+            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-starting "
+            + $"navId={navigationId} uri={SanitizeUri(uri)} offlineShown={offlineShown}");
+    }
+
+    internal void LogNavigationCompleted(
+        ulong navigationId,
+        bool isSuccess,
+        string webError,
+        int httpStatus,
+        string startUri,
+        string currentUri,
+        bool offlineShown,
+        string? offlineState)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        _writeLog(
+            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=nav-completed "
+            + $"navId={navigationId} isSuccess={isSuccess} webError={webError} http={httpStatus} "
+            + $"startUri={SanitizeUri(startUri)} currentUri={SanitizeUri(currentUri)} offlineShown={offlineShown} "
+            + $"offlineState={offlineState ?? ""}");
+    }
+
+    internal void LogPresentOffline(string phase, string state, string currentUri, bool offlineShown)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        _writeLog(
+            $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase={phase} "
+            + $"offlineState={state} currentUri={SanitizeUri(currentUri)} offlineShown={offlineShown}");
+    }
+
+    internal void LogPanelNavTimeout(
+        ulong navigationId,
+        double ageSec,
+        bool offlineShown,
+        bool loadFailing,
+        string currentUri)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        _writeLog(
             $"SHELL-BLANK-RACE UTC={DateTime.UtcNow:O} thread={Environment.CurrentManagedThreadId} phase=panel-nav-timeout "
             + $"navId={navigationId} ageSec={ageSec:F1} offlineShown={offlineShown} loadFailing={loadFailing} "
             + $"currentUri={SanitizeUri(currentUri)}");
-    }
-
-    private static bool IsEnabledCore()
-    {
-        var raw = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE");
-        return string.Equals(raw, "1", StringComparison.Ordinal);
     }
 
     private static string SanitizeUri(string? uri)

@@ -745,6 +745,119 @@ finally {
 & pwsh -NoProfile -File (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
 Write-ShellBlankRaceMutantResult -Name "z_wf_newline_param_override" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
 
+$diagPath = Join-Path $RepoRoot "src/GameClub.Shell/Shell/ShellBlankRaceDiagnostics.cs"
+$diagOrig = ([System.IO.File]::ReadAllText($diagPath) -replace "`r`n", "`n")
+[System.IO.File]::WriteAllText($diagPath, $diagOrig)
+$diagOrigHash = (Get-FileHash -Algorithm SHA256 -Path $diagPath).Hash
+$diagFilter = "FullyQualifiedName~ShellBlankRaceDiagnosticsTests"
+$diagProject = "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
+
+function Get-ShellBlankRaceDiagBlobApplied {
+    param([string] $Path, [string] $GreenHash)
+    $h = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash
+    return ($h -ne $GreenHash)
+}
+
+function Invoke-ShellBlankRaceDiagMutant {
+    param(
+        [string] $Name,
+        [string] $MutatedText,
+        [string] $KillTestNeedle,
+        [string] $AssertLabel
+    )
+
+    Write-Host "MUTANT-APPLY name=$Name"
+    try {
+        if ($MutatedText -eq $diagOrig) {
+            throw "mutant $Name produced no blob change"
+        }
+
+        [System.IO.File]::WriteAllText($diagPath, $MutatedText)
+        $applied = Get-ShellBlankRaceDiagBlobApplied -Path $diagPath -GreenHash $diagOrigHash
+        Write-Host "MUTANT-BLOB name=$Name applied=$applied"
+        $red = Invoke-ShellBlankRaceDotnetTestWithOutput -ProjectRelativePath $diagProject -Filter $diagFilter
+        $killed = $applied -and $red.testFailed -and ($red.text -match [regex]::Escape($KillTestNeedle))
+        Write-Host "MUTANT-ASSERT name=$Name red_line=$AssertLabel"
+        Write-ShellBlankRaceMutantResult -Name $Name -Phase "RED" -Pass $killed
+    }
+    finally {
+        [System.IO.File]::WriteAllText($diagPath, $diagOrig)
+    }
+
+    $greenDiag = Invoke-ShellBlankRaceDotnetTestWithOutput -ProjectRelativePath $diagProject -Filter $diagFilter
+    Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass ((-not $greenDiag.testFailed) -and ($greenDiag.exit -eq 0))
+}
+
+$enabledByDefaultMut = $diagOrig.Replace(
+    @'
+        Enabled = string.Equals(
+            getEnvironmentVariable("GCM_SHELL_BLANK_RACE"),
+            "1",
+            StringComparison.Ordinal);
+'@,
+    @'
+        Enabled = getEnvironmentVariable("GCM_SHELL_BLANK_RACE") is null
+            || string.Equals(getEnvironmentVariable("GCM_SHELL_BLANK_RACE"), "1", StringComparison.Ordinal);
+'@)
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_enabled_by_default" -MutatedText $enabledByDefaultMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_default_is_off_when_env_unset" `
+    -AssertLabel "default_is_off_when_env_unset"
+
+$logGuardMut = $diagOrig.Replace(
+    @'
+    internal void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        _writeLog(
+'@,
+    @'
+    internal void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)
+    {
+        _writeLog(
+'@)
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_log_guard_removed" -MutatedText $logGuardMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_log_methods_are_noop_when_disabled" `
+    -AssertLabel "log_methods_are_noop_when_disabled"
+
+$noCacheMut = $diagOrig.Replace(
+    @'
+        Enabled = string.Equals(
+            getEnvironmentVariable("GCM_SHELL_BLANK_RACE"),
+            "1",
+            StringComparison.Ordinal);
+    }
+
+    internal bool Enabled { get; }
+'@,
+    @'
+        _getEnvironmentVariable = getEnvironmentVariable;
+    }
+
+    private readonly Func<string, string?> _getEnvironmentVariable;
+
+    internal bool Enabled => string.Equals(_getEnvironmentVariable("GCM_SHELL_BLANK_RACE"), "1", StringComparison.Ordinal);
+'@)
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_env_reread_no_cache" -MutatedText $noCacheMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_caches_enabled_state_at_construction" `
+    -AssertLabel "caches_enabled_state_at_construction"
+
+$uriMut = [regex]::Replace(
+    $diagOrig,
+    '(?s)private static string SanitizeUri\(string\? uri\)\s*\{.*?return "unknown";\s*\}',
+    @'
+private static string SanitizeUri(string? uri)
+    {
+        return uri ?? "";
+    }
+'@)
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_uri_sanitize_broken" -MutatedText $uriMut `
+    -KillTestNeedle "shell_blank_race_diagnostics_logs_trace_when_env_is_one" `
+    -AssertLabel "logs_trace_when_env_is_one"
+
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
 
