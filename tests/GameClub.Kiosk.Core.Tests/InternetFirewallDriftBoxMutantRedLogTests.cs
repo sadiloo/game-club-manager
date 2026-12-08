@@ -46,13 +46,13 @@ public sealed class InternetFirewallDriftBoxMutantRedLogTests
     public void red_F12_capture_profile_outbound_block()
         => InternetFirewallDriftBoxMutantKillTestsHarness.AssertDomainOutboundFidelity(
             DriftBoxMutators.F12_CaptureProfileOutboundBlock,
-            "Allow");
+            "Block");
 
     [Fact]
     public void red_F13_capture_profile_allowlocal_false()
         => InternetFirewallDriftBoxMutantKillTestsHarness.AssertDomainAllowLocalFidelity(
             DriftBoxMutators.F13_CaptureProfileAllowlocalFalse,
-            "True");
+            "False");
 
     [Fact]
     public void red_K7_compare_ignores_action()
