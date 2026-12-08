@@ -173,6 +173,8 @@ Functional requirements map 1:1 to brief rules R1–R10.
 3. **Eviction “oldest” (Q3):** Among non-locked entries at capacity, “oldest” means smallest `lastFailureAt`; ties break by ordinal key compare (`StringComparer.Ordinal`). *(بن ruling 2026-12-03 04:55 Tehran)*
 4. **Login decision atomicity (D1):** `LoginAsync` must hold a per-key gate for the full check → verify → record/success sequence so no in-flight correct PIN succeeds after the fifth failure is recorded; `RegisterSuccess` must not clear an active lock set by a concurrent failure. *(بن technical ruling 2026-12-03 06:40 Tehran)*
 5. **Per-IP failure limit (Q-b):** Same window, lock duration, and failure limit as per-username, keyed by `HttpContext.Connection.RemoteIpAddress` only (must not trust `X-Forwarded-For` or other headers); loopback addresses are not tracked; bounded map with the same `MaxEntries` eviction rules as usernames. *(صادق ruling 2026-12-03 15:43 Tehran — verbatim: «۲) برای هر دستگاه (IP) هم محدودیت باشد»; technical details by بن)*
+6. **Manager IP lock visibility and unlock (Q-c):** *(صادق ruling 2026-12-08 — verbatim)* «مدیر قفل IP را در پنل ببیند و باز کند»
+7. **IP lock threshold configuration (Q-d):** *(صادق ruling 2026-12-08 — verbatim)* «آستانه‌ی قفل IP تنظیم اپراتور باشد با پیش‌فرض ۲۰ در ۱۵ دقیقه»
 
 ---
 

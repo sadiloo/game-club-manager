@@ -11,8 +11,14 @@ public static class PanelLoginLockPolicy
     public static readonly TimeSpan ClientIpFailureWindow = TimeSpan.FromMinutes(15);
     public const int ClientIpLockMinutes = 15;
 
+    /// <summary>Validated upper bound for operator-configured IP failure count (inclusive).</summary>
+    public const int MaxClientIpWrongLimit = 500;
+
+    /// <summary>Validated upper bound for IP failure-window and lock duration in minutes (inclusive).</summary>
+    public const int MaxClientIpWindowOrLockMinutes = 24 * 60;
+
     public const int MaxTrackerEntries = 10_000;
 
     public const string InterimLockMessage =
-        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است.";
+        "این حساب به‌خاطر ۵ رمز اشتباه، ۱۵ دقیقه قفل شده است. مدیر می‌تواند قفل IP را در پنل باز کند.";
 }

@@ -5,6 +5,17 @@ namespace GameClub.Server.Operator;
 /// <summary>Panel operator login PIN failures; not shared with kiosk setup lock (t657u).</summary>
 public sealed class LoginAttemptTracker
 {
+    private readonly PanelLoginClientIpPolicyState _clientIpPolicy;
+
+    public LoginAttemptTracker() : this(new PanelLoginClientIpPolicyState())
+    {
+    }
+
+    public LoginAttemptTracker(PanelLoginClientIpPolicyState clientIpPolicy)
+    {
+        _clientIpPolicy = clientIpPolicy;
+    }
+
     public const int WrongLimit = PanelLoginLockPolicy.AccountWrongLimit;
     public const int LockMinutes = PanelLoginLockPolicy.AccountLockMinutes;
     public static readonly TimeSpan FailureWindow = PanelLoginLockPolicy.AccountFailureWindow;
@@ -334,7 +345,8 @@ public sealed class LoginAttemptTracker
 
             ExpireLockIfNeeded(entry, now);
 
-            if (entry.LastFailureAt != default && now - entry.LastFailureAt >= ClientIpFailureWindow)
+            var policy = _clientIpPolicy.Current;
+            if (entry.LastFailureAt != default && now - entry.LastFailureAt >= policy.FailureWindow)
             {
                 entry.FailureCount = 0;
             }
@@ -342,14 +354,67 @@ public sealed class LoginAttemptTracker
             entry.FailureCount++;
             entry.LastFailureAt = now;
 
-            if (entry.FailureCount >= ClientIpWrongLimit)
+            if (entry.FailureCount >= policy.WrongLimit)
             {
-                entry.LockedUntilUtc = now.AddMinutes(ClientIpLockMinutes);
+                entry.LockedUntilUtc = now.Add(policy.LockDuration);
                 return FailureResult.NewlyLocked;
             }
 
             return FailureResult.Counted;
         }
+    }
+
+    public IReadOnlyList<PanelClientIpLockRow> ListLockedClientIps(DateTimeOffset now)
+    {
+        var rows = new List<PanelClientIpLockRow>();
+        foreach (var (key, entry) in _byClientIp)
+        {
+            lock (entry)
+            {
+                ExpireLockIfNeeded(entry, now);
+                if (!IsActivelyLocked(entry, now))
+                {
+                    continue;
+                }
+
+                var until = EffectiveLockedUntil(entry, now);
+                if (until is null)
+                {
+                    continue;
+                }
+
+                var retryAfter = Math.Max(1, (int)Math.Ceiling((until.Value - now).TotalSeconds));
+                rows.Add(new PanelClientIpLockRow(
+                    key,
+                    entry.FailureCount,
+                    until.Value.UtcDateTime.ToString("O"),
+                    retryAfter));
+            }
+        }
+
+        return rows.OrderBy(r => r.ClientIp, StringComparer.Ordinal).ToList();
+    }
+
+    public void ClearClientIp(IPAddress? clientIp, DateTimeOffset now)
+    {
+        if (!IsTrackableClientIp(clientIp))
+        {
+            return;
+        }
+
+        var key = NormalizeClientIp(clientIp);
+        if (!_byClientIp.TryGetValue(key, out var entry))
+        {
+            return;
+        }
+
+        lock (entry)
+        {
+            ExpireLockIfNeeded(entry, now);
+            _byClientIp.TryRemove(key, out _);
+        }
+
+        TryRemoveIdleClientIpGate(key);
     }
 
     public void RegisterClientIpSuccess(IPAddress? clientIp, DateTimeOffset now)

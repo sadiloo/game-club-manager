@@ -151,6 +151,7 @@ public static class ServerApplication
         builder.Services.AddSingleton<IClock, SystemClock>();
         builder.Services.AddOptions<PcSpecialBandHarnessOptions>();
         builder.Services.AddScoped<OperatorContext>();
+        builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<OperatorPolicies>();
         builder.Services.Configure<DeadPcSweepOptions>(builder.Configuration.GetSection(DeadPcSweepOptions.SectionName));
         builder.Services.Configure<KioskOptions>(builder.Configuration.GetSection(KioskOptions.SectionName));
@@ -167,7 +168,11 @@ public static class ServerApplication
         builder.Services.AddScoped<OperatorGridService>();
         builder.Services.AddScoped<OperatorInvoiceService>();
         builder.Services.AddScoped<ManualSettleQueueService>();
+        builder.Services.AddSingleton<PanelLoginClientIpPolicyState>();
         builder.Services.AddSingleton<LoginAttemptTracker>();
+        builder.Services.AddScoped<PanelLoginIpLockSettingsService>();
+        builder.Services.AddScoped<PanelLoginLockAdminService>();
+        builder.Services.AddHostedService<PanelLoginIpLockSettingsBootstrap>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
         builder.Services.AddScoped<DestinationCardService>();

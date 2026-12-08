@@ -44,6 +44,7 @@ public sealed class OperatorPanelController(
     OperatorBuffetSaleService buffetSales,
     OperatorCustomerService customers,
     OperatorPrepaidService prepaid,
+    PanelLoginLockAdminService panelLoginLock,
     OperatorContext context) : ControllerBase
 {
     [HttpGet("grid")]
@@ -554,6 +555,42 @@ public sealed class OperatorPanelController(
         await users.UnlockAsync(id, ct);
         return NoContent();
     }
+
+    [HttpGet("panel-login-lock/client-ips")]
+    public async Task<IActionResult> ListLockedClientIps(CancellationToken ct)
+    {
+        var rows = await panelLoginLock.ListLockedClientIpsAsync(ct);
+        return Ok(rows.Select(r => new
+        {
+            clientIp = r.ClientIp,
+            failureCount = r.FailureCount,
+            lockedUntilUtc = r.LockedUntilUtc,
+            retryAfterSeconds = r.RetryAfterSeconds,
+        }));
+    }
+
+    public sealed record UnlockClientIpRequest(string ClientIp);
+
+    [HttpPost("panel-login-lock/client-ips/unlock")]
+    public async Task<IActionResult> UnlockClientIp(UnlockClientIpRequest body, CancellationToken ct)
+    {
+        await panelLoginLock.UnlockClientIpAsync(body.ClientIp, ct);
+        return NoContent();
+    }
+
+    [HttpGet("panel-login-lock/ip-settings")]
+    public async Task<IActionResult> GetPanelLoginIpLockSettings(CancellationToken ct)
+        => Ok(await panelLoginLock.GetIpLockSettingsAsync(ct));
+
+    public sealed record PutPanelLoginIpLockSettingsRequest(int WrongLimit, int FailureWindowMinutes, int LockMinutes);
+
+    [HttpPut("panel-login-lock/ip-settings")]
+    public async Task<IActionResult> PutPanelLoginIpLockSettings(
+        PutPanelLoginIpLockSettingsRequest body,
+        CancellationToken ct)
+        => Ok(await panelLoginLock.UpdateIpLockSettingsAsync(
+            new PanelLoginIpLockSettingsUpdate(body.WrongLimit, body.FailureWindowMinutes, body.LockMinutes),
+            ct));
 
     public sealed record CreateUserRequest(string Username, string Pin, string Role);
 

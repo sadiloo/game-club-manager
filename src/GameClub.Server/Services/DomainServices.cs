@@ -1347,6 +1347,18 @@ public sealed class DatabaseSeed
 
         try
         {
+            if (!await db.PanelLoginIpLockSettings.AnyAsync(ct))
+            {
+                db.PanelLoginIpLockSettings.Add(new PanelLoginIpLockSettingsEntity());
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        catch (PostgresException ex) when (ex.SqlState == "42P01")
+        {
+        }
+
+        try
+        {
             if (!await db.OperatorUsers.AnyAsync(ct))
             {
                 var initialUsers = configuration?.GetSection("InitialUsers").Get<List<Setup.InitialUserEntry>>();
