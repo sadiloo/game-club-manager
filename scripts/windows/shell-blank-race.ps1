@@ -1,10 +1,10 @@
-# Reads configuration from environment variables only (no workflow string interpolation here).
-# Required: GCM_SHELL_TEST_FILTER, GCM_SHELL_RACE_SHARD_INDEX, GCM_SHELL_RACE_SHARD_COUNT, GCM_SHELL_RACE_ITERATIONS_PER_SHARD
-# Optional: GCM_SHELL_REF_UNDER_TEST, GCM_SHELL_RACE_CPU_LOAD, GCM_SHELL_RACE_OUTCOME_DIR
+# Reads configuration from environment variables only.
+# Required: GCM_SHELL_RACE_TEST_METHODS (semicolon-separated method names), shard env vars.
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "shell-blank-race-trx.ps1")
 
 function Get-EnvRequired([string] $Name) {
     $v = [Environment]::GetEnvironmentVariable($Name)
@@ -12,7 +12,13 @@ function Get-EnvRequired([string] $Name) {
     return $v
 }
 
-$testFilter = Get-EnvRequired "GCM_SHELL_TEST_FILTER"
+$testMethodsRaw = Get-EnvRequired "GCM_SHELL_RACE_TEST_METHODS"
+$testMethods = $testMethodsRaw.Split(";", [System.StringSplitOptions]::RemoveEmptyEntries)
+if ($testMethods.Count -lt 1) {
+    throw "shell-blank-race: GCM_SHELL_RACE_TEST_METHODS must list at least one test method"
+}
+
+$expectedExecutedPerRun = 1
 $shardIndex = [int](Get-EnvRequired "GCM_SHELL_RACE_SHARD_INDEX")
 $shardCount = [int](Get-EnvRequired "GCM_SHELL_RACE_SHARD_COUNT")
 $iterPerShard = [int](Get-EnvRequired "GCM_SHELL_RACE_ITERATIONS_PER_SHARD")
@@ -32,6 +38,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $outcomeDir "shell-logs") |
 
 $cpuLoadJobs = @()
 if ($cpuLoad) {
+    $cpuStartUtc = (Get-Date).ToUniversalTime().ToString("o")
+    Write-Host "SHELL-BLANK-RACE-CPU-LOAD-START utc=$cpuStartUtc shard=$shardIndex"
     $cores = [Math]::Max(1, [Environment]::ProcessorCount - 1)
     for ($c = 0; $c -lt $cores; $c++) {
         $cpuLoadJobs += Start-Job -ScriptBlock {
@@ -60,20 +68,6 @@ if ($LASTEXITCODE -ne 0) {
     exit 2
 }
 
-function Get-TrxExecutedCount([string] $trxPath) {
-    if (-not (Test-Path $trxPath)) { return 0 }
-    try {
-        [xml]$doc = Get-Content -Path $trxPath
-        $node = $doc.SelectSingleNode("//Counters")
-        if ($null -eq $node) { return 0 }
-        $executed = $node.GetAttribute("executed")
-        if ([string]::IsNullOrWhiteSpace($executed)) { return 0 }
-        return [int]$executed
-    } catch {
-        return 0
-    }
-}
-
 $outcomePath = Join-Path $outcomeDir "outcomes.log"
 $matrixPath = Join-Path $outcomeDir "matrix-shard.json"
 $globalIterStart = $shardIndex * $iterPerShard + 1
@@ -82,72 +76,85 @@ $globalIterEnd = $globalIterStart + $iterPerShard - 1
 $passCount = 0
 $testFailCount = 0
 $infraFailCount = 0
-$validIterations = 0
-$outcomeLines = New-Object System.Collections.Generic.List[string]
+$validRuns = 0
+$testRunCount = 0
 
 for ($local = 1; $local -le $iterPerShard; $local++) {
     $globalIter = $globalIterStart + $local - 1
-    $utc = (Get-Date).ToUniversalTime().ToString("o")
-    $iterDir = Join-Path $outcomeDir "shell-logs/iter-$('{0:D4}' -f $globalIter)"
-    $consolePath = Join-Path $outcomeDir "console/iter-$('{0:D4}' -f $globalIter).log"
-    $trxPath = Join-Path $outcomeDir "trx/iter-$('{0:D4}' -f $globalIter).trx"
+    foreach ($method in $testMethods) {
+        $testRunCount++
+        $utc = (Get-Date).ToUniversalTime().ToString("o")
+        $iterDir = Join-Path $outcomeDir "shell-logs/iter-$('{0:D4}' -f $globalIter)-$method"
+        $consolePath = Join-Path $outcomeDir "console/iter-$('{0:D4}' -f $globalIter)-$method.log"
+        $trxPath = Join-Path $outcomeDir "trx/iter-$('{0:D4}' -f $globalIter)-$method.trx"
+        $filter = "FullyQualifiedName~$method"
 
-    $env:GCM_SHELL_BLANK_RACE_ARTIFACT_DIR = $iterDir
-    $testOutput = & dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
-        -c Release -f net48 --no-build --nologo `
-        --filter $testFilter `
-        --logger "console;verbosity=normal" `
-        --logger "trx;LogFileName=$trxPath" 2>&1
-    $testOutput | Set-Content -Path $consolePath -Encoding UTF8
-    $testExit = $LASTEXITCODE
-    $executed = Get-TrxExecutedCount $trxPath
+        $env:GCM_SHELL_BLANK_RACE_ARTIFACT_DIR = $iterDir
+        $testOutput = & dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
+            -c Release -f net48 --no-build --nologo `
+            --filter $filter `
+            --logger "console;verbosity=normal" `
+            --logger "trx;LogFileName=$trxPath" 2>&1
+        $testOutput | Set-Content -Path $consolePath -Encoding UTF8
+        $testExit = $LASTEXITCODE
+        $executed = Get-ShellBlankRaceTrxExecutedCount -TrxPath $trxPath
+        $counters = Get-ShellBlankRaceTrxCounters -TrxPath $trxPath
+        $failedInTrx = if ($null -eq $counters) { -1 } else { [int]$counters.failed }
 
-    $outcome = "INFRA_FAIL"
-    if ($executed -le 0) {
         $outcome = "INFRA_FAIL"
-        $infraFailCount++
-    } elseif ($testExit -ne 0) {
-        $outcome = "TEST_FAIL"
-        $testFailCount++
-        $validIterations++
-    } else {
-        $outcome = "PASS"
-        $passCount++
-        $validIterations++
-    }
+        if ($executed -ne $expectedExecutedPerRun) {
+            $outcome = "INFRA_FAIL"
+            $infraFailCount++
+        } elseif ($failedInTrx -gt 0) {
+            $outcome = "TEST_FAIL"
+            $testFailCount++
+            $validRuns++
+        } elseif ($testExit -ne 0) {
+            $outcome = "TEST_FAIL"
+            $testFailCount++
+            $validRuns++
+        } else {
+            $outcome = "PASS"
+            $passCount++
+            $validRuns++
+        }
 
-    $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local utc=$utc outcome=$outcome executed=$executed testExit=$testExit cpuLoad=$cpuLoad"
-    $outcomeLines.Add($line) | Out-Null
-    Add-Content -Path $outcomePath -Value $line
-    Write-Host $line
+        $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local test=$method utc=$utc outcome=$outcome executed=$executed expected=$expectedExecutedPerRun failedInTrx=$failedInTrx testExit=$testExit cpuLoad=$cpuLoad"
+        Add-Content -Path $outcomePath -Value $line
+        Write-Host $line
 
-    $partialRate = if ($validIterations -gt 0) { [Math]::Round(100.0 * $testFailCount / $validIterations, 4) } else { 0 }
-    $partial = [ordered]@{
-        refUnderTest            = $refUnderTest
-        shardIndex              = $shardIndex
-        shardCount              = $shardCount
-        iterationsPerShard      = $iterPerShard
-        globalIterRange         = "$globalIterStart-$globalIterEnd"
-        cpuLoad                 = $cpuLoad
-        testFilter              = $testFilter
-        pass                    = $passCount
-        testFail                = $testFailCount
-        infraFail               = $infraFailCount
-        validIterations         = $validIterations
-        testFailRatePercentValid = $partialRate
-        completedLocal          = $local
+        $partialRate = if ($validRuns -gt 0) { [Math]::Round(100.0 * $testFailCount / $validRuns, 4) } else { 0 }
+        $partial = [ordered]@{
+            refUnderTest               = $refUnderTest
+            shardIndex                 = $shardIndex
+            shardCount                 = $shardCount
+            iterationsPerShard         = $iterPerShard
+            globalIterRange            = "$globalIterStart-$globalIterEnd"
+            cpuLoad                    = $cpuLoad
+            testMethods                = @($testMethods)
+            pass                       = $passCount
+            testFail                   = $testFailCount
+            infraFail                  = $infraFailCount
+            validTestRuns              = $validRuns
+            testRunOutcomes            = $testRunCount
+            testFailRatePercentValid   = $partialRate
+            completedLocal             = $local
+            shardCompleted             = $false
+        }
+        $partial | ConvertTo-Json -Depth 6 | Set-Content -Path $matrixPath -Encoding UTF8
     }
-    $partial | ConvertTo-Json -Depth 6 | Set-Content -Path $matrixPath -Encoding UTF8
 }
 
 if ($cpuLoadJobs.Count -gt 0) {
+    $cpuStopUtc = (Get-Date).ToUniversalTime().ToString("o")
     foreach ($j in $cpuLoadJobs) {
         Stop-Job -Job $j -ErrorAction SilentlyContinue | Out-Null
         Remove-Job -Job $j -Force -ErrorAction SilentlyContinue | Out-Null
     }
+    Write-Host "SHELL-BLANK-RACE-CPU-LOAD-STOP utc=$cpuStopUtc shard=$shardIndex"
 }
 
-$finalRate = if ($validIterations -gt 0) { [Math]::Round(100.0 * $testFailCount / $validIterations, 4) } else { 0 }
+$finalRate = if ($validRuns -gt 0) { [Math]::Round(100.0 * $testFailCount / $validRuns, 4) } else { 0 }
 $matrix = [ordered]@{
     refUnderTest             = $refUnderTest
     shardIndex               = $shardIndex
@@ -155,16 +162,26 @@ $matrix = [ordered]@{
     iterationsPerShard       = $iterPerShard
     globalIterRange          = "$globalIterStart-$globalIterEnd"
     cpuLoad                  = $cpuLoad
-    testFilter               = $testFilter
+    testMethods              = @($testMethods)
     pass                     = $passCount
     testFail                 = $testFailCount
     infraFail                = $infraFailCount
-    validIterations          = $validIterations
+    validTestRuns            = $validRuns
+    testRunOutcomes          = $testRunCount
     testFailRatePercentValid = $finalRate
     outcomeLog               = "outcomes.log"
+    shardCompleted           = $true
 }
 $matrix | ConvertTo-Json -Depth 6 | Set-Content -Path $matrixPath -Encoding UTF8
-Write-Host "SHELL-BLANK-RACE-SHARD-MATRIX $matrixPath testFailRate=$finalRate% infraFail=$infraFailCount valid=$validIterations"
+$completePath = Join-Path $outcomeDir "shard-complete.json"
+$matrix | ConvertTo-Json -Depth 6 | Set-Content -Path $completePath -Encoding UTF8
+
+Write-Host "SHELL-BLANK-RACE-SHARD-MATRIX $matrixPath testFailRate=$finalRate% infraFail=$infraFailCount validRuns=$validRuns"
+
+if ($testRunCount -le 0) {
+    Write-Host "::error::SHELL-BLANK-RACE shard $shardIndex executed zero test runs"
+    exit 2
+}
 
 if ($infraFailCount -gt 0) {
     Write-Host "::error::SHELL-BLANK-RACE shard $shardIndex has INFRA_FAIL count=$infraFailCount"

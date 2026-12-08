@@ -9,9 +9,41 @@ if (-not (Test-Path $raceRoot)) {
     exit 2
 }
 
-$shardFiles = Get-ChildItem -Path $raceRoot -Recurse -Filter "matrix-shard.json" -ErrorAction SilentlyContinue
+$expectedShardCount = [int]([Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_SHARD_COUNT"))
+$cpuLoads = @($false, $true)
+$missingShards = New-Object System.Collections.Generic.List[string]
+
+foreach ($cpu in $cpuLoads) {
+    for ($i = 0; $i -lt $expectedShardCount; $i++) {
+        $dirName = "shard-$i-cpuLoad=$cpu"
+        $complete = Join-Path $raceRoot "$dirName/shard-complete.json"
+        $matrix = Join-Path $raceRoot "$dirName/matrix-shard.json"
+        if (-not (Test-Path $complete) -and -not (Test-Path $matrix)) {
+            $missingShards.Add($dirName) | Out-Null
+            continue
+        }
+
+        $path = if (Test-Path $complete) { $complete } else { $matrix }
+        $j = Get-Content $path -Raw | ConvertFrom-Json
+        if ($j.shardCompleted -eq $false) {
+            $missingShards.Add("$dirName incomplete") | Out-Null
+        }
+    }
+}
+
+if ($missingShards.Count -gt 0) {
+    Write-Host "::error::shell-blank-race aggregate missing or incomplete shards: $($missingShards -join ', ')"
+    exit 2
+}
+
+$shardFiles = Get-ChildItem -Path $raceRoot -Recurse -Filter "shard-complete.json" -ErrorAction SilentlyContinue
 if ($shardFiles.Count -eq 0) {
-    Write-Host "::error::shell-blank-race aggregate: no matrix-shard.json files"
+    $shardFiles = Get-ChildItem -Path $raceRoot -Recurse -Filter "matrix-shard.json" -ErrorAction SilentlyContinue
+}
+
+$expectedMatrices = $expectedShardCount * $cpuLoads.Count
+if ($shardFiles.Count -ne $expectedMatrices) {
+    Write-Host "::error::expected $expectedMatrices shard reports, found $($shardFiles.Count)"
     exit 2
 }
 
@@ -27,16 +59,11 @@ foreach ($f in $shardFiles) {
     $pass += [int]$j.pass
     $testFail += [int]$j.testFail
     $infraFail += [int]$j.infraFail
-    $valid += [int]$j.validIterations
-}
-
-$expectedPerShard = [int]([Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_ITERATIONS_PER_SHARD"))
-$expectedShardCount = [int]([Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_SHARD_COUNT"))
-$cpuCells = @("False", "True")
-$expectedMatrices = $expectedShardCount * $cpuCells.Count
-
-if ($shardFiles.Count -ne $expectedMatrices) {
-    Write-Host "::warning::expected $expectedMatrices shard matrices, found $($shardFiles.Count)"
+    if ($null -ne $j.validTestRuns) {
+        $valid += [int]$j.validTestRuns
+    } else {
+        $valid += [int]$j.validIterations
+    }
 }
 
 $rate = if ($valid -gt 0) { [Math]::Round(100.0 * $testFail / $valid, 4) } else { 0 }
@@ -44,9 +71,10 @@ $aggregate = [ordered]@{
     pass                     = $pass
     testFail                 = $testFail
     infraFail                = $infraFail
-    validIterations          = $valid
+    validTestRuns            = $valid
     testFailRatePercentValid = $rate
-    shardCount               = $shardFiles.Count
+    shardReports             = $shardFiles.Count
+    expectedShardReports     = $expectedMatrices
     shards                   = $shards
     refUnderTest             = [Environment]::GetEnvironmentVariable("GCM_SHELL_REF_UNDER_TEST")
 }
@@ -60,7 +88,7 @@ if ($infraFail -gt 0) {
 }
 
 if ($valid -eq 0) {
-    Write-Host "::error::SHELL-BLANK-RACE aggregate zero valid iterations"
+    Write-Host "::error::SHELL-BLANK-RACE aggregate zero valid test runs"
     exit 2
 }
 
