@@ -151,9 +151,30 @@ trap { exit 0 }
         $emptySearch = Join-Path $TestDrive 'no-pester-gm11'
         New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '178', '-PesterModuleSearchPath', $emptySearch
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '181', '-PesterModuleSearchPath', $emptySearch
         ) -DeadlineMs 120000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke exits 0 on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
+    }
+    It "Option A removed self-audit anchors are absent from product scripts (R10-5, A2)" {
+        $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+        $productScripts = @(
+            Get-ChildItem -Path (Join-Path $repoRoot 'scripts/ci') -Filter '*.ps1' -File |
+                Where-Object { $_.Name -notlike '*.Tests.ps1' }
+        )
+        $winDir = Join-Path $repoRoot 'scripts/windows'
+        if (Test-Path -LiteralPath $winDir) {
+            $productScripts += @(
+                Get-ChildItem -Path $winDir -Filter '*.ps1' -File |
+                    Where-Object { $_.Name -notlike '*.Tests.ps1' }
+            )
+        }
+        foreach ($f in $productScripts) {
+            $raw = Get-Content -LiteralPath $f.FullName -Raw
+            $raw | Should -Not -Match 'CI_ASSERT_RUNNER_SWALLOWS_FAILURES' -Because $f.Name
+            $raw | Should -Not -Match 'Test-CiHarnessScriptHasNoSwallowingCatch\s+-ScriptPath\s+\$PSCommandPath' -Because $f.Name
+        }
+        $assertRaw = Get-Content -LiteralPath $script:AssertScript -Raw
+        $assertRaw | Should -Not -Match 'WinHarnessRunnerSafety\.ps1'
     }
     It "Assert process exits non-zero when Invoke catch uses Environment::Exit(0) (R10-4, A1, GM12)" -Tag 'ChildPwshRecursion' {
         . (Join-Path $PSScriptRoot 'WinHarnessPesterCi.ps1')
@@ -168,7 +189,7 @@ trap { exit 0 }
         $emptySearch = Join-Path $TestDrive 'no-pester-gm12'
         New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '178', '-PesterModuleSearchPath', $emptySearch
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '181', '-PesterModuleSearchPath', $emptySearch
         ) -DeadlineMs 120000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke Environment::Exit(0) on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
     }

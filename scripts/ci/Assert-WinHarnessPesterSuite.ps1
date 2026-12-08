@@ -2,10 +2,14 @@
 # Runs Invoke in a child pwsh and independently checks a Pester result artifact
 # so Invoke's failure exit cannot mask a non-zero Assert process exit (R10-4).
 param(
-    [int]$ExpectedTotal = 178,
+    [int]$ExpectedTotal = 181,
     [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot 'WinHarnessRunnerSafety.ps1')
+if (-not (Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $PSCommandPath)) {
+    throw 'CI_ASSERT_RUNNER_SWALLOWS_FAILURES'
+}
 . (Join-Path $PSScriptRoot "WinHarnessPesterCi.ps1")
 
 $resultPath = Join-Path ([System.IO.Path]::GetTempPath()) ("ci-harness-pester-result-" + [guid]::NewGuid().ToString('n') + ".txt")

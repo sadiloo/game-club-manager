@@ -77,4 +77,26 @@ Describe "Test ledger exact matching and derived counts (R9-6)" {
         $res.R6Rows[0].CurrentName | Should -Be 'Invoke-WinHarnessPester fails on wrong test count (S7f)'
         $res.AddedCount | Should -Be 0
     }
+
+    It "maps the r8 G10 rename alias 1:1 with r8_missing 0 (R10-5)" {
+        Get-Command Get-CiHarnessR8AliasMap -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+        $r8Aliases = Get-CiHarnessR8AliasMap
+        $r8Aliases.Count | Should -Be 1
+        $oldName = 'Assert-WinHarnessPesterSuite throws when swallowing-catch audit fails (G10)'
+        $newName = 'Assert-WinHarnessPesterSuite has no trap or catch and passes the swallowing-catch audit (G10, Option A)'
+        $r8 = @([pscustomobject]@{ File = 'WinHarnessRunnerSafety.Tests.ps1'; Name = $oldName })
+        $disc = @([pscustomobject]@{ File = 'WinHarnessRunnerSafety.Tests.ps1'; Name = $newName })
+        $res = Build-CiHarnessTestLedger -DiscoveredTests $disc -R6Entries @() -R8Entries $r8 -AliasMap @{} -R8AliasMap $r8Aliases
+        $res.R8MissingCount | Should -Be 0
+        $res.DeletedCount | Should -Be 0
+        $res.LedgerTotal | Should -Be 1
+    }
+
+    It "throws CI_TEST_LEDGER_R8_MISSING when an r8 name is renamed without an alias (R10-5)" {
+        Get-Command Build-CiHarnessTestLedger -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+        $r8 = @([pscustomobject]@{ File = 'Foo.Tests.ps1'; Name = 'Old R8 Name' })
+        $disc = @([pscustomobject]@{ File = 'Foo.Tests.ps1'; Name = 'New R8 Name Without Alias' })
+        { Build-CiHarnessTestLedger -DiscoveredTests $disc -R6Entries @() -R8Entries $r8 -AliasMap @{} -R8AliasMap @{} } |
+            Should -Throw '*CI_TEST_LEDGER_R8_MISSING*'
+    }
 }
