@@ -58,6 +58,35 @@ public sealed class ShellBlankRaceDiagnosticsTests
     }
 
     [Fact]
+    public void shell_blank_race_diagnostics_default_is_built_through_create_default()
+    {
+        // Enforce production Default field initializer calls CreateDefault (kills G-M6b).
+        // No test-only production member: assert on source of the production type.
+        var relative = Path.Combine("src", "GameClub.Shell", "Shell", "ShellBlankRaceDiagnostics.cs");
+        string? path = null;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, relative);
+            if (File.Exists(candidate))
+            {
+                path = candidate;
+                break;
+            }
+        }
+
+        Assert.True(path is not null, $"missing production source {relative}");
+        var text = File.ReadAllText(path!);
+        Assert.Contains(
+            "private static readonly ShellBlankRaceTrace Default = CreateDefault();",
+            text,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "private static readonly ShellBlankRaceTrace Default = new(",
+            text,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void shell_blank_race_diagnostics_provides_single_path_trace_type()
     {
         var traceType = typeof(ShellBlankRaceDiagnostics).Assembly.GetType(
