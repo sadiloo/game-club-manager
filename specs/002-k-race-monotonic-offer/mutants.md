@@ -1,16 +1,16 @@
-# mutants — k-race-monotonic-offer
+# mutants — k-race-monotonic-offer (r3)
 
-Each mutant **RED** then revert **GREEN** (logs under `mutant-logs/`).
+Runner: `specs/002-k-race-monotonic-offer/run-mutants.sh` from repo root. Logs: `mutant-logs/`.
 
-| ID | Defect | Killing test | RED log | GREEN log |
-|----|--------|--------------|---------|-----------|
-| M-a | `RecordGuardDecided` skips when `report.Error` set | `PcInternet_monotonic_apply_failed_v5_then_v3_offer_is_stale` | `M-a-red.log` | `M-a-green.log` |
-| M-b | `RecordGuardDecided` skips all `report.Error` | `PcInternet_monotonic_guard_json_error_watermark_blocks_older_offer` | `M-b-red.log` | `M-b-green.log` |
-| M-c | `version < wm` instead of `<=` | `PcInternet_monotonic_gate_equal_version_at_watermark_is_stale` | `M-c-red.log` | `M-c-green.log` |
-| M-d | `PurgeStaleFromQueue` no-op | `PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises` | `M-d-red.log` | `M-d-green.log` |
-| M-e | Dequeue skip disabled | `PcInternet_monotonic_dequeue_skips_stale_without_guard` | `M-e-red.log` | `M-e-green.log` |
-| M-f | M1 early-return removed | `PcInternet_monotonic_stale_v1_after_v2_last_report_stays_v2_success` | `M-f-red.log` | `M-f-green.log` |
-| M-g | `IsIssuedAtUtcValid` always true | `PcInternet_monotonic_invalid_issued_at_fail_closed` | `M-g-red.log` | `M-g-green.log` |
-| M-h | `ResetForMutantTests` on `StartAsync` | `PcInternet_monotonic_watermark_survives_heartbeat_start_async` | `M-h-red.log` | `M-h-green.log` |
-
-Script: `run-mutants.sh`.
+| ID | Anchor | Killing test | RED | GREEN |
+|----|--------|--------------|-----|-------|
+| M-a..M-h | gate/runtime (r1) | per r2 table | `M-*-red.log` | `M-*-green.log` |
+| M1-success | ShouldSuppress | `apply_failed_v5_not_masked` | yes | yes |
+| M1-noprev | suppress highest-final | `stale_v2_after_v5_transport` (P7) | yes | yes |
+| X7 | gate stale branch | `synchronously_at_offer` | yes | yes |
+| X2 | dequeue synthetic | `dequeue_skips_stale` | yes | yes |
+| X6 | PurgeStaleFromQueue call | `purges_stale_from_queue_at_runtime` | yes | yes |
+| N1 | B3 highest-final | `gate_reoffer_v5_is_stale_when_v7`, `probe_p6_*` | yes | yes |
+| N2 | offer republish publish | `offer_path_republishes_*`, `apply_failed_v5_not_masked` | yes | yes |
+| N3 | SyntheticStale paths | `probe_p6`, `gate_reoffer_v5` | yes | yes |
+| N4 | republish `guardDecided=true` | **Equivalent**: `PublishRepublishedGuardFinalReport` sets decided=true to match stored guard final; `ShouldSuppress` already prevents older finals masking newer on synthetic path. No separate RED required. |

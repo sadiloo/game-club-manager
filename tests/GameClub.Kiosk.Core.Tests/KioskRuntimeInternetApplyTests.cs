@@ -4,6 +4,7 @@ using GameClub.Kiosk.Core.Offline;
 using GameClub.Kiosk.Core.Protocol;
 using GameClub.Kiosk.Core.Runtime;
 using GameClub.Kiosk.Core.Tests.Fakes;
+using GameClub.Kiosk.Core.Tests.Krace;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace GameClub.Kiosk.Core.Tests;
@@ -254,6 +255,7 @@ public sealed class KioskRuntimeInternetApplyTests
     [Fact]
     public async Task PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap()
     {
+        KraceFrameworkProbe.LogAndAssertForCell();
         var drainContinue = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reachedDrain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var concurrent = 0;

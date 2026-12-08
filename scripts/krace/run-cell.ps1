@@ -4,7 +4,8 @@ param(
     [int]$Runs = 200,
     [int]$RunOffset = 0,
     [ValidateSet('net10.0', 'net48')][string]$Tfm = 'net10.0',
-    [switch]$Load
+    [switch]$Load,
+    [string]$SummaryFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,10 +15,30 @@ $FilterTrace = 'FullyQualifiedName=GameClub.Kiosk.Core.Tests.Krace.KraceInternet
 $Proj = Join-Path $RepoRoot 'tests\GameClub.Kiosk.Core.Tests\GameClub.Kiosk.Core.Tests.csproj'
 $TestTfm = $Tfm
 
-Write-Output "KRACE_FRAMEWORK $([System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription)"
-if ($Tfm -eq 'net48' -and [System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription -notmatch '4\.8') {
-    Write-Error "KRACE cell requires .NET Framework 4.8; got $([System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription)"
-    exit 1
+function Test-KraceIterationLog {
+    param([string]$LogPath)
+    $text = Get-Content -Raw -Path $LogPath
+    $fwMatch = [regex]::Match($text, '(?m)^KRACE_TEST_FRAMEWORK (.+)$')
+    if (-not $fwMatch.Success) {
+        return @{ Ok = $false; Reason = 'missing_framework_line' }
+    }
+    $fw = $fwMatch.Groups[1].Value.Trim()
+    if ($Tfm -eq 'net48' -and $fw -notlike '.NET Framework 4.8*') {
+        return @{ Ok = $false; Reason = "framework_mismatch:$fw" }
+    }
+    if ($Tfm -eq 'net10.0' -and $fw -notlike '.NET 10*') {
+        return @{ Ok = $false; Reason = "framework_mismatch:$fw" }
+    }
+    $executed = 0
+    $passed = 0
+    $failed = 0
+    if ($text -match 'Total tests:\s+(\d+)') { $executed = [int]$Matches[1] }
+    if ($text -match 'Passed:\s+(\d+)') { $passed = [int]$Matches[1] }
+    if ($text -match 'Failed:\s+(\d+)') { $failed = [int]$Matches[1] }
+    if ($executed -ne 1 -or $passed -ne 1 -or $failed -ne 0) {
+        return @{ Ok = $false; Reason = "test_count executed=$executed passed=$passed failed=$failed" }
+    }
+    return @{ Ok = $true; Framework = $fw }
 }
 
 if ($Tfm -eq 'net48') {
@@ -41,12 +62,15 @@ try {
     }
 
     $fails = 0
+    $validated = 0
+    $lastFw = ''
     $end = $RunOffset + $Runs
     for ($i = $RunOffset + 1; $i -le $end; $i++) {
+        $log = Join-Path $env:TEMP "krace-run-$i.log"
         $env:KRACE_DIAG = '0'
         dotnet test $Proj -c Release -f $TestTfm --nologo `
             --filter $FilterOriginal `
-            --logger 'console;verbosity=quiet'
+            --logger 'console;verbosity=normal' 2>&1 | Tee-Object -FilePath $log
         if ($LASTEXITCODE -ne 0) {
             $fails++
             Write-Output "KRACE_FAIL iteration=$i cell=$Cell offset=$RunOffset tfm=$TestTfm"
@@ -56,10 +80,26 @@ try {
                 --filter $FilterTrace `
                 --logger 'console;verbosity=normal'
         }
+        else {
+            $check = Test-KraceIterationLog -LogPath $log
+            if ($check.Ok) {
+                $validated++
+                $lastFw = $check.Framework
+            }
+            else {
+                $fails++
+                Write-Output "KRACE_FAIL iteration=$i cell=$Cell offset=$RunOffset tfm=$TestTfm reason=$($check.Reason)"
+            }
+        }
     }
 
-    Write-Output "KRACE cell=$Cell runs=$Runs offset=$RunOffset fail=$fails tfm=$TestTfm"
-    if ($fails -gt 0) { exit 1 }
+    $summary = "KRACE_SHARD_SUMMARY cell=$Cell shard_offset=$RunOffset validated=$validated executed=$validated passed=$validated failed=$fails framework=$lastFw"
+    Write-Output $summary
+    Write-Output "KRACE cell=$Cell runs=$Runs offset=$RunOffset fail=$fails validated=$validated tfm=$TestTfm"
+    if ($SummaryFile) {
+        Add-Content -Path $SummaryFile -Value $summary
+    }
+    if ($fails -gt 0 -or $validated -ne $Runs) { exit 1 }
 }
 finally {
     $loadJobs | ForEach-Object { Stop-Job $_ -ErrorAction SilentlyContinue; Remove-Job $_ -Force -ErrorAction SilentlyContinue }

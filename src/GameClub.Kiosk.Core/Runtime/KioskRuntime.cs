@@ -123,8 +123,6 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     internal Action<KioskInternetAppliedReport>? TestSyntheticStalePublishedForTests { get; set; }
 
-    internal bool TestBypassOfferMonotonicGateForTests { get; set; }
-
     internal int TestInternetApplyWorkerStartCountForTests => Volatile.Read(ref _internetApplyWorkerStartCount);
 
     internal void TestEnqueueInternetCommandForTests(SignedInternetCommand command)
@@ -452,6 +450,34 @@ public sealed class KioskRuntime : IAsyncDisposable
                 return;
             }
 
+            foreach (var queued in _internetApplyQueue)
+            {
+                if (queued.Payload.Epoch == key.Epoch && queued.Payload.Version == key.Version)
+                {
+                    return;
+                }
+            }
+
+            var admission = _internetOfferGate.TryOffer(command, StationId);
+            if (admission.Decision == InternetOfferDecision.RepublishGuardFinal
+                && admission.FinalGuardReport is not null)
+            {
+                PublishRepublishedGuardFinalReport(admission.FinalGuardReport);
+                return;
+            }
+
+            if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
+                && admission.SyntheticStaleReport is not null)
+            {
+                PublishSyntheticStaleReport(admission.SyntheticStaleReport);
+                return;
+            }
+
+            if (admission.Decision != InternetOfferDecision.Accept)
+            {
+                return;
+            }
+
             // A guard verdict for this (epoch, version) -- applied, apply_failed, rejected_* -- is final. The guard
             // records the version before it applies (InternetPipeServer.HandleApplyLocked), so a resend of the same
             // version can only come back rejected_stale and would mask the real result. Only transport/pipe errors
@@ -463,32 +489,6 @@ public sealed class KioskRuntime : IAsyncDisposable
                 && (_lastInternetReportGuardDecided || string.IsNullOrEmpty(prior.Error)))
             {
                 return;
-            }
-
-            foreach (var queued in _internetApplyQueue)
-            {
-                if (queued.Payload.Epoch == key.Epoch && queued.Payload.Version == key.Version)
-                {
-                    return;
-                }
-            }
-
-            if (!TestBypassOfferMonotonicGateForTests)
-            {
-                var admission = _internetOfferGate.TryOffer(command, StationId);
-                if (admission.Decision == InternetOfferDecision.RepublishGuardFinal
-                    && admission.FinalGuardReport is not null)
-                {
-                    PublishRepublishedGuardFinalReport(admission.FinalGuardReport);
-                    return;
-                }
-
-                if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
-                    && admission.SyntheticStaleReport is not null)
-                {
-                    PublishSyntheticStaleReport(admission.SyntheticStaleReport);
-                    return;
-                }
             }
 
             _internetApplyQueue.Enqueue(command);
@@ -753,6 +753,15 @@ public sealed class KioskRuntime : IAsyncDisposable
     {
         lock (_internetApplyGate)
         {
+            var current = _lastInternetReport;
+            if (current is not null
+                && _lastInternetReportGuardDecided
+                && current.Epoch == report.Epoch
+                && current.Version > report.Version)
+            {
+                return;
+            }
+
             _lastInternetReportGuardDecided = true;
             Volatile.Write(ref _lastInternetReport, report);
         }
@@ -769,7 +778,7 @@ public sealed class KioskRuntime : IAsyncDisposable
             return true;
         }
 
-        return _internetOfferGate.HighestFinalVersionForTests(report.Epoch) > report.Version;
+        return _internetOfferGate.HighestFinalGuardVersion(report.Epoch) > report.Version;
     }
 
     private void ApplyAcknowledgement(KioskHeartbeatAck ack)

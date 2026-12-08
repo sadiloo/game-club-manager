@@ -3,11 +3,11 @@ Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration:
   Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_skips_stale_without_guard [20 ms]
   Error Message:
    Assert.Equal() Failure: Values differ
-Expected: 1
-Actual:   2
+Expected: 2
+Actual:   3
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_skips_stale_without_guard() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 347
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_skips_stale_without_guard() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 390
 --- End of stack trace from previous location ---
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 29 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-J60O.log
+full log: /tmp/agent-test-m05b.log

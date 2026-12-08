@@ -1,13 +1,22 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 47 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
   Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises [9 ms]
   Error Message:
    Assert.Single() Failure: The collection contained 2 items
-Collection: [SignedInternetCommand { Payload = InternetCommandPayload { Epoch = 8ab41a4c-bc92-402d-a5a5-793242c632f1, IssuedAtUtc = 2026-12-08T01:05:34.7650465Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }, SignedInternetCommand { Payload = InternetCommandPayload { Epoch = 8ab41a4c-bc92-402d-a5a5-793242c632f1, IssuedAtUtc = 2026-12-08T01:05:34.7650569Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }]
+Collection: [SignedInternetCommand { Payload = InternetCommandPayload { Epoch = b5f519b1-1763-4d83-8c33-55c01cf9fd82, IssuedAtUtc = 2026-12-08T03:24:05.3874544Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }, SignedInternetCommand { Payload = InternetCommandPayload { Epoch = b5f519b1-1763-4d83-8c33-55c01cf9fd82, IssuedAtUtc = 2026-12-08T03:24:05.3874586Z, On = False, SessionId = null, StationId = "PC-1", ··· }, SignatureBase64 = "dGVzdA==" }]
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 317
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 357
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises [26 ms]
+  Error Message:
+   Assert.DoesNotContain() Failure: Item found in collection
+             ↓ (pos 0)
+Collection: [1]
+Found:      1
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 718
+--- End of stack trace from previous location ---
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 17 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-LVCt.log
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 47 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-pw1y.log

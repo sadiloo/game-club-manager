@@ -4,12 +4,14 @@ on:
   push:
     branches:
       - cursor/k-race-fix
+      - cursor/k-race-fix-r3
   workflow_dispatch:
 
 jobs:
   krace-windows:
     name: krace windows (${{ matrix.cell }} shard ${{ matrix.shard }})
     runs-on: windows-2022
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +20,18 @@ jobs:
             tfm: net48
             load: false
             shard: 0
+          - cell: net48/noload
+            tfm: net48
+            load: false
+            shard: 1
+          - cell: net48/noload
+            tfm: net48
+            load: false
+            shard: 2
+          - cell: net48/noload
+            tfm: net48
+            load: false
+            shard: 3
           - cell: net48/load
             tfm: net48
             load: true
@@ -38,6 +52,18 @@ jobs:
             tfm: net10.0
             load: false
             shard: 0
+          - cell: net10.0/noload
+            tfm: net10.0
+            load: false
+            shard: 1
+          - cell: net10.0/noload
+            tfm: net10.0
+            load: false
+            shard: 2
+          - cell: net10.0/noload
+            tfm: net10.0
+            load: false
+            shard: 3
           - cell: net10.0/load
             tfm: net10.0
             load: true
@@ -70,15 +96,23 @@ jobs:
       - name: KRACE cell loop
         shell: pwsh
         run: |
+          $shard = ${{ matrix.shard }}
           $runsPerShard = 50
-          $offset = ${{ matrix.shard }} * $runsPerShard
-          $args = @{ Cell = '${{ matrix.cell }}/s${{ matrix.shard }}'; Runs = $runsPerShard; RunOffset = $offset; Tfm = '${{ matrix.tfm }}' }
+          $offset = $shard * $runsPerShard
+          $summary = "krace-summary-${{ matrix.cell }}-s${{ matrix.shard }}.txt"
+          $args = @{ Cell = '${{ matrix.cell }}/s${{ matrix.shard }}'; Runs = $runsPerShard; RunOffset = $offset; Tfm = '${{ matrix.tfm }}'; SummaryFile = $summary }
           if ('${{ matrix.load }}' -eq 'true') { $args.Load = $true }
           & ./scripts/krace/run-cell.ps1 @args
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krace-win-${{ matrix.cell }}-s${{ matrix.shard }}
+          path: krace-summary-${{ matrix.cell }}-s${{ matrix.shard }}.txt
 
   krace-linux:
     name: krace linux (net10.0/load shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -97,11 +131,55 @@ jobs:
           echo "KRACE_TEST_DISCOVERY_COUNT $n"
       - name: KRACE cell loop
         env:
-          KRACE_CELL: net10.0/load/s${{ matrix.shard }}
+          KRACE_CELL: linux/net10.0/load/s${{ matrix.shard }}
           KRACE_RUNS: "50"
-          KRACE_RUN_OFFSET: ${{ matrix.shard * 50 }}
           KRACE_TFM: net10.0
           KRACE_LOAD: "1"
+          KRACE_SUMMARY_FILE: krace-summary-net10.0-load-s${{ matrix.shard }}.txt
         run: |
           chmod +x ./scripts/krace/run-cell.sh
+          shard=${{ matrix.shard }}
+          export KRACE_RUN_OFFSET=$((shard * 50))
           ./scripts/krace/run-cell.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krace-linux-net10.0-load-s${{ matrix.shard }}
+          path: krace-summary-net10.0-load-s${{ matrix.shard }}.txt
+
+  krace-aggregate:
+    name: krace aggregate
+    runs-on: ubuntu-24.04
+    needs: [krace-windows, krace-linux]
+    if: always()
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: krace-*
+          merge-multiple: true
+          path: summaries
+      - name: Validate 200/200 per cell
+        run: |
+          set -euo pipefail
+          declare -A validated failed
+          shopt -s nullglob
+          for f in summaries/krace-summary-*.txt summaries/*.txt; do
+            [[ -f "$f" ]] || continue
+            while read -r line; do
+              [[ "$line" == KRACE_SHARD_SUMMARY* ]] || continue
+              cell=$(echo "$line" | sed -n 's/.* cell=\([^ ]*\).*/\1/p' | sed 's|/s[0-9]*$||')
+              v=$(echo "$line" | sed -n 's/.* validated=\([0-9]*\).*/\1/p')
+              fl=$(echo "$line" | sed -n 's/.* failed=\([0-9]*\).*/\1/p')
+              validated["$cell"]=$(( ${validated[$cell]:-0} + v ))
+              failed["$cell"]=$(( ${failed[$cell]:-0} + fl ))
+            done < "$f"
+          done
+          for cell in net48/noload net48/load net10.0/noload net10.0/load linux/net10.0/load; do
+            v=${validated[$cell]:-0}
+            fl=${failed[$cell]:-0}
+            echo "KRACE_CELL $cell validated=$v fail=$fl"
+            if [ "$v" -ne 200 ] || [ "$fl" -ne 0 ]; then
+              echo "KRACE_AGGREGATE_FAIL cell=$cell"
+              exit 1
+            fi
+          done

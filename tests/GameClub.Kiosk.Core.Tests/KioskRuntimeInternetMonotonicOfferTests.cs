@@ -5,6 +5,7 @@ using GameClub.Kiosk.Core.Offline;
 using GameClub.Kiosk.Core.Protocol;
 using GameClub.Kiosk.Core.Runtime;
 using GameClub.Kiosk.Core.Tests.Fakes;
+using GameClub.Kiosk.Core.Tests.Krace;
 
 namespace GameClub.Kiosk.Core.Tests;
 
@@ -98,8 +99,10 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
     [Fact]
     public async Task PcInternet_monotonic_stale_v1_after_v2_no_extra_guard_apply()
     {
+        KraceFrameworkProbe.LogAndAssertForCell();
         var epoch = Guid.NewGuid();
         var v1 = Command(epoch, 1);
+        var v2 = Command(epoch, 2);
         var drains = new SemaphoreSlim(0);
         var runtime = NewRuntime(drains);
         var guardCalls = 0;
@@ -115,15 +118,17 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
         };
         using var cts = new CancellationTokenSource(GateTimeout);
         await runtime.StartAsync(cts.Token);
-        runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
+        runtime.TestOfferInternetCommandForTests(v1);
+        await AwaitAsync(drains, "v1");
+        runtime.TestOfferInternetCommandForTests(v2);
         await AwaitAsync(drains, "v2");
-        Assert.Equal(1, guardCalls);
+        Assert.Equal(2, guardCalls);
         var before = runtime.InternetApplyInvocationCountForTests;
         KioskInternetAppliedReport? synth = null;
         runtime.TestSyntheticStalePublishedForTests = r => synth = r;
         runtime.TestOfferInternetCommandForTests(v1);
         Assert.Equal(before, runtime.InternetApplyInvocationCountForTests);
-        Assert.Equal(1, guardCalls);
+        Assert.Equal(2, guardCalls);
         Assert.NotNull(synth);
         Assert.Equal("rejected_stale", synth!.Error);
         Assert.Equal(1, synth.Version);
@@ -145,16 +150,22 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
             Task.FromResult("""{"on":false,"appliedAtUtc":"2026-01-01T00:00:00.0000000Z"}""");
         using var cts = new CancellationTokenSource(GateTimeout);
         await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
+        await AwaitAsync(drains, "v1");
         runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
         await AwaitAsync(drains, "v2");
         var last = runtime.LastInternetReportForTests;
         Assert.NotNull(last);
         Assert.Equal(2, last!.Version);
         Assert.Null(last.Error);
+        KioskInternetAppliedReport? synth = null;
+        runtime.TestSyntheticStalePublishedForTests = r => synth = r;
         runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
         last = runtime.LastInternetReportForTests;
         Assert.Equal(2, last!.Version);
         Assert.Null(last.Error);
+        Assert.NotNull(synth);
+        Assert.Equal("rejected_stale", synth!.Error);
         await runtime.DisposeAsync();
     }
 
@@ -289,7 +300,7 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
     }
 
     [Fact]
-    public void PcInternet_monotonic_gate_equal_version_at_watermark_is_stale()
+    public void PcInternet_monotonic_gate_equal_version_at_watermark_republishes_when_highest_final()
     {
         var epoch = Guid.NewGuid();
         var gate = new InternetOfferMonotonicGate();
@@ -300,6 +311,35 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
         Assert.Equal(InternetOfferDecision.RepublishGuardFinal, result.Decision);
         Assert.NotNull(result.FinalGuardReport);
         Assert.Equal(1, result.FinalGuardReport!.Version);
+    }
+
+    [Fact]
+    public void PcInternet_monotonic_gate_reoffer_v5_is_stale_when_v7_is_highest_final()
+    {
+        var epoch = Guid.NewGuid();
+        var gate = new InternetOfferMonotonicGate();
+        gate.RecordGuardDecided(
+            new KioskInternetAppliedReport { Epoch = epoch, Version = 5, Error = "apply_failed:x", On = false },
+            Command(epoch, 5).Payload);
+        gate.RecordGuardDecided(
+            new KioskInternetAppliedReport { Epoch = epoch, Version = 7, On = false },
+            Command(epoch, 7).Payload);
+        var result = gate.TryOffer(Command(epoch, 5), StationId);
+        Assert.Equal(InternetOfferDecision.RejectSyntheticStale, result.Decision);
+    }
+
+    [Fact]
+    public void PcInternet_monotonic_gate_lower_version_at_watermark_is_rejected_stale()
+    {
+        var epoch = Guid.NewGuid();
+        var gate = new InternetOfferMonotonicGate();
+        gate.RecordGuardDecided(
+            new KioskInternetAppliedReport { Epoch = epoch, Version = 2, On = false },
+            Command(epoch, 2).Payload);
+        var result = gate.TryOffer(Command(epoch, 1), StationId);
+        Assert.Equal(InternetOfferDecision.RejectSyntheticStale, result.Decision);
+        Assert.NotNull(result.SyntheticStaleReport);
+        Assert.Equal(1, result.SyntheticStaleReport!.Version);
     }
 
     [Fact]
@@ -337,8 +377,11 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
         };
         using var cts = new CancellationTokenSource(GateTimeout);
         await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
+        await AwaitAsync(drains, "v1");
         runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
         await AwaitAsync(drains, "v2");
+        Assert.Equal(2, guardCalls);
         var before = guardCalls;
         KioskInternetAppliedReport? synth = null;
         runtime.TestSyntheticStalePublishedForTests = r => synth = r;
@@ -419,6 +462,260 @@ public sealed class KioskRuntimeInternetMonotonicOfferTests
         };
         runtime.TestOfferInternetCommandForTests(stale);
         Assert.Equal(0, guardCalls);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_probe_p9_v1_ok_v2_ok_delayed_v1_last_report_stays_v2()
+    {
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (_, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            return Task.FromResult("""{"on":false,"appliedAtUtc":"2026-01-01T00:00:00.0000000Z"}""");
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
+        await AwaitAsync(drains, "v1");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
+        await AwaitAsync(drains, "v2");
+        Assert.Equal(2, guardCalls);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
+        var last = runtime.LastInternetReportForTests;
+        Assert.NotNull(last);
+        Assert.Equal(2, last!.Version);
+        Assert.Null(last.Error);
+        Assert.Equal(2, guardCalls);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_probe_p6_v5_apply_failed_v7_ok_reoffer_v5_last_report_stays_v7()
+    {
+        const string fail = "apply_failed:x";
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (cmd, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            return cmd.Payload.Version == 5
+                ? Task.FromResult($$"""{"error":"{{fail}}"}""")
+                : Task.FromResult("""{"on":true}""");
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        await AwaitAsync(drains, "v5 fail");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 7));
+        await AwaitAsync(drains, "v7 ok");
+        Assert.Equal(2, guardCalls);
+        var before = guardCalls;
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        Assert.Equal(before, guardCalls);
+        var last = runtime.LastInternetReportForTests;
+        Assert.NotNull(last);
+        Assert.Equal(7, last!.Version);
+        Assert.Null(last.Error);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2()
+    {
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (_, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            return Task.FromResult("""{"on":false}""");
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 1));
+        await AwaitAsync(drains, "v1");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
+        await AwaitAsync(drains, "v2");
+        Assert.Equal(2, guardCalls);
+        KioskInternetAppliedReport? synth = null;
+        runtime.TestSyntheticStalePublishedForTests = r => synth = r;
+        runtime.TestEnqueueInternetCommandForTests(Command(epoch, 1));
+        await AwaitAsync(drains, "dequeue stale v1");
+        Assert.Equal(2, guardCalls);
+        Assert.NotNull(synth);
+        Assert.Equal("rejected_stale", synth!.Error);
+        Assert.Equal(2, runtime.LastInternetReportForTests?.Version);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_dequeue_probe_p6_skips_stale_v5_after_v7()
+    {
+        const string fail = "apply_failed:x";
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (cmd, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            return cmd.Payload.Version == 5
+                ? Task.FromResult($$"""{"error":"{{fail}}"}""")
+                : Task.FromResult("""{"on":true}""");
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        await AwaitAsync(drains, "v5");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 7));
+        await AwaitAsync(drains, "v7");
+        var before = guardCalls;
+        runtime.TestEnqueueInternetCommandForTests(Command(epoch, 5));
+        await AwaitAsync(drains, "dequeue stale v5");
+        Assert.Equal(before, guardCalls);
+        Assert.Equal(7, runtime.LastInternetReportForTests?.Version);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_offer_path_republishes_highest_final_when_last_report_is_other_version()
+    {
+        const string fail = "apply_failed:x";
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (cmd, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            if (cmd.Payload.Version == 5)
+            {
+                return Task.FromResult($$"""{"error":"{{fail}}"}""");
+            }
+
+            if (cmd.Payload.Version == 6)
+            {
+                throw new IOException("pipe");
+            }
+
+            return Task.FromResult("""{"on":true}""");
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        await AwaitAsync(drains, "v5 fail");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 6));
+        await AwaitAsync(drains, "v6 transport");
+        Assert.Equal(2, guardCalls);
+        var before = guardCalls;
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        Assert.Equal(before, guardCalls);
+        Assert.Equal(fail, runtime.LastInternetReportForTests?.Error);
+        Assert.Equal(5, runtime.LastInternetReportForTests?.Version);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_stale_v2_after_v5_transport_error_does_not_republish_older_v3_final()
+    {
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var runtime = NewRuntime(drains);
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = (cmd, _) =>
+            cmd.Payload.Version == 3
+                ? Task.FromResult("""{"error":"apply_failed:x"}""")
+                : throw new TimeoutException("pipe");
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 3));
+        await AwaitAsync(drains, "v3 fail");
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 5));
+        await AwaitAsync(drains, "v5 transport");
+        var mid = runtime.LastInternetReportForTests;
+        Assert.NotNull(mid);
+        Assert.Equal(5, mid!.Version);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
+        var last = runtime.LastInternetReportForTests;
+        Assert.NotNull(last);
+        Assert.Equal(5, last!.Version);
+        await runtime.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises()
+    {
+        var epoch = Guid.NewGuid();
+        var drains = new SemaphoreSlim(0);
+        var v2Started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseV2 = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var syntheticVersions = new List<long>();
+        var runtime = NewRuntime(drains);
+        runtime.TestSyntheticStalePublishedForTests = r => syntheticVersions.Add(r.Version);
+        var guardCalls = 0;
+        runtime.TestInternetApplyWorkerOnQueueDrainedAsync = () =>
+        {
+            drains.Release();
+            return Task.CompletedTask;
+        };
+        runtime.TestGuardInternetApplyAsync = async (cmd, _) =>
+        {
+            Interlocked.Increment(ref guardCalls);
+            if (cmd.Payload.Version == 2)
+            {
+                v2Started.TrySetResult(true);
+                await releaseV2.Task.ConfigureAwait(false);
+            }
+
+            return """{"on":false}""";
+        };
+        using var cts = new CancellationTokenSource(GateTimeout);
+        await runtime.StartAsync(cts.Token);
+        runtime.TestOfferInternetCommandForTests(Command(epoch, 2));
+        await v2Started.Task.WaitAsync(GateTimeout);
+        runtime.TestEnqueueInternetCommandForTests(Command(epoch, 1));
+        runtime.TestEnqueueInternetCommandForTests(Command(epoch, 3));
+        releaseV2.TrySetResult(true);
+        await AwaitAsync(drains, "v2 and v3");
+        Assert.Equal(2, guardCalls);
+        Assert.Equal(3, runtime.LastInternetReportForTests?.Version);
+        Assert.DoesNotContain(1L, syntheticVersions);
         await runtime.DisposeAsync();
     }
 

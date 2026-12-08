@@ -23,9 +23,9 @@ Recorded **decided by بن (technical)** — coordinator بن, 2026-12-04 ~01:06
 | **Q7** | **A**: Yes — a guard-decided `apply_failed` for v5 raises the watermark to 5. |
 | **Q8** | **Removed** because of Q3=B: the command always reaches the terminal `rejected_stale` state and never stays pending on the dashboard. |
 
-**2026-12-08 (reviewer ruling, technical) — M1 / final verdict re-offer**
+**2026-12-08 (reviewer ruling B3, technical) — highest-final republish only**
 
-M1 applies to **any** newer guard-decided report (success **or** `apply_failed` / guard JSON error), not only successes. A synthetic `rejected_stale` for an older version must not replace a newer guard verdict on `LastInternetReport` / heartbeat payload. Re-offering a version that already has a final guard-decided report must **re-publish that same verdict** (e.g. `apply_failed:x` stays `apply_failed:x`; success stays success) and must not turn it into `rejected_stale`. **Reason:** the server must receive the real guard verdict.
+Republish exists **only** so the server receives the real verdict of the **newest decided** version. An older version’s verdict must **never** become the last report or applied state. A final verdict is re-published **only if** that `(epoch, version)` is the **highest guard-decided final** for its epoch. Any re-offer at or below the watermark that is **not** that highest final gets `rejected_stale` and leaves `LastInternetReport` (and applied state) untouched. The **same-version** re-offer of the highest final still re-publishes that verdict (`apply_failed:x` stays `apply_failed:x`; success stays success; never `rejected_stale`). A synthetic `rejected_stale` for an older version must not replace a newer guard verdict on the heartbeat payload. **Reason:** the server must receive the real verdict of the newest decided version.
 
 ## Traceability
 

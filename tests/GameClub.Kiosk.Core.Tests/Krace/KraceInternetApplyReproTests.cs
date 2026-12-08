@@ -57,6 +57,7 @@ public sealed class KraceInternetApplyReproTests
     [Fact]
     public async Task PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap()
     {
+        KraceFrameworkProbe.LogAndAssertForCell();
         KraceApplyTrace.Clear();
         var drainContinue = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reachedDrain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

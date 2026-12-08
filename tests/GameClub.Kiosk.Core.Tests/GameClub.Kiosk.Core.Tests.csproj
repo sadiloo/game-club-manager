@@ -46,7 +46,6 @@
     <Compile Remove="KioskR2CoreTests.cs" />
     <Compile Remove="KioskR6CoreTests.cs" />
     <Compile Remove="KioskReconnectCoreTests.cs" />
-    <Compile Remove="KioskRuntimeInternetMonotonicOfferTests.cs" />
     <Compile Remove="KioskRuntimeInternetVerdictTests.cs" />
     <Compile Remove="KioskServerUnreachableMessageTests.cs" />
     <Compile Remove="KioskSetupCoreTests.cs" />

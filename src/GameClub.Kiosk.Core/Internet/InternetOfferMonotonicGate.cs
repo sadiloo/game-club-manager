@@ -45,7 +45,7 @@ public sealed class InternetOfferMonotonicGate
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
         => _finalGuardReports.TryGetValue((epoch, version), out report!);
 
-    internal long HighestFinalVersionForTests(Guid epoch)
+    public long HighestFinalGuardVersion(Guid epoch)
     {
         long max = 0;
         foreach (var key in _finalGuardReports.Keys)
@@ -91,7 +91,8 @@ public sealed class InternetOfferMonotonicGate
         var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
         if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
         {
-            if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final))
+            if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
+                && payload.Version == HighestFinalGuardVersion(payload.Epoch))
             {
                 return new InternetOfferAdmissionResult
                 {
