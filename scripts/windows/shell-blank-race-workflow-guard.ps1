@@ -41,5 +41,16 @@ foreach ($id in $matrixIds) {
     }
 }
 
+if ([string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_WORKFLOW_YAML)) {
+    $workflowDir = Join-Path $repoRoot ".github/workflows"
+    foreach ($wfFile in Get-ChildItem -Path $workflowDir -Filter "*.yml" -File) {
+        $wfContent = [System.IO.File]::ReadAllText($wfFile.FullName)
+        if ($wfContent -match 'GCM_SHELL_RACE_NEWLINE_REPO_ROOT|GCM_SHELL_RACE_NEWLINE_BASE_REF') {
+            Write-Host "::error::$($wfFile.Name) must not set GCM_SHELL_RACE_NEWLINE_* env overrides"
+            exit 3
+        }
+    }
+}
+
 Write-Host "SHELL-BLANK-RACE-WORKFLOW-GUARD PASS shard_count=$shardCount matrix_len=$($matrixIds.Count)"
 exit 0

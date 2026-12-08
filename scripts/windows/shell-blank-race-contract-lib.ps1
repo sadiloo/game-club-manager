@@ -55,6 +55,11 @@ function Invoke-ShellBlankRaceWorkflowGuard {
     }
 }
 
+function Invoke-ShellBlankRaceCiFilterGuard {
+    & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-filter-guard.ps1") | Out-Null
+    return $LASTEXITCODE
+}
+
 function Invoke-ShellBlankRacePrPathsGuard {
     param([string] $ChecksYamlPath)
 
@@ -95,6 +100,62 @@ function Invoke-ShellBlankRaceNewlineCheck {
     finally {
         $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
         $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+    }
+}
+
+function Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff {
+    return Invoke-ShellBlankRaceNewlineCheck -BaseRef "HEAD"
+}
+
+function Invoke-ShellBlankRaceNewlineCheckInCiWithOverride {
+    param(
+        [string] $VarName,
+        [string] $VarValue
+    )
+
+    $scriptPath = Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1"
+    $priorGa = $env:GITHUB_ACTIONS
+    $priorVar = Get-Item -Path "Env:$VarName" -ErrorAction SilentlyContinue
+    $priorVal = if ($null -eq $priorVar) { $null } else { $priorVar.Value }
+    $env:GITHUB_ACTIONS = "true"
+    Set-Item -Path "Env:$VarName" -Value $VarValue
+    try {
+        & pwsh -NoProfile -File $scriptPath | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $env:GITHUB_ACTIONS = $priorGa
+        if ($null -eq $priorVal) {
+            Remove-Item -Path "Env:$VarName" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -Path "Env:$VarName" -Value $priorVal
+        }
+    }
+}
+
+function Invoke-ShellBlankRaceNewlineCheckOnNoMergeBase {
+    $baseSha = "0af6267abfe993dccb9369e08ddf2e0fd16df162"
+    $tempRepo = Join-Path ([IO.Path]::GetTempPath()) ("gcm-nl-nobase-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tempRepo | Out-Null
+    try {
+        Push-Location $tempRepo
+        git init -q
+        git config user.email "agent@test.local"
+        git config user.name "agent"
+        git fetch -q $script:RepoRoot $baseSha 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "newline no-merge-base fixture: fetch base failed"
+        }
+
+        Set-Content -Path "readme.txt" -Value "unrelated" -Encoding UTF8
+        git add readme.txt
+        git commit -q -m "only"
+        Pop-Location
+        return (Invoke-ShellBlankRaceNewlineCheck -RepoRootOverride $tempRepo -BaseRef $baseSha)
+    }
+    finally {
+        Pop-Location -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $tempRepo -ErrorAction SilentlyContinue
     }
 }
 

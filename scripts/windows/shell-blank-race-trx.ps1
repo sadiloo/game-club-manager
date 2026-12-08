@@ -41,3 +41,47 @@ function Get-ShellBlankRaceTrxExecutedCount {
 
     return [int]$counters.executed
 }
+
+function Get-ShellBlankRaceTrxFirstUnitTestDetail {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $TrxPath
+    )
+
+    if (-not (Test-Path $TrxPath)) {
+        return $null
+    }
+
+    try {
+        [xml]$doc = Get-Content -Path $TrxPath -Raw
+        $result = $doc.SelectSingleNode("//*[local-name()='UnitTestResult']")
+        if ($null -eq $result) {
+            return $null
+        }
+
+        $errorNode = $result.SelectSingleNode(".//*[local-name()='ErrorInfo']//*[local-name()='Message']")
+        $errorMessage = if ($null -eq $errorNode) { "" } else { [string]$errorNode.InnerText }
+
+        $outputParts = New-Object System.Collections.Generic.List[string]
+        foreach ($node in $result.SelectNodes(".//*[local-name()='Output']//*")) {
+            if (-not [string]::IsNullOrWhiteSpace($node.InnerText)) {
+                $outputParts.Add($node.InnerText) | Out-Null
+            }
+        }
+
+        $summaryOut = $doc.SelectSingleNode("//*[local-name()='ResultSummary']//*[local-name()='Output']//*[local-name()='StdOut']")
+        if ($null -ne $summaryOut -and -not [string]::IsNullOrWhiteSpace($summaryOut.InnerText)) {
+            $outputParts.Add($summaryOut.InnerText) | Out-Null
+        }
+
+        $trxRaw = [System.IO.File]::ReadAllText($TrxPath)
+
+        return [ordered]@{
+            outcome       = [string]$result.GetAttribute("outcome")
+            errorMessage  = $errorMessage
+            combinedText  = (($outputParts -join "`n") + "`n" + $trxRaw)
+        }
+    } catch {
+        return $null
+    }
+}

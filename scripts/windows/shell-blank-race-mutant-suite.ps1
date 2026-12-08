@@ -293,10 +293,213 @@ Invoke-WithTempYamlMutant -SourceRelativePath ".github/workflows/shell-blank-rac
 
 $reporterPath = Join-Path $RepoRoot "src/GameClub.Shell/Shell/ShellBlankRaceArtifactReporter.cs"
 $reporterText = [System.IO.File]::ReadAllText($reporterPath)
-$reporterMut = $reporterText -replace 'Console\.WriteLine\(\$"\{InfraPrefix\}', 'throw new InvalidOperationException($"{InfraPrefix}'
 Write-Host "MUTANT-APPLY name=archive-reporter-throws-again"
-Write-ShellBlankRaceMutantResult -Name "archive-reporter-throws-again" -Phase "RED" -Pass ($reporterMut -match 'throw new InvalidOperationException')
-Write-ShellBlankRaceMutantResult -Name "archive-reporter-throws-again" -Phase "GREEN" -Pass (-not ($reporterText -match 'throw new InvalidOperationException\(\$"\{InfraPrefix\}'))
+try {
+    $reporterMut = $reporterText -replace 'Console\.WriteLine\(\$"\{InfraPrefix\}', 'throw new InvalidOperationException($"{InfraPrefix}'
+    [System.IO.File]::WriteAllText($reporterPath, $reporterMut)
+    & dotnet test (Join-Path $RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
+        -c Release -f net10.0 --no-restore --filter FullyQualifiedName~archive_failure_without_prior_test_failure_writes_infra_marker_without_throw --nologo 2>&1 | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "archive-reporter-throws-again" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($reporterPath, $reporterText)
+}
+
+& dotnet test (Join-Path $RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
+    -c Release -f net10.0 --no-restore --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo 2>&1 | Out-Null
+Write-ShellBlankRaceMutantResult -Name "archive-reporter-throws-again" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Write-Host "MUTANT-APPLY name=n_infra_when_failed"
+try {
+    $reporterMutInfra = $reporterText -replace 'Console\.Error\.WriteLine\(\$"\{NotePrefix\}', 'Console.WriteLine($"{InfraPrefix}'
+    [System.IO.File]::WriteAllText($reporterPath, $reporterMutInfra)
+    & dotnet test (Join-Path $RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
+        -c Release -f net10.0 --no-restore --filter FullyQualifiedName~archive_failure_after_test_failure_writes_note_only --nologo 2>&1 | Out-Null
+    Write-ShellBlankRaceMutantResult -Name "n_infra_when_failed" -Phase "RED" -Pass ($LASTEXITCODE -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($reporterPath, $reporterText)
+}
+
+& dotnet test (Join-Path $RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj") `
+    -c Release -f net10.0 --no-restore --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo 2>&1 | Out-Null
+Write-ShellBlankRaceMutantResult -Name "n_infra_when_failed" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+
+Invoke-WithTempScriptMutant -Leaf "shell-blank-race-final-newline-check.ps1" -Name "x_newline_empty_rc0" -ApplyMutant {
+    param($text)
+    $text -replace '(?ms)(if \(\$changed\.Count -lt 1\) \{\s*Write-Host "::error::shell-blank-race newline check: zero files in git diff \$\{baseRef\}\.\.\.HEAD"\s*exit )1(\s*\})', '${1}0${2}'
+} -RedAssertion {
+    param($dir)
+    $scriptPath = Join-Path $dir "shell-blank-race-final-newline-check.ps1"
+    $priorBase = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
+    $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = "HEAD"
+    $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $RepoRoot
+    try {
+        & pwsh -NoProfile -File $scriptPath | Out-Null
+        return $LASTEXITCODE -eq 0
+    }
+    finally {
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+    }
+} -GreenAssertion {
+    (Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff) -ne 0
+}
+
+Invoke-WithTempScriptMutant -Leaf "shell-blank-race-final-newline-check.ps1" -Name "x_newline_gitdiff_err_rc0" -ApplyMutant {
+    param($text)
+    $text -replace '(?ms)(if \(\$LASTEXITCODE -ne 0\) \{\s*Write-Host "::error::git diff --name-only.*?ForEach-Object \{ Write-Host \$_ \}\s*exit )1(\s*\})', '${1}0${2}'
+} -RedAssertion {
+    param($dir)
+    $scriptPath = Join-Path $dir "shell-blank-race-final-newline-check.ps1"
+    $baseSha = "0af6267abfe993dccb9369e08ddf2e0fd16df162"
+    $tempRepo = Join-Path ([IO.Path]::GetTempPath()) ("gcm-nl-mut-nobase-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tempRepo | Out-Null
+    try {
+        Push-Location $tempRepo
+        git init -q
+        git config user.email "m@t"
+        git config user.name "m"
+        git fetch -q $RepoRoot $baseSha 2>$null
+        Set-Content -Path "f.txt" -Value "x" -Encoding UTF8
+        git add f.txt
+        git commit -q -m "c"
+        Pop-Location
+        $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
+        $priorBase = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $tempRepo
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $baseSha
+        try {
+            & pwsh -NoProfile -File $scriptPath | Out-Null
+            return $LASTEXITCODE -eq 0
+        }
+        finally {
+            $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+            $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
+        }
+    }
+    finally {
+        Pop-Location -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $tempRepo -ErrorAction SilentlyContinue
+    }
+} -GreenAssertion {
+    (Invoke-ShellBlankRaceNewlineCheckOnNoMergeBase) -ne 0
+}
+
+Invoke-WithTempScriptMutant -Leaf "shell-blank-race-final-newline-check.ps1" -Name "x_newline_unresolved_rc0" -ApplyMutant {
+    param($text)
+    $text -replace '(?ms)(if \(\$LASTEXITCODE -ne 0\) \{\s*Write-Host "::error::shell-blank-race newline check: cannot resolve base commit \$\{baseRef\}"\s*exit )1(\s*\})', '${1}0${2}'
+} -RedAssertion {
+    param($dir)
+    $scriptPath = Join-Path $dir "shell-blank-race-final-newline-check.ps1"
+    $priorBase = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
+    $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+    $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $RepoRoot
+    try {
+        & pwsh -NoProfile -File $scriptPath | Out-Null
+        return $LASTEXITCODE -eq 0
+    }
+    finally {
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+    }
+} -GreenAssertion {
+    (Invoke-ShellBlankRaceNewlineCheckOnShallowClone) -ne 0
+}
+
+$proofScriptPath = Join-Path $RepoRoot "scripts/windows/shell-blank-race-ci-archive-proof.ps1"
+$proofScriptOrig = [System.IO.File]::ReadAllText($proofScriptPath)
+Write-Host "MUTANT-APPLY name=x_proof_no_artifact_dir"
+try {
+    $proofScriptMut = $proofScriptOrig -replace '    \$env:GCM_SHELL_BLANK_RACE_ARTIFACT_DIR = \$artifactDir\r?\n', ''
+    [System.IO.File]::WriteAllText($proofScriptPath, $proofScriptMut)
+    Write-ShellBlankRaceMutantResult -Name "x_proof_no_artifact_dir" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($proofScriptPath, $proofScriptOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "x_proof_no_artifact_dir" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -eq 0)
+
+$raceScriptPath = Join-Path $RepoRoot "scripts/windows/shell-blank-race.ps1"
+$raceScriptOrig = [System.IO.File]::ReadAllText($raceScriptPath)
+Write-Host "MUTANT-APPLY name=x_proof_test_in_race_filter"
+try {
+    $raceMut = $raceScriptOrig -replace '\$filter = "FullyQualifiedName~\$method"', '$filter = "FullyQualifiedName~$method|Category=ShellBlankRaceCiProof"'
+    [System.IO.File]::WriteAllText($raceScriptPath, $raceMut)
+    Write-ShellBlankRaceMutantResult -Name "x_proof_test_in_race_filter" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($raceScriptPath, $raceScriptOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "x_proof_test_in_race_filter" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -eq 0)
+
+$ciShellPath = Join-Path $RepoRoot "scripts/windows/ci-shell.ps1"
+$ciShellOrig = [System.IO.File]::ReadAllText($ciShellPath)
+Write-Host "MUTANT-APPLY name=x_ci_shell_drop_proof_exclusion"
+try {
+    $ciShellMut = $ciShellOrig -replace 'Category=WindowsShell&Category!=ShellBlankRaceCiProof', 'Category=WindowsShell'
+    [System.IO.File]::WriteAllText($ciShellPath, $ciShellMut)
+    Write-ShellBlankRaceMutantResult -Name "x_ci_shell_drop_proof_exclusion" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($ciShellPath, $ciShellOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "x_ci_shell_drop_proof_exclusion" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -eq 0)
+
+$proofClassPath = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs"
+$proofClassOrig = [System.IO.File]::ReadAllText($proofClassPath)
+Write-Host "MUTANT-APPLY name=x_proof_drop_trait"
+try {
+    $proofClassMut = $proofClassOrig -replace '\[Trait\("Category", "ShellBlankRaceCiProof"\)\]\r?\n', ''
+    [System.IO.File]::WriteAllText($proofClassPath, $proofClassMut)
+    Write-ShellBlankRaceMutantResult -Name "x_proof_drop_trait" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($proofClassPath, $proofClassOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "x_proof_drop_trait" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -eq 0)
+
+$navCsPath = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
+$navCsOrig = [System.IO.File]::ReadAllText($navCsPath)
+Write-Host "MUTANT-APPLY name=x_force_before_dir_check"
+try {
+    $navMut = $navCsOrig -replace '(?ms)            var destRoot = Environment\.GetEnvironmentVariable\("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR"\);\s*if \(string\.IsNullOrWhiteSpace\(destRoot\)\)\s*\{\s*return null;\s*\}\s*\n\s*return testForce;', '            return testForce;'
+    [System.IO.File]::WriteAllText($navCsPath, $navMut)
+    Write-ShellBlankRaceMutantResult -Name "x_force_before_dir_check" -Phase "RED" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -ne 0)
+}
+finally {
+    [System.IO.File]::WriteAllText($navCsPath, $navCsOrig)
+}
+
+Write-ShellBlankRaceMutantResult -Name "x_force_before_dir_check" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceCiFilterGuard) -eq 0)
+
+Invoke-WithTempScriptMutant -Leaf "shell-blank-race-final-newline-check.ps1" -Name "x_newline_ci_repo_override" -ApplyMutant {
+    param($text)
+    $text -replace '(GCM_SHELL_RACE_NEWLINE_REPO_ROOT is not allowed in CI"\s*exit )1', '${1}0'
+} -RedAssertion {
+    param($dir)
+    $scriptPath = Join-Path $dir "shell-blank-race-final-newline-check.ps1"
+    $priorGa = $env:GITHUB_ACTIONS
+    $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
+    $env:GITHUB_ACTIONS = "true"
+    $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $RepoRoot
+    try {
+        & pwsh -NoProfile -File $scriptPath | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    }
+    finally {
+        $env:GITHUB_ACTIONS = $priorGa
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
+    }
+} -GreenAssertion {
+    (Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_REPO_ROOT" -VarValue $RepoRoot) -ne 0
+}
 
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0

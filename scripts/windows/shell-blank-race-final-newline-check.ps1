@@ -1,4 +1,16 @@
 $ErrorActionPreference = "Stop"
+if ($env:GITHUB_ACTIONS -eq "true") {
+    if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT)) {
+        Write-Host "::error::shell-blank-race newline check: GCM_SHELL_RACE_NEWLINE_REPO_ROOT is not allowed in CI"
+        exit 1
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_BASE_REF)) {
+        Write-Host "::error::shell-blank-race newline check: GCM_SHELL_RACE_NEWLINE_BASE_REF is not allowed in CI"
+        exit 1
+    }
+}
+
 $repoRoot = if (-not [string]::IsNullOrWhiteSpace($env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT)) {
     (Resolve-Path $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT).Path
 } else {

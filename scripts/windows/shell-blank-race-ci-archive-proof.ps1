@@ -86,31 +86,37 @@ if ($assertPrimary.testExit -eq 0) {
     exit 4
 }
 
-if ($assertPrimary.consoleText -notmatch 'SHELL-BLANK-RACE-PRIMARY-ASSERT') {
-    Write-Host "::error::assert-plus-archive: console missing primary assert text"
+. (Join-Path $PSScriptRoot "shell-blank-race-trx.ps1")
+$assertTrx = Get-ShellBlankRaceTrxFirstUnitTestDetail -TrxPath $assertPrimary.trxPath
+if ($null -eq $assertTrx) {
+    Write-Host "::error::assert-plus-archive: missing trx UnitTestResult"
     exit 5
 }
 
-if ($assertPrimary.consoleText -notmatch 'SHELL-BLANK-RACE-ARTIFACT-NOTE:') {
-    Write-Host "::error::assert-plus-archive: console missing archive NOTE"
+if ($assertTrx.outcome -ne "Failed") {
+    Write-Host "::error::assert-plus-archive: trx outcome must be Failed, got $($assertTrx.outcome)"
     exit 6
 }
 
-$primaryPos = $assertPrimary.consoleText.IndexOf('SHELL-BLANK-RACE-PRIMARY-ASSERT', [StringComparison]::Ordinal)
-$notePos = $assertPrimary.consoleText.IndexOf('SHELL-BLANK-RACE-ARTIFACT-NOTE:', [StringComparison]::Ordinal)
-if ($primaryPos -lt 0 -or $notePos -lt 0 -or $primaryPos -gt $notePos) {
-    Write-Host "::error::assert-plus-archive: primary assert must appear before archive NOTE in console"
+if ($assertTrx.errorMessage -notmatch 'SHELL-BLANK-RACE-PRIMARY-ASSERT') {
+    Write-Host "::error::assert-plus-archive: trx ErrorInfo must contain SHELL-BLANK-RACE-PRIMARY-ASSERT"
     exit 7
+}
+
+$noteHaystack = $assertTrx.combinedText + "`n" + $assertPrimary.consoleText
+if ($noteHaystack -notmatch 'SHELL-BLANK-RACE-ARTIFACT-NOTE:') {
+    Write-Host "::error::assert-plus-archive: trx/console missing archive NOTE"
+    exit 8
 }
 
 if ($assertPrimary.outcome -ne "TEST_FAIL") {
     Write-Host "::error::assert-plus-archive proof failed outcome=$($assertPrimary.outcome)"
-    exit 8
+    exit 9
 }
 
 if ($assertPrimary.artifactSecondary -notmatch "missing logs") {
     Write-Host "::error::assert-plus-archive missing secondary archive note"
-    exit 9
+    exit 10
 }
 
 exit 0

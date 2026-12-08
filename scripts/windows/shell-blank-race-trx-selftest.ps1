@@ -33,5 +33,17 @@ if ($viaHelper -ne $modernExecuted) {
     exit 1
 }
 
-Write-Host "TRX-SELFTEST PASS executed=$modernExecuted"
+$failFixture = Join-Path $repoRoot "tests/fixtures/shell-blank-race/vstest-single-fail.trx"
+$detail = Get-ShellBlankRaceTrxFirstUnitTestDetail -TrxPath $failFixture
+if ($null -eq $detail -or $detail.outcome -ne "Failed") {
+    Write-Host "::error::Get-ShellBlankRaceTrxFirstUnitTestDetail expected Failed on fail fixture"
+    exit 1
+}
+
+if ($detail.errorMessage -notmatch "SHELL-BLANK-RACE-FIXTURE-FAIL") {
+    Write-Host "::error::trx ErrorInfo message missing fixture fail marker"
+    exit 1
+}
+
+Write-Host "TRX-SELFTEST PASS executed=$modernExecuted fail_outcome=$($detail.outcome)"
 exit 0

@@ -116,7 +116,7 @@ $testExitCode = 0
 try {
     dotnet test tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj `
       -c Release -f net48 --no-build --nologo `
-      --filter "Category=WindowsShell" `
+      --filter "Category=WindowsShell&Category!=ShellBlankRaceCiProof" `
       --logger "console;verbosity=normal" `
       --results-directory $artifactDir `
       --logger "trx;LogFileName=shell-windows.trx"

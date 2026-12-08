@@ -1431,22 +1431,6 @@ public sealed class ShellPanelNavigationFailureTests
         }
     }
 
-    [Trait("Category", "ShellBlankRaceCiProof")]
-    [Fact]
-    public void shell_blank_race_ci_proof_primary_assert_with_archive_note()
-    {
-        var priorForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
-        try
-        {
-            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", "missing logs dir");
-            ExecuteWithShellDataRoot(() => Assert.Fail("SHELL-BLANK-RACE-PRIMARY-ASSERT"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", priorForce);
-        }
-    }
-
     private static string? TryArchiveShellBlankRaceIterationArtifacts(string root)
     {
         var testForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");

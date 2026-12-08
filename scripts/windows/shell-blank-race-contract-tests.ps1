@@ -41,6 +41,29 @@ if ($LASTEXITCODE -ne 0) { throw "workflow guard failed on clean tree" }
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-pr-paths-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "pr paths guard failed on clean tree" }
 
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-filter-guard.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "ci filter guard failed on clean tree" }
+
+if ((Invoke-ShellBlankRaceNewlineCheckOnEmptyDiff) -eq 0) {
+    throw "newline check must fail when git diff HEAD...HEAD is empty (BASE_REF=HEAD)"
+}
+
+if ((Invoke-ShellBlankRaceNewlineCheckOnShallowClone) -eq 0) {
+    throw "newline check must fail on shallow clone (unresolved base)"
+}
+
+if ((Invoke-ShellBlankRaceNewlineCheckOnNoMergeBase) -eq 0) {
+    throw "newline check must fail when git diff has no merge base"
+}
+
+if ((Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_REPO_ROOT" -VarValue $script:RepoRoot) -eq 0) {
+    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_REPO_ROOT when GITHUB_ACTIONS=true"
+}
+
+if ((Invoke-ShellBlankRaceNewlineCheckInCiWithOverride -VarName "GCM_SHELL_RACE_NEWLINE_BASE_REF" -VarValue "HEAD~1") -eq 0) {
+    throw "newline check must reject GCM_SHELL_RACE_NEWLINE_BASE_REF when GITHUB_ACTIONS=true"
+}
+
 $dupYaml = Join-Path ([IO.Path]::GetTempPath()) ("gcm-wf-dup-" + [Guid]::NewGuid().ToString("N") + ".yml")
 $wfText = [System.IO.File]::ReadAllText((Join-Path $script:RepoRoot ".github/workflows/shell-blank-race.yml"))
 $wfDup = $wfText -replace '(\s+28,)\s*\r?\n(\s+\])', "`$1`n            28,`n`$2"
