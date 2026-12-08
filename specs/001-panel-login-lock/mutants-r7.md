@@ -20,4 +20,4 @@ Baseline GREEN topic: `Passed! … Total: 167` (after Clar2/E3 tests)
 | K2, E2, E5, D4, B2r, O5a, O5b, T2, M11a | r6b carry-over | KILLED | (same as r6b) |
 | E3 | capacity full → MayVerify | KILLED | `reserve_pin_verify_slot_at_username_capacity_returns_not_trackable_capacity_full` |
 
-Note: HTTP-only E3 (MayVerify) was observationally equivalent under F1; the reservation-unit test restores the kill.
+Note: The first full run left E3 SURVIVED (HTTP path observationally equivalent under F1). Re-run after `reserve_pin_verify_slot_at_username_capacity_returns_not_trackable_capacity_full` → **E3 KILLED** (`/tmp/panellock-r7-mutants-e3`).
