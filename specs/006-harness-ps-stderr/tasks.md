@@ -61,10 +61,10 @@
 
 ## Phase 3: Mutants (diag branch — one commit each, one push each)
 
-- [ ] **T030** **[MUT M1-full]** commit `869cd1cc` → **pending CI** must **RED** T010 or T011.
-- [ ] **T031** **[MUT M2]** commit `40650508` → **pending CI** report honest outcome (T011 may be nondeterministic).
-- [ ] **T032** **[MUT M3]** commit `68840736` → **pending CI** must **RED** T012.
-- [ ] **T033** **[MUT M4]** commit `f75f8219` → **pending CI** must **RED** T012.
+- [ ] **T030** **[MUT M1-full]** commit `b4805ad4` → **pending CI** must **RED** T010 or T011.
+- [ ] **T031** **[MUT M2]** commit `43697773` → **pending CI** report honest outcome (T011 may be nondeterministic).
+- [ ] **T032** **[MUT M3]** commit `0c786d70` → **pending CI** must **RED** T012.
+- [ ] **T033** **[MUT M4]** commit `89b401e8` → **pending CI** must **RED** T012.
 
 ---
 
