@@ -23,4 +23,9 @@ Describe "PR diff final newlines (R8)" {
     It "uses the same named merge base in code and tests" {
         Get-CiHarnessPrMergeBaseCommit | Should -Be '0af6267abfe993dccb9369e08ddf2e0fd16df162'
     }
+    It "uses full git diff name list without truncation (G11)" {
+        $path = Join-Path $PSScriptRoot 'WinHarnessFinalNewline.ps1'
+        $text = Get-Content -LiteralPath $path -Raw
+        $text | Should -Not -Match 'diff --name-only[^\n]*Select-Object\s+-First'
+    }
 }

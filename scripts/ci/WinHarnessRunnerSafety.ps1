@@ -1,6 +1,11 @@
 # AST checks that harness runners do not mask failures (R11).
 $ErrorActionPreference = "Stop"
 
+function Test-CiHarnessScriptHasNoCatchExitZero {
+    param([string]$ScriptPath)
+    return (Test-CiHarnessScriptHasNoSwallowingCatch -ScriptPath $ScriptPath)
+}
+
 function Test-CiHarnessScriptHasNoSwallowingCatch {
     param([string]$ScriptPath)
     $tokens = $null

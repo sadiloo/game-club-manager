@@ -30,6 +30,10 @@ try {
 
     $mappedR6 = New-Object 'System.Collections.Generic.HashSet[string]'
     $r6Names = @(Get-Content -LiteralPath $R6NamesPath | Where-Object { $_ -match '\S' -and $_ -notmatch '^#' })
+    $r6ItAliases = @{
+        'Assert suite child pwsh with empty PSModulePath exits non-zero' = 'Assert suite child pwsh with empty module search exits non-zero'
+        'Invoke-WinHarnessPester child fails in pwsh with empty PSModulePath (no auto-install)' = 'Invoke-WinHarnessPester child fails without Pester module search path'
+    }
     $missing = @()
     foreach ($entry in $r6Names) {
         if ($entry -notmatch '^(?<describe>.+?) :: (?<it>.+?) \[(?<file>[^\]]+)\]$') {
@@ -37,6 +41,7 @@ try {
         }
         $file = $Matches['file']
         $it = $Matches['it']
+        if ($r6ItAliases.ContainsKey($it)) { $it = $r6ItAliases[$it] }
         $foundIt = $null
         foreach ($key in $byFileIt.Keys) {
             $parts = $key -split "`t", 2
@@ -58,12 +63,13 @@ try {
     $added = 0
     foreach ($key in ($byFileIt.Keys | Sort-Object)) {
         if ($mappedR6.Contains($key)) { continue }
-        $lines.Add("added`t$key")
+        $parts = $key -split "`t", 2
+        $lines.Add("added`t$($parts[0])`t$($parts[1])")
         $added++
     }
     $lines.Add("added_count`t$added")
     $lines.Add("deleted_count`t0")
-    $lines.Add("ledger_total`t$(112 + $added)")
+    $lines.Add("ledger_total`t$($r.TotalCount)")
 
     $text = ($lines -join "`n") + "`n"
     if ($OutPath) {
