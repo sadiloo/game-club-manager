@@ -62,16 +62,16 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 
 | ID | Req | Status | RED commit | Notes |
 |----|-----|--------|------------|-------|
-| T-r7-1 | R1/G1 | BLOCKED | — | Panel UI; waits on Ui/Ux amendment + `ui-spec.md` sha256. Do not touch `wwwroot/**`. |
-| T-r7-2 | R2/N1 | pending | (fill) | Capacity-full correct PIN → 200; CARVE-1 rename/assert; wrong PIN still 401 + IP counted |
-| T-r7-3 | R3/N7 | pending | (fill) | Sliding IP window; 7 boundary tests RED then GREEN; username gap unchanged |
-| T-r7-4 | R4/N2 | pending | (fill) | Distinct-names RF3 killer; CARVE-2 rename of `:919` test |
-| T-r7-5 | R5/N6 | pending | (fill) | IP eviction ordinal tie-break (M28b) |
-| T-r7-6 | R6/N3 | pending | (fill) | CARVE-3 rename `manager_cannot_unlock_own_client_ip_returns_403` |
-| T-r7-7 | R7/N4 | pending | (fill) | Remove `MaxTrackableUsernameLength`; CARVE-4 |
-| T-r7-8 | R8/N5 | pending | (fill) | Remove `RegisterClientIpSuccess`; surface test with R7 |
-| T-r7-9 | R9/O3 | pending | (fill) | IPv4-mapped IPv6 → IPv4 in `NormalizeClientIp` |
-| T-r7-10 | R10/S1 | pending | — | 200+100 loops head vs main; `s1/s1-investigation.md` |
-| T-r7-11 | R11 | pending | — | Spec/plan/tasks/follow-ups additions only (this section) |
-| T-r7-12 | R12 | pending | — | `run_mutants_r7.py` + RED/GREEN logs; update `mutants.md` / `red-green-log.md` |
-| T-r7-13 | R13 | pending | — | Final newlines, `git diff --check`, gitleaks on new commits |
+| T-r7-1 | R1/G1 | BLOCKED | `—` | Panel UI blocked pending Ui/Ux amendment |
+| T-r7-2 | R2/N1 | done | `2a89fca` | CARVE-1 + capacity-full PIN paths |
+| T-r7-3 | R3/N7 | done | `be941d8` | Sliding IP window; username gap unchanged |
+| T-r7-4 | R4/N2 | done | `9168a24` | Distinct-names RF3 killer; CARVE-2 rename |
+| T-r7-5 | R5/N6 | done | `9168a24` | M28b ordinal IP eviction |
+| T-r7-6 | R6/N3 | done | `e10cfa1` | CARVE-3 rename |
+| T-r7-7 | R7/N4 | done | `983fafb` | Remove MaxTrackableUsernameLength; CARVE-4 |
+| T-r7-8 | R8/N5 | done | `983fafb` | Remove RegisterClientIpSuccess |
+| T-r7-9 | R9/O3 | done | `9800fc5` | IPv4-mapped IPv6 normalisation |
+| T-r7-10 | R10/S1 | pending | `—` | S1 loops in progress |
+| T-r7-11 | R11 | done | `c133360` | Clarifications 11-12, FR-015/016, follow-ups |
+| T-r7-12 | R12 | pending | `a014db6` | run_mutants_r7.py added; logs pending full run |
+| T-r7-13 | R13 | pending | `—` | Hygiene pending final suites |
