@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "shell-blank-race-outcome.ps1")
 
 $artifactRoot = if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) { $repoRoot } else { $env:GITHUB_WORKSPACE }
 $raceRoot = Join-Path $artifactRoot "artifacts/shell-blank-race"
@@ -10,12 +11,12 @@ if (-not (Test-Path $raceRoot)) {
 }
 
 $expectedShardCount = [int]([Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_SHARD_COUNT"))
-$cpuLoads = @($false, $true)
+$cpuLoads = @("false", "true")
 $missingShards = New-Object System.Collections.Generic.List[string]
 
-foreach ($cpu in $cpuLoads) {
+foreach ($cpuLabel in $cpuLoads) {
     for ($i = 0; $i -lt $expectedShardCount; $i++) {
-        $dirName = "shard-$i-cpuLoad=$cpu"
+        $dirName = "shard-$i-cpuLoad=$cpuLabel"
         $complete = Join-Path $raceRoot "$dirName/shard-complete.json"
         $matrix = Join-Path $raceRoot "$dirName/matrix-shard.json"
         if (-not (Test-Path $complete) -and -not (Test-Path $matrix)) {
@@ -25,7 +26,7 @@ foreach ($cpu in $cpuLoads) {
 
         $path = if (Test-Path $complete) { $complete } else { $matrix }
         $j = Get-Content $path -Raw | ConvertFrom-Json
-        if ($j.shardCompleted -eq $false) {
+        if (-not (Test-ShellBlankRaceShardReportComplete -ShardReport $j)) {
             $missingShards.Add("$dirName incomplete") | Out-Null
         }
     }

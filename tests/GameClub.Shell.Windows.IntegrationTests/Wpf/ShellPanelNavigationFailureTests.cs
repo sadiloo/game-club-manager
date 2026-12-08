@@ -1423,7 +1423,8 @@ public sealed class ShellPanelNavigationFailureTests
         var logsDir = Path.Combine(root, "logs");
         if (!Directory.Exists(logsDir))
         {
-            return;
+            throw new InvalidOperationException(
+                $"SHELL-BLANK-RACE-ARTIFACT-INFRA: artifact dir requested but logs folder missing: {logsDir}");
         }
 
         try
@@ -1441,8 +1442,11 @@ public sealed class ShellPanelNavigationFailureTests
                 File.Copy(logPath, Path.Combine(destRoot, Path.GetFileName(logPath)), overwrite: true);
             }
         }
-        catch
+        catch (Exception ex)
         {
+            throw new InvalidOperationException(
+                $"SHELL-BLANK-RACE-ARTIFACT-INFRA: failed archiving race logs to '{destRoot}': {ex.Message}",
+                ex);
         }
     }
 

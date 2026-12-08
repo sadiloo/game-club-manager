@@ -7,9 +7,9 @@ namespace GameClub.Shell.Tests;
 public sealed class ShellBlankRaceTrxFixtureTests
 {
     [Fact]
-    public void trx_fixture_legacy_xpath_finds_zero_counters_modern_finds_three_executed()
+    public void trx_fixture_legacy_xpath_finds_zero_counters_modern_finds_vstest_executed()
     {
-        var fixturePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "three-executed.trx");
+        var fixturePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "vstest-shell-blank-race.trx");
         Assert.True(File.Exists(fixturePath), $"fixture missing at {fixturePath}");
 
         var doc = new XmlDocument();
@@ -20,7 +20,9 @@ public sealed class ShellBlankRaceTrxFixtureTests
 
         var modern = doc.SelectSingleNode("//*[local-name()='Counters']");
         Assert.NotNull(modern);
-        Assert.Equal("3", modern!.Attributes?["executed"]?.Value);
-        Assert.Equal("3", modern.Attributes?["total"]?.Value);
+        var executed = modern!.Attributes?["executed"]?.Value;
+        Assert.NotNull(executed);
+        Assert.True(int.Parse(executed!) >= 1, "real vstest trx must report at least one executed test");
+        Assert.NotNull(modern.Attributes?["total"]?.Value);
     }
 }

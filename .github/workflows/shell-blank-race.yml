@@ -20,7 +20,9 @@ env:
   GCM_SHELL_BLANK_BASELINE_REF: e909741475b2a3bbde04cb8570db47be17be45bc
   GCM_SHELL_RACE_SECONDS_PER_TEST_FLOOR: "90"
   GCM_SHELL_RACE_JOB_TIMEOUT_MINUTES: "120"
-  GCM_SHELL_RACE_SHARD_COUNT: "8"
+  GCM_SHELL_RACE_SHARD_COUNT: "29"
+  GCM_SHELL_RACE_STANDARD_ITERATIONS_PER_SHARD: "7"
+  GCM_SHELL_RACE_REMAINDER_ITERATIONS: "4"
 
 jobs:
   validate:
@@ -30,6 +32,8 @@ jobs:
     outputs:
       ref_sha: ${{ steps.validate.outputs.ref_sha }}
       iterations_per_shard: ${{ steps.shard_math.outputs.iterations_per_shard }}
+      remainder_shard_index: ${{ steps.shard_math.outputs.remainder_shard_index }}
+      remainder_iterations: ${{ steps.shard_math.outputs.remainder_iterations }}
       test_methods: ${{ steps.filter.outputs.test_methods }}
       shard_count: ${{ env.GCM_SHELL_RACE_SHARD_COUNT }}
     steps:
@@ -51,6 +55,10 @@ jobs:
       - name: trx parser selftest
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
+
+      - name: shell blank race contract tests
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-contract-tests.ps1
 
       - name: resolve test methods
         id: filter
@@ -88,33 +96,54 @@ jobs:
         env:
           TOTAL: ${{ inputs.iterations_total }}
           SHARDS: ${{ env.GCM_SHELL_RACE_SHARD_COUNT }}
+          STANDARD: ${{ env.GCM_SHELL_RACE_STANDARD_ITERATIONS_PER_SHARD }}
+          REMAINDER: ${{ env.GCM_SHELL_RACE_REMAINDER_ITERATIONS }}
           SEC_PER_TEST: ${{ env.GCM_SHELL_RACE_SECONDS_PER_TEST_FLOOR }}
           JOB_MINUTES: ${{ env.GCM_SHELL_RACE_JOB_TIMEOUT_MINUTES }}
           TEST_METHODS: ${{ steps.filter.outputs.test_methods }}
         run: |
           set -euo pipefail
+          REQUIRED_TOTAL=200
           if ! [[ "$TOTAL" =~ ^[0-9]+$ ]]; then
             echo "iterations_total must be a positive integer"
+            exit 1
+          fi
+          if [ "$TOTAL" -ne "$REQUIRED_TOTAL" ]; then
+            echo "iterations_total must be exactly $REQUIRED_TOTAL for 29-shard layout (28×7 + 1×4), got $TOTAL"
+            exit 1
+          fi
+          remainder_shard=$((SHARDS - 1))
+          sum=$(( (SHARDS - 1) * STANDARD + REMAINDER ))
+          if [ "$sum" -ne "$TOTAL" ]; then
+            echo "shard iteration sum $sum != iterations_total $TOTAL (expected ($SHARDS-1)*$STANDARD + $REMAINDER)"
             exit 1
           fi
           tests_per_iter=$(echo "$TEST_METHODS" | tr ';' '\n' | grep -c . || true)
           if [ "$tests_per_iter" -lt 1 ]; then exit 1; fi
           iter_floor_sec=$((SEC_PER_TEST * tests_per_iter))
           job_sec=$((JOB_MINUTES * 60))
+          if [ "$iter_floor_sec" -lt 1 ]; then exit 1; fi
           max_per_shard=$((job_sec / iter_floor_sec))
-          if [ "$max_per_shard" -lt 1 ]; then
-            echo "job timeout too small for tests_per_iter=$tests_per_iter"
+          if [ "$max_per_shard" -lt "$STANDARD" ]; then
+            echo "job timeout too small for standard $STANDARD iterations (iter_floor=${iter_floor_sec}s, job=${job_sec}s)"
             exit 1
           fi
-          per=$((TOTAL / SHARDS))
-          if [ "$per" -lt 1 ]; then exit 1; fi
-          need_sec=$((per * iter_floor_sec))
+          need_sec=$((STANDARD * iter_floor_sec))
           if [ "$need_sec" -gt "$job_sec" ]; then
-            echo "shard needs ${need_sec}s > job ${job_sec}s (iter_floor=${iter_floor_sec}s, per=$per)"
+            echo "standard shard needs ${need_sec}s > job ${job_sec}s"
             exit 1
           fi
-          echo "iterations_per_shard=$per" >> "$GITHUB_OUTPUT"
-          echo "SHARD_MATH tests_per_iter=$tests_per_iter iter_floor_sec=$iter_floor_sec per_shard=$per need_sec=$need_sec job_sec=$job_sec"
+          need_remainder_sec=$((REMAINDER * iter_floor_sec))
+          if [ "$need_remainder_sec" -gt "$job_sec" ]; then
+            echo "remainder shard needs ${need_remainder_sec}s > job ${job_sec}s"
+            exit 1
+          fi
+          {
+            echo "iterations_per_shard=$STANDARD"
+            echo "remainder_shard_index=$remainder_shard"
+            echo "remainder_iterations=$REMAINDER"
+          } >> "$GITHUB_OUTPUT"
+          echo "SHARD_MATH total=$TOTAL sum=$sum shards=$SHARDS standard=$STANDARD remainder_shard=$remainder_shard remainder=$REMAINDER iter_floor_sec=$iter_floor_sec job_sec=$job_sec"
 
   race_shard:
     name: shard ${{ matrix.shard }} cpu=${{ matrix.cpu_load }}
@@ -124,8 +153,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cpu_load: [false, true]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        cpu_load: ["false", "true"]
+        shard:
+          [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+            10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+            20, 21, 22, 23, 24, 25, 26, 27, 28,
+          ]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,6 +192,8 @@ jobs:
           GCM_SHELL_REF_UNDER_TEST: ${{ needs.validate.outputs.ref_sha }}
           GCM_SHELL_RACE_TEST_METHODS: ${{ needs.validate.outputs.test_methods }}
           GCM_SHELL_RACE_ITERATIONS_PER_SHARD: ${{ needs.validate.outputs.iterations_per_shard }}
+          GCM_SHELL_RACE_REMAINDER_SHARD_INDEX: ${{ needs.validate.outputs.remainder_shard_index }}
+          GCM_SHELL_RACE_REMAINDER_ITERATIONS: ${{ needs.validate.outputs.remainder_iterations }}
           GCM_SHELL_RACE_SHARD_INDEX: ${{ matrix.shard }}
           GCM_SHELL_RACE_SHARD_COUNT: ${{ needs.validate.outputs.shard_count }}
           GCM_SHELL_RACE_CPU_LOAD: ${{ matrix.cpu_load }}

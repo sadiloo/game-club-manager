@@ -5,6 +5,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 . (Join-Path $PSScriptRoot "shell-blank-race-trx.ps1")
+. (Join-Path $PSScriptRoot "shell-blank-race-outcome.ps1")
 
 function Get-EnvRequired([string] $Name) {
     $v = [Environment]::GetEnvironmentVariable($Name)
@@ -21,15 +22,24 @@ if ($testMethods.Count -lt 1) {
 $expectedExecutedPerRun = 1
 $shardIndex = [int](Get-EnvRequired "GCM_SHELL_RACE_SHARD_INDEX")
 $shardCount = [int](Get-EnvRequired "GCM_SHELL_RACE_SHARD_COUNT")
-$iterPerShard = [int](Get-EnvRequired "GCM_SHELL_RACE_ITERATIONS_PER_SHARD")
+$standardPerShard = [int](Get-EnvRequired "GCM_SHELL_RACE_ITERATIONS_PER_SHARD")
+$remainderShardIndex = [int](Get-EnvRequired "GCM_SHELL_RACE_REMAINDER_SHARD_INDEX")
+$remainderIterations = [int](Get-EnvRequired "GCM_SHELL_RACE_REMAINDER_ITERATIONS")
 $refUnderTest = [Environment]::GetEnvironmentVariable("GCM_SHELL_REF_UNDER_TEST")
 $cpuLoadRaw = [Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_CPU_LOAD")
-$cpuLoad = $cpuLoadRaw -eq "true" -or $cpuLoadRaw -eq "1"
+$cpuLoadLabel = Get-ShellBlankRaceCpuLoadLabel -CpuLoad ($cpuLoadRaw -eq "true" -or $cpuLoadRaw -eq "1" -or $cpuLoadRaw -eq "True")
+$cpuLoad = $cpuLoadLabel -eq "true"
+
+if ($shardIndex -eq $remainderShardIndex) {
+    $iterPerShard = $remainderIterations
+} else {
+    $iterPerShard = $standardPerShard
+}
 
 $artifactRoot = if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) { $repoRoot } else { $env:GITHUB_WORKSPACE }
 $outcomeDir = [Environment]::GetEnvironmentVariable("GCM_SHELL_RACE_OUTCOME_DIR")
 if ([string]::IsNullOrWhiteSpace($outcomeDir)) {
-    $outcomeDir = Join-Path $artifactRoot "artifacts/shell-blank-race/shard-$shardIndex-cpuLoad=$cpuLoad"
+    $outcomeDir = Join-Path $artifactRoot "artifacts/shell-blank-race/shard-$shardIndex-cpuLoad=$cpuLoadLabel"
 }
 New-Item -ItemType Directory -Force -Path $outcomeDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $outcomeDir "console") | Out-Null
@@ -70,7 +80,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $outcomePath = Join-Path $outcomeDir "outcomes.log"
 $matrixPath = Join-Path $outcomeDir "matrix-shard.json"
-$globalIterStart = $shardIndex * $iterPerShard + 1
+$globalIterStart = $shardIndex * $standardPerShard + 1
 $globalIterEnd = $globalIterStart + $iterPerShard - 1
 
 $passCount = 0
@@ -101,25 +111,14 @@ for ($local = 1; $local -le $iterPerShard; $local++) {
         $counters = Get-ShellBlankRaceTrxCounters -TrxPath $trxPath
         $failedInTrx = if ($null -eq $counters) { -1 } else { [int]$counters.failed }
 
-        $outcome = "INFRA_FAIL"
-        if ($executed -ne $expectedExecutedPerRun) {
-            $outcome = "INFRA_FAIL"
-            $infraFailCount++
-        } elseif ($failedInTrx -gt 0) {
-            $outcome = "TEST_FAIL"
-            $testFailCount++
-            $validRuns++
-        } elseif ($testExit -ne 0) {
-            $outcome = "TEST_FAIL"
-            $testFailCount++
-            $validRuns++
-        } else {
-            $outcome = "PASS"
-            $passCount++
-            $validRuns++
+        $outcome = Get-ShellBlankRaceRunOutcome -Executed $executed -ExpectedExecuted $expectedExecutedPerRun -FailedInTrx $failedInTrx -TestExit $testExit
+        switch ($outcome) {
+            "INFRA_FAIL" { $infraFailCount++ }
+            "TEST_FAIL" { $testFailCount++; $validRuns++ }
+            default { $passCount++; $validRuns++ }
         }
 
-        $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local test=$method utc=$utc outcome=$outcome executed=$executed expected=$expectedExecutedPerRun failedInTrx=$failedInTrx testExit=$testExit cpuLoad=$cpuLoad"
+        $line = "SHELL-BLANK-RACE-OUTCOME globalIter=$globalIter shard=$shardIndex local=$local test=$method utc=$utc outcome=$outcome executed=$executed expected=$expectedExecutedPerRun failedInTrx=$failedInTrx testExit=$testExit cpuLoad=$cpuLoadLabel"
         Add-Content -Path $outcomePath -Value $line
         Write-Host $line
 
@@ -129,8 +128,11 @@ for ($local = 1; $local -le $iterPerShard; $local++) {
             shardIndex                 = $shardIndex
             shardCount                 = $shardCount
             iterationsPerShard         = $iterPerShard
+            standardIterationsPerShard = $standardPerShard
+            remainderShardIndex        = $remainderShardIndex
+            remainderIterations        = $remainderIterations
             globalIterRange            = "$globalIterStart-$globalIterEnd"
-            cpuLoad                    = $cpuLoad
+            cpuLoad                    = $cpuLoadLabel
             testMethods                = @($testMethods)
             pass                       = $passCount
             testFail                   = $testFailCount
@@ -156,21 +158,24 @@ if ($cpuLoadJobs.Count -gt 0) {
 
 $finalRate = if ($validRuns -gt 0) { [Math]::Round(100.0 * $testFailCount / $validRuns, 4) } else { 0 }
 $matrix = [ordered]@{
-    refUnderTest             = $refUnderTest
-    shardIndex               = $shardIndex
-    shardCount               = $shardCount
-    iterationsPerShard       = $iterPerShard
-    globalIterRange          = "$globalIterStart-$globalIterEnd"
-    cpuLoad                  = $cpuLoad
-    testMethods              = @($testMethods)
-    pass                     = $passCount
-    testFail                 = $testFailCount
-    infraFail                = $infraFailCount
-    validTestRuns            = $validRuns
-    testRunOutcomes          = $testRunCount
-    testFailRatePercentValid = $finalRate
-    outcomeLog               = "outcomes.log"
-    shardCompleted           = $true
+    refUnderTest               = $refUnderTest
+    shardIndex                 = $shardIndex
+    shardCount                 = $shardCount
+    iterationsPerShard         = $iterPerShard
+    standardIterationsPerShard = $standardPerShard
+    remainderShardIndex        = $remainderShardIndex
+    remainderIterations        = $remainderIterations
+    globalIterRange            = "$globalIterStart-$globalIterEnd"
+    cpuLoad                    = $cpuLoadLabel
+    testMethods                = @($testMethods)
+    pass                       = $passCount
+    testFail                   = $testFailCount
+    infraFail                  = $infraFailCount
+    validTestRuns              = $validRuns
+    testRunOutcomes            = $testRunCount
+    testFailRatePercentValid   = $finalRate
+    outcomeLog                 = "outcomes.log"
+    shardCompleted             = $true
 }
 $matrix | ConvertTo-Json -Depth 6 | Set-Content -Path $matrixPath -Encoding UTF8
 $completePath = Join-Path $outcomeDir "shard-complete.json"
