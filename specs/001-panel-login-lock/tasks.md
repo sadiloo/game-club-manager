@@ -74,4 +74,4 @@ Base for r3 fix: `b29da5d`. Staging branch: `cursor/panel-login-lock-r2-staging`
 | T-r7-10 | R10/S1 | done | idle A head 1/200 main 2/200; load B head 18/100 main 27/100 | Non-blocker; `s1-proposal.md` |
 | T-r7-11 | R11 | done | Clarifications 11–12; Clar 2 amended (not superseded) | |
 | T-r7-12 | R12 | done | `run_mutants_r7.py` full KILLED incl ICC/E3/N1 | `/tmp/panellock-r7-mutants-full` |
-| T-r7-13 | R13 | pending | `—` | Hygiene + final suites at handoff |
+| T-r7-13 | R13 | done | newlines PASS; gitleaks clean; Server 943/943 excl restore-pwsh env |
