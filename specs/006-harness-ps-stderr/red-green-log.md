@@ -1,0 +1,54 @@
+# RED / GREEN log — 006 harness PowerShell stderr (r5)
+
+**Rule**: Record **only** results from Windows CI artifacts on `cursor/diag-harness-ps-stderr` after coordinator **GO push &lt;sha&gt;**. Any row without a run id stays **pending CI**.
+
+**r4 void for T010/T011 (gate NO-GO #4)**: tip `78669372` markers were inlined in the script text; `Assert.Contains(marker, ex.Message)` always passed via `script: {script}` even with empty streams (10-vacuity-emulation). r5 rebuilds markers at PowerShell runtime so the contiguous full marker never appears in the script.
+
+| Commit SHA | Branch | Phase | Test FQN | Expected | Actual (TRX excerpt) | GitHub run id |
+|------------|--------|-------|----------|----------|-------------------|---------------|
+| `e1ef170b` | `cursor/diag-harness-ps-stderr` | RED (tip) | `…run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1` | Assert fail: **stdout marker** missing (not via script:) | Failed 0.179 s — `Not found: "GCM006_STDOUT_a50b6b39…"` (test's own `Assert.Contains(stdoutMarker, …)` :39; body ran) | 48052610503 (RED REPORT `/workspace/ci-006-red-r5/REPORT.md` sha256 956e551a) |
+| `e1ef170b` | `cursor/diag-harness-ps-stderr` | RED (tip) | `…run_non_zero_exit_includes_final_stderr_marker_after_many_lines` | Assert fail: **stdout marker** missing (FIRST/FINAL may appear in stderr:) | Failed 0.192 s — `Not found: "GCM006_STDOUT_MANY_9c9bd42b…"` (own assert :67; body ran) | 48052610503 (RED REPORT `/workspace/ci-006-red-r5/REPORT.md` sha256 956e551a) |
+| `e1ef170b` | `cursor/diag-harness-ps-stderr` | RED (tip) | `…run_timeout_kills_process_tree_and_both_pids_exit` | Assert fail: `timed out` and/or PID poll | Failed 10.124 s (≥ 10 s harness window) — `Not found: "timed out"` (own assert :103) | 48052610503 (RED REPORT `/workspace/ci-006-red-r5/REPORT.md` sha256 956e551a) |
+| `dbe524e7` | `cursor/diag-harness-ps-stderr` | GREEN | T010–T012 | Pass | Passed (T012 10.110 s, T010 0.231 s, T011 0.245 s); firewall 49/49 | 48061224872 (GREEN REPORT `/workspace/ci-006-green-r5/REPORT.md` sha256 099ad237) |
+| `24f17e90` | `cursor/diag-harness-ps-stderr` | MUT M1-full | T010/T011 | Fail **stderr** / FIRST/FINAL markers | **KILLED** — T010 `Not found: GCM006_STDERR_…` (:40), T011 `Not found: GCM006_STDERR_FIRST_…` (:68); T012 passed | 48070270494 (`diag-006-m1`; mutants REPORT `/workspace/ci-006-mutants-r5/REPORT.md` sha256 4460ae62) |
+| `099ee75f` | `cursor/diag-harness-ps-stderr` | MUT M2 | T011 especially | Fail or flaky (honest) | **SURVIVED** 1/1 — T010/T011/T012 passed, firewall 49/49 (see `follow-ups.md`) | 48070280008 (`diag-006-m2`; mutants REPORT `/workspace/ci-006-mutants-r5/REPORT.md` sha256 4460ae62) |
+| `1857cf91` | `cursor/diag-harness-ps-stderr` | MUT M3 | T012 | Fail — PIDs alive | **KILLED** — T012 `AssertEventuallyNotRunning` (`Process … still running after 5 s poll.`), 15.1 s | 48070279014 (`diag-006-m3`; mutants REPORT `/workspace/ci-006-mutants-r5/REPORT.md` sha256 4460ae62) |
+| `5096bcef` | `cursor/diag-harness-ps-stderr` | MUT M4 | T012 | Fail — missing `timed out` | **KILLED** — T012 `Not found: "timed out"` (:103), 10.2 s | 48070281400 (`diag-006-m4`; mutants REPORT `/workspace/ci-006-mutants-r5/REPORT.md` sha256 4460ae62) |
+| `d7731afb` | `cursor/diag-harness-ps-stderr` | restore GREEN | T010–T012 | Pass | **pending CI** | — |
+
+## Expected TRX assertion text on RED (`e1ef170b`, pre-GREEN harness `aa909d6`)
+
+- **T010**: `Assert.Contains` failure — expected substring **stdout GUID marker** (`GCM006_STDOUT_` + guid) **not** found in `InvalidOperationException.Message`. Message shape: `PowerShell exit 1. stderr: … script: …` with **no** `stdout:` section; script text contains only `('GCM006_STDOUT_' + '<guid>')` fragments so the contiguous marker cannot vacuous-match. (`PowerShell exit 1` may still match; stderr marker may match if stderr was captured.)
+- **T011**: `Assert.Contains` failure — expected **stdout marker** (`GCM006_STDOUT_MANY_` + guid) missing from exit message (FIRST/FINAL may be present in `stderr:` if captured). Same non-vacuous script construction.
+- **T012**: `Assert.Contains("timed out", …)` failure **or** `AssertEventuallyNotRunning` / `Assert.False(IsProcessRunning(…))` failure — RED tip does not emit timeout wording and does not kill tree; `"timed out"` is not a substring of the script.
+
+## Expected GREEN / mutant behaviour (static + vacuity emulation, pending CI)
+
+| Tip | T010 | T011 | T012 |
+|-----|------|------|------|
+| `dbe524e7` GREEN | Pass | Pass | Pass (~10 s harness + polls) |
+| `24f17e90` M1 | Fail **stderr** marker | Fail FIRST/FINAL | Pass |
+| `099ee75f` M2 | Pass (or flake if drain race) | May flake | Pass |
+| `1857cf91` M3 | Pass | Pass | Fail PID poll |
+| `5096bcef` M4 | Pass | Pass | Fail `timed out` in catch; `finally` still cleans |
+
+**Harness blobs (r5)**:
+
+| Label | Commit | Harness blob |
+|-------|--------|--------------|
+| RED tip | `e1ef170b` | `aa909d6894bf11fb4113284188bb434dda6d41dc` |
+| GREEN | `dbe524e7` | `089fb82d02b19876189ddbf176502289e50ae328` |
+| M1-full | `24f17e90` | `6a1a5d577e45f952221b0c65e9bcdfdef9c57772` |
+| M2 | `099ee75f` | `d69bdce076a332fa5646205872cbdca9795cecca` |
+| M3 | `1857cf91` | `751e35716312509e5103125246f8bdc548ec5207` |
+| M4 | `5096bcef` | `61fddaa8d7eafea46fe123c76bb0dbecdab3e18c` |
+| restore | `d7731afb` | `089fb82d02b19876189ddbf176502289e50ae328` |
+
+**Test file blob (r5 non-vacuous markers, RED through restore)**: `bfaf34cd1436ffd00eb3dead31b9655f4ec064c1`
+
+**FF GO push order (pending coordinator)**: `e1ef170b` → `dbe524e7` → `24f17e90` → `099ee75f` → `1857cf91` → `5096bcef` → `d7731afb`.
+
+## RED evidence criterion and stack-line offsets (r5 CI)
+
+- **Criterion**: a RED proves itself by showing the test **body ran** (console markers: `RunPowerShell stderr exit=1: GCM006_STDERR_…`, `GCM006_STDERR_FIRST_…`, `line_0..line_499`, `GCM006_STDERR_FINAL_…`) and failed on its **own uniquely identifiable assertion message** — not by a minimum duration. A timeout test must still run at least its own timeout window: T012 uses `harnessTimeoutMs = 10_000` and ran 10.124 s on RED and 10.110 s on GREEN. All r5 REDs are the test's own `Assert.Contains` failures (no framework error; TRX error/timeout/aborted = 0).
+- **Stack-trace line numbers are offset**: the PDB line in the TRX stack is not a reliable pointer to the assert. RED r5 (run 48052610503) reported `:40` for the T010 stdout assert at `:39`, `:68` for the T011 stdout assert at `:67`, and `:101` (the catch line) for the T012 `"timed out"` assert at `:103`. Each failure is identified by its **unique message** (the `Not found:` needle — `GCM006_STDOUT_<guid>`, `GCM006_STDOUT_MANY_<guid>`, `timed out`), which maps to exactly one assert.
