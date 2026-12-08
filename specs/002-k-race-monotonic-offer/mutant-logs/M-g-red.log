@@ -1,14 +1,13 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 27 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed [17 ms]
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 24 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed [16 ms]
   Error Message:
    Assert.True() Failure
 Expected: True
 Actual:   False
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 425
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 525
 --- End of stack trace from previous location ---
 
-Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 27 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.
-full log: /tmp/agent-test-9ji6.log
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 24 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-YHvP.log

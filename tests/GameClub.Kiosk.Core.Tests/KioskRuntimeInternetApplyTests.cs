@@ -54,8 +54,8 @@ public sealed class KioskRuntimeInternetApplyTests
     public async Task PcInternet_heartbeat_continues_during_slow_internet_apply_and_reports_result_on_later_beat()
     {
         var interval = TimeSpan.FromMilliseconds(25);
-        var applyBlock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var applyEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyBlock = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var transport = new FakeKioskHubTransport();
         var runtime = new KioskRuntime(() => new HttpClient())
         {
@@ -80,7 +80,7 @@ public sealed class KioskRuntimeInternetApplyTests
         };
         runtime.TestGuardInternetApplyAsync = async (_, ct) =>
         {
-            applyEntered.TrySetResult();
+            applyEntered.TrySetResult(true);
             await applyBlock.Task.WaitAsync(ct);
             return """{"on":false,"appliedAtUtc":"2026-01-01T00:00:00.0000000Z"}""";
         };
@@ -102,7 +102,7 @@ public sealed class KioskRuntimeInternetApplyTests
         Assert.NotNull(runtime.LastSuccessfulHeartbeatAckUtc);
         Assert.Null(runtime.LastInternetReportForTests);
 
-        applyBlock.TrySetResult();
+        applyBlock.TrySetResult(true);
         await WaitUntilAsync(() => runtime.LastInternetReportForTests is not null, 2_000);
         var reported = runtime.LastInternetReportForTests!;
         Assert.Equal(epoch, reported.Epoch);
@@ -126,8 +126,8 @@ public sealed class KioskRuntimeInternetApplyTests
         var second = Command(epoch, 2, on: false);
         var gates = new[]
         {
-            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
-            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
         };
         var order = new List<long>();
         var beat = 0;
@@ -153,9 +153,9 @@ public sealed class KioskRuntimeInternetApplyTests
         await transport.StartAsync(default);
 
         await WaitUntilAsync(() => order.Count >= 1, 2_000);
-        gates[0].TrySetResult();
+        gates[0].TrySetResult(true);
         await WaitUntilAsync(() => order.Count >= 2, 2_000);
-        gates[1].TrySetResult();
+        gates[1].TrySetResult(true);
 
         await WaitUntilAsync(
             () => runtime.LastInternetReportForTests is { Version: 2, Error: null },
@@ -176,7 +176,7 @@ public sealed class KioskRuntimeInternetApplyTests
         };
         var epoch = Guid.NewGuid();
         var command = Command(epoch, 1);
-        var applyEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var applyEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.HeartbeatHandler = _ => Task.FromResult(new KioskHeartbeatAck
         {
             SessionStatus = "Open",
@@ -184,7 +184,7 @@ public sealed class KioskRuntimeInternetApplyTests
         });
         runtime.TestGuardInternetApplyAsync = async (_, ct) =>
         {
-            applyEntered.TrySetResult();
+            applyEntered.TrySetResult(true);
             try
             {
                 await Task.Delay(Timeout.Infinite, ct);
@@ -254,8 +254,8 @@ public sealed class KioskRuntimeInternetApplyTests
     [Fact]
     public async Task PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap()
     {
-        var drainContinue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var reachedDrain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drainContinue = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reachedDrain = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var concurrent = 0;
         var peakConcurrent = 0;
         var appliesByGeneration = new Dictionary<int, List<long>>();
@@ -276,7 +276,7 @@ public sealed class KioskRuntimeInternetApplyTests
         runtime.TestInternetApplyWorkerOnQueueDrainedAsync = async () =>
         {
             exitingGenerationCaptured.TrySetResult(runtime.TestInternetApplyWorkerExitingGenerationForTests);
-            reachedDrain.TrySetResult();
+            reachedDrain.TrySetResult(true);
             runtime.TestOfferInternetCommandForTests(second);
             await drainContinue.Task;
         };
@@ -320,12 +320,14 @@ public sealed class KioskRuntimeInternetApplyTests
         await transport.StartAsync(default);
 
         await reachedDrain.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        drainContinue.TrySetResult();
+        drainContinue.TrySetResult(true);
 
         await WaitUntilAsync(() => runtime.LastInternetReportForTests is { Version: 2, Error: null }, 2_000);
         var exitingGeneration = await exitingGenerationCaptured.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(peakConcurrent <= 1, $"peakConcurrent={peakConcurrent}");
-        Assert.Equal(2, runtime.InternetApplyInvocationCountForTests);
+        Assert.True(
+            runtime.InternetApplyInvocationCountForTests == 2,
+            "KRACE production: expected exactly 2 guard apply invocations (v1 then v2); stale v1 replay must not add applies");
 
         lock (appliesByGeneration)
         {
@@ -342,8 +344,8 @@ public sealed class KioskRuntimeInternetApplyTests
     [Fact]
     public async Task PcInternet_heartbeat_restart_during_apply_preserves_single_flight_and_newer_report()
     {
-        var apply1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var apply1Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var apply1Entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var apply1Release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var concurrent = 0;
         var peakConcurrent = 0;
         var transport = new FakeKioskHubTransport();
@@ -373,7 +375,7 @@ public sealed class KioskRuntimeInternetApplyTests
 
                 if (cmd.Payload.Version == 1)
                 {
-                    apply1Entered.TrySetResult();
+                    apply1Entered.TrySetResult(true);
                     await apply1Release.Task.WaitAsync(ct);
                 }
 
@@ -401,7 +403,7 @@ public sealed class KioskRuntimeInternetApplyTests
         await WaitUntilAsync(() => runtime.LastInternetReportForTests is { Version: 2, Error: null }, 2_000);
         Assert.True(peakConcurrent <= 1, $"peakConcurrent={peakConcurrent}");
 
-        apply1Release.TrySetResult();
+        apply1Release.TrySetResult(true);
         await Task.Yield();
         await Task.Yield();
 
@@ -414,9 +416,9 @@ public sealed class KioskRuntimeInternetApplyTests
     [Fact]
     public async Task PcInternet_restart_defers_v2_guard_apply_until_orphaned_v1_finishes()
     {
-        var v1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var v1Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var v2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var v1Entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var v1Release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var v2Entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var concurrent = 0;
         var peakConcurrent = 0;
         var transport = new FakeKioskHubTransport();
@@ -446,12 +448,12 @@ public sealed class KioskRuntimeInternetApplyTests
 
                 if (cmd.Payload.Version == 1)
                 {
-                    v1Entered.TrySetResult();
+                    v1Entered.TrySetResult(true);
                     await v1Release.Task;
                     return """{"on":false,"appliedAtUtc":"2026-01-01T00:00:00.0000000Z"}""";
                 }
 
-                v2Entered.TrySetResult();
+                v2Entered.TrySetResult(true);
                 return """{"on":false,"appliedAtUtc":"2026-01-01T00:00:00.0000000Z"}""";
             }
             finally
@@ -476,7 +478,7 @@ public sealed class KioskRuntimeInternetApplyTests
         await Task.Yield();
         Assert.False(v2Entered.Task.IsCompleted, "v2 must not enter guard while v1 still holds");
 
-        v1Release.TrySetResult();
+        v1Release.TrySetResult(true);
         await v2Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await WaitUntilAsync(() => runtime.LastInternetReportForTests is { Version: 2, Error: null }, 2_000);
         Assert.True(peakConcurrent <= 1, $"peakConcurrent={peakConcurrent}");

@@ -48,6 +48,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     private int _internetApplyActiveWorkerGeneration;
     private int _internetApplyLastPublishedGeneration;
     private int _internetApplyInvocationCount;
+    private int _internetApplyWorkerStartCount;
     private KioskInternetAppliedReport? _lastInternetReport;
     private bool _lastInternetReportGuardDecided;
     private bool _internetOffApplied;
@@ -121,6 +122,10 @@ public sealed class KioskRuntime : IAsyncDisposable
     internal InternetOfferMonotonicGate TestInternetOfferGateForTests => _internetOfferGate;
 
     internal Action<KioskInternetAppliedReport>? TestSyntheticStalePublishedForTests { get; set; }
+
+    internal bool TestBypassOfferMonotonicGateForTests { get; set; }
+
+    internal int TestInternetApplyWorkerStartCountForTests => Volatile.Read(ref _internetApplyWorkerStartCount);
 
     internal void TestEnqueueInternetCommandForTests(SignedInternetCommand command)
     {
@@ -468,12 +473,22 @@ public sealed class KioskRuntime : IAsyncDisposable
                 }
             }
 
-            var admission = _internetOfferGate.TryOffer(command, StationId);
-            if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
-                && admission.SyntheticStaleReport is not null)
+            if (!TestBypassOfferMonotonicGateForTests)
             {
-                PublishSyntheticStaleReport(admission.SyntheticStaleReport);
-                return;
+                var admission = _internetOfferGate.TryOffer(command, StationId);
+                if (admission.Decision == InternetOfferDecision.RepublishGuardFinal
+                    && admission.FinalGuardReport is not null)
+                {
+                    PublishRepublishedGuardFinalReport(admission.FinalGuardReport);
+                    return;
+                }
+
+                if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
+                    && admission.SyntheticStaleReport is not null)
+                {
+                    PublishSyntheticStaleReport(admission.SyntheticStaleReport);
+                    return;
+                }
             }
 
             _internetApplyQueue.Enqueue(command);
@@ -492,6 +507,7 @@ public sealed class KioskRuntime : IAsyncDisposable
         _internetApplyCts?.Dispose();
         AppendInternetApplyWorkerJoinLocked(_internetApplyWorker);
         var generation = Interlocked.Increment(ref _internetApplyGeneration);
+        Interlocked.Increment(ref _internetApplyWorkerStartCount);
         _internetApplyActiveWorkerGeneration = generation;
         _internetApplyCts = CancellationTokenSource.CreateLinkedTokenSource(heartbeatCt);
         _internetApplyWorker = RunInternetApplyWorkerAsync(generation, _internetApplyCts.Token);
@@ -575,11 +591,22 @@ public sealed class KioskRuntime : IAsyncDisposable
                     break;
                 }
 
-                if (_internetOfferGate.ShouldSkipDequeuedCommand(command!, StationId, out var staleSkip))
+                if (_internetOfferGate.ShouldSkipDequeuedCommand(
+                        command!,
+                        StationId,
+                        out var skipReport,
+                        out var skipAsFinal))
                 {
-                    if (staleSkip is not null)
+                    if (skipReport is not null)
                     {
-                        PublishSyntheticStaleReport(staleSkip);
+                        if (skipAsFinal)
+                        {
+                            PublishRepublishedGuardFinalReport(skipReport);
+                        }
+                        else
+                        {
+                            PublishSyntheticStaleReport(skipReport);
+                        }
                     }
 
                     continue;
@@ -710,12 +737,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     {
         lock (_internetApplyGate)
         {
-            var current = _lastInternetReport;
-            if (current is not null
-                && _lastInternetReportGuardDecided
-                && current.Epoch == report.Epoch
-                && current.Version > report.Version
-                && string.IsNullOrEmpty(current.Error))
+            if (ShouldSuppressSyntheticOverwriteLocked(report))
             {
                 TestSyntheticStalePublishedForTests?.Invoke(report);
                 return;
@@ -725,6 +747,29 @@ public sealed class KioskRuntime : IAsyncDisposable
             _lastInternetReportGuardDecided = false;
             Volatile.Write(ref _lastInternetReport, report);
         }
+    }
+
+    private void PublishRepublishedGuardFinalReport(KioskInternetAppliedReport report)
+    {
+        lock (_internetApplyGate)
+        {
+            _lastInternetReportGuardDecided = true;
+            Volatile.Write(ref _lastInternetReport, report);
+        }
+    }
+
+    private bool ShouldSuppressSyntheticOverwriteLocked(KioskInternetAppliedReport report)
+    {
+        var current = _lastInternetReport;
+        if (current is not null
+            && _lastInternetReportGuardDecided
+            && current.Epoch == report.Epoch
+            && current.Version > report.Version)
+        {
+            return true;
+        }
+
+        return _internetOfferGate.HighestFinalVersionForTests(report.Epoch) > report.Version;
     }
 
     private void ApplyAcknowledgement(KioskHeartbeatAck ack)

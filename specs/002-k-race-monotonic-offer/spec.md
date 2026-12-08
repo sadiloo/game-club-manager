@@ -23,6 +23,10 @@ Recorded **decided by بن (technical)** — coordinator بن, 2026-12-04 ~01:06
 | **Q7** | **A**: Yes — a guard-decided `apply_failed` for v5 raises the watermark to 5. |
 | **Q8** | **Removed** because of Q3=B: the command always reaches the terminal `rejected_stale` state and never stays pending on the dashboard. |
 
+**2026-12-08 (reviewer ruling, technical) — M1 / final verdict re-offer**
+
+M1 applies to **any** newer guard-decided report (success **or** `apply_failed` / guard JSON error), not only successes. A synthetic `rejected_stale` for an older version must not replace a newer guard verdict on `LastInternetReport` / heartbeat payload. Re-offering a version that already has a final guard-decided report must **re-publish that same verdict** (e.g. `apply_failed:x` stays `apply_failed:x`; success stays success) and must not turn it into `rejected_stale`. **Reason:** the server must receive the real guard verdict.
+
 ## Traceability
 
 | Source | Location | Role |

@@ -9,6 +9,7 @@ public enum InternetOfferDecision
     Accept,
     DuplicateFinalIgnored,
     RejectSyntheticStale,
+    RepublishGuardFinal,
 }
 
 public readonly struct InternetOfferAdmissionResult
@@ -16,6 +17,8 @@ public readonly struct InternetOfferAdmissionResult
     public InternetOfferDecision Decision { get; init; }
 
     public KioskInternetAppliedReport? SyntheticStaleReport { get; init; }
+
+    public KioskInternetAppliedReport? FinalGuardReport { get; init; }
 }
 
 /// <summary>Monotonic internet command offer admission and watermark (k-race-monotonic-offer).</summary>
@@ -23,6 +26,7 @@ public sealed class InternetOfferMonotonicGate
 {
     private readonly Dictionary<Guid, long> _watermarkByEpoch = new();
     private readonly Dictionary<Guid, InternetCommandPayload> _lastPayloadByEpoch = new();
+    private readonly Dictionary<(Guid Epoch, long Version), KioskInternetAppliedReport> _finalGuardReports = new();
     private Guid _currentEpoch;
 
     internal Action<InternetCommandPayload, string>? IssuedAtAuditHook { get; set; }
@@ -34,7 +38,25 @@ public sealed class InternetOfferMonotonicGate
     {
         _watermarkByEpoch.Clear();
         _lastPayloadByEpoch.Clear();
+        _finalGuardReports.Clear();
         _currentEpoch = Guid.Empty;
+    }
+
+    internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
+        => _finalGuardReports.TryGetValue((epoch, version), out report!);
+
+    internal long HighestFinalVersionForTests(Guid epoch)
+    {
+        long max = 0;
+        foreach (var key in _finalGuardReports.Keys)
+        {
+            if (key.Epoch == epoch && key.Version > max)
+            {
+                max = key.Version;
+            }
+        }
+
+        return max;
     }
 
     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
@@ -47,6 +69,7 @@ public sealed class InternetOfferMonotonicGate
         }
 
         _lastPayloadByEpoch[epoch] = payload;
+        _finalGuardReports[(epoch, report.Version)] = report;
     }
 
     public InternetOfferAdmissionResult TryOffer(
@@ -68,6 +91,15 @@ public sealed class InternetOfferMonotonicGate
         var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
         if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
         {
+            if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final))
+            {
+                return new InternetOfferAdmissionResult
+                {
+                    Decision = InternetOfferDecision.RepublishGuardFinal,
+                    FinalGuardReport = final,
+                };
+            }
+
             return SyntheticStale(payload);
         }
 
@@ -95,13 +127,25 @@ public sealed class InternetOfferMonotonicGate
         return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
     }
 
-    public bool ShouldSkipDequeuedCommand(SignedInternetCommand command, string configuredStationId, out KioskInternetAppliedReport? syntheticStale)
+    public bool ShouldSkipDequeuedCommand(
+        SignedInternetCommand command,
+        string configuredStationId,
+        out KioskInternetAppliedReport? publishReport,
+        out bool publishAsGuardFinal)
     {
-        syntheticStale = null;
+        publishReport = null;
+        publishAsGuardFinal = false;
         var result = TryOffer(command, configuredStationId);
         if (result.Decision == InternetOfferDecision.RejectSyntheticStale && result.SyntheticStaleReport is not null)
         {
-            syntheticStale = result.SyntheticStaleReport;
+            publishReport = result.SyntheticStaleReport;
+            return true;
+        }
+
+        if (result.Decision == InternetOfferDecision.RepublishGuardFinal && result.FinalGuardReport is not null)
+        {
+            publishReport = result.FinalGuardReport;
+            publishAsGuardFinal = true;
             return true;
         }
 

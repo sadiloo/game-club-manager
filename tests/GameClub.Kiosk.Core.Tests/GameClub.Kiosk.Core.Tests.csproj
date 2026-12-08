@@ -1,11 +1,69 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <NoWarn>$(NoWarn);NU1903</NoWarn>
+    <TargetFrameworks>net10.0;net48</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.0" NoWarn="NU1903" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!-- KRACE Windows net48 cells run only the production + trace tests (full suite is net10.0). -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Compile Remove="CheckpointGuardInternetPipeCollection.cs" />
+    <Compile Remove="GuardInternetPipeFramingTests.cs" />
+    <Compile Remove="InternetFirewallMergedOffScriptBuilderTests.cs" />
+    <Compile Remove="InternetPipeOwnerDiagnostics.cs" />
+    <Compile Remove="InternetPowerShellCompletedOutcomeTests.cs" />
+    <Compile Remove="KioskAdminLockTests.cs" />
+    <Compile Remove="KioskCoreAcceptanceTests.cs" />
+    <Compile Remove="KioskCredentialVerifierTests.cs" />
+    <Compile Remove="KioskCustomerLoginMessageMappingTests.cs" />
+    <Compile Remove="KioskFixR10jGuardHiveTests.cs" />
+    <Compile Remove="KioskFixR7CoreRuntimeTests.cs" />
+    <Compile Remove="KioskFixR8CoreRuntimeTests.cs" />
+    <Compile Remove="KioskFixR9GuardPolicyTests.cs" />
+    <Compile Remove="KioskFreeUseBootPolicyTests.cs" />
+    <Compile Remove="KioskFreeUseIdleMonitorTests.cs" />
+    <Compile Remove="KioskFreeUsePresenceTests.cs" />
+    <Compile Remove="KioskLoginErrorDisplayStateTests.cs" />
+    <Compile Remove="KioskLoginErrorThemeTests.cs" />
+    <Compile Remove="KioskLoginLockLineFormatterTests.cs" />
+    <Compile Remove="KioskLoginSuccessParseTests.cs" />
+    <Compile Remove="KioskOfflineQueueInspectTests.cs" />
+    <Compile Remove="KioskOperatorLockRulesTests.cs" />
+    <Compile Remove="KioskOpStringsTests.cs" />
+    <Compile Remove="KioskR2CoreTests.cs" />
+    <Compile Remove="KioskR6CoreTests.cs" />
+    <Compile Remove="KioskReconnectCoreTests.cs" />
+    <Compile Remove="KioskRuntimeInternetMonotonicOfferTests.cs" />
+    <Compile Remove="KioskRuntimeInternetVerdictTests.cs" />
+    <Compile Remove="KioskServerUnreachableMessageTests.cs" />
+    <Compile Remove="KioskSetupCoreTests.cs" />
+    <Compile Remove="KioskStationStatusBidiTests.cs" />
+    <Compile Remove="KioskStatusMessageMappingTests.cs" />
+    <Compile Remove="KioskStatusMessagesLiteralPinsTests.cs" />
+    <Compile Remove="KioskThemePreferencesTests.cs" />
+    <Compile Remove="KioskTrustFileClientFactoryTests.cs" />
+    <Compile Remove="KioskTrustFileWriteValidatorTests.cs" />
+    <Compile Remove="PcInternetFirewallOffVerificationTests.cs" />
+    <Compile Remove="PcInternetKioskCoreTests.cs" />
+    <Compile Remove="Fakes\ThrowingOfflineEventQueue.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Nullable>annotations</Nullable>
+    <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 
   <ItemGroup>

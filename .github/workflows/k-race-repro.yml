@@ -1,0 +1,107 @@
+name: k-race-repro
+
+on:
+  push:
+    branches:
+      - cursor/k-race-fix
+  workflow_dispatch:
+
+jobs:
+  krace-windows:
+    name: krace windows (${{ matrix.cell }} shard ${{ matrix.shard }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: net48/noload
+            tfm: net48
+            load: false
+            shard: 0
+          - cell: net48/load
+            tfm: net48
+            load: true
+            shard: 0
+          - cell: net48/load
+            tfm: net48
+            load: true
+            shard: 1
+          - cell: net48/load
+            tfm: net48
+            load: true
+            shard: 2
+          - cell: net48/load
+            tfm: net48
+            load: true
+            shard: 3
+          - cell: net10.0/noload
+            tfm: net10.0
+            load: false
+            shard: 0
+          - cell: net10.0/load
+            tfm: net10.0
+            load: true
+            shard: 0
+          - cell: net10.0/load
+            tfm: net10.0
+            load: true
+            shard: 1
+          - cell: net10.0/load
+            tfm: net10.0
+            load: true
+            shard: 2
+          - cell: net10.0/load
+            tfm: net10.0
+            load: true
+            shard: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: discover production test (fail closed)
+        shell: pwsh
+        run: |
+          $filter = 'FullyQualifiedName=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetApplyTests.PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap'
+          $n = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo --list-tests --filter $filter |
+            Select-String 'PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap').Count
+          if ($n -lt 1) { Write-Error "KRACE_TEST_DISCOVERY_COUNT 0"; exit 1 }
+          Write-Output "KRACE_TEST_DISCOVERY_COUNT $n"
+      - name: KRACE cell loop
+        shell: pwsh
+        run: |
+          $runsPerShard = 50
+          $offset = ${{ matrix.shard }} * $runsPerShard
+          $args = @{ Cell = '${{ matrix.cell }}/s${{ matrix.shard }}'; Runs = $runsPerShard; RunOffset = $offset; Tfm = '${{ matrix.tfm }}' }
+          if ('${{ matrix.load }}' -eq 'true') { $args.Load = $true }
+          & ./scripts/krace/run-cell.ps1 @args
+
+  krace-linux:
+    name: krace linux (net10.0/load shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: discover production test (fail closed)
+        run: |
+          set -euo pipefail
+          filter='FullyQualifiedName=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetApplyTests.PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap'
+          n=$(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo --list-tests --filter "$filter" | grep -c 'PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap' || true)
+          if [ "$n" -lt 1 ]; then echo "KRACE_TEST_DISCOVERY_COUNT 0"; exit 1; fi
+          echo "KRACE_TEST_DISCOVERY_COUNT $n"
+      - name: KRACE cell loop
+        env:
+          KRACE_CELL: net10.0/load/s${{ matrix.shard }}
+          KRACE_RUNS: "50"
+          KRACE_RUN_OFFSET: ${{ matrix.shard * 50 }}
+          KRACE_TFM: net10.0
+          KRACE_LOAD: "1"
+        run: |
+          chmod +x ./scripts/krace/run-cell.sh
+          ./scripts/krace/run-cell.sh
