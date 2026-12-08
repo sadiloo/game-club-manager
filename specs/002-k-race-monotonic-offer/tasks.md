@@ -171,3 +171,17 @@ Base HEAD `eea358c` (tree `faf6239a`). Branch `cursor/k-race-fix-r7`.
 - [x] **T-r7-4** [R4] Final newlines on all touched files.
 - [x] **T-r7-5** [R5] Extend `KraceRejectionPublishGuardTests` with behavioural coverage (keep existing assertions).
 - [x] **T-r7-6** [R6] Full `GameClub.Kiosk.Core.Tests` Debug + Release on final tree; handoff artifacts.
+
+---
+
+# Tasks: k-race-monotonic-offer (r8 fix round — AB relaunch)
+
+Base HEAD `e1c01278` (tree `c63f7408`). Branch `cursor/k-race-ab`.
+
+- [ ] **T-r8-1** [R8-1 / B2] [RED→GREEN] Port gate probe Q5 (`probes/GateBoxR7Tests.cs`) to `KraceMonotonicRejectionProbeTests.cs` (offer and dequeue, both GUID orders, assertions unchanged) so mutant `RJ4` (`InternetOfferMonotonicGate.cs:89-90`) is killed by shipped tests.
+- [ ] **T-r8-2** [R8-2 / B3] [RED→GREEN] Port gate probe Q4 (`Q4_dequeue_rejected_unseen` ×2) and extend `KraceRejectionPublishGuardTests.cs` to drive every rejection reason (invalid IssuedAt, lower sequence, watermark, cross-epoch IssuedAt, unseen-epoch rejection) on both offer and dequeue, asserting no publish and unchanged last report, killing `WRD-crossepoch-dequeue-only-write` without deleting or loosening existing asserts.
+- [ ] **T-r8-3** [R8-3] Correct `mutants.md` (`RJ4` not equivalent — killed; `RJ3`, `RJ5`, `RJ7`, `RJ10` killed by shipped tests) and re-run full `RJ1`–`RJ14` plus the gate's `4-mutants` set with RED/GREEN logs.
+- [ ] **T-r8-4** [R8-4] Remove unused `CurrentDecidedEpoch` (`InternetOfferMonotonicGate.cs:40`) and update `run-mutants.sh` anchor.
+- [ ] **T-r8-5** [R8-5 / B1] Ensure final newline on `KraceRejectionPublishGuardTests.cs`, `KraceMonotonicRejectionProbeTests.cs`, `run-rj-r7.sh` and every touched/allowed file in `git diff --name-only 0af6267...HEAD`; run final-tree newline check (with `HEAD^{tree}` header) and prove FAIL on a deliberately stripped copy.
+- [ ] **T-r8-6** [R8-6] Final-tree `GameClub.Kiosk.Core.Tests` Debug and Release logs with `HEAD^{tree}` header (equal counts, 0 failed), `net48` Release `-warnaserror` build 0/0, clean `merge-tree` vs `0af6267`, clean `git status`, and complete handoff in `/cursor/stores/bot/handoff/k-race-ab/`.
+

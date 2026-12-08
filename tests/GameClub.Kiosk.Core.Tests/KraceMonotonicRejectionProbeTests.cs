@@ -162,4 +162,43 @@ public sealed class KraceMonotonicRejectionProbeTests
     [Fact] public Task K3_gy7_offer_hi_lo() => K2(Hi, Lo, 2, false);
     [Fact] public Task K3_gy7_dequeue_lo_hi() => K2(Lo, Hi, 2, true);
     [Fact] public Task K3_gy7_dequeue_hi_lo() => K2(Hi, Lo, 2, true);
+
+    // Q4 (WRD): dequeue of a never-seen older-IssuedAt epoch after A decided must not publish, must leave
+    // last report untouched, and must not brick subsequent commands of A.
+    private static async Task DequeueRejectedUnseen(Guid a, Guid cEpoch)
+    {
+        var c = await Start(_ => """{"on":false}""");
+        await OfferAndDrain(c, Cmd(a, 1, 5));
+        var before = c.Rt.LastInternetReportForTests!;
+        await Reject(c, Cmd(cEpoch, 1, 1), true);
+        Assert.DoesNotContain((cEpoch, 1L), c.Calls);
+        Assert.Same(before, c.Rt.LastInternetReportForTests);
+        await OfferAndDrain(c, Cmd(a, 2, 6));
+        Assert.Contains((a, 2L), c.Calls);
+        Assert.Equal(2, c.Rt.LastInternetReportForTests!.Version);
+        await c.Rt.DisposeAsync();
+    }
+
+    [Fact] public Task Q4_dequeue_rejected_unseen_lo_hi() => DequeueRejectedUnseen(Lo, Hi);
+    [Fact] public Task Q4_dequeue_rejected_unseen_hi_lo() => DequeueRejectedUnseen(Hi, Lo);
+
+    // Q5 (RJ4): an invalid-IssuedAt attempt from an unseen epoch C registers nothing: A v1 decided; InvalidAt(C,1) rejected
+    // (offer or dequeue); A v2 must still be admitted and applied; last report unchanged by the rejection.
+    private static async Task InvalidUnseenDoesNotBrick(Guid a, Guid cE, bool dq)
+    {
+        var c = await Start(_ => """{"on":false}""");
+        await OfferAndDrain(c, Cmd(a, 1, 1));
+        var before = c.Rt.LastInternetReportForTests!;
+        await Reject(c, InvalidAt(cE, 1), dq);
+        Assert.Same(before, c.Rt.LastInternetReportForTests);
+        await OfferAndDrain(c, Cmd(a, 2, 2));
+        Assert.Contains((a, 2L), c.Calls);
+        Assert.Equal(2, c.Rt.LastInternetReportForTests!.Version);
+        await c.Rt.DisposeAsync();
+    }
+
+    [Fact] public Task Q5_invalid_unseen_offer_lo_hi() => InvalidUnseenDoesNotBrick(Lo, Hi, false);
+    [Fact] public Task Q5_invalid_unseen_offer_hi_lo() => InvalidUnseenDoesNotBrick(Hi, Lo, false);
+    [Fact] public Task Q5_invalid_unseen_dequeue_lo_hi() => InvalidUnseenDoesNotBrick(Lo, Hi, true);
+    [Fact] public Task Q5_invalid_unseen_dequeue_hi_lo() => InvalidUnseenDoesNotBrick(Hi, Lo, true);
 }
