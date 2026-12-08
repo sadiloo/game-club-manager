@@ -181,3 +181,34 @@ Fix round for stage-3 NO-GO B1 and advisories A1–A7. One task per ruling. Do n
 ### R-A5 — Full evidence (cross-ref T014, T020)
 
 - [ ] **T027** [R-A5] Evidence quality for stage3-r2 handoff: `builds.log` includes exact command lines; every RED commit has its own TREE-headed log quoting the failing assertion; every `mutants.md` row has name, killing test/check, applied GREEN blob sha ≠ mutant blob sha, verbatim RED assertion/`::error::` + rc, GREEN after revert. No reused misleading RED-evidence scripts. Helper scripts committed or included in handoff (not only `/tmp`).
+
+---
+
+## Phase 6: stage3-r3 fixes (gate verdict stage3-r2 VERDICT.md; additions only)
+
+Fix round for stage3-r2 NO-GO B1/B2 and advisories A-1/A-2. One task per item. Do not edit T001–T027 text above. Handoff: `/cursor/stores/bot/handoff/shell-blank-ab/stage3-r3-impl/`.
+
+### S-B1a / B1 — RED-proof pair for R-A2 write-through (cross-ref T022)
+
+- [ ] **T028** [S-B1a / B1] Retroactive RED-proof for `shell_blank_race_diagnostics_create_default_writes_through_shell_file_log`: NEW commit reverts only `CreateDefault` → `ShellFileLog.Write` wiring in `ShellBlankRaceDiagnostics.cs` (keep tests unchanged); record verbatim Assert failure on that commit's TREE; NEW restore commit returns production file to GREEN bytes (`git diff <green> <restore> -- <file>` empty) and re-passes the test.
+
+### S-B1b / B1 — RED-proof pair for R-A6 host-independent default-off (cross-ref T025)
+
+- [ ] **T029** [S-B1b / B1] Retroactive RED-proof for `shell_blank_race_diagnostics_default_is_off_when_env_unset`: NEW commit reverts only production CreateDefault env-reading so the cleared-env construction path is broken (keep tests unchanged); run under `GCM_SHELL_BLANK_RACE=1`; record verbatim Assert failure; NEW restore to GREEN bytes. After S-B1a+S-B1b restores: `git diff 6e65601a HEAD -- src/` must be empty.
+
+### S-B2 / B2 — A7 check integrity (cross-ref T026)
+
+- [ ] **T030** [S-B2 / B2] Replace the A7 hardcode check so it inspects only the shim-generation code (PowerShell AST of the array piped to `Set-Content -Path $pyShim`), never the check's own lines/messages; no split-string needle. Vacuity: PATH-resolved shim → check passes; hard-coded shim → throws; both via a full contract run that reaches the check. RED-proof pair: revert only the shim line to `exec /usr/bin/python3 -I -S`, keep the new check; RED by the check's own throw; restore. Record `6e65601` needle fix (why: d8f47b2 contract_rc=1; no RED of its own) in red-green-log.md — record only, no history rewrite.
+
+### S-A1 / A-1 — Harden pyyaml-install-guard (ignore comments; kill B1-G1..G5)
+
+- [ ] **T031** [S-A1 / A-1] Harden `shell-blank-race-pyyaml-install-guard.ps1` so comment text (full-line and trailing `#`) never satisfies or hides requirements. Check non-comment command lines of both jobs. Kill gate survivors B1-G1 (venv only in comment + `pip3 … --break-system-packages`), B1-G2 (extra `sudo python3 -m pip … --break-system-packages`), B1-G3 (`GITHUB_PATH` line removed), B1-G5 (`--break-system-packages` on venv pin). TDD: RED adds 4 named mutants (suite fails `mutant contract failed: <name>`); GREEN hardens guard (each killed with guard `::error::` + rc). Existing `z_pyyaml_system_pip_reintroduced` / `z_pyyaml_validate_install_removed` stay killed.
+
+### S-A2 / A-2 — Enforce Default via CreateDefault (kill G-M6b)
+
+- [ ] **T032** [S-A2 / A-2] Enforce that production `Default` is built through `CreateDefault` (test/guard fails when Default is constructed any other way). No test-only production member; production behaviour unchanged. Add mutant `z_diag_default_bypasses_create_default` (exactly G-M6b). TDD: RED adds mutant (suite fails `mutant contract failed: z_diag_default_bypasses_create_default`); GREEN adds enforcement; mutant killed by enforcing assertion.
+
+### S-EV / F — Evidence and follow-ups
+
+- [ ] **T033** [S-EV] Every RED log quotes real failure text with that commit's own TREE; every `mutants.md` row has full green/mut blob shas (not truncated), verbatim RED text + rc, GREEN after revert.
+- [ ] **T034** [F] Write `specs/007-shell-blank-diag-hook/follow-ups.md` (additions only) for out-of-scope items: A-3 probe trailing-comment/echo survivors; A-4 allow-list ignoring static fields; A-6 unused `install-pinned-pyyaml.sh` + unpinned `pip install --upgrade pip`; trx fixture naming removed test (addendum 5). Touch nothing else for these.
