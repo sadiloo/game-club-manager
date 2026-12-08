@@ -215,7 +215,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             Assert.True(File.Exists(parentPidFile), "GCM006_T013: parent PID file was not written.");
             Assert.True(File.Exists(parentStartFile), "GCM006_T013: parent start file was not written.");
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
-            var parentStart = WindowsProcessIdentity.ReadRecordedStart(parentStartFile);
+            var parentRecorded = WindowsProcessIdentity.ReadRecordedStart(parentStartFile);
             AssertSourceMatchesOs(parentPid, parentStartFile, "T013 parent");
 
             var childSourceCheck = AssertSourceWhenAliveAsync(
@@ -224,7 +224,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 TimeSpan.FromSeconds(15));
 
             var parentGoneDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (DateTime.UtcNow < parentGoneDeadline && WindowsProcessIdentity.IsSameProcess(parentPid, parentStart))
+            while (DateTime.UtcNow < parentGoneDeadline && WindowsProcessIdentity.IsSameProcess(parentPid, parentRecorded))
             {
                 await Task.Delay(20);
             }
