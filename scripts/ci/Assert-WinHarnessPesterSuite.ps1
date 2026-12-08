@@ -27,7 +27,7 @@ if ($PSBoundParameters.ContainsKey('PesterModuleSearchPath')) {
 
 # Top-level CI: discover ChildPwshRecursion tests (__CI_HARNESS_IN_CHILD unset/0).
 # Nested probe Assert (env already 1): keep 1 so Invoke excludes ChildPwshRecursion and cannot re-enter.
-$invokeChildFlag = '0'
+$invokeChildFlag = if ($env:__CI_HARNESS_IN_CHILD -eq '1') { '1' } else { '0' }
 $run = Start-CiHarnessAssertInvokeProcess -ArgumentList @($argList.ToArray()) -Environment @{
     '__CI_HARNESS_IN_CHILD' = $invokeChildFlag
     'CI_HARNESS_PESTER_RESULT' = $resultPath
