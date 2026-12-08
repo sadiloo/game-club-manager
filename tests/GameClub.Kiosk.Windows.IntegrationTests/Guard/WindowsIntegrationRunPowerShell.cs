@@ -46,7 +46,7 @@ internal static class WindowsIntegrationRunPowerShell
             var errPartial = stderr.ToString();
             var killDetail = TryTaskKillTree(proc.Id);
             throw new InvalidOperationException(
-                $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
+                $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. {killDetail}. script: {script}");
         }
 
         proc.WaitForExit();
@@ -60,7 +60,7 @@ internal static class WindowsIntegrationRunPowerShell
         if (proc.ExitCode != 0 && !tolerateNonZeroExit)
         {
             throw new InvalidOperationException(
-                $"PowerShell exit {proc.ExitCode}. stdout: {outText}. stderr: {errText}. script: {script}");
+                $"PowerShell exit {proc.ExitCode}. stdout: {outText}. script: {script}");
         }
 
         return outText;
