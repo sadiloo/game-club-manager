@@ -132,10 +132,44 @@ Describe "Pester runner must not mask failures (R11, G10)" {
         $invokePath = $script:InvokeScript
         $wrapperBody = @"
 trap { exit 0 }
-& '$invokePath' -ExpectedTotal 175 -PesterModuleSearchPath '$emptySearch'
+& '$invokePath' -ExpectedTotal 1 -PesterModuleSearchPath '$emptySearch'
 "@
         Set-Content -LiteralPath $wrapper -Value $wrapperBody -Encoding utf8
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @('-NoProfile', '-File', $wrapper) -DeadlineMs 60000
         $run.ExitCode | Should -Not -Be 0 -Because "caller trap must not mask Invoke failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
+    }
+    It "Assert process exits non-zero when Invoke catch uses exit 0 (R10-4, A1, GM11)" -Tag 'ChildPwshRecursion' {
+        . (Join-Path $PSScriptRoot 'WinHarnessPesterCi.ps1')
+        $ciCopy = Join-Path $TestDrive 'ci-copy-gm11'
+        Copy-Item -Path $PSScriptRoot -Destination $ciCopy -Recurse -Force
+        $invokeCopy = Join-Path $ciCopy 'Invoke-WinHarnessPester.ps1'
+        $raw = Get-Content -LiteralPath $invokeCopy -Raw
+        $raw2 = $raw.Replace('[Environment]::Exit(1)', 'exit 0')
+        ($raw2 -ne $raw) | Should -Be $true
+        Set-Content -LiteralPath $invokeCopy -Value $raw2 -NoNewline -Encoding utf8NoBOM
+        $assertCopy = Join-Path $ciCopy 'Assert-WinHarnessPesterSuite.ps1'
+        $emptySearch = Join-Path $TestDrive 'no-pester-gm11'
+        New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
+        $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '178', '-PesterModuleSearchPath', $emptySearch
+        ) -DeadlineMs 120000
+        $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke exits 0 on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
+    }
+    It "Assert process exits non-zero when Invoke catch uses Environment::Exit(0) (R10-4, A1, GM12)" -Tag 'ChildPwshRecursion' {
+        . (Join-Path $PSScriptRoot 'WinHarnessPesterCi.ps1')
+        $ciCopy = Join-Path $TestDrive 'ci-copy-gm12'
+        Copy-Item -Path $PSScriptRoot -Destination $ciCopy -Recurse -Force
+        $invokeCopy = Join-Path $ciCopy 'Invoke-WinHarnessPester.ps1'
+        $raw = Get-Content -LiteralPath $invokeCopy -Raw
+        $raw2 = $raw.Replace('[Environment]::Exit(1)', '[Environment]::Exit(0)')
+        ($raw2 -ne $raw) | Should -Be $true
+        Set-Content -LiteralPath $invokeCopy -Value $raw2 -NoNewline -Encoding utf8NoBOM
+        $assertCopy = Join-Path $ciCopy 'Assert-WinHarnessPesterSuite.ps1'
+        $emptySearch = Join-Path $TestDrive 'no-pester-gm12'
+        New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
+        $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '178', '-PesterModuleSearchPath', $emptySearch
+        ) -DeadlineMs 120000
+        $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke Environment::Exit(0) on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
     }
 }
