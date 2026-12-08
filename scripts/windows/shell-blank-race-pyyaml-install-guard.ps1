@@ -39,18 +39,29 @@ def step_run(step) -> str:
 
 
 def strip_trailing_comment(line: str) -> str:
-    # Remove shell trailing comments; ignore # inside double quotes (best-effort).
+    # Remove shell trailing comments; ignore # inside single or double quotes.
     out = []
+    in_single = False
     in_double = False
     i = 0
     while i < len(line):
         ch = line[i]
-        if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+        if ch == "\\" and in_double and i + 1 < len(line):
+            out.append(ch)
+            out.append(line[i + 1])
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single and (i == 0 or line[i - 1] != "\\"):
             in_double = not in_double
             out.append(ch)
             i += 1
             continue
-        if ch == "#" and not in_double:
+        if ch == "#" and not in_single and not in_double:
             break
         out.append(ch)
         i += 1
@@ -67,16 +78,37 @@ def non_comment_lines(run: str):
             yield cleaned
 
 
+def is_allowed_venv_pip_line(line: str) -> bool:
+    """Allow only the workflow's venv interpreter pip upgrade and pinned -r install."""
+    if "--break-system-packages" in line:
+        return False
+    if line == f"{venv_bin}/python -m pip install --upgrade pip":
+        return True
+    if (
+        line.startswith(f"{venv_bin}/python -m pip install")
+        and "--require-hashes" in line
+        and "-r" in line
+        and req in line
+    ):
+        return True
+    return False
+
+
 def has_forbidden_system_install(line: str) -> bool:
     if "--break-system-packages" in line:
         return True
-    if re.search(r"(^|\s)pip3(\s|$)", line) and "install" in line and req in line:
+    if is_allowed_venv_pip_line(line):
+        return False
+    # Any non-comment system pip/pip3/python3 -m pip install is forbidden.
+    if re.search(r"(^|\s)pip3(\s|$)", line) and "install" in line:
         return True
-    if "sudo" in line and "pip" in line and "install" in line and req in line:
+    if re.search(r"(^|\s)pip(\s|$)", line) and "install" in line and not re.search(r"(^|\s)pip3(\s|$)", line):
+        # bare `pip install` (not pip3); also catch `sudo pip install`
+        if re.search(r"(^|\s)pip\s+install\b", line) or re.search(r"\bsudo\s+pip\s+install\b", line):
+            return True
+    if "sudo" in line and re.search(r"\bpip3?\b", line) and "install" in line:
         return True
-    if line.startswith("python3 -m pip install") and "--require-hashes" in line and req in line:
-        return True
-    if re.search(r"(^|\s)python3\s+-m\s+pip\s+install", line) and "--require-hashes" in line and req in line:
+    if re.search(r"(^|\s)python3\s+-m\s+pip\s+install\b", line):
         return True
     return False
 
