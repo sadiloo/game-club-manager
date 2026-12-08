@@ -93,6 +93,20 @@
 
 ---
 
+## Phase 6: Fix round r7 (r6 box-gate B1/B2/B3 + T014M/M3/GX/DOCS)
+
+> **Harness freeze (r7)**: `WindowsIntegrationRunPowerShell.cs` blob `a20a250e6c02455ed0abba7c5fecc047700760d8` is immutable. Test-side only. Tests frozen after RED_TIP (GREEN may touch only `WindowsProcessIdentity.cs` + specs).
+
+- [ ] **T-r7-B1** **[pending CI]** REPAIR: every `[Fact|Theory(Timeout…)]` test is `public async Task` (T016 `void` → `async Task` + real await; body/asserts unchanged). Static proof: attribute + signature lines. `selfgate-r7.sh` must pass B1.
+- [ ] **T-r7-B2** **[pending CI]** (a) freeze tests after RED_TIP; (b) identity = `(PID, OS StartTime.ToFileTimeUtc())` exact equality — no wall-clock, no tolerance, no `Math.Abs`. Remove UtcNow start writes / 3 s compare / UtcNow fixture. Deliberate wrong records = real OS start ± fixed filetime offset.
+- [ ] **T-r7-B3** **[pending CI]** C-IDENT: new `Guard/WindowsProcessIdentity.cs` (`ReadRecordedStart`, `TryGetOsStart`, `IsSameProcess`). RED first with stub = r6 logic (3 s tolerance; missing record = PID-only); GREEN = exact equality, unknown = not same. Required start-record paths on all cleanup/poll helpers (T012/T013/T014). New tests T019–T021 (markers `GCM006_T019_BODY`…). T012–T014 gain `GCM006_N6_SOURCE` asserts. Residual TOCTOU documented, not solved.
+- [ ] **T-r7-T014M** **[pending CI]** Mutant M11: change only the EOF-timeout throw wording (second throw) so it lacks `"timed out"`; T014 `Assert.Contains("timed out",…)` RED; T012 still passes (first timeout path untouched).
+- [ ] **T-r7-M3** **[pending CI]** Fix mutants.md M3 row: skip-taskkill fails at `taskkill exit 0` assert. Add M3': detail literal `"taskkill exit 0"` but taskkill never started → T012 passes that assert, fails PID poll (`Process <pid> still running after <n> s poll.`).
+- [ ] **T-r7-GX** **[pending CI]** Declare/build M12–M14, rebuild M1–M9 from r6 patches on frozen harness, identity mutants M10/M10b/M10c/M10d (+ SOURCE killers for T012/T013/T014). Non-vacuity table: every Contains-style assert → named mutant. All shas agree across mutants.md / rev.txt / builds / bundle.
+- [ ] **T-r7-DOCS** Docs only: follow-ups FU-5..FU-8 (+ restate FU-3/FU-4); tasks r7 additions; red-green-log r7; plan.md C-IDENT + harness freeze section; spec.md Clarifications dated بن r7 rulings. Nothing else in spec/plan.
+
+---
+
 ## Task ↔ requirement map
 
 | FR / AC | Tasks |
@@ -109,6 +123,8 @@
 | AC-M | T030–T033, T-r6-B1 (M2 must RED) |
 | Review B1/B2 | T-r6-B1, T-r6-B2 |
 | Review N1–N11 / QA F-2/F-4/F-5 | T-r6-N1/F-4 … T-r6-F5 |
+| r6 gate B1/B2/B3 (r7) | T-r7-B1, T-r7-B2, T-r7-B3 |
+| r7 mutants / docs | T-r7-T014M, T-r7-M3, T-r7-GX, T-r7-DOCS |
 
 ---
 
@@ -125,7 +141,7 @@ T001 → T009 → T009b → T010 → T011 → T012 → T-r4a → T-r5a → (one 
 
 | Suite | Base | After feature |
 |-------|------|----------------|
-| `WindowsIntegrationRunPowerShellTests` | 0 (file absent) | **9** methods (T010–T018; r6) |
+| `WindowsIntegrationRunPowerShellTests` | 0 (file absent) | **12** methods (T010–T021; r7) |
 | FW `Category=PcInternetFirewall` discovered | ≥ 40 | ≥ 49 |
 
 All Windows test execution: **pending CI** until GO push to `cursor/diag-harness-ps-stderr` (r5 RED tip: one run for T010–T012; then GREEN; then per-mutant).
