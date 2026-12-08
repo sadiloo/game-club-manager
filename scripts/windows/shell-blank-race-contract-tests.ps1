@@ -110,8 +110,10 @@ if ($LASTEXITCODE -ne 0) { throw "archive proof guard failed on clean tree" }
 if ($LASTEXITCODE -ne 0) { throw "pyyaml install guard failed on clean tree (rc=$LASTEXITCODE)" }
 
 # R-A7 / T007: resolve real python3 via PATH BEFORE prepending the shim directory.
+# Needle is split so this source file does not contain the contiguous forbidden shim text.
 $contractSelf = Get-Content -LiteralPath $PSCommandPath -Raw
-if ($contractSelf -match 'exec /usr/bin/python3') {
+$hardcodedShimExec = 'exec ' + '/usr/bin/python3'
+if ($contractSelf.Contains($hardcodedShimExec)) {
     throw "T007 shim must not hard-code /usr/bin/python3; resolve via PATH before shim dir is prepended"
 }
 
