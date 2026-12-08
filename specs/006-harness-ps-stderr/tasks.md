@@ -7,7 +7,7 @@
 
 **Legend**: **RED** = harness defect (PRODUCT per Rule 1). **GREEN** = harness implementation. **MUT** = throwaway commit on diag branch. **pending CI** = not run on Linux agent.
 
-**Binding amendments (coordinator stage-2 review, 2026-12-08; r3 fix 2026-12-08)** — see Phase 0.5 / Phase 1 / Phase 3 / diagnostics push rules.
+**Binding amendments (coordinator stage-2 review, 2026-12-08; r3/r4 fix 2026-12-08)** — see Phase 0.5 / Phase 1 / Phase 1b / Phase 3 / diagnostics push rules.
 
 ---
 
@@ -39,6 +39,11 @@
 - [ ] **T012** **[RED commit 3]** Add `run_timeout_kills_process_tree_and_both_pids_exit` — parent script writes parent/child PIDs and a **READY** marker file, spawns sleeping child; call `Run(..., timeoutMs: …)` **without** waiting for READY before `Run` (script runs only inside `Run`); on timeout path assert `timed out` in message; bounded poll (≤5 s) for both PIDs gone when assertions in `try` run; **`finally`** reads PID files and kills surviving trees and **asserts** no sleeper remains (including when an assert inside `catch` fails on RED / M4).  
   **pending CI** expected: assert fails — child (and/or parent) still alive after harness return; no tree kill before T020.
 
+### Phase 1b: r4 (xUnit `[Fact(Timeout)]` — binding)
+
+- [ ] **T-r4a** T010, T011, T012: `public async Task` with **unchanged** `[Fact(Timeout = 60_000|60_000|120_000)]`; await sync `Run` via `Task.Run` / `Assert.ThrowsAsync`; **no** assert or timeout-value changes.
+- [ ] **T-r4b** After GO push RED tip, CI TRX must show each test duration **> 1 s** and failure text from **product asserts** (not xUnit “only supported for async tests”). See `timeout-sync-audit.md`.
+
 ---
 
 ## Phase 2: GREEN (harness — one commit)
@@ -65,10 +70,10 @@
 
 ## Phase 4: Handoff / gates (Stage 3 end)
 
-- [x] **T040** Record `git log --oneline` r3 sequence in handoff `rev.txt`.
-- [x] **T041** **[AC-4]** PR-branch diff scope verified in handoff (allowed paths only).
+- [ ] **T040** Record `git log --oneline` r4 sequence in handoff `rev.txt`.
+- [ ] **T041** **[AC-4]** PR-branch diff scope verified in handoff (allowed paths only).
 - [ ] **T042** Copy final `red-green-log.md` with all CI run ids from diag branch pushes.
-- [x] **T043** Handoff bundle `r3-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
+- [ ] **T043** Handoff bundle `r4-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
 
 ---
 
@@ -92,7 +97,7 @@
 ## Dependencies
 
 ```text
-T001 → T009 → T009b → T010 → T011 → T012 → (one GO push RED tip) → T020 → (GO push GREEN) → T021
+T001 → T009 → T009b → T010 → T011 → T012 → T-r4a → (one GO push RED tip) → T020 → (GO push GREEN) → T021
 → T030 → (GO push) → T031 → (GO push) → T032 → (GO push) → T033 → (GO push) → T040–T043
 ```
 
