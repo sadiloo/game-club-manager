@@ -32,5 +32,30 @@ public sealed class WindowsIntegrationRunPowerShellTests
         Assert.Contains(stdoutMarker, ex.Message);
         Assert.Contains(stderrMarker, ex.Message);
     }
+
+    [Fact(Timeout = 60_000)]
+    public void run_non_zero_exit_includes_final_stderr_marker_after_many_lines()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Fail("Windows-only harness integration.");
+        }
+
+        var stdoutMarker = "GCM006_STDOUT_MANY_" + Guid.NewGuid().ToString("N");
+        var firstStderrMarker = "GCM006_STDERR_FIRST_" + Guid.NewGuid().ToString("N");
+        var finalStderrMarker = "GCM006_STDERR_FINAL_" + Guid.NewGuid().ToString("N");
+        var script =
+            $"Write-Output '{stdoutMarker}'; "
+            + $"[Console]::Error.WriteLine('{firstStderrMarker}'); "
+            + "for ($i = 0; $i -lt 500; $i++) { [Console]::Error.WriteLine('line_' + $i); } "
+            + $"[Console]::Error.WriteLine('{finalStderrMarker}'); exit 1";
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            WindowsIntegrationRunPowerShell.Run(script));
+
+        Assert.Contains(stdoutMarker, ex.Message);
+        Assert.Contains(firstStderrMarker, ex.Message);
+        Assert.Contains(finalStderrMarker, ex.Message);
+    }
 }
 #endif
