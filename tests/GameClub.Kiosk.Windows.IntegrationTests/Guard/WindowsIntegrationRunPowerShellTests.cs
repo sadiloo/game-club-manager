@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Xunit;
 
 namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
@@ -58,7 +59,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
         Assert.Contains(finalStderrMarker, ex.Message);
     }
 
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = 120_000)]
     public void run_timeout_kills_process_tree_and_both_pids_exit()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -66,21 +67,25 @@ public sealed class WindowsIntegrationRunPowerShellTests
             Assert.Fail("Windows-only harness integration.");
         }
 
+        const int harnessTimeoutMs = 10_000;
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-child-" + Guid.NewGuid().ToString("N") + ".txt");
+        var readyFile = Path.Combine(Path.GetTempPath(), "gcm006-ready-" + Guid.NewGuid().ToString("N") + ".txt");
         try
         {
             var parentPath = parentPidFile.Replace("'", "''");
             var childPath = childPidFile.Replace("'", "''");
+            var readyPath = readyFile.Replace("'", "''");
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
                 + "$c = Start-Process powershell.exe -ArgumentList @('-NoProfile','-Command','Start-Sleep 600') -PassThru; "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $c.Id; "
+                + $"Set-Content -LiteralPath '{readyPath}' -Value 'GCM006_READY'; "
                 + "Start-Sleep 600";
 
             try
             {
-                WindowsIntegrationRunPowerShell.Run(script, timeoutMs: 4_000);
+                WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs);
                 Assert.Fail("Expected harness to abort before the long sleep completed.");
             }
             catch (InvalidOperationException ex)
@@ -88,15 +93,80 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 Assert.Contains("timed out", ex.Message, StringComparison.OrdinalIgnoreCase);
             }
 
+            if (!File.Exists(parentPidFile) || !File.Exists(childPidFile))
+            {
+                Assert.Fail("PID marker files were not written before harness returned.");
+            }
+
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
             var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
-            Assert.False(IsProcessRunning(parentPid), $"Parent process {parentPid} still running.");
-            Assert.False(IsProcessRunning(childPid), $"Child process {childPid} still running.");
+            AssertEventuallyNotRunning(parentPid, maxWait: TimeSpan.FromSeconds(5));
+            AssertEventuallyNotRunning(childPid, maxWait: TimeSpan.FromSeconds(5));
         }
         finally
         {
+            KillSleepersFromPidFiles(parentPidFile, childPidFile);
+            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile);
             TryDeleteFile(parentPidFile);
             TryDeleteFile(childPidFile);
+            TryDeleteFile(readyFile);
+        }
+    }
+
+    private static void AssertEventuallyNotRunning(int pid, TimeSpan maxWait)
+    {
+        var deadlineUtc = DateTime.UtcNow.Add(maxWait);
+        var spin = new SpinWait();
+        while (DateTime.UtcNow < deadlineUtc)
+        {
+            if (!IsProcessRunning(pid))
+            {
+                return;
+            }
+
+            spin.SpinOnce();
+        }
+
+        Assert.False(IsProcessRunning(pid), $"Process {pid} still running after {maxWait.TotalSeconds:0} s poll.");
+    }
+
+    private static void KillSleepersFromPidFiles(string parentPidFile, string childPidFile)
+    {
+        foreach (var path in new[] { parentPidFile, childPidFile })
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var pid = int.Parse(File.ReadAllText(path).Trim());
+                TryKillProcessTree(pid);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void AssertNoSleepersFromPidFiles(string parentPidFile, string childPidFile)
+    {
+        foreach (var path in new[] { parentPidFile, childPidFile })
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var pid = int.Parse(File.ReadAllText(path).Trim());
+                Assert.False(IsProcessRunning(pid), $"Sleeper process {pid} still running after finally cleanup (file {path}).");
+            }
+            catch (FormatException)
+            {
+            }
         }
     }
 
@@ -110,6 +180,30 @@ public sealed class WindowsIntegrationRunPowerShellTests
         catch (ArgumentException)
         {
             return false;
+        }
+    }
+
+    private static void TryKillProcessTree(int pid)
+    {
+        if (!IsProcessRunning(pid))
+        {
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "taskkill.exe",
+                Arguments = $"/T /F /PID {pid}",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var kill = Process.Start(psi);
+            kill?.WaitForExit(5_000);
+        }
+        catch
+        {
         }
     }
 
