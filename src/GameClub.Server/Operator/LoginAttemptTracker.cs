@@ -7,10 +7,6 @@ public sealed class LoginAttemptTracker
 {
     private readonly PanelLoginClientIpPolicyState _clientIpPolicy;
 
-    public LoginAttemptTracker() : this(new PanelLoginClientIpPolicyState())
-    {
-    }
-
     public LoginAttemptTracker(PanelLoginClientIpPolicyState clientIpPolicy)
     {
         _clientIpPolicy = clientIpPolicy;

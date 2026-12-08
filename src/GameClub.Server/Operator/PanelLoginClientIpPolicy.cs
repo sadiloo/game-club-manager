@@ -26,6 +26,4 @@ public sealed class PanelLoginClientIpPolicyState
     public PanelLoginClientIpThresholds Current => _current;
 
     public void Apply(PanelLoginClientIpThresholds thresholds) => _current = thresholds;
-
-    public void ResetForTests() => Apply(PanelLoginClientIpThresholds.FromDefaults());
 }
