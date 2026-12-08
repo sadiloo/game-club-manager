@@ -1157,6 +1157,26 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         (await PostLoginOnFactoryAsync(hostB, username, GoodPin)).EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR1")]
+    public async Task unknown_username_locked_writes_no_user_login_audit_row()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var unknown = $"ghost-{Guid.NewGuid():N}"[..20];
+        var client = factory.CreateClient();
+        for (var i = 0; i < 4; i++)
+        {
+            await AssertInvalidLoginAsync(await PostLoginAsync(client, unknown, WrongPin));
+        }
+
+        await AssertLoginLockedAsync(await PostLoginAsync(client, unknown, WrongPin));
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.AuditLog.Where(a => a.Action.StartsWith("user.login")).ToListAsync();
+        Assert.Empty(rows);
+    }
+
     private static Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string username, string pin)
         => client.PostAsJsonAsync("/api/operator/auth/login", new { username, pin });
 
