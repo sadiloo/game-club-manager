@@ -84,23 +84,23 @@
 
 ## Phase 5: Fix round r6 (review r1 B1/B2/N1–N11 + QA F-2/F-4/F-5)
 
-> **L6 Run freeze (بن 2026-12-08)**: `WindowsIntegrationRunPowerShell.Run` signature+body MUST stay byte-identical to `5c4dc8c3`. Caller files unchanged. Only private/internal helpers (e.g. `TryTaskKillTree`) and tests/specs may change. Items that require edits inside `Run` go to `follow-ups.md`.
+> **L6' SIGNATURE + CALLER FREEZE (بن amendment 1, 2026-12-08 19:22 Asia/Tehran; sha256 `50dd02ba8cde5811d06fea4315a2925a6a12a659990c7ae3babca26d152f0626`)**: `Run` **signature** (and the 4 caller file blobs / caller-file set) MUST stay byte-identical to `5c4dc8c3`. **Body** of `Run` MAY change TEST-FIRST only for R-N1 drain/EOF-event, R-N3 (only if deterministic RED exists), R-F5 stream cap; R-N4 may touch `:49`. Mutants M2b/M7/M8 restored. Prior L6 full-body freeze and section-5 `[L6 OVERRIDE]` notes are void.
 
-- [ ] **T-r6-B1** **[pending CI]** Add T013 `[Fact(Timeout=60_000)] public async Task` proving EOF drain via handle-inheriting grandchild + runtime `GCM006_LATE_<guid>` marker in `ex.Message`; handshake release after parent exit (C-B1). Must RED on M2 harness (`M2-099ee75f.patch`); GREEN on head. Update FR-D5 / AC-M / FU-1 / plan.md C-B1 note.
+- [ ] **T-r6-B1** **[pending CI]** Add T013 `[Fact(Timeout=60_000)] public async Task` proving EOF drain via handle-inheriting grandchild + runtime `GCM006_LATE_<guid>` marker in `ex.Message`; handshake release after parent exit (C-B1). Must RED on M2 / M2b harness; GREEN on head. Update FR-D5 / AC-M / FU-1 / plan.md C-B1 note.
 - [ ] **T-r6-B2** **[pending CI]** T012: write runtime stdout+stderr markers before long wait; assert both in timeout `ex.Message`; assert contains `taskkill exit 0`; keep existing `"timed out"` and all other asserts. RED on M1-full / M5 / M6.
-- [ ] **T-r6-N1/F-4** **[pending CI]** **[L6: TryTaskKillTree only]** Bounded `WaitForExit(5_000)` + async/concurrent stream reads in `TryTaskKillTree`; no pipe deadlock. Drain/EOF-event wait inside `Run` → `follow-ups.md` (Run frozen). RED first via hanging fake taskkill exe (C-SEAM path). Default `timeoutMs` 60_000 unchanged. Spec clarifications: بن r6 supersedes Q2 for future EOF-event work.
-- [ ] **T-r6-N2** **[pending CI]** Taskkill start failure must not throw out of `TryTaskKillTree`; return error text as kill detail (so frozen `Run` keeps the timeout exception). RED first via C-SEAM bad `taskKillExe` path.
-- [ ] **T-r6-N3** **[follow-up]** StringBuilder lock in `Run` handlers — deferred (`follow-ups.md`, Run frozen by L6).
-- [ ] **T-r6-N4** Fix `{killDetail}.` double period inside `TryTaskKillTree` only (return `taskkill exit 0` without trailing period; plain literal or real hole). Run `:49` text unchanged. R-B2 `taskkill exit 0` assert must hold.
+- [ ] **T-r6-N1/F-4** **[pending CI]** (1) Replace `:52` parameterless `WaitForExit()` with EOF-event wait bounded by remaining `timeoutMs`; on expiry tree-kill + labelled timeout with partial streams. (2) `TryTaskKillTree`: `WaitForExit(5_000)` + async/concurrent stream reads. RED first: grandchild holds stderr past deadline (handshake after Run returns) → base blocks past deadline, unique elapsed/`timed out` assert; hanging fake taskkill for helper. Spec clarifications: بن r6 supersedes Q2. M2b/M7 apply.
+- [ ] **T-r6-N2** **[pending CI]** Taskkill start failure must not replace the timeout exception: catch in `TryTaskKillTree` (and/or timeout path) and put error text into kill detail. RED first via C-SEAM bad `taskKillExe` path. M9.
+- [ ] **T-r6-N3** **[pending CI or follow-up]** StringBuilder lock in `Run` handlers — ONLY if a deterministic RED by assertion exists; otherwise `follow-ups.md` with reason (no code change).
+- [ ] **T-r6-N4** Fix `{killDetail}.` double period (`TryTaskKillTree` and/or Run `:49`). R-B2 `taskkill exit 0` assert must hold.
 - [ ] **T-r6-N5** Remove unused `readyFile` / `GCM006_READY` from T012 (`:83,:88,:93,:122`). Not an assert removal.
-- [ ] **T-r6-N6/F-2** **[pending CI]** PID-reuse safety: every kill-by-PID / `AssertEventuallyNotRunning` / `AssertNoSleepersFromPidFiles` checks identity (start time). RED: live unrelated process + PID file with WRONG start time must not be killed and must not be reported still-running. PID-file write window → `follow-ups.md` if no fix without widening timeouts.
+- [ ] **T-r6-N6/F-2** **[pending CI]** PID-reuse safety: every kill-by-PID / `AssertEventuallyNotRunning` / `AssertNoSleepersFromPidFiles` checks identity (start time). RED: live unrelated process + PID file with WRONG start time must not be killed and must not be reported still-running. M10. PID-file write window → `follow-ups.md` if no fix without widening timeouts.
 - [ ] **T-r6-N7** spec.md:48 "full line count": **reword** to FIRST/FINAL markers (T011); do not edit T011 asserts.
 - [ ] **T-r6-N8** plan.md:118 + spec.md:128: stop claiming PR FF of diag commits; state blob equivalence (`e1ef170b`/`dbe524e7`); note `b1ba760`/`8eb400e` titled RED but pass on GREEN harness (no amend).
 - [ ] **T-r6-N9** FR-R4: allow optional `timeoutMs` (FR-R5/Q1). AC-1: RED was missing stdout only.
 - [ ] **T-r6-N10** Tick tasks.md only with CI run id on the same line (T010–T012: 48061224872/48083851810). Every r6 task stays `[ ]` + pending CI until a run id exists.
 - [ ] **T-r6-N11** Final newline on both touched `.cs` files.
-- [ ] **T-r6-F5** **[follow-up]** Stream cap in `Run` messages/echo — deferred (`follow-ups.md`, Run frozen by L6; M8 not built).
-- [ ] **T-r6-handoff** Bundle `/cursor/stores/bot/handoff/harness-ps-stderr/r6/` (patches, bundle, rev.txt, mutants.md, run-freeze-proof.txt, SHA256SUMS). No push.
+- [ ] **T-r6-F5** **[pending CI]** Cap each captured stream in exception messages and `RunPowerShell stderr exit=` echo: head+tail with `[... <n> chars truncated ...]` (default cap 16_384 = 8_192+8_192). RED: script >100_000 chars/stream → bound, head, tail, truncation marker. T010/T011 unchanged. M8.
+- [ ] **T-r6-handoff** Bundle `/cursor/stores/bot/handoff/harness-ps-stderr/r6/` (patches, bundle, rev.txt, mutants.md, run-freeze-proof.txt with L6' signature check, SHA256SUMS). No push.
 
 ---
 
