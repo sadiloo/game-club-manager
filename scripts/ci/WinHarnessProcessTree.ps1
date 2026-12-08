@@ -39,6 +39,24 @@ function Stop-CiHarnessLinuxProcess {
     & kill $Signal $ProcessId 2>$null
 }
 
+function Stop-CiHarnessProcessDescendants {
+    param(
+        [int]$RootProcessId,
+        [int]$DeadlineMs = 2000,
+        [int]$PollMs = 50
+    )
+    if ($RootProcessId -le 0) { return }
+    $descendants = @(Get-CiHarnessLinuxDescendantPids -ParentProcessId $RootProcessId)
+    if ($descendants.Count -eq 0) { return }
+    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
+        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-TERM'
+    }
+    $null = Wait-CiHarnessRecordedPidsExited -ProcessIds $descendants -DeadlineMs $DeadlineMs -PollMs $PollMs
+    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
+        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-KILL'
+    }
+}
+
 function Stop-CiHarnessProcessTree {
     param([int]$RootProcessId)
     if ($RootProcessId -le 0) { return }
@@ -47,16 +65,9 @@ function Stop-CiHarnessProcessTree {
         $global:LASTEXITCODE = 0
         return
     }
-    $descendants = @(Get-CiHarnessLinuxDescendantPids -ParentProcessId $RootProcessId)
-    $targets = @($descendants + $RootProcessId)
-    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
-        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-TERM'
-    }
+    Stop-CiHarnessProcessDescendants -RootProcessId $RootProcessId
     Stop-CiHarnessLinuxProcess -ProcessId $RootProcessId -Signal '-TERM'
-    $null = Wait-CiHarnessRecordedPidsExited -ProcessIds $targets -DeadlineMs 2000 -PollMs 50
-    foreach ($childPid in ($descendants | Sort-Object -Descending)) {
-        Stop-CiHarnessLinuxProcess -ProcessId $childPid -Signal '-KILL'
-    }
+    $null = Wait-CiHarnessRecordedPidsExited -ProcessIds @($RootProcessId) -DeadlineMs 2000 -PollMs 50
     Stop-CiHarnessLinuxProcess -ProcessId $RootProcessId -Signal '-KILL'
 }
 
