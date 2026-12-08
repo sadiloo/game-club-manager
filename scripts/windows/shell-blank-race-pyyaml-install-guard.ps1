@@ -1,4 +1,5 @@
 # Require isolated (venv) pinned PyYAML install in checks + race validate jobs.
+# Comment text (full-line and trailing #) never satisfies or hides requirements.
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 
@@ -10,6 +11,7 @@ if (-not $python) {
 
 $py = @'
 import pathlib
+import re
 import sys
 
 try:
@@ -20,6 +22,9 @@ except ImportError:
 
 checks_path, race_path = sys.argv[1], sys.argv[2]
 req = "scripts/windows/shell-blank-race-pyyaml-requirements.txt"
+venv_marker = "python3 -m venv"
+venv_bin = ".venv-shell-blank-pyyaml/bin"
+pin_marker = "pip install --require-hashes"
 
 
 def load(path):
@@ -33,24 +38,62 @@ def step_run(step) -> str:
     return "" if run is None else str(run)
 
 
-def is_isolated_install(run: str) -> bool:
-    return (
-        "python3 -m venv" in run
-        and "pip install --require-hashes" in run
-        and req in run
-        and "python3 -m pip install --require-hashes" not in run
-    )
-
-
-def has_system_pip_install(run: str) -> bool:
-    # Bare system interpreter pip against the requirements file (PEP 668 failure mode).
-    for line in run.splitlines():
-        s = line.strip()
-        if s.startswith("#"):
+def strip_trailing_comment(line: str) -> str:
+    # Remove shell trailing comments; ignore # inside double quotes (best-effort).
+    out = []
+    in_double = False
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+            in_double = not in_double
+            out.append(ch)
+            i += 1
             continue
-        if s.startswith("python3 -m pip install") and "--require-hashes" in s and req in s:
-            return True
+        if ch == "#" and not in_double:
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out).rstrip()
+
+
+def non_comment_lines(run: str):
+    for raw in run.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        cleaned = strip_trailing_comment(s).strip()
+        if cleaned:
+            yield cleaned
+
+
+def has_forbidden_system_install(line: str) -> bool:
+    if "--break-system-packages" in line:
+        return True
+    if re.search(r"(^|\s)pip3(\s|$)", line) and "install" in line and req in line:
+        return True
+    if "sudo" in line and "pip" in line and "install" in line and req in line:
+        return True
+    if line.startswith("python3 -m pip install") and "--require-hashes" in line and req in line:
+        return True
+    if re.search(r"(^|\s)python3\s+-m\s+pip\s+install", line) and "--require-hashes" in line and req in line:
+        return True
     return False
+
+
+def is_isolated_install(run: str) -> bool:
+    lines = list(non_comment_lines(run))
+    has_venv = any(venv_marker in line for line in lines)
+    has_pin = any(
+        venv_bin in line and pin_marker in line and req in line and "--break-system-packages" not in line
+        for line in lines
+    )
+    has_github_path = any(
+        venv_bin in line and "GITHUB_PATH" in line and "echo" in line for line in lines
+    )
+    if any(has_forbidden_system_install(line) for line in lines):
+        return False
+    return has_venv and has_pin and has_github_path
 
 
 def check_job(doc, workflow_name, job_id):
@@ -66,13 +109,22 @@ def check_job(doc, workflow_name, job_id):
     found_isolated = False
     for step in steps:
         run = step_run(step)
-        if has_system_pip_install(run):
-            print(f"::error::{workflow_name} job '{job_id}' must not use system python3 -m pip install for pinned PyYAML (use a venv)")
-            sys.exit(2)
+        lines = list(non_comment_lines(run))
+        for line in lines:
+            if has_forbidden_system_install(line):
+                print(
+                    f"::error::{workflow_name} job '{job_id}' must not use system/sudo/pip3 "
+                    f"or --break-system-packages for pinned PyYAML (use a venv)"
+                )
+                sys.exit(2)
         if is_isolated_install(run):
             found_isolated = True
     if not found_isolated:
-        print(f"::error::{workflow_name} job '{job_id}' must install pinned PyYAML via python3 -m venv + pip --require-hashes -r {req}")
+        print(
+            f"::error::{workflow_name} job '{job_id}' must install pinned PyYAML via "
+            f"python3 -m venv + pip --require-hashes -r {req} and append venv bin to GITHUB_PATH "
+            f"(non-comment lines only)"
+        )
         sys.exit(3)
 
 
