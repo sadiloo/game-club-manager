@@ -115,7 +115,11 @@ Full TRX quotes → `red-green-log.md` after CI only.
 | 4 | GREEN | Harness fix + all tests pass |
 | 5+ | M1, M2, M3 | Separate mutant commits on `cursor/diag-harness-ps-stderr` |
 
-PR branch `cursor/harness-ps-stderr` fast-forwards same commits after coordinator gates tree SHA.
+PR branch `cursor/harness-ps-stderr` does **not** fast-forward diag commits. Equivalence is by harness/test **blobs** (e.g. RED `e1ef170b` ↔ `aa909d68`+`bfaf34cd`; GREEN `dbe524e7` ↔ `089fb82d`+`bfaf34cd`). Coordinator gates by tree SHA; diag mutant branches are throwaway.
+
+### C-B1 (r6 T013) — race-free M2 kill
+
+Grandchild inherits stderr (`UseShellExecute=false`, no redirect), waits on a **handshake file** (not a fixed sleep). The test starts `Run` async, waits until the parent has exited (PID file + process gone), then writes the handshake so the grandchild emits `GCM006_LATE_<guid>` while GREEN’s EOF drain is still open. On M2/M2b (no EOF wait) `Run` returns before the handshake → `Assert.Contains(lateMarker, …)` fails by its own assertion. No timing race on the failure path.
 
 ## Build verification (Stage 3)
 

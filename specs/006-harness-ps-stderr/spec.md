@@ -29,7 +29,7 @@ These are fixed for this topic; only implementation mechanics left for plan afte
 2. **FR-D2**: On non-zero exit with `tolerateNonZeroExit == false`, the thrown exception `Message` MUST include exit code, **complete stdout**, and **complete stderr**, each labelled, plus the script text (as today).
 3. **FR-D3**: No retry, no new tolerance, no continue-on-error, no `Thread.Sleep` / `Task.Delay` used as synchronization. Exception: coordinator Q1 allows an **internal** optional timeout parameter (default `60_000`, no caller changes) for the tree-kill timeout test only — not a production or Guard switch.
 4. **FR-D4 (TDD)**: RED first — commit failing test(s) before harness fix; failure because stdout/stderr missing from message (not build/setup). Record expected RED text; Windows CI only for actual runs (`cursor/diag-harness-ps-stderr` per coordinator addendum).
-5. **FR-D5 (mutant)**: Mutant A — drop stderr from exception message → stderr test MUST go RED. Mutant B — restore `WaitForExit(60_000)` without EOF wait → report honestly (may be nondeterministic).
+5. **FR-D5 (mutant)**: Mutant A — drop stderr from exception message → stderr test MUST go RED. Mutant B (M2/M2b) — omit EOF drain / skip EOF-event wait → T013 MUST go RED (deterministic; no “report honestly” allowance — بن 2026-12-08 r6).
 6. **FR-D6**: One topic only — no `src/GameClub.Kiosk.Guard/**`, no InternetPipeServer, no money/billing/lease code, no caller edits.
 
 ## User Scenarios & Testing
@@ -45,7 +45,7 @@ When a firewall integration test runs a PowerShell script that fails, the harnes
 **Acceptance Scenarios**:
 
 1. **Given** a script that writes a unique stdout marker, writes a unique stderr marker via `[Console]::Error.WriteLine` (plain text, not CLIXML), then `exit 1`, **When** `Run(script)` is called with default `tolerateNonZeroExit`, **Then** `InvalidOperationException.Message` **contains** the stderr marker, the stdout marker, and evidence of exit code 1; message field order: exit, stdout, stderr, script (Q4-A).
-2. **Given** a script that writes many stderr lines ending with a unique final marker, then `exit 1`, **When** `Run(script)` is called, **Then** the message contains the final marker and reflects the full line count (assertion detail in plan; no message size cap — Q5-A).
+2. **Given** a script that writes many stderr lines with a unique FIRST marker before the loop and a unique FINAL marker after, then `exit 1`, **When** `Run(script)` is called, **Then** the message contains the FIRST and FINAL markers (T011; line-count substring not required — R-N7 reword). Large-stream messages are capped per R-F5 (Q5-A superseded for message size by r6).
 
 ---
 
@@ -78,7 +78,7 @@ Existing integration tests that rely on exit 0 or `tolerateNonZeroExit: true` ke
 | **FR-R1** | `Run` MUST return or throw only after both stdout and stderr have been read to EOF; no captured line may be lost when the process exits. |
 | **FR-R2** | When exit code ≠ 0 and `tolerateNonZeroExit` is false, `Run` MUST throw `InvalidOperationException` whose `Message` contains the exit code, complete labelled stdout, complete labelled stderr, and the script text. |
 | **FR-R3** | The existing 60_000 ms deadline MUST NOT be widened. If the deadline passes before exit, behaviour follows coordinator answer Q1 (not agent-chosen). |
-| **FR-R4** | Exit code 0 and `tolerateNonZeroExit: true` behaviour MUST match base: same return value (stdout string); **30 call sites** and the `Run` signature MUST NOT change. |
+| **FR-R4** | Exit code 0 and `tolerateNonZeroExit: true` behaviour MUST match base: same return value (stdout string); **30 call sites** MUST NOT change. The `Run` signature may add optional `timeoutMs` (default `60_000`) per FR-R5/Q1; no new overload and no caller argument changes. |
 | **FR-R5** | No retry, no new tolerance, no continue-on-error, no sleep/delay as sync. Internal optional `timeoutMs` (default `60_000`) allowed for harness tests only; **30 callers** unchanged (default argument). |
 | **FR-R6** | New xUnit tests in `WindowsIntegrationRunPowerShellTests.cs`: `#if NET48`, `[Collection(PcInternetFirewallWindowsIntegrationCollection.Name)]`, `[Trait("Category","PcInternetFirewall")]`; scripts per User Story 1; committed RED before harness fix. |
 
@@ -113,19 +113,19 @@ Stderr-only in message; stdout omitted; `WaitForExit(60_000)` bool result ignore
 
 | ID | Criterion | Check method |
 |----|-----------|--------------|
-| **AC-1** | RED commit (tests only) precedes fix; RED = missing stdout/stderr in message | `git log --oneline 0af6267..HEAD`; `red-green-log.md` with expected vs CI TRX |
+| **AC-1** | RED commit (tests only) precedes fix; historical RED = missing **stdout** in message (stderr may already appear) | `git log --oneline 0af6267..HEAD`; `red-green-log.md` with expected vs CI TRX |
 | **AC-2** | After fix, new tests pass Windows CI; FW phase lists them | CI log `FW_PHASE_DISCOVERED` + TRX (PENDING until GO push) |
 | **AC-3** | Exit 1 message contains exit code, stdout marker, stderr marker | Test asserts + throw site file:line |
 | **AC-4** | No caller, Guard, InternetPipeServer, or money files changed | `git diff --stat 0af6267..HEAD` ⊆ allowed paths |
 | **AC-5** | Test project builds net48 and net10.0 with `-warnaserror` → 0 errors, 0 warnings | Build logs (Linux net48 compile allowed; tests NOT RUN locally) |
-| **AC-M** | Mutant A drops stderr → RED; Mutant B EOF race restored → honest result; Mutant C skips tree kill → timeout PID test RED | Mutant table in `specs/006-harness-ps-stderr/` (Windows CI only after GO) |
+| **AC-M** | Mutant A drops stderr → RED; Mutant B/M2b omit EOF drain → T013 RED; Mutant C skips tree kill → timeout PID test RED | Mutant table in `specs/006-harness-ps-stderr/` (Windows CI only after GO) |
 
 ## Assumptions (agent — not coordinator decisions)
 
 1. `#if NET48` gates both harness and new tests; net10.0 build compiles an empty or excluded surface — same as existing Guard integration layout.
 2. Unique test markers are GUID-prefixed strings to avoid collision with encoded command boilerplate.
 3. First RED case fails on base deterministically because stdout is absent from the exception message (stderr may be present or empty depending on race).
-4. Diagnostics branch `cursor/diag-harness-ps-stderr` is coordinator-owned for RED/GREEN/mutant pushes; PR branch FF-only from those commits.
+4. Diagnostics branch evidence is by **blob equivalence** (e.g. `e1ef170b` harness `aa909d68` + tests `bfaf34cd`; `dbe524e7` = head blobs `089fb82d`/`bfaf34cd`), not by fast-forward of diag commits onto the PR branch (R-N8). PR commits `b1ba760` / `8eb400e` are titled RED but sit on the GREEN harness (pass; not renamed — no amend).
 5. `xunit` 2.9.3 and project TFM versions remain as in `GameClub.Kiosk.Windows.IntegrationTests.csproj` at base.
 
 ## Clarifications
@@ -137,6 +137,8 @@ Stderr-only in message; stdout omitted; `WaitForExit(60_000)` bool result ignore
 - Q3: A. Keep stderr raw.
 - Q4: A. The order is exit, stdout, stderr, script, and tests use contains.
 - Q5: A. No cap.
+- **بن 2026-12-08 r6 (supersedes Q2 for drain mechanics)**: replace parameterless `WaitForExit()` with EOF-event waits bounded by the remaining `timeoutMs`; on expiry tree-kill and throw a labelled timeout with partial streams. Surviving M2 is not accepted; T013 must kill M2/M2b.
+- **بن 2026-12-08 r6 L6'**: `Run` signature + callers frozen; body may change test-first for N1 drain, N3 (if deterministic RED), F5 cap. Message streams capped (R-F5; default 16_384).
 
 ## Docs not updated
 
