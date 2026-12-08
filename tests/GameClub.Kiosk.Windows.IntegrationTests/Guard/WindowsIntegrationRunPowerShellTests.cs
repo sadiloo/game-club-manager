@@ -14,6 +14,15 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 [Trait("Category", "PcInternetFirewall")]
 public sealed class WindowsIntegrationRunPowerShellTests
 {
+    /// <summary>PowerShell expression: OS start of current process as FILETIME UTC long.</summary>
+    private static string PsParentStartExpr() => "(Get-Process -Id $PID).StartTime.ToFileTimeUtc()";
+
+    /// <summary>PowerShell expression: OS start of $child as FILETIME UTC long.</summary>
+    private static string PsChildStartExpr() => "$child.StartTime.ToFileTimeUtc()";
+
+    /// <summary>PowerShell expression: OS start of $c (Start-Process -PassThru) as FILETIME UTC long.</summary>
+    private static string PsPassThruStartExpr() => "$c.StartTime.ToFileTimeUtc()";
+
     [Fact(Timeout = 60_000)]
     public async Task run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1()
     {
@@ -95,13 +104,19 @@ public sealed class WindowsIntegrationRunPowerShellTests
             var childStartPath = childStartFile.Replace("'", "''");
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
-                + $"Set-Content -LiteralPath '{parentStartPath}' -Value ([DateTime]::UtcNow.ToString('o')); "
+                + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
                 + "$c = Start-Process powershell.exe -ArgumentList @('-NoProfile','-Command','Start-Sleep 600') -PassThru; "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $c.Id; "
-                + $"Set-Content -LiteralPath '{childStartPath}' -Value $c.StartTime.ToUniversalTime().ToString('o'); "
+                + $"Set-Content -LiteralPath '{childStartPath}' -Value ({PsPassThruStartExpr()}); "
                 + $"Write-Output ('GCM006_TO_STDOUT_' + '{stdoutGuid}'); "
                 + $"[Console]::Error.WriteLine('GCM006_TO_STDERR_' + '{stderrGuid}'); "
                 + "Start-Sleep 600";
+
+            // SOURCE assert while sleepers are still alive (before harness taskkill).
+            var sourceCheck = AssertSourceWhenAliveAsync(
+                parentPidFile, parentStartFile, "T012 parent",
+                childPidFile, childStartFile, "T012 child",
+                TimeSpan.FromSeconds(8));
 
             try
             {
@@ -116,6 +131,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 Assert.Contains("taskkill exit 0", ex.Message);
             }
 
+            await sourceCheck;
+
             if (!File.Exists(parentPidFile) || !File.Exists(childPidFile))
             {
                 Assert.Fail("PID marker files were not written before harness returned.");
@@ -123,8 +140,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
             var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
-            var parentStart = TryReadStartTimeUtc(parentStartFile);
-            var childStart = TryReadStartTimeUtc(childStartFile);
+            var parentStart = WindowsProcessIdentity.ReadRecordedStart(parentStartFile);
+            var childStart = WindowsProcessIdentity.ReadRecordedStart(childStartFile);
             AssertEventuallyNotRunning(parentPid, parentStart, maxWait: TimeSpan.FromSeconds(5));
             AssertEventuallyNotRunning(childPid, childStart, maxWait: TimeSpan.FromSeconds(5));
         }
@@ -153,6 +170,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
         var handshakeFile = Path.Combine(Path.GetTempPath(), "gcm006-hs-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-child-" + Guid.NewGuid().ToString("N") + ".txt");
+        var parentStartFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-parent-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        var childStartFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-child-start-" + Guid.NewGuid().ToString("N") + ".txt");
         var grandchildPs1 = Path.Combine(Path.GetTempPath(), "gcm006-t013-gc-" + Guid.NewGuid().ToString("N") + ".ps1");
         try
         {
@@ -169,16 +188,20 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var parentPath = parentPidFile.Replace("'", "''");
             var childPath = childPidFile.Replace("'", "''");
+            var parentStartPath = parentStartFile.Replace("'", "''");
+            var childStartPath = childStartFile.Replace("'", "''");
             var gcPath = grandchildPs1.Replace("'", "''");
             // UseShellExecute=false without redirection → inherits redirected stderr handle (B1).
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
+                + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
                 + "$psi = New-Object System.Diagnostics.ProcessStartInfo; "
                 + "$psi.FileName = 'powershell.exe'; "
                 + $"$psi.Arguments = '-NoProfile -NonInteractive -File ''{gcPath}'''; "
                 + "$psi.UseShellExecute = $false; "
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
+                + $"Set-Content -LiteralPath '{childStartPath}' -Value ({PsChildStartExpr()}); "
                 + "exit 1";
 
             var runTask = Task.Run(() => WindowsIntegrationRunPowerShell.Run(script));
@@ -190,9 +213,18 @@ public sealed class WindowsIntegrationRunPowerShellTests
             }
 
             Assert.True(File.Exists(parentPidFile), "GCM006_T013: parent PID file was not written.");
+            Assert.True(File.Exists(parentStartFile), "GCM006_T013: parent start file was not written.");
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
+            var parentStart = WindowsProcessIdentity.ReadRecordedStart(parentStartFile);
+            AssertSourceMatchesOs(parentPid, parentStartFile, "T013 parent");
+
+            var childSourceCheck = AssertSourceWhenAliveAsync(
+                parentPidFile, parentStartFile, "T013 parent",
+                childPidFile, childStartFile, "T013 child",
+                TimeSpan.FromSeconds(15));
+
             var parentGoneDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (DateTime.UtcNow < parentGoneDeadline && IsProcessRunning(parentPid))
+            while (DateTime.UtcNow < parentGoneDeadline && WindowsProcessIdentity.IsSameProcess(parentPid, parentStart))
             {
                 await Task.Delay(20);
             }
@@ -203,6 +235,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await runTask);
             Assert.Contains(lateMarker, ex.Message);
+            await childSourceCheck;
         }
         finally
         {
@@ -214,10 +247,12 @@ public sealed class WindowsIntegrationRunPowerShellTests
             {
             }
 
-            KillSleepersFromPidFiles(parentPidFile, childPidFile);
-            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile);
+            KillSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
+            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
             TryDeleteFile(parentPidFile);
             TryDeleteFile(childPidFile);
+            TryDeleteFile(parentStartFile);
+            TryDeleteFile(childStartFile);
             TryDeleteFile(handshakeFile);
             TryDeleteFile(grandchildPs1);
         }
@@ -236,6 +271,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
         var handshakeFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-hs-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-child-" + Guid.NewGuid().ToString("N") + ".txt");
+        var parentStartFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-parent-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        var childStartFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-child-start-" + Guid.NewGuid().ToString("N") + ".txt");
         var grandchildPs1 = Path.Combine(Path.GetTempPath(), "gcm006-n1-gc-" + Guid.NewGuid().ToString("N") + ".ps1");
         try
         {
@@ -252,16 +289,27 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var parentPath = parentPidFile.Replace("'", "''");
             var childPath = childPidFile.Replace("'", "''");
+            var parentStartPath = parentStartFile.Replace("'", "''");
+            var childStartPath = childStartFile.Replace("'", "''");
             var gcPath = grandchildPs1.Replace("'", "''");
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
+                + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
                 + "$psi = New-Object System.Diagnostics.ProcessStartInfo; "
                 + "$psi.FileName = 'powershell.exe'; "
                 + $"$psi.Arguments = '-NoProfile -NonInteractive -File ''{gcPath}'''; "
                 + "$psi.UseShellExecute = $false; "
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
+                + $"Set-Content -LiteralPath '{childStartPath}' -Value ({PsChildStartExpr()}); "
+                + "Start-Sleep -Milliseconds 300; "
                 + "exit 0";
+
+            // Parent exits after a short hold so SOURCE can observe OS start equality (child holds stderr).
+            var sourceCheck = AssertSourceWhenAliveAsync(
+                parentPidFile, parentStartFile, "T014 parent",
+                childPidFile, childStartFile, "T014 child",
+                TimeSpan.FromSeconds(8));
 
             var sw = Stopwatch.StartNew();
             InvalidOperationException timedOutEx = null;
@@ -275,6 +323,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             }
 
             sw.Stop();
+            await sourceCheck;
             // Base (unbounded WaitForExit) blocks until grandchild self-exit (~45s) → fails this bound.
             // GREEN EOF-deadline throws "timed out" near harnessTimeoutMs.
             Assert.True(
@@ -293,10 +342,12 @@ public sealed class WindowsIntegrationRunPowerShellTests
             {
             }
 
-            KillSleepersFromPidFiles(parentPidFile, childPidFile);
-            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile);
+            KillSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
+            AssertNoSleepersFromPidFiles(parentPidFile, childPidFile, parentStartFile, childStartFile);
             TryDeleteFile(parentPidFile);
             TryDeleteFile(childPidFile);
+            TryDeleteFile(parentStartFile);
+            TryDeleteFile(childStartFile);
             TryDeleteFile(handshakeFile);
             TryDeleteFile(grandchildPs1);
         }
@@ -332,7 +383,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
     }
 
     [Fact(Timeout = 30_000)]
-    public void try_taskkill_tree_start_failure_returns_detail_instead_of_throwing()
+    public async Task try_taskkill_tree_start_failure_returns_detail_instead_of_throwing()
     {
         Console.WriteLine("GCM006_T016_N2_BODY");
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -356,6 +407,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             caught == null,
             "GCM006_N2_TASKKILL_START: TryTaskKillTree must not throw when taskkill cannot start; must return kill detail string.");
         Assert.Contains("taskkill", detail ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        await Task.CompletedTask;
     }
 
     [Fact(Timeout = 60_000)]
@@ -380,16 +432,17 @@ public sealed class WindowsIntegrationRunPowerShellTests
         try
         {
             File.WriteAllText(pidFile, helper.Id.ToString());
-            // Wrong start time recorded beside the PID (identity mismatch).
-            File.WriteAllText(startFile, DateTime.UtcNow.AddHours(-5).ToString("o"));
+            var osStart = WindowsProcessIdentity.TryGetOsStart(helper.Id);
+            Assert.True(osStart.HasValue, "GCM006_T017: helper OS start must be readable.");
+            // Wrong record = real OS start minus 5 hours in FILETIME (outside stub 3 s window → passes on stub).
+            const long fiveHoursFiletime = 5L * 3600L * 10_000_000L;
+            File.WriteAllText(startFile, (osStart.Value - fiveHoursFiletime).ToString());
 
-            // After GREEN, KillSleepers*/Assert* consult startFile and must leave helper alive.
-            // On RED (pre-identity helpers) KillSleepersFromPidFiles kills by PID alone → assert fails.
             KillSleepersFromPidFiles(pidFile, pidFile, startFile, startFile);
             AssertNoSleepersFromPidFiles(pidFile, pidFile, startFile, startFile);
-            AssertEventuallyNotRunning(helper.Id, DateTime.UtcNow.AddHours(-5), maxWait: TimeSpan.FromSeconds(1));
+            AssertEventuallyNotRunning(helper.Id, osStart.Value - fiveHoursFiletime, maxWait: TimeSpan.FromSeconds(1));
             Assert.True(
-                IsProcessRunning(helper.Id),
+                WindowsProcessIdentity.TryGetOsStart(helper.Id).HasValue,
                 "GCM006_N6_IDENTITY: helper with mismatched start time must still be alive after cleanup helpers.");
         }
         finally
@@ -448,18 +501,253 @@ public sealed class WindowsIntegrationRunPowerShellTests
             $"GCM006_F5_CAP: exception message length {ex.Message.Length} exceeds bound (expected capped streams).");
     }
 
-    private static void AssertEventuallyNotRunning(int pid, TimeSpan maxWait)
+    [Fact(Timeout = 60_000)]
+    public async Task cleanup_rejects_live_helper_when_recorded_start_is_one_second_off()
     {
-        AssertEventuallyNotRunning(pid, expectedStartUtc: null, maxWait);
+        Console.WriteLine("GCM006_T019_BODY");
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Fail("Windows-only harness integration.");
+        }
+
+        // Negative: record = real start + 1 s (within stub 3 s → stub kills; GREEN exact → leave alive).
+        var helper = StartSleepHelper();
+        var pidFile = Path.Combine(Path.GetTempPath(), "gcm006-t019-pid-" + Guid.NewGuid().ToString("N") + ".txt");
+        var startFile = Path.Combine(Path.GetTempPath(), "gcm006-t019-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            var osStart = WindowsProcessIdentity.TryGetOsStart(helper.Id);
+            Assert.True(osStart.HasValue, "GCM006_T019: helper OS start must be readable.");
+            const long oneSecondFiletime = 10_000_000L;
+            var offsetRecord = osStart.Value + oneSecondFiletime;
+            File.WriteAllText(pidFile, helper.Id.ToString());
+            File.WriteAllText(startFile, offsetRecord.ToString());
+
+            Assert.False(
+                WindowsProcessIdentity.IsSameProcess(helper.Id, offsetRecord),
+                "GCM006_N6_TOLERANCE: IsSameProcess must be false when recorded start is real OS start + 1 s.");
+
+            KillSleepersFromPidFiles(pidFile, pidFile, startFile, startFile);
+            Assert.True(
+                WindowsProcessIdentity.TryGetOsStart(helper.Id).HasValue,
+                "GCM006_N6_TOLERANCE: helper must still be alive after cleanup with +1 s recorded start.");
+        }
+        finally
+        {
+            TryDeleteFile(pidFile);
+            TryDeleteFile(startFile);
+            ForceDisposeHelper(helper);
+        }
+
+        // Positive control: exact record → cleanup MUST kill (guards against "never kills").
+        var helperExact = StartSleepHelper();
+        var pidExact = Path.Combine(Path.GetTempPath(), "gcm006-t019-exact-pid-" + Guid.NewGuid().ToString("N") + ".txt");
+        var startExact = Path.Combine(Path.GetTempPath(), "gcm006-t019-exact-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            var osExact = WindowsProcessIdentity.TryGetOsStart(helperExact.Id);
+            Assert.True(osExact.HasValue, "GCM006_T019: exact-control OS start must be readable.");
+            File.WriteAllText(pidExact, helperExact.Id.ToString());
+            File.WriteAllText(startExact, osExact.Value.ToString());
+            Assert.True(
+                WindowsProcessIdentity.IsSameProcess(helperExact.Id, osExact),
+                "GCM006_T019_POSITIVE: exact record must identify the live helper.");
+            KillSleepersFromPidFiles(pidExact, pidExact, startExact, startExact);
+            AssertEventuallyNotRunning(helperExact.Id, osExact, maxWait: TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            TryDeleteFile(pidExact);
+            TryDeleteFile(startExact);
+            ForceDisposeHelper(helperExact);
+        }
+
+        await Task.CompletedTask;
     }
 
-    private static void AssertEventuallyNotRunning(int pid, DateTime? expectedStartUtc, TimeSpan maxWait)
+    [Fact(Timeout = 60_000)]
+    public async Task cleanup_leaves_helper_alive_when_start_record_is_missing_empty_or_garbage()
+    {
+        Console.WriteLine("GCM006_T020_BODY");
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Fail("Windows-only harness integration.");
+        }
+
+        await AssertUnknownRecordLeavesHelperAlive(recordMode: "missing");
+        await AssertUnknownRecordLeavesHelperAlive(recordMode: "empty");
+        await AssertUnknownRecordLeavesHelperAlive(recordMode: "garbage");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task identity_roundtrip_exact_os_start_is_same_process()
+    {
+        Console.WriteLine("GCM006_T021_BODY");
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.Fail("Windows-only harness integration.");
+        }
+
+        var helper = StartSleepHelper();
+        var startFile = Path.Combine(Path.GetTempPath(), "gcm006-t021-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            var osStart = WindowsProcessIdentity.TryGetOsStart(helper.Id);
+            Assert.True(osStart.HasValue, "GCM006_T021: helper OS start must be readable.");
+            File.WriteAllText(startFile, osStart.Value.ToString());
+            var recorded = WindowsProcessIdentity.ReadRecordedStart(startFile);
+            Assert.True(recorded.HasValue && recorded.Value == osStart.Value, "GCM006_T021: ReadRecordedStart must round-trip FILETIME.");
+            Assert.True(
+                WindowsProcessIdentity.IsSameProcess(helper.Id, recorded),
+                "GCM006_T021: exact OS start record must be same process.");
+        }
+        finally
+        {
+            TryDeleteFile(startFile);
+            ForceDisposeHelper(helper);
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private static async Task AssertUnknownRecordLeavesHelperAlive(string recordMode)
+    {
+        var helper = StartSleepHelper();
+        var pidFile = Path.Combine(Path.GetTempPath(), "gcm006-t020-pid-" + Guid.NewGuid().ToString("N") + ".txt");
+        var startFile = Path.Combine(Path.GetTempPath(), "gcm006-t020-start-" + Guid.NewGuid().ToString("N") + ".txt");
+        try
+        {
+            File.WriteAllText(pidFile, helper.Id.ToString());
+            if (recordMode == "missing")
+            {
+                // no start file
+            }
+            else if (recordMode == "empty")
+            {
+                File.WriteAllText(startFile, string.Empty);
+            }
+            else
+            {
+                File.WriteAllText(startFile, "not-a-filetime");
+            }
+
+            var recorded = recordMode == "missing"
+                ? null
+                : WindowsProcessIdentity.ReadRecordedStart(startFile);
+            Assert.False(
+                WindowsProcessIdentity.IsSameProcess(helper.Id, recorded),
+                $"GCM006_N6_UNKNOWN: IsSameProcess must be false for {recordMode} start record.");
+
+            var startPathForCleanup = recordMode == "missing" ? startFile : startFile;
+            // Required path parameter: missing file still passed (ReadRecordedStart → null).
+            KillSleepersFromPidFiles(pidFile, pidFile, startPathForCleanup, startPathForCleanup);
+            Assert.True(
+                WindowsProcessIdentity.TryGetOsStart(helper.Id).HasValue,
+                $"GCM006_N6_UNKNOWN: helper must still be alive after cleanup with {recordMode} start record.");
+        }
+        finally
+        {
+            TryDeleteFile(pidFile);
+            TryDeleteFile(startFile);
+            ForceDisposeHelper(helper);
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private static Process StartSleepHelper()
+    {
+        var helper = Process.Start(new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = "-NoProfile -NonInteractive -Command \"Start-Sleep 120\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
+        Assert.NotNull(helper);
+        return helper;
+    }
+
+    private static void ForceDisposeHelper(Process helper)
+    {
+        try
+        {
+            if (!helper.HasExited)
+            {
+                helper.Kill();
+                helper.WaitForExit(5_000);
+            }
+        }
+        catch
+        {
+        }
+
+        helper.Dispose();
+    }
+
+    private static void AssertSourceMatchesOs(int pid, string startFile, string label)
+    {
+        var recorded = WindowsProcessIdentity.ReadRecordedStart(startFile);
+        var os = WindowsProcessIdentity.TryGetOsStart(pid);
+        Assert.True(
+            recorded.HasValue && os.HasValue && recorded.Value == os.Value,
+            $"GCM006_N6_SOURCE: {label} recorded start {recorded} must equal OS start {os} for pid {pid}.");
+    }
+
+    private static async Task AssertSourceWhenAliveAsync(
+        string parentPidFile,
+        string parentStartFile,
+        string parentLabel,
+        string childPidFile,
+        string childStartFile,
+        string childLabel,
+        TimeSpan maxWait)
+    {
+        var deadline = DateTime.UtcNow.Add(maxWait);
+        var parentChecked = false;
+        var childChecked = false;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (File.Exists(parentPidFile) && File.Exists(parentStartFile) && !parentChecked)
+            {
+                var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
+                if (WindowsProcessIdentity.TryGetOsStart(parentPid).HasValue)
+                {
+                    AssertSourceMatchesOs(parentPid, parentStartFile, parentLabel);
+                    parentChecked = true;
+                }
+            }
+
+            if (File.Exists(childPidFile) && File.Exists(childStartFile) && !childChecked)
+            {
+                var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
+                if (WindowsProcessIdentity.TryGetOsStart(childPid).HasValue)
+                {
+                    AssertSourceMatchesOs(childPid, childStartFile, childLabel);
+                    childChecked = true;
+                }
+            }
+
+            if (parentChecked && childChecked)
+            {
+                return;
+            }
+
+            await Task.Delay(20);
+        }
+
+        Assert.True(
+            parentChecked && childChecked,
+            $"GCM006_N6_SOURCE: timed out waiting for live OS start equality ({parentLabel} checked={parentChecked}, {childLabel} checked={childChecked}).");
+    }
+
+    private static void AssertEventuallyNotRunning(int pid, long? expectedStart, TimeSpan maxWait)
     {
         var deadlineUtc = DateTime.UtcNow.Add(maxWait);
         var spin = new SpinWait();
         while (DateTime.UtcNow < deadlineUtc)
         {
-            if (!IsTrackedProcessRunning(pid, expectedStartUtc))
+            if (!WindowsProcessIdentity.IsSameProcess(pid, expectedStart))
             {
                 return;
             }
@@ -468,16 +756,26 @@ public sealed class WindowsIntegrationRunPowerShellTests
         }
 
         Assert.False(
-            IsTrackedProcessRunning(pid, expectedStartUtc),
+            WindowsProcessIdentity.IsSameProcess(pid, expectedStart),
             $"Process {pid} still running after {maxWait.TotalSeconds:0} s poll.");
     }
 
     private static void KillSleepersFromPidFiles(
         string parentPidFile,
         string childPidFile,
-        string startFileForFirst = null,
-        string startFileForSecond = null)
+        string startFileForFirst,
+        string startFileForSecond)
     {
+        if (startFileForFirst is null)
+        {
+            throw new ArgumentNullException(nameof(startFileForFirst));
+        }
+
+        if (startFileForSecond is null)
+        {
+            throw new ArgumentNullException(nameof(startFileForSecond));
+        }
+
         TryKillFromPidFile(parentPidFile, startFileForFirst);
         TryKillFromPidFile(childPidFile, startFileForSecond);
     }
@@ -485,9 +783,19 @@ public sealed class WindowsIntegrationRunPowerShellTests
     private static void AssertNoSleepersFromPidFiles(
         string parentPidFile,
         string childPidFile,
-        string startFileForFirst = null,
-        string startFileForSecond = null)
+        string startFileForFirst,
+        string startFileForSecond)
     {
+        if (startFileForFirst is null)
+        {
+            throw new ArgumentNullException(nameof(startFileForFirst));
+        }
+
+        if (startFileForSecond is null)
+        {
+            throw new ArgumentNullException(nameof(startFileForSecond));
+        }
+
         AssertNoSleeper(parentPidFile, startFileForFirst);
         AssertNoSleeper(childPidFile, startFileForSecond);
     }
@@ -502,13 +810,13 @@ public sealed class WindowsIntegrationRunPowerShellTests
         try
         {
             var pid = int.Parse(File.ReadAllText(path).Trim());
-            var expectedStart = TryReadStartTimeUtc(startFile);
-            if (!IsTrackedProcessRunning(pid, expectedStart))
+            var expectedStart = WindowsProcessIdentity.ReadRecordedStart(startFile);
+            if (!WindowsProcessIdentity.IsSameProcess(pid, expectedStart))
             {
                 return;
             }
 
-            TryKillProcessTree(pid);
+            TryKillProcessTree(pid, expectedStart);
         }
         catch
         {
@@ -525,9 +833,9 @@ public sealed class WindowsIntegrationRunPowerShellTests
         try
         {
             var pid = int.Parse(File.ReadAllText(path).Trim());
-            var expectedStart = TryReadStartTimeUtc(startFile);
+            var expectedStart = WindowsProcessIdentity.ReadRecordedStart(startFile);
             Assert.False(
-                IsTrackedProcessRunning(pid, expectedStart),
+                WindowsProcessIdentity.IsSameProcess(pid, expectedStart),
                 $"Sleeper process {pid} still running after finally cleanup (file {path}).");
         }
         catch (FormatException)
@@ -535,69 +843,9 @@ public sealed class WindowsIntegrationRunPowerShellTests
         }
     }
 
-    private static DateTime? TryReadStartTimeUtc(string path)
+    private static void TryKillProcessTree(int pid, long? recordedStart)
     {
-        if (path == null || !File.Exists(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            var text = File.ReadAllText(path).Trim();
-            if (DateTime.TryParse(text, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
-            {
-                return dt.Kind == DateTimeKind.Unspecified
-                    ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-                    : dt.ToUniversalTime();
-            }
-        }
-        catch
-        {
-        }
-
-        return null;
-    }
-
-    private static bool IsTrackedProcessRunning(int pid, DateTime? expectedStartUtc)
-    {
-        try
-        {
-            var p = Process.GetProcessById(pid);
-            if (!expectedStartUtc.HasValue)
-            {
-                return true;
-            }
-
-            var actual = p.StartTime.ToUniversalTime();
-            return Math.Abs((actual - expectedStartUtc.Value).TotalSeconds) < 3.0;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsProcessRunning(int pid)
-    {
-        try
-        {
-            _ = Process.GetProcessById(pid);
-            return true;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-    }
-
-    private static void TryKillProcessTree(int pid)
-    {
-        if (!IsProcessRunning(pid))
+        if (!WindowsProcessIdentity.IsSameProcess(pid, recordedStart))
         {
             return;
         }
