@@ -49,7 +49,25 @@ function Test-CiHarnessScriptHasNoSwallowingCatch {
                     return $false
                 }
             }
-            if ($throws.Count -eq 0 -and -not $hasNonZeroIntExit) {
+            # [Environment]::Exit(n) / [System.Environment]::Exit(n) bypasses trap { exit 0 } (Option A / G21).
+            $envExits = @($body.FindAll({
+                $args[0] -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $args[0].Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                $args[0].Member.Value -eq 'Exit' -and
+                $args[0].Expression.Extent.Text -match 'Environment'
+            }, $true))
+            $hasNonZeroEnvExit = $false
+            foreach ($im in $envExits) {
+                if ($null -eq $im.Arguments -or $im.Arguments.Count -lt 1) { return $false }
+                $a = $im.Arguments[0]
+                if ($a -is [System.Management.Automation.Language.ConstantExpressionAst] -and ($a.Value -is [int]) -and $a.Value -ne 0) {
+                    $hasNonZeroEnvExit = $true
+                }
+                else {
+                    return $false
+                }
+            }
+            if ($throws.Count -eq 0 -and -not $hasNonZeroIntExit -and -not $hasNonZeroEnvExit) {
                 return $false
             }
         }

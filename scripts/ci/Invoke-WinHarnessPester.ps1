@@ -79,5 +79,12 @@ function Invoke-WinHarnessPester {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-WinHarnessPester -ExtraPath $ExtraPath -ExpectedTotal $ExpectedTotal -PesterModuleSearchPath $PesterModuleSearchPath
+    try {
+        Invoke-WinHarnessPester -ExtraPath $ExtraPath -ExpectedTotal $ExpectedTotal -PesterModuleSearchPath $PesterModuleSearchPath
+    }
+    catch {
+        Write-Host $_
+        # Hard process exit so a caller trap { exit 0 } cannot mask failures (R9-2 / G21 / Option A).
+        [Environment]::Exit(1)
+    }
 }
