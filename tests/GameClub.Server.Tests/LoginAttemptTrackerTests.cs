@@ -772,6 +772,18 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7N4N5")]
+    public void tracker_has_no_public_max_trackable_username_length_or_register_client_ip_success()
+    {
+        var type = typeof(LoginAttemptTracker);
+        var maxLen = type.GetMember("MaxTrackableUsernameLength");
+        var registerSuccess = type.GetMember("RegisterClientIpSuccess");
+        Console.WriteLine("R7N4N5-MARKER MaxTrackableUsernameLength_count=" + maxLen.Length + " RegisterClientIpSuccess_count=" + registerSuccess.Length);
+        Assert.Empty(maxLen);
+        Assert.Empty(registerSuccess);
+    }
+
+    [Fact]
     [Trait("PanelLoginLock", "R7N6")]
     public void client_ip_eviction_equal_last_failure_evicts_ordinal_smallest_unlocked_key()
     {
