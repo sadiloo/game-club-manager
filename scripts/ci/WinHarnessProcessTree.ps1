@@ -21,7 +21,7 @@ function Wait-CiHarnessRecordedPidsExited {
 function Get-CiHarnessLinuxDescendantPids {
     param([int]$ParentProcessId)
     $pgrep = Get-Command pgrep -ErrorAction SilentlyContinue
-    if (-not $pgrep) { return @() }
+    if (-not $pgrep) { throw 'CI_PROCESS_TREE_PGREP_MISSING' }
     $kids = @(& pgrep -P $ParentProcessId 2>$null | ForEach-Object { [int]$_ })
     $all = [System.Collections.Generic.List[int]]::new()
     foreach ($kid in $kids) {
