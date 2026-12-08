@@ -11,7 +11,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void four_failures_do_not_lock()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u1";
         var now = T();
         for (var i = 0; i < 4; i++)
@@ -27,7 +27,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void fifth_failure_locks_until_now_plus_15_minutes()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u2";
         var now = T();
         for (var i = 0; i < 4; i++)
@@ -46,7 +46,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void locked_at_14m59s_open_at_15m00s()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u3";
         var t0 = T();
         var fifthAt = t0;
@@ -58,7 +58,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void expiry_resets_count_next_cycle_needs_five_again()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u4";
         var t0 = T();
         var fifthAt = t0;
@@ -78,7 +78,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void success_resets_count()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u5";
         var now = T();
         tracker.RegisterFailure(user, now);
@@ -92,7 +92,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void failures_while_locked_do_not_extend_lock()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u6";
         var t0 = T();
         var fifthAt = t0;
@@ -105,7 +105,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void three_failures_then_one_15_minutes_later_does_not_lock()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u7";
         var t0 = T();
         tracker.RegisterFailure(user, t0);
@@ -120,7 +120,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void failure_at_exactly_5_minutes_restarts_count_at_one()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u8";
         var t0 = T();
         for (var i = 0; i < 4; i++)
@@ -146,7 +146,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void failure_at_4m59s_continues_the_count()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u9";
         var t0 = T();
         for (var i = 0; i < 4; i++)
@@ -163,7 +163,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void five_failures_spaced_inside_the_window_lock()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u10";
         var t0 = T();
         var gap = TimeSpan.FromSeconds(75);
@@ -181,7 +181,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void after_5_minute_gap_count_restarts_at_one_and_four_more_inside_window_lock()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u11";
         var t0 = T();
         tracker.RegisterFailure(user, t0);
@@ -201,7 +201,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_evicts_oldest_non_locked_first_by_last_failure()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
         {
@@ -219,7 +219,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_never_evicts_an_active_lock_when_full()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         var lockedKey = "cap-locked-victim";
         for (var i = 0; i < LoginAttemptTracker.MaxEntries - 1; i++)
@@ -240,7 +240,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_expired_lock_counts_as_non_locked_and_is_evictable()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         for (var i = 0; i < LoginAttemptTracker.MaxEntries - 1; i++)
         {
@@ -258,7 +258,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_full_of_active_locks_does_not_track_new_name_and_does_not_throw()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
         {
@@ -274,7 +274,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_stale_unlocked_entry_past_failure_window_is_evictable_and_next_failure_starts_at_one()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
         {
@@ -311,7 +311,7 @@ public sealed class LoginAttemptTrackerTests
     [Trait("PanelLoginLock", "F1GateCancel")]
     public async Task cancelled_login_decision_does_not_leave_idle_gates()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         var tasks = Enumerable.Range(0, 10_000).Select(i =>
         {
@@ -350,7 +350,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void key_is_ordinal_exact_string_no_case_or_whitespace_folding()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         LockAtFifth(tracker, "Manager", now);
         Assert.True(tracker.GetState("Manager", now).IsLocked);
@@ -363,7 +363,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void concurrent_failures_report_exactly_one_lock_transition()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u-conc";
         var now = T();
         for (var i = 0; i < 4; i++)
@@ -380,7 +380,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void usernames_are_independent()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         for (var i = 0; i < 4; i++)
         {
@@ -397,7 +397,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void two_usernames_lock_independently()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         LockAtFifth(tracker, "lock-a", now);
         Assert.True(tracker.GetState("lock-a", now).IsLocked);
@@ -409,7 +409,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void cap_eviction_tie_breaks_on_ordinal_key_when_last_failure_equal()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var at = T();
         for (var i = 0; i < LoginAttemptTracker.MaxEntries; i++)
         {
@@ -432,7 +432,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void forty_eight_wrong_spaced_76_seconds_over_one_hour_locks()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u-48";
         var t0 = T();
         var step = TimeSpan.FromSeconds(76);
@@ -455,7 +455,7 @@ public sealed class LoginAttemptTrackerTests
         const int contestants = 2;
         for (var wave = 0; wave < waves; wave++)
         {
-            var tracker = new LoginAttemptTracker();
+            var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
             var user = $"x7-{wave}";
             var now = T().AddMinutes(wave % 60);
             var startGate = new Barrier(contestants);
@@ -494,7 +494,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public async Task key_gates_are_bounded_and_long_names_use_hashed_tracking_key()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var now = T();
         const string evictedKey = "gate-000000";
         var longName = new string('z', LoginAttemptTracker.MaxTrackableUsernameLength + 1);
@@ -525,7 +525,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void wrong_pin_at_exactly_locked_until_expires_and_counts_not_ignored()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var user = "u-x12";
         var t0 = T();
         LockAtFifth(tracker, user, t0);
@@ -538,7 +538,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void client_ip_cap_never_evicts_an_active_lock_when_full()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         var lockedIp = IPAddress.Parse("198.18.250.1");
         for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries - 1; i++)
@@ -564,7 +564,7 @@ public sealed class LoginAttemptTrackerTests
     [Fact]
     public void client_ip_map_bounded_at_max_entries()
     {
-        var tracker = new LoginAttemptTracker();
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
         var start = T();
         for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries; i++)
         {
@@ -635,6 +635,18 @@ public sealed class LoginAttemptTrackerTests
         Assert.Equal(0, tracker.GetClientIpState(oldestNonLocked, probeAt).FailureCount);
         Assert.Equal(1, tracker.GetClientIpState(newcomer, probeAt).FailureCount);
         Assert.Equal(LoginAttemptTracker.MaxClientIpEntries, tracker.ClientIpEntryCountForTests);
+    }
+
+    [Fact]
+    public void no_public_test_seams_on_tracker_or_ip_policy()
+    {
+        var resetMethod = typeof(PanelLoginClientIpPolicyState).GetMethod(
+            "ResetForTests",
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+        Assert.Null(resetMethod);
+
+        var parameterlessCtor = typeof(LoginAttemptTracker).GetConstructor(Type.EmptyTypes);
+        Assert.Null(parameterlessCtor);
     }
 
     private static void LockAtFifth(LoginAttemptTracker tracker, string user, DateTimeOffset t0)

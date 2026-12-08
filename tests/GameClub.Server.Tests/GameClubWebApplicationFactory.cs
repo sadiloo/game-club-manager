@@ -232,7 +232,7 @@ internal static class S3TestHelpers
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
         await EnsureCatalogCategoryTwoForTestsAsync(db);
         scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>().ClearAllForTests();
-        scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().ResetForTests();
+        scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Apply(PanelLoginClientIpThresholds.FromDefaults());
         await scope.ServiceProvider.GetRequiredService<PanelLoginIpLockSettingsService>().EnsureLoadedAsync(default);
         await EnsureOwnerUserForTestsAsync(db);
     }
