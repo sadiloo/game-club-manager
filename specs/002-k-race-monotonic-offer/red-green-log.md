@@ -97,3 +97,35 @@ Verbatim mutants (behavioural equivalent — `ShouldSuppressSyntheticOverwriteLo
 | T-r8-5 (B1 newlines) | Stripped-copy negative test FAILS (`newline-check-fail-stripped.log`) | Final-tree newline check PASSES on all allowed/touched files (`newline-check-pass.log`, `HEAD^{tree}` header) |
 | T-r8-6 (final suite) | — | Final-tree `GameClub.Kiosk.Core.Tests` Debug **335/335**, Release **335/335** (`HEAD^{tree}` header); `net48` Release `-warnaserror` 0/0; `merge-tree` vs `0af6267` clean |
 
+
+## r9 (base `411ded1ead7afe22c4b9d52020755731b98ab6d7` → HEAD)
+
+ASSUMPTIONS (technical):
+- **B2 lock shape:** gate self-locks every public/internal entry (`lock (_sync)` in `InternetOfferMonotonicGate`) *and* Runtime keeps `_internetApplyGate` around dequeue `ShouldSkip` (belt-and-suspenders). Self-lock is the smaller change that covers all entry points; Runtime lock alone did not yield a reliable deterministic proof without hanging.
+- **Observation-only seams (R2):** `TestHoldGateEnterForTests` / `TestReleaseGateEnterForTests` / `TestOnGateEnterForTests` — null by default, one-shot Exchange under lock, never alter admission decisions.
+- **R3:** REMOVE all five dead spots (RJ9 Accept branch, `DuplicateFinalIgnored` + dead Decision check, `CompareVerdict` + republish guard, shadowed `prior` dedupe).
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r9-1 / B1 | IVT test on base: `KRACE_R9_B1_MISSING_IVT_KIOSK` (`/tmp/krace-r9-logs/r1-ivt-red.log`); net48 kiosk CS0518×8 (`net48-kiosk-red-base.log`); guard CS0122 (`net48-guard-red-base.log`) | commit `f0b2cc5`; net48 kiosk+guard 0/0 warnings match main `0af6267`; IVT test PASS (`r1-ivt-green.log`) |
+| T-r9-2 / B2 | commit `5629659`: marker `KRACE_R9_B2_MARKER_BODY_RAN` + assert `KRACE_R9_B2_CONCURRENT_GATE_ENTRY` (`r2-lock-red.log`) | commit `edbb220`: gate `_sync` + Runtime apply lock around dequeue; PASS (`r2-lock-green.log`); 20/20 after final tree |
+| T-r9-3 / B3 | (removal; no new product behaviour) | commit `99188dc`; suite **337/337** Release net10 (`/tmp/agent-test-dp2l.log`) |
+| T-r9-4 / B4 | false Z3–Z5 “killed” logs deleted; table rewritten | `mutants.md` every row KILLED/EQUIVALENT/REMOVED |
+| T-r9-5 / B5 | runner fails on survivable negative proof | `run-mutants.sh` e2e + `r9-summary.txt`; `run-rj-r7.sh` deleted (fully replaced) |
+| T-r9-6 / B6 | — | `k-race-repro.yml` adds `cursor/k-race-ab` |
+| T-r9-7 / R7 | — | job `krace-r7-flake`; schedule dry-run seed `20261208` identical ×2; actionlint OK; **outcome A/B PENDING CI (coordinator)** |
+
+### R7 (unproven hypothesis)
+
+Job design: `krace-r7-flake`, N=50 MAIN (`0af6267`) + 50 HEAD, filter
+`…WindowsPcInternetGuardPersistenceIntegrationTests.internet_off_guard_process_restart_reasserts_before_pipe_ready`,
+seed default `20261208`, schedule `r7-flake/generate-schedule.py` /
+`r7-flake/evidence/schedule-seed-20261208.txt`.
+
+**UNPROVEN:** The 15s `guard.restart launched_pid_` timeout
+(`WindowsPcInternetGuardPersistenceIntegrationTests.cs:234`) could *plausibly* worsen if a
+K-RACE epoch-order corruption delayed Guard reassert sequencing — but the same failure
+already appeared on non-K-RACE branches (CI 45745853343). No deterministic Linux link in this round;
+outcome recorded by coordinator after push.
+
+R2 20/20 consecutive: PASS (`/tmp/r2-20x.log`). Mutant e2e exit_bad=0 (`mutant-logs/r9-summary-e2e.txt`); negative proof exit 1 (`mutant-logs/negative-proof-survivable.log`).

@@ -1,70 +1,555 @@
 #!/usr/bin/env bash
+# Reproduces mutants.md against the full GameClub.Kiosk.Core.Tests suite (Release net10.0).
+# Exact-once anchors; no || true; trap restore EXIT; one test process at a time.
 set -euo pipefail
-export PATH="$HOME/.dotnet:$PATH"
+export PATH="${HOME}/.dotnet:${PATH}"
+
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_ROOT"
-MDIR=specs/002-k-race-monotonic-offer/mutant-logs
+MDIR="specs/002-k-race-monotonic-offer/mutant-logs"
 mkdir -p "$MDIR"
-cp src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs /tmp/gate-good.cs
-cp src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs /tmp/rt-good.cs
+
+G_SRC="src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs"
+K_SRC="src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs"
+CS_SRC="src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj"
+G_BAK="$(mktemp)"
+K_BAK="$(mktemp)"
+CS_BAK="$(mktemp)"
+cp "$G_SRC" "$G_BAK"
+cp "$K_SRC" "$K_BAK"
+cp "$CS_SRC" "$CS_BAK"
+
 restore() {
-  cp /tmp/gate-good.cs src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-  cp /tmp/rt-good.cs src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+  cp "$G_BAK" "$G_SRC"
+  cp "$K_BAK" "$K_SRC"
+  cp "$CS_BAK" "$CS_SRC"
 }
-runm() {
-  local name="$1" filter="$2"
-  restore
-  bash -c "$3"
-  scripts/agent/test.sh tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj --filter "$filter" >"$MDIR/${name}-red.log" 2>&1 || true
-  restore
-  scripts/agent/test.sh tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj --filter "$filter" >"$MDIR/${name}-green.log" 2>&1
-}
+trap restore EXIT
 
-runm M-a 'FullyQualifiedName~apply_failed_v5_then_v3' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");t=p.read_text();p.write_text(t.replace(\"        var epoch = report.Epoch;\",\"        if (!string.IsNullOrEmpty(report.Error)) { return; }\\n        var epoch = report.Epoch;\",1))"'
-runm M-b 'FullyQualifiedName~guard_json_error' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");t=p.read_text();p.write_text(t.replace(\"        var epoch = report.Epoch;\",\"        if (report.Error is not null) { return; }\\n        var epoch = report.Epoch;\",1))"'
-runm M-c 'FullyQualifiedName~equal_version_at_watermark_republishes' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"payload.Version <= sameEpochWatermark\",\"payload.Version < sameEpochWatermark\"))"'
-runm M-d 'FullyQualifiedName~purges_stale_from_queue' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");t=p.read_text();i=t.find(\"    public void PurgeStaleFromQueue\");j=t.find(\"    private static bool IsIssuedAtUtcValid\",i);p.write_text(t[:i]+\"    public void PurgeStaleFromQueue(Queue<SignedInternetCommand> queue) { }\\n\\n\"+t[j:])"'
-runm M-e 'FullyQualifiedName~dequeue_skips_stale' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"                if (_internetOfferGate.ShouldSkipDequeuedCommand\",\"                if (false && _internetOfferGate.ShouldSkipDequeuedCommand\",1))"'
-runm M-f 'FullyQualifiedName~stale_v1_after_v2_last_report|KraceMonotonicRejectionProbeTests' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm M1-success 'FullyQualifiedName~apply_failed_v5_not_masked|offer_path_republishes_highest_final' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"            _lastInternetReportGuardDecided = true;\\n            Volatile.Write(ref _lastInternetReport, report);\",\"            _ = report;\",1))"'
-runm M1-noprev 'FullyQualifiedName~stale_v2_after_v5_transport' 'python3 -c "from pathlib import Path;t=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\").read_text();t=t.replace(\"report.Version) >= 0)\",\"report.Version) < 0)\");t=t.replace(\"return _internetOfferGate.HighestFinalGuardVersion(report.Epoch) > report.Version;\",\"return false;\");Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\").write_text(t)"'
-runm M-g 'FullyQualifiedName~invalid_issued_at_fail_closed' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"            return false;\",\"            return true;\",1))"'
-runm M-h 'FullyQualifiedName~watermark_survives_heartbeat' 'python3 -c "
-from pathlib import Path
-g=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\")
-t=g.read_text()
-inject=\"    internal void __MutantResetState() { _watermarkByEpoch.Clear(); _finalGuardReports.Clear(); _lastPayloadByEpoch.Clear(); _epochArrivalSequence.Clear(); _nextEpochSequence = 0; _highestEpochSequence = 0; _currentEpoch = Guid.Empty; }\\n\"
-t=t.replace(\"    internal bool TryGetFinalGuardReport\", inject + \"    internal bool TryGetFinalGuardReport\", 1)
-g.write_text(t)
-r=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\")
-r.write_text(r.read_text().replace(\"        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);\",\"        _internetOfferGate.__MutantResetState();\\n        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);\",1))
-"'
-runm X7 'FullyQualifiedName~synchronously_at_offer' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"        if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)\",\"        if (false && sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)\",1))"'
-runm X2 'FullyQualifiedName~dequeue_skips_stale' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"                            NotifySyntheticStaleRejection(skipReport);\",\"                            _ = skipReport;\",1))"'
-runm X6 'FullyQualifiedName~purges_stale_from_queue_at_runtime' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"                _internetOfferGate.PurgeStaleFromQueue(_internetApplyQueue);\",\"                _ = _internetApplyQueue;\",1))"'
-runm N1 'FullyQualifiedName~gate_reoffer_v5_is_stale_when_v7|probe_p6_v5' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"&& payload.Version == HighestFinalGuardVersion(payload.Epoch)\",\"&& true\",1))"'
-runm N2 'FullyQualifiedName~offer_path_republishes_highest_final|apply_failed_v5_not_masked' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"                PublishRepublishedGuardFinalReport(admission.FinalGuardReport);\",\"                _ = admission.FinalGuardReport;\",1))"'
-runm N3 'FullyQualifiedName~dequeue_highest_final_republishes_without_synthetic' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"                            PublishRepublishedGuardFinalReport(skipReport);\",\"                            NotifySyntheticStaleRejection(skipReport);\",1))"'
-runm X5 'FullyQualifiedName~gate_cross_epoch_old_epoch_at_watermark' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"            && _watermarkByEpoch.ContainsKey(payload.Epoch))\",\"            && false && _watermarkByEpoch.ContainsKey(payload.Epoch))\",1))"'
-runm Y1 'FullyQualifiedName~gate_reoffer_v5_is_stale_when_v7' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"&& payload.Version == HighestFinalGuardVersion(payload.Epoch)\",\"&& payload.Version <= HighestFinalGuardVersion(payload.Epoch)\",1))"'
-runm Y2 'FullyQualifiedName~gate_cross_epoch_old_epoch_at_watermark|cross_epoch_dequeue_old_epoch_v5_apply_failed' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"            && _watermarkByEpoch.ContainsKey(payload.Epoch))\",\"            && false && _watermarkByEpoch.ContainsKey(payload.Epoch))\",1))"'
-runm Y3 'FullyQualifiedName~gate_equal_version_at_watermark_republishes' 'python3 -c "from pathlib import Path; p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\"); t=p.read_text(); t=t.replace(\"        return max;\",\"        return 0;\",1); p.write_text(t)"'
-runm Y4 'FullyQualifiedName~cross_epoch_delayed_old_epoch_v5_apply_failed|cross_epoch_dequeue_old_epoch_v5_apply_failed' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"            return true;\\n        }\\n\\n        var current = _lastInternetReport;\",\"            return false;\\n        }\\n\\n        var current = _lastInternetReport;\",1))"'
-runm Y5 'FullyQualifiedName~gate_reoffer_v5_is_stale_when_v7' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"&& payload.Version == HighestFinalGuardVersion(payload.Epoch)\",\"&& _finalGuardReports.ContainsKey((payload.Epoch, payload.Version))\",1))"'
-runm Y6 'FullyQualifiedName~gate_reoffer_v5_is_stale_when_v7|gate_lower_version_at_watermark' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");t=p.read_text();t=t.replace(\"            return SyntheticStale(payload);\\n        }\\n\\n        if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)\",\"            return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };\\n        }\\n\\n        if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)\",1);p.write_text(t)"'
-runm Y7-agent 'FullyQualifiedName~rejected_reoffer_invalid_issued_at_does_not_overwrite|Q2_newer_version_invalid' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm Y8 'FullyQualifiedName~equal_version_at_watermark_republishes' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"== HighestFinalGuardVersion(payload.Epoch)\",\"== HighestFinalGuardVersion(payload.Epoch) - 1\",1))"'
+SUMMARY="$MDIR/r9-summary.txt"
+: >"$SUMMARY"
+FAILS=0
 
-# Gate tgz verbatim (mutants.py) — distinct names from agent shortcuts above.
-runm GY2 'FullyQualifiedName~R5_gate_Y2_pin' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"            if (key.Epoch == epoch && key.Version > max)\",\"            if (key.Version > max)\",1))"'
-# r7: ShouldSuppressSyntheticOverwriteLocked removed; behavioural equivalents write last report on rejection.
-runm GY7 'FullyQualifiedName~K3_gy7' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm GM1-noprev 'FullyQualifiedName~K2_gm1' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm GM1-noprev-observable 'FullyQualifiedName~stale_v2_after_v5_transport' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm Z2 'FullyQualifiedName~K1_z2' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs\");p.write_text(p.read_text().replace(\"        TestSyntheticStalePublishedForTests?.Invoke(report);\",\"        TestSyntheticStalePublishedForTests?.Invoke(report);\\n        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); }\",1))"'
-runm Z3 'FullyQualifiedName~R5_G1_offer_A_high|R5_G2_offer_A_high' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"        var epochOrder = seq1.CompareTo(seq2);\\n        return epochOrder != 0 ? epochOrder : version1.CompareTo(version2);\",\"        return version1.CompareTo(version2);\",1))"'
-runm Z4 'FullyQualifiedName~R5_G1_offer_A_high|R5_G2_offer_A_high' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");p.write_text(p.read_text().replace(\"        var epochOrder = seq1.CompareTo(seq2);\",\"        var epochOrder = seq2.CompareTo(seq1);\",1))"'
-runm Z5 'FullyQualifiedName~R5_G1_offer_A_high|R5_G2_offer_A_high' 'python3 -c "from pathlib import Path;p=Path(\"src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs\");t=p.read_text();t=t.replace(\"        var seq1 = SequenceOf(epoch1);\\n        var seq2 = SequenceOf(epoch2);\\n        var epochOrder = seq1.CompareTo(seq2);\",\"        var epochOrder = epoch1.CompareTo(epoch2);\",1);p.write_text(t)"'
+python3 - "$REPO_ROOT" "$MDIR" "$SUMMARY" <<'PY'
+import os, re, subprocess, sys, pathlib, time
+from collections import OrderedDict
 
-restore
-echo "mutant run complete; logs in $MDIR"
+repo, mdir, summary_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+G = repo / "src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs"
+K = repo / "src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs"
+CS = repo / "src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj"
+env = dict(os.environ)
+env["PATH"] = os.path.expanduser("~/.dotnet") + ":" + env.get("PATH", "")
+
+def read(p): return p.read_text()
+def write(p, t): p.write_text(t)
+
+def replace_exact(p, old, new, *, count=1):
+    t = read(p)
+    n = t.count(old)
+    if n != 1:
+        raise AssertionError(f"anchor count={n} expected=1 in {p.name}: {old[:80]!r}")
+    write(p, t.replace(old, new, count))
+    t2 = read(p)
+    if t2 == t:
+        raise AssertionError(f"mutant did not change tree: {p.name}")
+    if old in t2 and count == 1:
+        # ok if old still appears elsewhere; for count=1 we replaced one
+        pass
+
+def replace_all(p, old, new):
+    t = read(p)
+    n = t.count(old)
+    if n < 1:
+        raise AssertionError(f"anchor missing in {p.name}: {old[:80]!r}")
+    write(p, t.replace(old, new))
+    if read(p) == t:
+        raise AssertionError(f"mutant did not change tree: {p.name}")
+
+def assert_absent(needle, *paths):
+    for p in paths:
+        if needle in read(p):
+            raise AssertionError(f"REMOVED mutant target still present in {p}: {needle[:60]!r}")
+
+def restore_sources():
+    # shell trap also restores; this is for between mutants
+    pass
+
+NOTIFY = "        TestSyntheticStalePublishedForTests?.Invoke(report);\n    }"
+WRITE_LAST = (
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; "
+    "Volatile.Write(ref _lastInternetReport, report); }\n    }"
+)
+
+def inject_mut_reason_helpers():
+    replace_exact(
+        G,
+        "    internal bool TryGetFinalGuardReport",
+        "    [ThreadStatic] internal static int MutReason;\n    internal bool TryGetFinalGuardReport",
+    )
+    replace_exact(
+        G,
+        "            var payload = command.Payload;\n            if (!IsIssuedAtUtcValid(payload))",
+        "            var payload = command.Payload;\n            MutReason = 0;\n            if (!IsIssuedAtUtcValid(payload))",
+    )
+
+def md_purge_empty():
+    t = read(G)
+    i = t.find("    public void PurgeStaleFromQueue")
+    j = t.find("    private long HighestFinalGuardVersionUnlocked", i)
+    if i < 0 or j <= i:
+        raise AssertionError("PurgeStaleFromQueue block not found")
+    write(G, t[:i] + "    public void PurgeStaleFromQueue(Queue<SignedInternetCommand> queue) { }\n\n" + t[j:])
+    if read(G) == t:
+        raise AssertionError("M-d did not change tree")
+
+def mh_reset():
+    replace_exact(
+        G,
+        "    internal bool TryGetFinalGuardReport",
+        "    internal void GateMutReset() { _watermarkByEpoch.Clear(); _lastPayloadByEpoch.Clear(); "
+        "_finalGuardReports.Clear(); _currentEpoch = Guid.Empty; _epochArrivalSequence.Clear(); "
+        "_nextEpochSequence = 0; _highestEpochSequence = 0; }\n    internal bool TryGetFinalGuardReport",
+    )
+    replace_exact(
+        K,
+        "        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);",
+        "        _internetOfferGate.GateMutReset();\n"
+        "        _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);",
+    )
+
+# status: KILLED | EQUIVALENT | REMOVED
+# apply: callable or None for REMOVED (absent check via absent_needles)
+Mutants = OrderedDict()
+
+def add(mid, status, apply=None, absent=None):
+    Mutants[mid] = {"status": status, "apply": apply, "absent": absent or []}
+
+# --- REMOVED targets (R3 / CompareVerdict / old suppress) ---
+add("Z3-order-ignores-epoch", "REMOVED", absent=["var epochOrder = seq1.CompareTo(seq2)"])
+add("Z4-order-epoch-reversed", "REMOVED", absent=["var epochOrder = seq1.CompareTo(seq2)"])
+add("Z5-guid-order", "REMOVED", absent=["CompareVerdict", "var epochOrder = seq1.CompareTo(seq2)"])
+add("RJ9-cross-accept-no-register", "REMOVED", absent=[
+    "RegisterAdmittedEpoch(payload.Epoch);\n                return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };\n            }"
+])
+add("DuplicateFinalIgnored", "REMOVED", absent=["DuplicateFinalIgnored"])
+add("CompareVerdict", "REMOVED", absent=["CompareVerdict"])
+add("prior-dedupe-offer", "REMOVED", absent=["var prior = Volatile.Read(ref _lastInternetReport)"])
+add("RJ11-publish-reject-unconditional", "REMOVED", absent=["ShouldSuppressSyntheticOverwriteLocked"])
+add("RJ12-offer-reject-no-publish", "REMOVED", absent=["PublishSyntheticStaleReport"])
+add("RJ13-dequeue-reject-no-publish", "REMOVED", absent=["PublishSyntheticStaleReport"])
+add("RJ14-suppress-always", "REMOVED", absent=["ShouldSuppressSyntheticOverwriteLocked"])
+add("M-f-suppress-off", "REMOVED", absent=["ShouldSuppressSyntheticOverwriteLocked"])
+add("M1-noprev-suppress", "REMOVED", absent=["HighestFinalGuardVersion(report.Epoch) > report.Version"])
+add("M1-success-suppress", "REMOVED", absent=["ShouldSuppressSyntheticOverwriteLocked"])
+
+# --- behavioural / live mutants ---
+add("M-a", "KILLED", lambda: replace_exact(
+    G, "            var epoch = report.Epoch;",
+    "            if (!string.IsNullOrEmpty(report.Error)) { return; }\n            var epoch = report.Epoch;"))
+add("M-b", "KILLED", lambda: replace_exact(
+    G, "            var epoch = report.Epoch;",
+    "            if (report.Error is not null) { return; }\n            var epoch = report.Epoch;"))
+add("M-c", "KILLED", lambda: replace_all(G, "payload.Version <= sameEpochWatermark", "payload.Version < sameEpochWatermark"))
+add("M-d", "KILLED", md_purge_empty)
+add("M-e", "KILLED", lambda: replace_exact(
+    K,
+    "                    skip = _internetOfferGate.ShouldSkipDequeuedCommand(\n"
+    "                        command!,\n"
+    "                        StationId,\n"
+    "                        out skipReport,\n"
+    "                        out skipAsFinal);",
+    "                    skipReport = null;\n"
+    "                    skipAsFinal = false;\n"
+    "                    skip = false;\n"
+    "                    _ = command!;\n"
+    "                    _ = StationId;"))
+add("M-g", "KILLED", lambda: replace_exact(G, "            return false;", "            return true;"))
+add("M-h", "KILLED", mh_reset)
+add("X2", "KILLED", lambda: replace_exact(
+    K, "                            NotifySyntheticStaleRejection(skipReport);", "                            _ = skipReport;"))
+add("X4-audit-hook-removed", "KILLED", lambda: replace_exact(
+    G, '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n', ""))
+add("X5-cross-epoch-removed", "KILLED", lambda: replace_exact(
+    G,
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)",
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch && configuredStationId.Length < 0)"))
+add("X6-runtime-purge-call-removed", "KILLED", lambda: replace_exact(
+    K, "                _internetOfferGate.PurgeStaleFromQueue(_internetApplyQueue);\n", ""))
+add("X7", "KILLED", lambda: replace_exact(
+    K,
+    "            var admission = _internetOfferGate.TryOffer(command, StationId);",
+    "            var admission = new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };"))
+add("N1-finals-not-recorded", "KILLED", lambda: replace_exact(
+    G, "            _finalGuardReports[(epoch, report.Version)] = report;\n", ""))
+add("N2-republish-offer-off", "KILLED", lambda: replace_exact(
+    K,
+    "            if (admission.Decision == InternetOfferDecision.RepublishGuardFinal\n"
+    "                && admission.FinalGuardReport is not null)",
+    "            if (admission.Decision == InternetOfferDecision.RepublishGuardFinal\n"
+    "                && admission.FinalGuardReport is not null\n"
+    "                && StationId.Length < 0)"))
+add("N3-dequeue-final-as-stale", "KILLED", lambda: replace_exact(
+    K, "                        if (skipAsFinal)\n                        {",
+    "                        if (skipAsFinal && StationId.Length < 0)\n                        {"))
+add("Y1-republish-any-final", "KILLED", lambda: replace_exact(
+    G,
+    "                && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))",
+    "                && payload.Version <= HighestFinalGuardVersionUnlocked(payload.Epoch))"))
+add("Y2-highest-ignores-epoch", "KILLED", lambda: replace_exact(
+    G, "            if (key.Epoch == epoch && key.Version > max)", "            if (key.Version > max)"))
+add("GY2", "KILLED", lambda: replace_exact(
+    G, "            if (key.Epoch == epoch && key.Version > max)", "            if (key.Version > max)"))
+add("Y3-highest-always-zero", "KILLED", lambda: replace_exact(
+    G, "            if (key.Epoch == epoch && key.Version > max)",
+    "            if (key.Epoch == epoch && key.Version < max)"))
+add("Y4-repub-no-newer-check", "EQUIVALENT", lambda: replace_exact(
+    K,
+    # CompareVerdict republish guard was removed; Y4 now targets the equal-version guard-decided early return.
+    "            if (current is not null\n"
+    "                && _lastInternetReportGuardDecided\n"
+    "                && current.Epoch == report.Epoch\n"
+    "                && current.Version == report.Version)\n"
+    "            {\n"
+    "                return;",
+    "            if (current is not null\n"
+    "                && _lastInternetReportGuardDecided\n"
+    "                && current.Epoch == report.Epoch\n"
+    "                && current.Version == report.Version\n"
+    "                && false)\n"
+    "            {\n"
+    "                return;"))
+add("Y5-highest-is-first-match", "KILLED", lambda: replace_exact(
+    G, "                max = key.Version;\n", "                max = key.Version;\n                break;\n"))
+add("Y6-highest-eq-watermark", "EQUIVALENT", lambda: replace_exact(
+    G,
+    "                && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))",
+    "                && payload.Version == sameEpochWatermark)"))
+add("Y8-republish-highest-minus", "KILLED", lambda: replace_exact(
+    G,
+    "                && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))",
+    "                && payload.Version >= HighestFinalGuardVersionUnlocked(payload.Epoch) - 1)"))
+add("Z5-inverse-readd-containskey", "KILLED", lambda: replace_exact(
+    G,
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)",
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence && _watermarkByEpoch.ContainsKey(payload.Epoch))"))
+add("Z8b-gate-seq-check-off-current", "KILLED", lambda: replace_exact(
+    G,
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)",
+    "            if ((payloadSeq > 0 && payloadSeq < _highestEpochSequence) == false)"))
+
+add("RJ1-register-on-lower-seq-reject", "EQUIVALENT", lambda: replace_exact(
+    G,
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)\n"
+    "            {\n"
+    "                return SyntheticStale(payload);",
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)\n"
+    "            {\n"
+    "                RegisterAdmittedEpoch(payload.Epoch);\n"
+    "                return SyntheticStale(payload);"))
+add("RJ2-register-on-watermark-reject", "EQUIVALENT", lambda: replace_exact(
+    G,
+    "                return SyntheticStale(payload);\n            }\n\n"
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)",
+    "                RegisterAdmittedEpoch(payload.Epoch);\n"
+    "                return SyntheticStale(payload);\n            }\n\n"
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)"))
+add("RJ3-register-on-cross-epoch-reject", "KILLED", lambda: replace_exact(
+    G,
+    '                if (admission == "rejected_stale")\n                {\n                    return SyntheticStale(payload);',
+    '                if (admission == "rejected_stale")\n                {\n                    RegisterAdmittedEpoch(payload.Epoch);\n                    return SyntheticStale(payload);'))
+add("RJ4-register-on-invalid-issuedat", "KILLED", lambda: replace_exact(
+    G,
+    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                return SyntheticStale(payload);',
+    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                RegisterAdmittedEpoch(payload.Epoch);\n                return SyntheticStale(payload);'))
+add("RJ5-register-before-checks", "KILLED", lambda: replace_exact(
+    G,
+    "            var payloadSeq = SequenceOf(payload.Epoch);",
+    "            RegisterAdmittedEpoch(payload.Epoch);\n            var payloadSeq = SequenceOf(payload.Epoch);"))
+add("RJ6-unseen-rejected", "KILLED", lambda: replace_exact(
+    G,
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)",
+    "            if (payloadSeq < _highestEpochSequence)"))
+add("RJ7-recordguard-no-register", "KILLED", lambda: replace_exact(
+    G,
+    "            var epoch = report.Epoch;\n            RegisterAdmittedEpoch(epoch);",
+    "            var epoch = report.Epoch;"))
+add("RJ8-republish-no-register", "EQUIVALENT", lambda: replace_exact(
+    G,
+    "                    RegisterAdmittedEpoch(payload.Epoch);\n"
+    "                    return new InternetOfferAdmissionResult\n"
+    "                    {\n"
+    "                        Decision = InternetOfferDecision.RepublishGuardFinal,",
+    "                    return new InternetOfferAdmissionResult\n"
+    "                    {\n"
+    "                        Decision = InternetOfferDecision.RepublishGuardFinal,"))
+add("RJ10-final-accept-no-register", "KILLED", lambda: replace_exact(
+    G,
+    "            RegisterAdmittedEpoch(payload.Epoch);\n"
+    "            return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };\n"
+    "        }",
+    "            return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };\n"
+    "        }"))
+
+add("W1-notify-writes-last", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+add("W2-offer-reject-writes", "KILLED", lambda: replace_exact(
+    K,
+    "                NotifySyntheticStaleRejection(admission.SyntheticStaleReport);",
+    "                NotifySyntheticStaleRejection(admission.SyntheticStaleReport);\n"
+    "                { var report = admission.SyntheticStaleReport; lock (_internetApplyGate) "
+    "{ _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }"))
+add("W3-dequeue-reject-writes", "KILLED", lambda: replace_exact(
+    K,
+    "                            NotifySyntheticStaleRejection(skipReport);",
+    "                            NotifySyntheticStaleRejection(skipReport);\n"
+    "                            { var report = skipReport; lock (_internetApplyGate) "
+    "{ _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }"))
+add("W4-write-if-last-null", "KILLED", lambda: replace_exact(
+    K, NOTIFY,
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        if (_lastInternetReport is null) { lock (_internetApplyGate) "
+    "{ _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }\n    }"))
+add("W5-write-if-same-epoch-newer-version", "KILLED", lambda: replace_exact(
+    K, NOTIFY,
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        var cur = _lastInternetReport; if (cur is not null && cur.Epoch == report.Epoch && report.Version > cur.Version) "
+    "{ lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }\n    }"))
+add("W6-write-if-other-epoch", "KILLED", lambda: replace_exact(
+    K, NOTIFY,
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        var cur = _lastInternetReport; if (cur is not null && cur.Epoch != report.Epoch) "
+    "{ lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }\n    }"))
+add("W7-write-if-last-not-guard-decided", "KILLED", lambda: replace_exact(
+    K, NOTIFY,
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        if (_lastInternetReport is not null && !_lastInternetReportGuardDecided) "
+    "{ lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }\n    }"))
+add("W8-write-if-same-epoch-older-version", "KILLED", lambda: replace_exact(
+    K, NOTIFY,
+    "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+    "        var cur = _lastInternetReport; if (cur is not null && cur.Epoch == report.Epoch && report.Version < cur.Version) "
+    "{ lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }\n    }"))
+add("RJ11m-publish-reject-unconditional", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+add("RJ12m-offer-reject-no-notify", "KILLED", lambda: replace_exact(
+    K, "                NotifySyntheticStaleRejection(admission.SyntheticStaleReport);\n", ""))
+add("RJ13m-dequeue-reject-no-notify", "KILLED", lambda: replace_exact(
+    K, "                            NotifySyntheticStaleRejection(skipReport);\n", "                            _ = skipReport;\n"))
+add("N4m-repub-not-guard-decided", "EQUIVALENT", lambda: replace_exact(
+    K,
+    "            _lastInternetReportGuardDecided = true;\n            Volatile.Write(ref _lastInternetReport, report);",
+    "            _lastInternetReportGuardDecided = false;\n            Volatile.Write(ref _lastInternetReport, report);"))
+
+def wr(reason_code, gate_old, gate_new):
+    def apply():
+        inject_mut_reason_helpers()
+        replace_exact(G, gate_old, gate_new)
+        replace_exact(
+            K, NOTIFY,
+            "        TestSyntheticStalePublishedForTests?.Invoke(report);\n"
+            f"        if (InternetOfferMonotonicGate.MutReason == {reason_code}) "
+            "{ lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; "
+            "Volatile.Write(ref _lastInternetReport, report); } }\n    }")
+    return apply
+
+add("WR-invalid-reason-write", "KILLED", wr(
+    1,
+    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                return SyntheticStale(payload);',
+    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                MutReason = 1; return SyntheticStale(payload);'))
+add("WR-lowerseq-reason-write", "KILLED", wr(
+    2,
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)\n"
+    "            {\n"
+    "                return SyntheticStale(payload);",
+    "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)\n"
+    "            {\n"
+    "                MutReason = 2; return SyntheticStale(payload);"))
+add("WR-watermark-reason-write", "KILLED", wr(
+    3,
+    "                return SyntheticStale(payload);\n            }\n\n"
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)",
+    "                MutReason = 3; return SyntheticStale(payload);\n            }\n\n"
+    "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)"))
+add("WR-crossepoch-reason-write", "KILLED", wr(
+    4,
+    '                if (admission == "rejected_stale")\n                {\n                    return SyntheticStale(payload);',
+    '                if (admission == "rejected_stale")\n                {\n                    MutReason = 4; return SyntheticStale(payload);'))
+
+def wrd():
+    inject_mut_reason_helpers()
+    replace_exact(
+        G,
+        '                if (admission == "rejected_stale")\n                {\n                    return SyntheticStale(payload);',
+        '                if (admission == "rejected_stale")\n                {\n                    MutReason = 4; return SyntheticStale(payload);')
+    replace_exact(
+        K,
+        "                            NotifySyntheticStaleRejection(skipReport);",
+        "                            NotifySyntheticStaleRejection(skipReport);\n"
+        "                            if (InternetOfferMonotonicGate.MutReason == 4) { var report = skipReport; "
+        "lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }")
+add("WRD-crossepoch-dequeue-only-write", "KILLED", wrd)
+
+# behavioural stand-ins for removed suppress mutants (same write-on-reject)
+add("Z2", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+add("GY7", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+add("GM1-noprev", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+add("GM1-noprev-observable", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
+
+# R2: unlock TryOffer
+add("R2-lock-removed", "KILLED", lambda: replace_exact(
+    G,
+    "        lock (_sync)\n        {\n            TestOnGateEnterForTests?.Invoke();",
+    "        {\n            TestOnGateEnterForTests?.Invoke();"))
+
+# R1 IVT (build-only; exercised separately — still listed for completeness when --ivt-only)
+add("IVT-kiosk-removed", "KILLED", lambda: replace_exact(
+    CS,
+    '    <InternalsVisibleTo Include="GameClub.Kiosk" />\n',
+    ""))
+
+only = os.environ.get("MUTANT_ONLY", "").strip()
+neg = os.environ.get("MUTANT_NEGATIVE", "").strip()
+skip_tests = os.environ.get("MUTANT_SKIP_TESTS", "") == "1"
+
+def git_restore():
+    subprocess.run(["git", "checkout", "--", str(G), str(K), str(CS)], cwd=repo, check=True)
+
+def run_suite(tag):
+    log = mdir / f"{tag}.log"
+    cmd = [
+        "dotnet", "test",
+        "tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj",
+        "-c", "Release", "-f", "net10.0", "--nologo",
+        "--logger", "console;verbosity=normal",
+    ]
+    t0 = time.time()
+    p = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True)
+    text = p.stdout + "\n" + p.stderr
+    log.write_text(text)
+    # clean bin/obj of mutated assemblies so next mutant rebuilds cleanly is handled by restore+rebuild
+    failed = sorted(set(re.findall(r"^\s+Failed\s+(\S+)", text, re.M)))
+    cs_err = bool(re.search(r"error CS\d+", text))
+    warn_err = bool(re.search(r"error CS0162|error CS0649|warning CS0162.*error|TreatWarningsAsErrors", text))
+    return p.returncode, failed, cs_err or warn_err, log, time.time() - t0
+
+def run_ivt_build(tag):
+    log = mdir / f"{tag}.log"
+    cmd = ["dotnet", "build", "src/GameClub.Kiosk/GameClub.Kiosk.csproj", "-c", "Release", "-f", "net48", "--nologo"]
+    p = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True)
+    text = p.stdout + "\n" + p.stderr
+    log.write_text(text)
+    failed = ["net48-kiosk-build"] if p.returncode != 0 else []
+    cs_err = bool(re.search(r"error CS\d+", text))
+    return p.returncode, failed, cs_err, log, 0.0
+
+items = list(Mutants.items())
+if only:
+    items = [(k, v) for k, v in items if k == only]
+    if not items:
+        print(f"MUTANT_ONLY={only} not found", file=sys.stderr)
+        sys.exit(2)
+
+# Negative proof: force a survivable mutant expectation of KILLED
+if neg:
+    if neg not in Mutants:
+        print(f"MUTANT_NEGATIVE={neg} not found", file=sys.stderr)
+        sys.exit(2)
+    Mutants[neg]["status"] = "KILLED"
+    items = [(neg, Mutants[neg])]
+
+summary_lines = []
+exit_bad = 0
+
+# baseline optional
+if os.environ.get("MUTANT_BASELINE", "1") == "1" and not only and not neg and not skip_tests:
+    print("baseline starting", flush=True)
+    git_restore()
+    rc, fails, bad, log, dur = run_suite("baseline-green")
+    line = f"baseline: rc={rc} fails={len(fails)} dur={dur:.1f}s log={log.name}"
+    print(line, flush=True)
+    summary_lines.append(line)
+    if rc != 0 or fails or bad:
+        print("BASELINE FAILED", file=sys.stderr)
+        summary_path.write_text("\n".join(summary_lines) + "\n")
+        sys.exit(1)
+
+for mid, meta in items:
+    git_restore()
+    status = meta["status"]
+    print(f"== {mid} expected={status}", flush=True)
+    if status == "REMOVED":
+        try:
+            for needle in meta["absent"]:
+                assert_absent(needle, G, K, CS)
+            line = f"{mid}: REMOVED anchors_absent=ok killers=0"
+            print(line, flush=True)
+            summary_lines.append(line)
+        except AssertionError as e:
+            line = f"{mid}: REMOVED FAIL {e}"
+            print(line, flush=True)
+            summary_lines.append(line)
+            exit_bad = 1
+        continue
+
+    try:
+        meta["apply"]()
+    except AssertionError as e:
+        line = f"{mid}: APPLY FAIL {e}"
+        print(line, flush=True)
+        summary_lines.append(line)
+        exit_bad = 1
+        git_restore()
+        continue
+
+    # prove tree changed
+    diff = subprocess.run(["git", "diff", "--", str(G), str(K), str(CS)], cwd=repo, capture_output=True, text=True)
+    (mdir / f"{mid}.diff").write_text(diff.stdout)
+    if not diff.stdout.strip():
+        line = f"{mid}: APPLY FAIL empty diff"
+        print(line, flush=True)
+        summary_lines.append(line)
+        exit_bad = 1
+        git_restore()
+        continue
+
+    if skip_tests:
+        line = f"{mid}: SKIPPED_TESTS diff_ok"
+        print(line, flush=True)
+        summary_lines.append(line)
+        git_restore()
+        continue
+
+    if mid.startswith("IVT-"):
+        rc, fails, bad, log, dur = run_ivt_build(f"{mid}-red")
+    else:
+        rc, fails, bad, log, dur = run_suite(f"{mid}-red")
+
+    killers = fails
+    first = killers[0] if killers else ""
+    if status == "KILLED":
+        ok = (not bad) and rc != 0 and len(killers) >= 1
+        if mid.startswith("IVT-"):
+            ok = rc != 0 and bad
+            killers = ["build-error"] if ok else []
+            first = killers[0] if killers else ""
+        mark = "KILLED" if ok else "SURVIVED_OR_BROKEN"
+        if not ok:
+            exit_bad = 1
+        line = f"{mid}: {mark} expected=KILLED killers={len(killers)} first={first} rc={rc} dur={dur:.1f}s log={log.name}"
+    elif status == "EQUIVALENT":
+        ok = (not bad) and rc == 0 and len(killers) == 0
+        mark = "EQUIVALENT" if ok else "DIED_OR_BROKEN"
+        if not ok:
+            exit_bad = 1
+        line = f"{mid}: {mark} expected=EQUIVALENT killers={len(killers)} first={first} rc={rc} dur={dur:.1f}s log={log.name}"
+    else:
+        line = f"{mid}: BAD_STATUS {status}"
+        exit_bad = 1
+    print(line, flush=True)
+    summary_lines.append(line)
+    git_restore()
+
+summary_path.write_text("\n".join(summary_lines) + "\n")
+print(f"SUMMARY written {summary_path} exit_bad={exit_bad}", flush=True)
+sys.exit(exit_bad)
+PY

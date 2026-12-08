@@ -1,0 +1,14 @@
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index 41f459c..4ce9644 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -711,7 +711,8 @@ public sealed class KioskRuntime : IAsyncDisposable
+             if (current is not null
+                 && _lastInternetReportGuardDecided
+                 && current.Epoch == report.Epoch
+-                && current.Version == report.Version)
++                && current.Version == report.Version
++                && false)
+             {
+                 return;
+             }

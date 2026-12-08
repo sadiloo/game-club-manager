@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..feaadfc 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -101,7 +101,6 @@ public sealed class InternetOfferMonotonicGate
+         SignedInternetCommand command,
+         string configuredStationId)
+     {
+-        lock (_sync)
+         {
+             TestOnGateEnterForTests?.Invoke();
+             var hold = Interlocked.Exchange(ref _testHoldGateEnterForTests, null);

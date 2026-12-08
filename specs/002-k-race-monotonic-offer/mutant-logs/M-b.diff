@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..0e80e82 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -84,6 +84,7 @@ public sealed class InternetOfferMonotonicGate
+     {
+         lock (_sync)
+         {
++            if (report.Error is not null) { return; }
+             var epoch = report.Epoch;
+             RegisterAdmittedEpoch(epoch);
+             _currentEpoch = epoch;

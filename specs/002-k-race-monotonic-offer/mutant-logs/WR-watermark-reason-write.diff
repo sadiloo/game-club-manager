@@ -1,0 +1,41 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..aff0fd4 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -64,6 +64,7 @@ public sealed class InternetOfferMonotonicGate
+         }
+     }
+ 
++    [ThreadStatic] internal static int MutReason;
+     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
+     {
+         lock (_sync)
+@@ -116,6 +117,7 @@ public sealed class InternetOfferMonotonicGate
+             }
+ 
+             var payload = command.Payload;
++            MutReason = 0;
+             if (!IsIssuedAtUtcValid(payload))
+             {
+                 IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
+@@ -147,7 +149,7 @@ public sealed class InternetOfferMonotonicGate
+                     };
+                 }
+ 
+-                return SyntheticStale(payload);
++                MutReason = 3; return SyntheticStale(payload);
+             }
+ 
+             if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index 41f459c..cab5be8 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -731,6 +731,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+     private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
+     {
+         TestSyntheticStalePublishedForTests?.Invoke(report);
++        if (InternetOfferMonotonicGate.MutReason == 3) { lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }
+     }
+ 
+     private void PublishRepublishedGuardFinalReport(KioskInternetAppliedReport report)

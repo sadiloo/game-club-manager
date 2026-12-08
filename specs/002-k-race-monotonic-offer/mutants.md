@@ -1,87 +1,94 @@
-# mutants — k-race-monotonic-offer
+# mutants — k-race-monotonic-offer (r9)
 
-Runner: `specs/002-k-race-monotonic-offer/run-mutants.sh`. Logs: `mutant-logs/`.
+Runner: `specs/002-k-race-monotonic-offer/run-mutants.sh` (full `GameClub.Kiosk.Core.Tests`, Release net10.0, one process).
+E2E summary: `mutant-logs/r9-summary-e2e.txt` (also `r9-summary.txt`).
+Negative proof: `mutant-logs/negative-proof-survivable.log` — forced `RJ1` expected=KILLED while equivalent → `SURVIVED_OR_BROKEN`, exit 1.
 
-## r5 gate verbatim (mutants.py)
+False r5 claims (`R5_G1_offer` / `R5_G2_offer`) removed. Z3–Z5 / CompareVerdict / RJ9 / DuplicateFinalIgnored / prior-dedupe → REMOVED under R3 (`99188dc`).
 
-| ID | Killing test / note |
-|----|---------------------|
-| GY2 | `R5_gate_Y2_pin` (RED) |
-| GY7 | Equivalent: `>=` highest-final suppress is shadowed by sequence `CompareVerdict` on probes |
-| GM1-noprev | Equivalent on `stale_v2_after_v5_transport`; observable: **GM1-noprev-observable** |
-| Z2 | Equivalent on G1–G2 with sequence compare |
-| Z3–Z5 | `R5_G1_offer` / `R5_G2_offer` (and dequeue siblings) |
+| ID | Status | Killers | First killer / note | Red log |
+|----|--------|---------|---------------------|---------|
+| baseline | PASS | 0 | full suite green | `mutant-logs/baseline-green.log` |
+| `Z3-order-ignores-epoch` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `Z4-order-epoch-reversed` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `Z5-guid-order` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `RJ9-cross-accept-no-register` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `DuplicateFinalIgnored` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `CompareVerdict` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `prior-dedupe-offer` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `RJ11-publish-reject-unconditional` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `RJ12-offer-reject-no-publish` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `RJ13-dequeue-reject-no-publish` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `RJ14-suppress-always` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `M-f-suppress-off` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `M1-noprev-suppress` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `M1-success-suppress` | REMOVED | 0 | anchors absent; commit `99188dc` | (target absent) |
+| `M-a` | KILLED | 8 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict | `mutant-logs/M-a-red.log` |
+| `M-b` | KILLED | 8 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict | `mutant-logs/M-b-red.log` |
+| `M-c` | KILLED | 12 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals | `mutant-logs/M-c-red.log` |
+| `M-d` | KILLED | 2 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises | `mutant-logs/M-d-red.log` |
+| `M-e` | KILLED | 36 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/M-e-red.log` |
+| `M-g` | KILLED | 21 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_G3_no_decided_dequeue_same_suppression_both_guid_orders | `mutant-logs/M-g-red.log` |
+| `M-h` | KILLED | 3 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P6_restart_keeps_sequence_hi_lo | `mutant-logs/M-h-red.log` |
+| `X2` | KILLED | 6 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 | `mutant-logs/X2-red.log` |
+| `X4-audit-hook-removed` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed | `mutant-logs/X4-audit-hook-removed-red.log` |
+| `X5-cross-epoch-removed` | KILLED | 9 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo | `mutant-logs/X5-cross-epoch-removed-red.log` |
+| `X6-runtime-purge-call-removed` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises | `mutant-logs/X6-runtime-purge-call-removed-red.log` |
+| `X7` | KILLED | 13 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_offer_hi_lo | `mutant-logs/X7-red.log` |
+| `N1-finals-not-recorded` | KILLED | 4 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals | `mutant-logs/N1-finals-not-recorded-red.log` |
+| `N2-republish-offer-off` | KILLED | 2 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetVerdictTests.PcInternet_genuinely_stale_version_is_reported_rejected_stale | `mutant-logs/N2-republish-offer-off-red.log` |
+| `N3-dequeue-final-as-stale` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_highest_final_republishes_without_synthetic_hook | `mutant-logs/N3-dequeue-final-as-stale-red.log` |
+| `Y1-republish-any-final` | KILLED | 10 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p6_skips_stale_v5_after_v7 | `mutant-logs/Y1-republish-any-final-red.log` |
+| `Y2-highest-ignores-epoch` | KILLED | 1 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals | `mutant-logs/Y2-highest-ignores-epoch-red.log` |
+| `GY2` | KILLED | 1 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals | `mutant-logs/GY2-red.log` |
+| `Y3-highest-always-zero` | KILLED | 4 | GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals | `mutant-logs/Y3-highest-always-zero-red.log` |
+| `Y4-repub-no-newer-check` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/Y4-repub-no-newer-check-red.log` |
+| `Y5-highest-is-first-match` | KILLED | 10 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p6_skips_stale_v5_after_v7 | `mutant-logs/Y5-highest-is-first-match-red.log` |
+| `Y6-highest-eq-watermark` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/Y6-highest-eq-watermark-red.log` |
+| `Y8-republish-highest-minus` | KILLED | 7 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 | `mutant-logs/Y8-republish-highest-minus-red.log` |
+| `Z5-inverse-readd-containskey` | KILLED | 4 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P2_undecided_older_epoch_dequeue_hi_lo | `mutant-logs/Z5-inverse-readd-containskey-red.log` |
+| `Z8b-gate-seq-check-off-current` | KILLED | 102 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/Z8b-gate-seq-check-off-current-red.log` |
+| `RJ1-register-on-lower-seq-reject` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/RJ1-register-on-lower-seq-reject-red.log` |
+| `RJ2-register-on-watermark-reject` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/RJ2-register-on-watermark-reject-red.log` |
+| `RJ3-register-on-cross-epoch-reject` | KILLED | 6 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo | `mutant-logs/RJ3-register-on-cross-epoch-reject-red.log` |
+| `RJ4-register-on-invalid-issuedat` | KILLED | 6 | GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q5_invalid_unseen_dequeue_hi_lo | `mutant-logs/RJ4-register-on-invalid-issuedat-red.log` |
+| `RJ5-register-before-checks` | KILLED | 6 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo | `mutant-logs/RJ5-register-before-checks-red.log` |
+| `RJ6-unseen-rejected` | KILLED | 32 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/RJ6-unseen-rejected-red.log` |
+| `RJ7-recordguard-no-register` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_cross_epoch_old_epoch_at_watermark_is_stale_when_newer_epoch_decided | `mutant-logs/RJ7-recordguard-no-register-red.log` |
+| `RJ8-republish-no-register` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/RJ8-republish-no-register-red.log` |
+| `RJ10-final-accept-no-register` | KILLED | 12 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/RJ10-final-accept-no-register-red.log` |
+| `W1-notify-writes-last` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/W1-notify-writes-last-red.log` |
+| `W2-offer-reject-writes` | KILLED | 49 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_offer_hi_lo | `mutant-logs/W2-offer-reject-writes-red.log` |
+| `W3-dequeue-reject-writes` | KILLED | 34 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/W3-dequeue-reject-writes-red.log` |
+| `W4-write-if-last-null` | KILLED | 6 | GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_hi | `mutant-logs/W4-write-if-last-null-red.log` |
+| `W5-write-if-same-epoch-newer-version` | KILLED | 12 | GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K1_z2_dequeue_hi_lo | `mutant-logs/W5-write-if-same-epoch-newer-version-red.log` |
+| `W6-write-if-other-epoch` | KILLED | 52 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/W6-write-if-other-epoch-red.log` |
+| `W7-write-if-last-not-guard-decided` | KILLED | 35 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/W7-write-if-last-not-guard-decided-red.log` |
+| `W8-write-if-same-epoch-older-version` | KILLED | 12 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P9_rejected_older_final_no_publish_hi_lo | `mutant-logs/W8-write-if-same-epoch-older-version-red.log` |
+| `RJ11m-publish-reject-unconditional` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/RJ11m-publish-reject-unconditional-red.log` |
+| `RJ12m-offer-reject-no-notify` | KILLED | 9 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed | `mutant-logs/RJ12m-offer-reject-no-notify-red.log` |
+| `RJ13m-dequeue-reject-no-notify` | KILLED | 6 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 | `mutant-logs/RJ13m-dequeue-reject-no-notify-red.log` |
+| `N4m-repub-not-guard-decided` | EQUIVALENT | 0 | full suite PASS (EQUIVALENT) | `mutant-logs/N4m-repub-not-guard-decided-red.log` |
+| `WR-invalid-reason-write` | KILLED | 43 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P8_rejected_highest_final_no_publish_hi_lo | `mutant-logs/WR-invalid-reason-write-red.log` |
+| `WR-lowerseq-reason-write` | KILLED | 20 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/WR-lowerseq-reason-write-red.log` |
+| `WR-watermark-reason-write` | KILLED | 10 | GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict | `mutant-logs/WR-watermark-reason-write-red.log` |
+| `WR-crossepoch-reason-write` | KILLED | 8 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo | `mutant-logs/WR-crossepoch-reason-write-red.log` |
+| `WRD-crossepoch-dequeue-only-write` | KILLED | 3 | GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q4_dequeue_rejected_unseen_hi_lo | `mutant-logs/WRD-crossepoch-dequeue-only-write-red.log` |
+| `Z2` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/Z2-red.log` |
+| `GY7` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GY7-red.log` |
+| `GM1-noprev` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GM1-noprev-red.log` |
+| `GM1-noprev-observable` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GM1-noprev-observable-red.log` |
+| `R2-lock-removed` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KraceR9GateLockTests.dequeue_should_skip_runs_under_internet_apply_gate | `mutant-logs/R2-lock-removed-red.log` |
+| `IVT-kiosk-removed` | KILLED | 1 | build-error | `mutant-logs/IVT-kiosk-removed-red.log` |
 
-## N4 (r4)
+## EQUIVALENT arguments
 
-Equivalent: republish `guardDecided=true` matches stored guard final body.
+- **RJ1 / RJ2:** registering an epoch already sequenced (lower-seq / watermark reject) is a no-op.
+- **RJ8:** republish requires a stored guard final → epoch already registered.
+- **Y4:** equal `(epoch,version)` guard-decided early return does not change suite outcomes after CompareVerdict removal.
+- **Y6:** `sameEpochWatermark` equals highest final whenever republish is eligible.
+- **N4m:** flipping `_lastInternetReportGuardDecided` on republish does not change observable last-report body.
 
-## r7 (removed suppress helper)
+## R3 REMOVED (commit `99188dc`)
 
-`ShouldSuppressSyntheticOverwriteLocked` and `PublishSyntheticStaleReport` removed from `KioskRuntime.cs`. Rejections call `NotifySyntheticStaleRejection` (test hook only).
-
-| Verbatim | Status |
-|----------|--------|
-| Z2 (clause at old :775–776) | Removed; **equivalent** mutant writes `_lastInternetReport` in `NotifySyntheticStaleRejection` — KILLED by `K1_z2` ×4 |
-| GM1-noprev (old :792 `return false`) | Removed; **equivalent** write mutant — KILLED by `K2_gm1` ×4 |
-| GY7 (old :792 `>` → `>=`) | Removed; **equivalent** write mutant — KILLED by `K3_gy7` ×4 |
-
-### RJ1–RJ14 (r7 run, `mutant-logs/r7-rj/` — superseded by r8 below)
-
-> Note: the r7 table below used narrow filters and misclassified `RJ3`, `RJ4`, `RJ5`, `RJ7`, `RJ10` as equivalent. Corrected in r8 against the full `GameClub.Kiosk.Core.Tests` suite.
-
-| ID | Result | Note |
-|----|--------|------|
-| RJ1 | EQUIVALENT | Register on lower-seq reject is no-op |
-| RJ2 | EQUIVALENT | Register on watermark reject is no-op |
-| RJ3 | KILLED (corrected r8) | Killed by `GateBoxR5Tests.P3_*` (×2), `KraceMonotonicRejectionProbeTests.Q4_*` (×2), `KraceRejectionPublishGuardTests.*_cross_epoch_issued_at_*` (×2) |
-| RJ4 | KILLED (corrected r8 — NOT equivalent) | Registering an unseen epoch on invalid `IssuedAt` bricks subsequent commands of the current epoch; killed by `KraceMonotonicRejectionProbeTests.Q5_*` (×4) and `KraceRejectionPublishGuardTests.*_unseen_epoch_*` (×2) |
-| RJ5 | KILLED (corrected r8) | Killed by `GateBoxR5Tests.P3_*` (×2), `KraceMonotonicRejectionProbeTests.Q4_*` (×2), `KraceRejectionPublishGuardTests.*_cross_epoch_issued_at_*` (×2) |
-| RJ6 | KILLED | `payloadSeq < _highestEpochSequence` broadens reject (32 killers incl. guard) |
-| RJ7 | KILLED (corrected r8) | Killed by `KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_cross_epoch_old_epoch_at_watermark_is_stale_when_newer_epoch_decided` |
-| RJ8 | EQUIVALENT | Republish register is no-op (epoch already registered when decided) |
-| RJ9 | EQUIVALENT | Cross-accept register is unreachable for `StationId` match |
-| RJ10 | KILLED (corrected r8) | Killed by `GateBoxR5Tests.P1_*` (×4), `P2_*` (×4), `P4_*` (×2), `P6_*` (×2) (12 killers) |
-| RJ11 / RJ11m | KILLED | Verbatim target removed; `RJ11m` (write on rejection) killed by 81 shipped tests (all 10 behavioural guard tests) |
-| RJ12 / RJ12m | KILLED | Verbatim target removed; `RJ12m` (offer reject drops notify hook) killed by 9 shipped tests (all 5 offer guard tests + KM hook tests) |
-| RJ13 / RJ13m | KILLED | Verbatim target removed; `RJ13m` (dequeue reject drops notify hook) killed by 6 shipped tests (4 dequeue guard tests + KM hook tests) |
-| RJ14 | N/A (HEAD behaviour) | Verbatim target removed; HEAD already suppresses writes on every rejection |
-
-## r8 full mutant run (shipped `GameClub.Kiosk.Core.Tests`, Release `net10.0`)
-
-Logs in handoff `mutant-logs/` (`baseline-green.log`, `<id>.diff`, `<id>-red.log`, `post-mutants-green.log`, `summary.txt`).
-
-| ID | Result | Shipped killers |
-|----|--------|-----------------|
-| `Z2` / `GM1-noprev` / `GY7` / `N4` verbatim | N/A (target removed) | `ShouldSuppressSyntheticOverwriteLocked` and `PublishSyntheticStaleReport` removed in r7; behavioural re-adds `W1`–`W8`, `RJ11m`, `WR-*`, `WRD` all KILLED below |
-| `RJ1-register-on-lower-seq-reject` | EQUIVALENT | 0 (epoch already registered with lower seq; no-op) |
-| `RJ2-register-on-watermark-reject` | EQUIVALENT | 0 (epoch already registered when watermark > 0; no-op) |
-| `RJ3-register-on-cross-epoch-reject` | KILLED | 6 (`P3_*` ×2, `Q4_*` ×2, guard `Offer_/Dequeue_reject_cross_epoch_issued_at_*` ×2) |
-| `RJ4-register-on-invalid-issuedat` | KILLED | 6 (`Q5_invalid_unseen_*` ×4, guard `Offer_/Dequeue_reject_unseen_epoch_*` ×2) |
-| `RJ5-register-before-checks` | KILLED | 6 (`P3_*` ×2, `Q4_*` ×2, guard `Offer_/Dequeue_reject_cross_epoch_issued_at_*` ×2) |
-| `RJ6-unseen-rejected` | KILLED | 32 (`P1_*`, `P2_*`, `K1_z2_*`, guard `Offer_/Dequeue_reject_lower_sequence_*`, …) |
-| `RJ7-recordguard-no-register` | KILLED | 1 (`PcInternet_monotonic_gate_cross_epoch_old_epoch_at_watermark_is_stale_when_newer_epoch_decided`) |
-| `RJ8-republish-no-register` | EQUIVALENT | 0 (republish requires prior guard final, so epoch already registered) |
-| `RJ9-cross-accept-no-register` | EQUIVALENT | 0 (cross-epoch `TryRejectBeforeApply` non-stale branch unreachable when `StationId` already checked) |
-| `RJ10-final-accept-no-register` | KILLED | 12 (`P1_*` ×4, `P2_*` ×4, `P4_*` ×2, `P6_*` ×2) |
-| `RJ11m-publish-reject-unconditional` | KILLED | 81 (all 10 behavioural guard tests + probes) |
-| `RJ12m-offer-reject-no-notify` | KILLED | 9 (all 5 offer guard tests + KM hook tests) |
-| `RJ13m-dequeue-reject-no-notify` | KILLED | 6 (4 dequeue guard tests + KM hook tests) |
-| `Z5-inverse-readd-containskey` | KILLED | 4 (`P2_undecided_older_epoch_*` ×4) |
-| `Y4-repub-no-newer-check` | EQUIVALENT | 0 (lower-sequence epochs rejected before republish) |
-| `Y6-highest-eq-watermark` | EQUIVALENT | 0 (highest final equals watermark whenever republish is eligible) |
-| `N4m-repub-not-guard-decided` | EQUIVALENT | 0 (only the identical `(E, HighestFinal)` report can be rewritten) |
-| `W1-notify-writes-last` | KILLED | 81 (all 10 behavioural guard tests + probes) |
-| `W2-offer-reject-writes` | KILLED | 49 (all 5 offer guard tests + probes) |
-| `W3-dequeue-reject-writes` | KILLED | 34 (all 5 dequeue guard tests + probes) |
-| `W4-write-if-last-null` | KILLED | 6 (`Q1_*` ×4, guard `Offer_/Dequeue_reject_invalid_issued_at_*` ×2) |
-| `W5-write-if-same-epoch-newer-version` | KILLED | 12 (`K1_z2_*` ×4, `Q2_*` ×4, `Q3_*` ×4) |
-| `W6-write-if-other-epoch` | KILLED | 52 (6 guard tests + probes) |
-| `W7-write-if-last-not-guard-decided` | KILLED | 35 (`P1_*`, `P2_*`, `K1_*`, `K2_*`, `K3_*`, `Q3_*`, …) |
-| `W8-write-if-same-epoch-older-version` | KILLED | 12 (guard `Offer_/Dequeue_reject_watermark_*` ×2 + `P9_*` + KM tests) |
-| `WR-invalid-reason-write` | KILLED | 43 (guard `invalid_issued_at` ×2 + `unseen_epoch` ×2 + probes) |
-| `WR-lowerseq-reason-write` | KILLED | 20 (guard `lower_sequence` ×2 + probes) |
-| `WR-watermark-reason-write` | KILLED | 10 (guard `watermark` ×2 + KM tests) |
-| `WR-crossepoch-reason-write` | KILLED | 8 (guard `cross_epoch_issued_at` ×2 + `P3_*` ×2 + `P7_*` ×2 + `Q4_*` ×2) |
-| `WRD-crossepoch-dequeue-only-write` | KILLED | 3 (`Q4_dequeue_rejected_unseen_lo_hi`, `Q4_dequeue_rejected_unseen_hi_lo`, `KraceRejectionPublishGuardTests.Dequeue_reject_cross_epoch_issued_at_leaves_last_report_unchanged`) |
-
+Dead code removed; suite 337/337 after removal. Behavioural stand-ins for old suppress mutants: `Z2`/`GY7`/`GM1-*` write-on-reject (KILLED).

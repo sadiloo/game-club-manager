@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index 41f459c..e9cd4bc 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -737,7 +737,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+     {
+         lock (_internetApplyGate)
+         {
+-            _lastInternetReportGuardDecided = true;
++            _lastInternetReportGuardDecided = false;
+             Volatile.Write(ref _lastInternetReport, report);
+         }
+     }

@@ -1,0 +1,39 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..5b7c2b7 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -198,33 +198,7 @@ public sealed class InternetOfferMonotonicGate
+         return false;
+     }
+ 
+-    public void PurgeStaleFromQueue(Queue<SignedInternetCommand> queue)
+-    {
+-        lock (_sync)
+-        {
+-            if (queue.Count == 0)
+-            {
+-                return;
+-            }
+-
+-            var kept = new Queue<SignedInternetCommand>(queue.Count);
+-            while (queue.Count > 0)
+-            {
+-                var item = queue.Dequeue();
+-                var epoch = item.Payload.Epoch;
+-                var wm = _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
+-                if (item.Payload.Version > wm)
+-                {
+-                    kept.Enqueue(item);
+-                }
+-            }
+-
+-            while (kept.Count > 0)
+-            {
+-                queue.Enqueue(kept.Dequeue());
+-            }
+-        }
+-    }
++    public void PurgeStaleFromQueue(Queue<SignedInternetCommand> queue) { }
+ 
+     private long HighestFinalGuardVersionUnlocked(Guid epoch)
+     {

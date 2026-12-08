@@ -1,0 +1,21 @@
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index 41f459c..137b994 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -582,11 +582,11 @@ public sealed class KioskRuntime : IAsyncDisposable
+                 bool skipAsFinal;
+                 lock (_internetApplyGate)
+                 {
+-                    skip = _internetOfferGate.ShouldSkipDequeuedCommand(
+-                        command!,
+-                        StationId,
+-                        out skipReport,
+-                        out skipAsFinal);
++                    skipReport = null;
++                    skipAsFinal = false;
++                    skip = false;
++                    _ = command!;
++                    _ = StationId;
+                 }
+ 
+                 if (skip)

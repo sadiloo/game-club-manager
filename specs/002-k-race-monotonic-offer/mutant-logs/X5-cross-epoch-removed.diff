@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..612a998 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -150,7 +150,7 @@ public sealed class InternetOfferMonotonicGate
+                 return SyntheticStale(payload);
+             }
+ 
+-            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)
++            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch && configuredStationId.Length < 0)
+             {
+                 _lastPayloadByEpoch.TryGetValue(_currentEpoch, out var applied);
+                 var appliedVersion = _watermarkByEpoch.TryGetValue(_currentEpoch, out var av) ? av : 0;

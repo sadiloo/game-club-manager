@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..c33d71d 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -137,7 +137,7 @@ public sealed class InternetOfferMonotonicGate
+             if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
+             {
+                 if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
+-                    && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))
++                    && payload.Version == sameEpochWatermark)
+                 {
+                     RegisterAdmittedEpoch(payload.Epoch);
+                     return new InternetOfferAdmissionResult

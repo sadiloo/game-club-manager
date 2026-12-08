@@ -1,0 +1,41 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index f5e0c7b..259450d 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -64,6 +64,7 @@ public sealed class InternetOfferMonotonicGate
+         }
+     }
+ 
++    [ThreadStatic] internal static int MutReason;
+     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
+     {
+         lock (_sync)
+@@ -116,6 +117,7 @@ public sealed class InternetOfferMonotonicGate
+             }
+ 
+             var payload = command.Payload;
++            MutReason = 0;
+             if (!IsIssuedAtUtcValid(payload))
+             {
+                 IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
+@@ -130,7 +132,7 @@ public sealed class InternetOfferMonotonicGate
+             var payloadSeq = SequenceOf(payload.Epoch);
+             if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
+             {
+-                return SyntheticStale(payload);
++                MutReason = 2; return SyntheticStale(payload);
+             }
+ 
+             var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index 41f459c..9ea4ff8 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -731,6 +731,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+     private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
+     {
+         TestSyntheticStalePublishedForTests?.Invoke(report);
++        if (InternetOfferMonotonicGate.MutReason == 2) { lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }
+     }
+ 
+     private void PublishRepublishedGuardFinalReport(KioskInternetAppliedReport report)
