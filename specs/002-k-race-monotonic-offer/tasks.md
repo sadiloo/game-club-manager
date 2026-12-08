@@ -1,27 +1,147 @@
+# Tasks: k-race-monotonic-offer (r2)
+
+**Input**: `spec.md` v1.0.1 + بن clarifications; `plan.md` r2
+
+**Prerequisites**: Branch `cursor/k-race-fix`; product base `0855ea0`. **No implement** until `APPROVED: implement`.
+
+**Organization**: **TDD** — all **RED** tasks before any **GREEN**. **DDD** — `InternetOfferMonotonicGate` (domain); `KioskRuntime` orchestrates. **No billing/money.** New kiosk tests: gates only, **no sleeps**.
+
+**Measured baseline** (VM 2026-12-04, dotnet 10.0.404):
+
+| Suite | Base `0855ea0` | Log |
+|-------|---------------|-----|
+| `GameClub.Kiosk.Core.Tests` net10.0 Release | **228/228 pass** | `/tmp/agent-test-487I.log` |
+| `KRace_stale_v1…` (Server characterization) | **1/1 pass** on 0855ea0-class server code | `/tmp/krace-server-char-run.log` |
+
+---
+
+## Phase 1: Setup
+
+- [x] **T001** Toolchain + baseline: `scripts/agent/build.sh` Core; record Kiosk count **228** (re-run if base moves).
+
+- [x] **T002** **CHARACTERIZATION** (done r2): `tests/GameClub.Server.Tests/KRaceMonotonicOfferServerCharacterizationTests.cs` — stale v1 `rejected_stale` after v2 applied; station not pending; grid not pending; ack still lists `DesiredVersion` **2**. **PASS** — log above.
+
+- [x] **T003** Create `tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs` (helpers mirror `KioskRuntimeInternetVerdictTests`).
+
+---
+
+## Phase 2: RED — monotonic offer + watermark inputs (no GREEN until Phase 6)
+
+### Core defect + M1 + Q2 + Q7
+
+- [x] **T004** [US1] **RED**: `PcInternet_monotonic_stale_v1_after_v2_no_extra_guard_apply` — v1,v2 guard success; offer v1 again → exactly **2** guard applies, **no** third gen applying v1, synthetic `rejected_stale` for v1 without guard.
+
+- [x] **T004b** [US1] **RED** (**M1**): same fixture — after synthetic stale v1 report, **v2 success remains authoritative**: `LastInternetReportForTests` still v2 decided (`On`, `Error` null); test hook for heartbeat payload / `InternetApplied` on next beat still reflects v2 terminal state (not masked by v1 stale row).
+
+- [x] **T005** [Q2] **RED**: `PcInternet_monotonic_transport_error_v1_then_v2_decided_then_v1_offer_is_stale` — v1 `guardDecided:false` transport error; v2 guard-decided success; re-offer v1 → `rejected_stale`, **no** guard call (transport retry for v1 allowed **only before** v2 decided).
+
+- [x] **T006** [Q7] **RED**: `PcInternet_monotonic_apply_failed_v5_then_v3_offer_is_stale` — v5 guard-decided `apply_failed`; offer v3 → `rejected_stale`, no guard call.
+
+### Each `guardDecided:true` watermark path (RED only)
+
+- [x] **T007** **RED**: `PcInternet_monotonic_success_watermark_blocks_older_offer` — v2 success raises watermark; offer v1 → stale without guard (narrower than T004 if split).
+
+- [x] **T008** **RED**: `PcInternet_monotonic_guard_json_error_watermark_blocks_older_offer` — guard JSON error (`err` field, `guardDecided:true`) for v4; offer v3 → stale without guard.
+
+### Queue + dequeue (Q4)
+
+- [x] **T009** [US4] **RED**: `PcInternet_monotonic_purges_stale_from_queue_when_watermark_rises`.
+
+- [x] **T010** [US4] **RED**: `PcInternet_monotonic_dequeue_skips_stale_without_guard`.
+
+### Heartbeat restart (Q5) — RED before GREEN
+
+- [x] **T011** **RED**: `PcInternet_monotonic_watermark_survives_heartbeat_start_async` — guard-decided v2; `StartAsync` heartbeat restart on **same** instance; offer v1 → stale without guard (watermark retained).
+
+### Cross-epoch (Q6)
+
+- [x] **T012** **RED**: `PcInternet_monotonic_cross_epoch_issued_at_stale_at_offer`.
+
+- [x] **T013** **RED**: `PcInternet_monotonic_invalid_issued_at_fail_closed` — missing/invalid `IssuedAtUtc` → `rejected_stale` + auditable test hook.
+
+### Legacy defect test
+
+- [x] **T014** **RED** (pre-GREEN): `PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap` — must **fail** on base (4 applies) until GREEN; **pass** after monotonic fix.
+
+---
+
+## Phase 3: RED posture check
+
+- [x] **T015** Run all Phase 2 filters on **0855ea0-class code without GREEN** — expect T004–T014 **FAIL** (except T002 server char **PASS**). Record in `red-green-log.md`.
+
+---
+
+## Phase 4: GREEN — blocked (implement token)
+
+Pair each RED cluster with explicit GREEN; **do not start** without `APPROVED: implement`.
+
+- [x] **T016** [GREEN] Implement `InternetOfferMonotonicGate` + offer path synthetic `rejected_stale` (T004–T008, T005–T007).
+
+- [x] **T017** [GREEN] Wire watermark updates on **every** `PublishInternetReport(..., guardDecided: true)` — success, `apply_failed`, JSON errors (moved from old “finish” T016).
+
+- [x] **T018** [GREEN] Queue purge on watermark rise + dequeue skip (T009–T010).
+
+- [x] **T019** [GREEN] Heartbeat `StartAsync` watermark retention (T011).
+
+- [x] **T020** [GREEN] Cross-epoch + invalid `IssuedAtUtc` fail-closed + audit hook (T012–T013).
+
+- [x] **T021** [GREEN] Integrate + `PcInternet_command_offered_after_worker_exit…` **PASS** (T014).
+
+---
+
+## Phase 5: CHARACTERIZATION (after GREEN)
+
+- [x] **T022** `KioskRuntimeInternetVerdictTests` — all **PASS**.
+
+- [x] **T023** `PcInternet_transport_error_is_retried_and_reaches_guard` (all theories) — **PASS**.
+
+- [x] **T024** `PcInternet_genuinely_stale_version_is_reported_rejected_stale` — **PASS**.
+
+- [x] **T025** Re-run **T002** server characterization — **PASS**.
+
+- [x] **T026** Full `GameClub.Kiosk.Core.Tests` — expect **228 + N** (N = new kiosk tests ~10–12).
+
+---
+
+## Phase 6: Finish (implement token)
+
+- [x] **T027** Diff allow-list: `GameClub.Kiosk.Core/**`, `tests/GameClub.Kiosk.Core.Tests/**`, specs — **no** `GameClub.Billing*`, **no** `src/GameClub.Server/**` product changes (T002 test file already merged as characterization-only).
+
+---
+
+## Coverage map
+
+| Ruling | Tasks |
+|--------|-------|
+| Q1/Q7 watermark | T006–T008, T017 |
+| Q2 transport | T005 |
+| Q3 synthetic stale | T004, T016 |
+| M1 v2 authoritative | T004b |
+| Q4 purge + dequeue | T009–T010, T018 |
+| Q5 restart | T011, T019 |
+| Q6 epoch | T012–T013, T020 |
+| Server terminality | T002, T025 |
+---
+
 # Tasks: k-race-monotonic-offer (r3 fix round)
 
-**Input**: `spec.md` B3 clarification 2026-12-08; r2 gate verdict sha256 `8eaf5142…`; base TREE `36276c27` @ `9145178`.
+Base TREE `36276c27` @ `9145178`. DONE on `996fff4` (see `red-green-log.md` § r3).
 
-**Prerequisites**: Branch `cursor/k-race-fix-r3` from `9145178`. **APPROVED: implement** (r3, 2026-12-08).
-
-**Organization**: **TDD** per task (RED in `red-green-log.md` before GREEN). **DDD** — republish/stale in `InternetOfferMonotonicGate`; `KioskRuntime` wires only.
+- [x] **T-r3-1** … **T-r3-9** — B3, tests, CI harness, mutants.
 
 ---
 
-## R3 tasks (T-r3-1 … T-r3-9)
+# Tasks: k-race-monotonic-offer (r4 fix round)
 
-- [x] **T-r3-1 (R1)** [RED→GREEN] B3 highest-final republish in `InternetOfferMonotonicGate.TryOffer`; spec.md clarification; P9/P6 gate behaviour; no stale overwrite of newer verdict on offer/dequeue republish paths.
-- [x] **T-r3-2 (R2)** [RED→GREEN] Restore v1→v2→v1 sequences (`guardCalls` 2); pinned P9/P6 + same-version republish + dequeue-path equivalents; gate lower-version `RejectSyntheticStale` test.
-- [x] **T-r3-3 (R3)** [RED→GREEN] Remove `TestBypassOfferMonotonicGateForTests`; rename `HighestFinalVersionForTests` → production name; trim `InternalsVisibleTo` production entries; re-express X7 on gate condition.
-- [x] **T-r3-4 (R4)** [RED→GREEN] net48 compiles/runs monotonic tests; `KRACE_TEST_FRAMEWORK` probe + table checker; cell scripts grep probe (no pwsh-host check).
-- [x] **T-r3-5 (R5)** [RED→GREEN] `k-race-repro.yml` shard offset in shell; `actionlint` 0 findings.
-- [x] **T-r3-6 (R6)** [RED→GREEN] 4×50 shards every cell, timeouts, per-iteration executed==1, shard summaries, aggregate `validated=200 fail=0`; local Linux dry-run + negative controls.
-- [x] **T-r3-7 (R7)** [RED→GREEN] Kill M1-noprev, N2, X6 (+ N4 proof); update `mutants.md`, `run-mutants.sh`, RED/GREEN logs.
-- [x] **T-r3-8 (R8)** Final newline on all files touched vs `0af6267`.
-- [x] **T-r3-9 (R9)** `red-green-log.md` complete; handoff bundle (no push until GO).
+Base HEAD `996fff4`. Branch `cursor/k-race-fix-r3`.
 
----
-
-## Legacy r2 task list (reference — completed on r2 base; do not reopen)
-
-See git history on `cursor/k-race-r2-base` for T001–T027.
+- [x] **T-r4-1** Cross-epoch before republish; pinned A1/A2/A6 offer+dequeue tests; Y2 killed.
+- [x] **T-r4-2** Rejection must not overwrite last report (Y7 test + suppress).
+- [x] **T-r4-3** spec.md wording (newest final + older epoch).
+- [x] **T-r4-4** aggregate-cells.sh; workflow aggregate timeout; dry-run 200.
+- [x] **T-r4-5** cell_slug Windows paths/artifacts.
+- [x] **T-r4-6** Remove ResetForMutantTests; M-h mutant-only reset.
+- [x] **T-r4-7** Revert server test newline-only change.
+- [x] **T-r4-8** tasks + red-green-log restored/expanded.
+- [x] **T-r4-9** N3 killed; N4 equivalent; Y1–Y8 in run-mutants.sh.
+- [x] **T-r4-10** actionlint log; handoff.

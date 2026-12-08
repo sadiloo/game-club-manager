@@ -6,9 +6,9 @@ Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration:
 Expected: RepublishGuardFinal
 Actual:   Accept
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_equal_version_at_watermark_republishes_when_highest_final() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 311
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_equal_version_at_watermark_republishes_when_highest_final() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 313
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 16 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-66WA.log
+full log: /tmp/agent-test-OOgH.log

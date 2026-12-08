@@ -756,8 +756,11 @@ public sealed class KioskRuntime : IAsyncDisposable
             var current = _lastInternetReport;
             if (current is not null
                 && _lastInternetReportGuardDecided
-                && current.Epoch == report.Epoch
-                && current.Version > report.Version)
+                && InternetVerdictOrder.Compare(
+                    current.Epoch,
+                    current.Version,
+                    report.Epoch,
+                    report.Version) > 0)
             {
                 return;
             }
@@ -769,11 +772,19 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     private bool ShouldSuppressSyntheticOverwriteLocked(KioskInternetAppliedReport report)
     {
+        if (_internetOfferGate.CurrentDecidedEpoch != Guid.Empty
+            && report.Epoch != _internetOfferGate.CurrentDecidedEpoch)
+        {
+            return true;
+        }
+
         var current = _lastInternetReport;
         if (current is not null
-            && _lastInternetReportGuardDecided
-            && current.Epoch == report.Epoch
-            && current.Version > report.Version)
+            && InternetVerdictOrder.Compare(
+                current.Epoch,
+                current.Version,
+                report.Epoch,
+                report.Version) >= 0)
         {
             return true;
         }

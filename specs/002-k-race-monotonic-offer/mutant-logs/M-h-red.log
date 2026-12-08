@@ -1,13 +1,13 @@
 == tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 34 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_watermark_survives_heartbeat_start_async [22 ms]
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_watermark_survives_heartbeat_start_async [23 ms]
   Error Message:
    Assert.Equal() Failure: Values differ
 Expected: 1
 Actual:   2
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_watermark_survives_heartbeat_start_async() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 421
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_watermark_survives_heartbeat_start_async() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 439
 --- End of stack trace from previous location ---
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 34 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-2oUc.log
+full log: /tmp/agent-test-4dJA.log

@@ -6,8 +6,8 @@ Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration:
 Expected: 2
 Actual:   1
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_stale_v1_after_v2_last_report_stays_v2_success() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 165
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_stale_v1_after_v2_last_report_stays_v2_success() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 167
 --- End of stack trace from previous location ---
 
 Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 33 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-Yx6O.log
+full log: /tmp/agent-test-jdao.log

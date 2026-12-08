@@ -6,9 +6,9 @@ Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration:
 Expected: RejectSyntheticStale
 Actual:   RepublishGuardFinal
   Stack Trace:
-     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_reoffer_v5_is_stale_when_v7_is_highest_final() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 328
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_reoffer_v5_is_stale_when_v7_is_highest_final() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 330
    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
 
 Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 40 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
-full log: /tmp/agent-test-nzmW.log
+full log: /tmp/agent-test-6vi9.log

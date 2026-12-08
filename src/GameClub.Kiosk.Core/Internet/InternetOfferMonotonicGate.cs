@@ -34,13 +34,7 @@ public sealed class InternetOfferMonotonicGate
     internal long WatermarkForTests(Guid epoch)
         => _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
 
-    internal void ResetForMutantTests()
-    {
-        _watermarkByEpoch.Clear();
-        _lastPayloadByEpoch.Clear();
-        _finalGuardReports.Clear();
-        _currentEpoch = Guid.Empty;
-    }
+    internal Guid CurrentDecidedEpoch => _currentEpoch;
 
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
         => _finalGuardReports.TryGetValue((epoch, version), out report!);
@@ -86,6 +80,13 @@ public sealed class InternetOfferMonotonicGate
         if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))
         {
             return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
+        }
+
+        if (_currentEpoch != Guid.Empty
+            && payload.Epoch != _currentEpoch
+            && _watermarkByEpoch.ContainsKey(payload.Epoch))
+        {
+            return SyntheticStale(payload);
         }
 
         var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
