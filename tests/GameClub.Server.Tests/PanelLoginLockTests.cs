@@ -19,8 +19,6 @@ namespace GameClub.Server.Tests;
 [Collection("server")]
 public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
 {
-    private const string InterimLockMessage = PanelLoginLockPolicy.InterimLockMessage;
-
     private const string WrongPin = "0000";
     private const string GoodPin = "2468";
 
@@ -1314,6 +1312,123 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal(0, audits);
     }
 
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR8")]
+    public async Task account_lock_and_ip_lock_return_identical_persian_429_message_and_no_lock_type_or_count()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+
+        // Account lock (15 min)
+        var client = factory.CreateClient();
+        await FailLoginTimesAsync(client, username, 4);
+        var accountRes = await PostLoginAsync(client, username, WrongPin);
+        var accountBody = await AssertLoginLockedAsync(accountRes);
+        var accountMsg = accountBody.GetProperty("message").GetString();
+        const string expected15 = "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱۵ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.";
+        Assert.Equal(expected15, accountMsg);
+        Assert.DoesNotContain("IP", accountMsg!, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("حساب", accountMsg!, StringComparison.Ordinal);
+        Assert.DoesNotContain("۵", accountMsg!, StringComparison.Ordinal);
+        Assert.DoesNotContain("۲۰", accountMsg!, StringComparison.Ordinal);
+
+        // IP lock (15 min)
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.201");
+        var ipClient = factory.CreateClient();
+        for (var i = 0; i < PanelLoginLockPolicy.ClientIpWrongLimit - 1; i++)
+        {
+            await PostLoginAsync(ipClient, $"r8-ip-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        var ipRes = await PostLoginAsync(ipClient, $"r8-ip-last-{Guid.NewGuid():N}"[..16], WrongPin);
+        var ipBody = await AssertLoginLockedAsync(ipRes);
+        var ipMsg = ipBody.GetProperty("message").GetString();
+        Assert.Equal(expected15, ipMsg);
+        Assert.Equal(accountMsg, ipMsg);
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR8")]
+    public async Task lock_429_message_rounds_up_remaining_minutes_with_persian_digits()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var t0 = new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+        factory.Clock.SetUtc(t0);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = await CreateUserAsync(manager);
+        var client = factory.CreateClient();
+        await LockUserAsync(client, username);
+
+        // 1 second remaining -> ۱
+        factory.Clock.SetUtc(t0.AddMinutes(15).AddSeconds(-1));
+        var r1 = await AssertLoginLockedAsync(await PostLoginAsync(client, username, GoodPin));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            r1.GetProperty("message").GetString());
+
+        // 60 seconds remaining -> ۱
+        factory.Clock.SetUtc(t0.AddMinutes(15).AddSeconds(-60));
+        var r60 = await AssertLoginLockedAsync(await PostLoginAsync(client, username, GoodPin));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            r60.GetProperty("message").GetString());
+
+        // 61 seconds remaining -> ۲
+        factory.Clock.SetUtc(t0.AddMinutes(15).AddSeconds(-61));
+        var r61 = await AssertLoginLockedAsync(await PostLoginAsync(client, username, GoodPin));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۲ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            r61.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    [Trait("PanelLoginLock", "R6bR8")]
+    public async Task both_account_and_ip_locks_active_429_uses_larger_remaining_time()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var t0 = new DateTimeOffset(2026, 12, 8, 13, 0, 0, TimeSpan.Zero);
+        factory.Clock.SetUtc(t0);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var userA = await CreateUserAsync(manager);
+        var userB = await CreateUserAsync(manager);
+
+        // Case A: IP lock (45 min) > account lock (15 min)
+        (await manager.PutAsJsonAsync(
+            "/api/operator/panel-login-lock/ip-settings",
+            new { wrongLimit = 3, failureWindowMinutes = 15, lockMinutes = 45 })).EnsureSuccessStatusCode();
+        await LockUserAsync(factory.CreateClient(), userA); // loopback -> account locked 15m
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.202");
+        for (var i = 0; i < 3; i++)
+        {
+            await PostLoginAsync(factory.CreateClient(), $"r8-bigip-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        var resA = await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), userA, GoodPin));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۴۵ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            resA.GetProperty("message").GetString());
+        Assert.InRange(resA.GetProperty("retryAfterSeconds").GetInt32(), 44 * 60 + 1, 45 * 60);
+
+        // Case B: account lock (15 min) > IP lock (5 min)
+        factory.SimulatedRemoteIpAddress = null;
+        (await manager.PutAsJsonAsync(
+            "/api/operator/panel-login-lock/ip-settings",
+            new { wrongLimit = 3, failureWindowMinutes = 15, lockMinutes = 5 })).EnsureSuccessStatusCode();
+        await LockUserAsync(factory.CreateClient(), userB); // loopback -> account locked 15m
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.203");
+        for (var i = 0; i < 3; i++)
+        {
+            await PostLoginAsync(factory.CreateClient(), $"r8-smallip-{i}-{Guid.NewGuid():N}"[..16], WrongPin);
+        }
+
+        var resB = await AssertLoginLockedAsync(await PostLoginAsync(factory.CreateClient(), userB, GoodPin));
+        Assert.Equal(
+            "ورود موقتاً امکان‌پذیر نیست. لطفاً ۱۵ دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.",
+            resB.GetProperty("message").GetString());
+        Assert.InRange(resB.GetProperty("retryAfterSeconds").GetInt32(), 14 * 60 + 1, 15 * 60);
+    }
+
     private sealed class PanelLoginSaveFaultInterceptor : SaveChangesInterceptor
     {
         public string? FailOnAuditAction { get; set; }
@@ -1418,14 +1533,29 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
         Assert.Equal("invalid_login", body.GetProperty("error").GetString());
     }
 
+    private static string ToPersianDigitsForTest(int value)
+    {
+        var ascii = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var chars = new char[ascii.Length];
+        for (var i = 0; i < ascii.Length; i++)
+        {
+            chars[i] = ascii[i] is >= '0' and <= '9' ? (char)('\u06F0' + (ascii[i] - '0')) : ascii[i];
+        }
+
+        return new string(chars);
+    }
+
     private static async Task<JsonElement> AssertLoginLockedAsync(HttpResponseMessage res)
     {
         Assert.Equal(HttpStatusCode.TooManyRequests, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("login_locked", body.GetProperty("code").GetString());
-        Assert.Equal(InterimLockMessage, body.GetProperty("message").GetString());
         Assert.Equal("login_locked", body.GetProperty("error").GetString());
-        Assert.True(body.GetProperty("retryAfterSeconds").GetInt32() >= 1);
+        var retryAfterSeconds = body.GetProperty("retryAfterSeconds").GetInt32();
+        Assert.True(retryAfterSeconds >= 1);
+        var expectedMinutes = Math.Max(1, (retryAfterSeconds + 59) / 60);
+        var expectedMessage = $"ورود موقتاً امکان‌پذیر نیست. لطفاً {ToPersianDigitsForTest(expectedMinutes)} دقیقهٔ دیگر دوباره تلاش کنید یا با مدیر تماس بگیرید.";
+        Assert.Equal(expectedMessage, body.GetProperty("message").GetString());
         Assert.True(body.TryGetProperty("lockedUntilUtc", out var until));
         Assert.False(string.IsNullOrWhiteSpace(until.GetString()));
         return body;
