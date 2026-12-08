@@ -900,8 +900,9 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
     [Fact(Timeout = 60_000)]
     public async Task internet_off_drift_capture_script_returns_checkpoint_rules_after_apply()
     {
-        await Task.Run(() =>
+        await RunWithTestCancellation(static token =>
         {
+            token.ThrowIfCancellationRequested();
             RequireWindowsAdmin();
             using var rsa = RSA.Create(2048);
             var pub = ExportPublicKeyPem(rsa);
@@ -909,6 +910,7 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             var applier = new InternetFirewallApplier();
             try
             {
+                token.ThrowIfCancellationRequested();
                 Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
                 var script = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
                 var stdout = WindowsIntegrationRunPowerShell.Run(script);
@@ -1044,8 +1046,9 @@ $rules | Remove-NetFirewallRule -ErrorAction Stop
     [Fact(Timeout = 180_000)]
     public async Task internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
     {
-        await Task.Run(() =>
+        await RunWithTestCancellation(token =>
         {
+            token.ThrowIfCancellationRequested();
             RequireWindowsAdmin();
             var applier = new InternetFirewallApplier();
             var extras = Enumerable.Range(0, 100)
@@ -1085,8 +1088,9 @@ $g = 'Checkpoint Internet Off'
     [Fact(Timeout = 60_000)]
     public async Task internet_off_drift_pass_fails_when_product_capture_script_terminates_non_object_not_found()
     {
-        await Task.Run(() =>
+        await RunWithTestCancellation(token =>
         {
+            token.ThrowIfCancellationRequested();
             RequireWindowsAdmin();
             var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
             var prep = @"
@@ -1193,6 +1197,27 @@ function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true;
             foreach (var proc in shells)
             {
                 proc.Dispose();
+            }
+        }
+    }
+
+    private static async Task RunWithTestCancellation(Action<CancellationToken> body)
+    {
+        using var cts = new CancellationTokenSource();
+        var work = Task.Run(() => body(cts.Token), cts.Token);
+        try
+        {
+            await work.ConfigureAwait(false);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await work.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
             }
         }
     }

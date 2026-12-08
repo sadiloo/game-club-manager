@@ -36,7 +36,7 @@ public sealed class InternetFirewallDriftConvergenceSimulatorTests
         Assert.NotEmpty(ops);
         var steps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, ops);
         Assert.NotEmpty(steps);
-        FirewallSimulator.ApplyRepair(desired, actual, ops);
+        FirewallSimulator.ApplyRepair(desired, actual, ops, steps);
         Assert.True(InternetFirewallDriftCompare.SetsMatch(desired, actual), caseId);
     }
 
@@ -66,7 +66,8 @@ public sealed class InternetFirewallDriftConvergenceSimulatorTests
         var drifted = dhcp with { RemoteAddress = "192.0.2.1" };
         var actual = desired.Select(r => r.Name == dhcp.Name ? drifted : r).ToList();
         var ops = InternetFirewallDriftCompare.PlanRepair(desired, actual);
-        FirewallSimulator.ApplyRepair(desired, actual, ops);
+        var steps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, ops);
+        FirewallSimulator.ApplyRepair(desired, actual, ops, steps);
         Assert.True(InternetFirewallDriftCompare.SetsMatch(desired, actual));
     }
 
@@ -115,8 +116,27 @@ public sealed class InternetFirewallDriftConvergenceSimulatorTests
         internal static void ApplyRepair(
             IReadOnlyList<InternetFirewallOffRuleSnapshot> desired,
             List<InternetFirewallOffRuleSnapshot> actual,
-            IReadOnlyList<InternetFirewallDriftRepairOp> ops)
+            IReadOnlyList<InternetFirewallDriftRepairOp> ops,
+            IReadOnlyList<string> steps)
         {
+            _ = desired;
+            if (DriftCapturePesterHost.TryResolvePowerShell(out var ps, out _))
+            {
+                var seed = actual.ToDictionary(r => r.Name, r => r);
+                var script = new System.Text.StringBuilder(
+                    InternetFirewallDriftRepairPwshHarness.BuildStatefulPrefix(seed, throwOnNew: false));
+                foreach (var step in steps)
+                {
+                    script.AppendLine(step);
+                }
+
+                var run = DriftCapturePesterHost.RunEncoded(ps, script.ToString());
+                if (run.ExitCode != 0)
+                {
+                    throw new InvalidOperationException(run.Stdout + run.Stderr);
+                }
+            }
+
             foreach (var op in ops)
             {
                 switch (op.Kind)
@@ -137,8 +157,6 @@ public sealed class InternetFirewallDriftConvergenceSimulatorTests
                         break;
                 }
             }
-
-            _ = desired;
         }
     }
 }

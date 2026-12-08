@@ -241,6 +241,20 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 
 ---
 
+## Phase 15: r9 — close r8 gate blockers (b01c969 base)
+
+- [x] T-r9-1 **[IMPL] [R1/B1]** CI Pester step joins output and gate test prints `drift_pester_gate total=5`; local pwsh red on wrong total.
+- [x] T-r9-2 **[IMPL] [R2/B2]** MutantRed not selectable by ci.yml filters; guard test + mutant.
+- [x] T-r9-3 **[RED/IMPL] [R3/B3]** `box_F7_capture_profile_not_any_kill` behavioural capture with Profile Domain/Private.
+- [x] T-r9-4 **[RED/IMPL] [R4/B4]** pwsh repair execution: New fails → Remove not run; split-step; partial failure.
+- [x] T-r9-5 **[RED/IMPL] [R5/B5]** Pure-string `InternetFirewallProgramPath.Normalize` + table tests.
+- [x] T-r9-6 **[RED/IMPL] [R6/B6]** Pin in-place repair lines P2b–P2f; script-executing convergence simulator.
+- [x] T-r9-7 **[IMPL] [R7/B7]** pwsh probe wait/kill/resolve-once; 20 seeded shuffles (excl. MutantRed).
+- [x] T-r9-8 **[IMPL] [R8/B8]** Final newline on all files vs `0af6267` in branch diff.
+- [x] T-r9-9 **[IMPL] [R9/B9]** Rewrite `mutants.md` from r9 gate run; F10/K11 equivalent documented.
+
+---
+
 ## Implementation strategy
 
 1. Execute phases 2→9 in order (TDD pairs).

@@ -8,6 +8,12 @@ namespace GameClub.Kiosk.Core.Tests;
 /// <summary>String mutants matching S51-K1 box gate survivor names (applied only in tests).</summary>
 internal static class DriftBoxMutators
 {
+    internal static string F7_CaptureProfileAlwaysAny(string captureScript)
+        => captureScript.Replace(
+            "Profile = [string]$r.Profile",
+            "Profile = 'Any'",
+            StringComparison.Ordinal);
+
     internal static string F6_CaptureEnabledAlwaysTrue(string captureScript)
         => captureScript.Replace(
             "Enabled = (($r.Enabled -eq $true) -or ($r.Enabled -eq 1) -or ([string]$r.Enabled -ieq 'True'))",

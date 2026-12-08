@@ -1,12 +1,15 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameClub.Kiosk.Core.Tests;
 
 [Trait("Category", "PcInternetFirewall")]
 [Collection("PcInternetFirewallPwsh")]
-public sealed class InternetFirewallDriftCapturePesterGateTests
+public sealed class InternetFirewallDriftCapturePesterGateTests(ITestOutputHelper output)
 {
     private static readonly string PesterScriptPath = Path.Combine(
         AppContext.BaseDirectory,
@@ -30,6 +33,35 @@ public sealed class InternetFirewallDriftCapturePesterGateTests
         Assert.True(
             result.SkippedCount == 0,
             $"Pester skipped must be 0; got total={result.ExecutedCount} skipped={result.SkippedCount}");
+        var marker =
+            $"drift_pester_gate total={result.ExecutedCount} skipped={result.SkippedCount} exit={result.ExitCode}";
+        output.WriteLine(marker);
+        Console.Error.WriteLine(marker);
+    }
+
+    [Fact]
+    public void ci_pc_internet_firewall_filter_excludes_mutant_red_tests()
+    {
+        static IEnumerable<string> CategoryTraits(Type type)
+            => type.GetCustomAttributesData()
+                .Where(a => a.AttributeType.Name == "TraitAttribute" && a.ConstructorArguments.Count >= 2)
+                .Where(a => (string?)a.ConstructorArguments[0].Value == "Category")
+                .Select(a => (string?)a.ConstructorArguments[1].Value ?? "");
+
+        var assembly = typeof(InternetFirewallDriftBoxMutantRedLogTests).Assembly;
+        foreach (var type in assembly.GetTypes())
+        {
+            var categories = CategoryTraits(type).ToList();
+            if (!categories.Contains("MutantRed"))
+            {
+                continue;
+            }
+
+            Assert.DoesNotContain("PcInternetFirewall", categories);
+            var testCount = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .Count(m => m.GetCustomAttributes<FactAttribute>().Any() || m.GetCustomAttributes<TheoryAttribute>().Any());
+            Assert.True(testCount > 0, type.FullName);
+        }
     }
 
     [Fact]

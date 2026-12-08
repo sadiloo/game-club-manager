@@ -1,5 +1,19 @@
 # S51-K1 red-green log
 
+## r9 fix round (parent `b01c969c324f9bfe7dc0847b5b9a005731e9ff91`)
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r9-1 | CI `$out -notmatch 'total=5'` on array (no marker in dotnet output) | `drift_pester_gate total=5` on stderr + `console;verbosity=normal`; local `PESTER_CI_GREEN` |
+| T-r9-2 | r8: 14 `MutantRed`+`PcInternetFirewall` failures in CI | trait removed; `Category!=MutantRed` in ci.yml; `ci_pc_internet_firewall_filter_excludes_mutant_red_tests` |
+| T-r9-3 | `F7_capture_profile_always_any` survived gate | `box_F7_capture_profile_not_any_kill` (mock Profile Domain) |
+| T-r9-4 | string-only legacy order check | `InternetFirewallDriftRepairExecutionTests` pwsh harness (3 cases) |
+| T-r9-5 | `Path.GetFullPath` on Linux | `InternetFirewallProgramPathTests` table |
+| T-r9-6 | tautological simulator | in-place pin tests + convergence runs repair steps in pwsh before apply |
+| T-r9-7 | probe timeout | `WaitForExit`+kill; shuffle 19/20 + seed101 K-RACE (`Expected 2` `Actual 3`) |
+| T-r9-8 | 51/55 missing NL vs main | `scripts/agent/check-branch-final-newlines.sh 0af6267` OK |
+| T-r9-9 | stale mutants.md | rewritten from r9 box table |
+
 ## r1 (parent `3c0af8d`)
 
 See `handoff/k1-impl/` — 26 drift tests, M-a/M-b mutants.

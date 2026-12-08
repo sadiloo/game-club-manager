@@ -16,6 +16,8 @@ internal static class DriftCapturePesterHost
     internal const string ProductScriptEnv = "DRIFT_CAPTURE_PRODUCT_SCRIPT";
     internal const string PwshOverrideEnv = "CHECKPOINT_PWSH";
 
+    private static string? _resolvedPowerShell;
+
     internal static string WriteProductCaptureScript()
     {
         var dir = Path.Combine(Path.GetTempPath(), "gcm-drift-capture-pester");
@@ -43,6 +45,12 @@ internal static class DriftCapturePesterHost
         exe = "";
         failureReason = "";
 
+        if (string.IsNullOrWhiteSpace(overridePath) && _resolvedPowerShell is not null)
+        {
+            exe = _resolvedPowerShell;
+            return true;
+        }
+
         if (!string.IsNullOrWhiteSpace(overridePath))
         {
             if (!File.Exists(overridePath))
@@ -67,6 +75,19 @@ internal static class DriftCapturePesterHost
         if (fromPath is not null && ProbeExecutable(fromPath))
         {
             exe = fromPath;
+            _resolvedPowerShell = exe;
+            return true;
+        }
+
+        var dotnetTool = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".dotnet",
+            "tools",
+            OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh");
+        if (File.Exists(dotnetTool) && ProbeExecutable(dotnetTool))
+        {
+            exe = dotnetTool;
+            _resolvedPowerShell = exe;
             return true;
         }
 
@@ -226,7 +247,20 @@ try {{
                 return false;
             }
 
-            p.WaitForExit(15_000);
+            if (!p.WaitForExit(15_000))
+            {
+                try
+                {
+                    p.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                    // best effort
+                }
+
+                return false;
+            }
+
             return p.ExitCode == 0;
         }
         catch

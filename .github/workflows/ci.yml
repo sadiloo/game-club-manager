@@ -80,17 +80,19 @@ jobs:
         run: |
           set -euo pipefail
           dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo \
-            --filter "Category=PcInternetFirewall" \
+            --filter "Category=PcInternetFirewall&Category!=MutantRed" \
             --logger "console;verbosity=normal"
       - name: drift capture pester gate exact count
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
-            --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" 2>&1
-          $out | Write-Host
+          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
+            --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" `
+            --logger "console;verbosity=normal" 2>&1)
+          $text = $out -join [Environment]::NewLine
+          $text | Write-Host
           if ($LASTEXITCODE -ne 0) { throw "drift capture pester gate failed" }
-          if ($out -notmatch 'total=5') { throw "expected Pester total=5 in output: $out" }
+          if ($text -notmatch 'drift_pester_gate total=5') { throw "expected drift_pester_gate total=5 in output: $text" }
       - name: build GameClub.Server.TestHost for live kiosk tests
         run: dotnet build tests/GameClub.Server.TestHost/GameClub.Server.TestHost.csproj -c Release --nologo
       - name: kiosk owned-server G2 and re-pair oracle
@@ -146,16 +148,18 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shell-windowshell-inventory.ps1 -Role Excluded
       - name: test every target framework except server and windows kiosk integration
-        run: dotnet test GameClub.slnx -c Release --nologo --filter "FullyQualifiedName!~GameClub.Server.Tests&FullyQualifiedName!~GameClub.Kiosk.Windows.IntegrationTests&FullyQualifiedName!~GameClub.Shell.Windows.IntegrationTests" --results-directory artifacts/windows-ci --logger "trx;LogFileName=windows-ci.trx" --blame-hang-timeout 5m
+        run: dotnet test GameClub.slnx -c Release --nologo --filter "FullyQualifiedName!~GameClub.Server.Tests&FullyQualifiedName!~GameClub.Kiosk.Windows.IntegrationTests&FullyQualifiedName!~GameClub.Shell.Windows.IntegrationTests&Category!=MutantRed" --results-directory artifacts/windows-ci --logger "trx;LogFileName=windows-ci.trx" --blame-hang-timeout 5m
       - name: drift capture pester gate exact count
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
-            --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" 2>&1
-          $out | Write-Host
+          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
+            --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" `
+            --logger "console;verbosity=normal" 2>&1)
+          $text = $out -join [Environment]::NewLine
+          $text | Write-Host
           if ($LASTEXITCODE -ne 0) { throw "drift capture pester gate failed" }
-          if ($out -notmatch 'total=5') { throw "expected Pester total=5 in output: $out" }
+          if ($text -notmatch 'drift_pester_gate total=5') { throw "expected drift_pester_gate total=5 in output: $text" }
       - name: kiosk trust paths and ACL (L-3)
         shell: pwsh
         run: |

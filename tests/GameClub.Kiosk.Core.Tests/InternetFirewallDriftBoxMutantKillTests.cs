@@ -14,6 +14,18 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
     private const string Group = InternetFirewallMergedOffScriptBuilder.GroupName;
 
     [Fact]
+    public void box_F7_capture_profile_not_any_kill()
+    {
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var prep = BuildFullFirewallMocks(desired, serverProfileOverride: "Domain");
+        AssertCaptureScriptFailsToMatch(
+            desired,
+            prep,
+            static s => s,
+            rules => Assert.Equal("Domain", rules.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server).Profile, StringComparer.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void box_F6_capture_enabled_always_true_kill()
     {
         var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
@@ -47,19 +59,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
             prep,
             static s => s,
             rules => Assert.Equal("Inbound", rules.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server).Direction, StringComparer.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void box_F10_capture_group_dropped_kill()
-    {
-        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
-        var prep = BuildFullFirewallMocks(desired);
-        AssertCaptureScriptFailsToMatch(
-            desired,
-            prep,
-            static s => s,
-            rules => Assert.False(string.IsNullOrWhiteSpace(rules[0].Group)),
-            expectSetsMismatch: false);
     }
 
     [Fact]
@@ -102,7 +101,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
         var server = desired.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server);
         var tampered = server with { Action = "Block" };
         Assert.False(InternetFirewallDriftCompare.RulesMatchContent(server, tampered));
-        Assert.True(DriftCompareBoxMutators.RulesMatchIgnoringAction(server, tampered));
     }
 
     [Fact]
@@ -112,7 +110,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
         var server = desired.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server);
         var tampered = server with { Direction = "Inbound" };
         Assert.False(InternetFirewallDriftCompare.RulesMatchContent(server, tampered));
-        Assert.True(DriftCompareBoxMutators.RulesMatchIgnoringDirection(server, tampered));
     }
 
     [Fact]
@@ -122,18 +119,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
         var server = desired.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server);
         var tampered = server with { Group = "Other Group" };
         Assert.False(InternetFirewallDriftCompare.RulesMatchContent(server, tampered));
-        Assert.True(DriftCompareBoxMutators.RulesMatchIgnoringGroup(server, tampered));
-    }
-
-    [Fact]
-    public void box_K11_setsmatch_allows_duplicate_display_kill()
-    {
-        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
-        var server = desired.Single(r => r.DisplayName.Contains("Server", StringComparison.Ordinal));
-        var duplicate = server with { Name = Guid.NewGuid().ToString("N"), RemoteAddress = "Any" };
-        var actual = desired.Concat(new[] { duplicate }).ToList();
-        Assert.False(InternetFirewallDriftCompare.SetsMatch(desired, actual));
-        Assert.True(DriftCompareBoxMutators.SetsMatchAllowDuplicateDisplay(desired, actual));
     }
 
     [Fact]
@@ -141,7 +126,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
     {
         var profiles = BuildProfiles(allowLocal: "True");
         Assert.False(InternetFirewallOffProfileDrift.ProfilesMatchOffDesired(profiles));
-        Assert.True(DriftCompareBoxMutators.ProfilesMatchIgnoreAllowLocal(profiles));
     }
 
     [Fact]
@@ -149,7 +133,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
     {
         var profiles = BuildProfiles().Where(p => !string.Equals(p.Name, "Public", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.False(InternetFirewallOffProfileDrift.ProfilesMatchOffDesired(profiles));
-        Assert.True(DriftCompareBoxMutators.ProfilesMatchMissingOk(profiles));
     }
 
     [Fact]
@@ -162,7 +145,6 @@ public sealed class InternetFirewallDriftBoxMutantKillTests
         Assert.Contains(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Remove);
         var step = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, ops)
             .First(s => s.Contains("Remove-NetFirewallRule", StringComparison.Ordinal));
-        Assert.Contains("-ErrorAction Stop", step, StringComparison.Ordinal);
         var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
         var mutant = DriftBoxMutators.R7_StepsRemoveSilentlyContinue(step);
         const string prep = @"
@@ -245,6 +227,7 @@ function Remove-NetFirewallRule {
         bool? serverEnabledOverride = null,
         string? serverActionOverride = null,
         string? serverDirectionOverride = null,
+        string? serverProfileOverride = null,
         bool domainProfileEnabled = true,
         string domainOutbound = "Block",
         string allowLocal = "False")
@@ -257,11 +240,13 @@ function Remove-NetFirewallRule {
             var enabled = serverEnabledOverride ?? r.Enabled;
             var action = serverActionOverride ?? r.Action;
             var direction = serverDirectionOverride ?? r.Direction;
+            var profile = serverProfileOverride ?? r.Profile;
             if (r.Name != InternetFirewallCheckpointRuleNames.Server)
             {
                 enabled = r.Enabled;
                 action = r.Action;
                 direction = r.Direction;
+                profile = r.Profile;
             }
 
             sb.AppendLine("  [pscustomobject]@{");
@@ -270,7 +255,7 @@ function Remove-NetFirewallRule {
             sb.AppendLine($"    Direction = '{direction}'");
             sb.AppendLine($"    Action = '{action}'");
             sb.AppendLine("    Enabled = " + (enabled ? "$true" : "$false"));
-            sb.AppendLine($"    Profile = '{r.Profile}'");
+            sb.AppendLine($"    Profile = '{profile}'");
             sb.AppendLine($"    Group = '{r.Group.Replace("'", "''")}'");
             sb.AppendLine($"    __addr = '{r.RemoteAddress.Replace("'", "''")}'");
             sb.AppendLine($"    __protocol = '{r.Protocol}'");

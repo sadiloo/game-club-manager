@@ -7,7 +7,6 @@ using Xunit;
 namespace GameClub.Kiosk.Core.Tests;
 
 /// <summary>Intentional failures with box mutants applied (handoff RED logs).</summary>
-[Trait("Category", "PcInternetFirewall")]
 [Trait("Category", "MutantRed")]
 [Collection("PcInternetFirewallPwsh")]
 public sealed class InternetFirewallDriftBoxMutantRedLogTests
