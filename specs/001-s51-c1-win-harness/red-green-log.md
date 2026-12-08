@@ -1,43 +1,54 @@
-# S51-C1 red-green log (Rule 2a)
+# S51-C1 red-green log (Rule 2a) — r9 / Option A
 
-## Harness Pester (28 tests, 1 Skip off Windows)
+Base for this agent's NEW commits: `bf198ddd53dc107de55f2ef87aeb981e1b321f6a` (inherited r9 work above `e03ea5c` is unverified claim; killing evidence below is from this agent's runs).
 
-| Task | RED evidence | GREEN evidence |
-| --- | --- | --- |
-| T003–T005 schedule | Pre-impl: `WinHarnessSchedule.Tests.ps1` missing (not run) | `/cursor/stores/self/handoff/c1-impl/gate-harness-pester.log` |
-| T006–T008 pwsh | Tests before `WinHarnessCommon.ps1` | gate log |
-| T009–T011 labels | `WinHarnessTimeoutLabels.Tests.ps1` before driver strings | gate log; M-1 mutant |
-| T012–T013 firewall console | Tests before `Assert-TestPhaseExitWithConsole` wire | gate log |
-| T014–T015 inventory | Tests before `Write-PhaseInventory` in driver | gate log |
-| T016–T019 55432 | Tests before `WinHarnessPostgres.ps1` wire | gate log |
+## T-r9-1 evidence integrity
+- Docs/handoff artifact task. Evidence: handoff `rev.txt`, `replay-check.txt`, `evidence-tree-check.txt`, `patches/`, bundle (commands pasted in handoff).
 
-## Mutants
+## T-r9-2 runner masking + Option A
+### RED (pin 172) — EnvExit / Option A AST retarget
+- Commit: `d0ef823d6cba248e4d2171a18fba5b0acebaaecb`
+- Command: `pwsh -NoProfile -File scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 172`
+- Log: handoff will include copy of `/tmp/c1-r9-rg/T-r9-2-envexit-RED.log`
+- Assertion lines:
+  - `[-] ... audit returns true for catch with Environment::Exit(1) ... Expected $true, but got $false.`
+  - `[-] ... Invoke-WinHarnessPester script entry uses Environment::Exit on failure ... Expected ... >= 1, but got 0.`
+- Exit: non-zero (FAILED total=172 passed=169 failed=2 skipped=1)
+- Classification: PRODUCT (audit rejected EnvExit; Invoke lacked EnvExit).
 
-| ID | Mutation | RED log | GREEN-after-revert |
-| --- | --- | --- | --- |
-| M-1 | Remove `CI_WALL_DEADMAN` in deadman supervisor | `handoff/c1-impl/mutant-M1-RED.log` | `mutant-M1-GREEN.log` |
-| M-2 | `dotnet-build-1` cap 226 | `mutant-M2-RED.log` | `mutant-M2-GREEN.log` |
+### GREEN — EnvExit + audit accept
+- Commit: `d81c98352371cb42c0dcd9f8b8edbb55a6fabcac`
+- Command: same Assert suite `-ExpectedTotal 172`
+- Result: total=172 passed=171 failed=0 skipped=1 rc=0
 
-## R7 (T-r7-1..8, parent efc48ee)
+### Option A removal-only
+- Commit: `9dbbf02da3a590dcfcf3668e5dcfd134cb66fb40` (Assert self-audit lines only)
+- Suite after removal: total=172 passed=171 failed=0 skipped=1 rc=0
+- Mutant proofs (Pester audit kept): `G18_runner_safety_audit_always_true` RED_ASSERT+GREEN; `G21_assert_trap_exit0` RED_ASSERT+GREEN
+- `N3e_assert_exit0__port_gate` RED_ASSERT+GREEN on post-Option-A tree
 
-| Task | RED | GREEN |
-| --- | --- | --- |
-| T-r7-1 child pwsh / pin 123 | `WinHarnessCiPesterStep.Tests.ps1` child hangs reverted to non-recursive probe + `ChildPwshRecursion` tag | `handoff/c1-r7/full-suite.log` total=123 |
-| T-r7-2 driver wiring | Survivor mutants S1/M8/N1 (name-only) | `WinHarnessDriverWiring.Tests.ps1` + strict `Test-CiHarnessDriverScriptExitUsesFinalResolver` |
-| T-r7-3 dead hook removed | N3e assert exit 0 | `Invoke-WinHarnessPester.ps1` uses `PesterModuleSearchPath` only |
-| T-r7-4 ensure script | S4/S8 ensure survivors | `WinHarnessEnsure55432.Tests.ps1` AST + restored strings |
-| T-r7-5 counts/ports/yaml | S5/S7/A-Pester survivors | `WinHarnessCiPesterStep` / `WinHarnessCiYaml` / M5 ports |
-| T-r7-6 process tree | X-tree-root-only | `WinHarnessProcessTree.ps1` + real pwsh child probe |
-| T-r7-7 mutants | S5/M5 ParseException logs (generator) | `scripts/ci/generate-all-mutant-logs.sh` + `mutants/RESULTS-r7.txt` |
-| T-r7-8 newlines | strip newline | `WinHarnessFinalNewline.Tests.ps1` |
+## T-r9-3 final-newline e2e
+- Inherited on base; killing evidence on final tree: G24/G25/G26 RED_ASSERT+GREEN in `mutants/results.tsv` (Expected lines in those RED logs).
 
-## AC revert hooks (Pester)
+## T-r9-4 process-tree split / pgrep / Tests A+B
+- Inherited on base; killing evidence: G8/G20/G23 + `R9_split_no_descendants_call` + `X-tree-root-only__port_r9` RED_ASSERT+GREEN.
+- Hang mutants: none of the package ALL run hit HANG/TIMEOUT on this tree (see results.tsv).
 
-| AC | Revert fails when |
-| --- | --- |
-| AC-1 | `WinHarnessPwsh.Tests.ps1` (missing `Get-CiWindowsPwshExe`) |
-| AC-2 | `WinHarnessSchedule.Tests.ps1` + `WinHarnessTimeoutLabels.Tests.ps1` |
-| AC-3 | `WinHarnessFirewallConsole.Tests.ps1` |
-| AC-4 | `WinHarnessPostgresPort.Tests.ps1` |
-| AC-5 | `WinHarnessOopDb.Tests.ps1` |
-| AC-6 | `WinHarnessInventory.Tests.ps1` |
+## T-r9-5 child-pwsh scan / stale pins
+- Inherited on base; killing evidence: G22 + pin guard / recursion tests green on suite; G12 ports RED_ASSERT.
+
+## T-r9-6 test ledger exact match
+- Inherited on base; suite `WinHarnessTestLedger.Tests.ps1` green; ledger regenerated in handoff on final TREE.
+
+## T-r9-7 N3e port
+- RED_ASSERT on final tree: `N3e_assert_exit0__port_gate` Expected `$true, but got $false` (audit) / catch-count asserts; GREEN after revert.
+
+## T-r9-8 Initialize-CiHarnessTestDatabaseEnv
+- Inherited; S4d_newcs_5432 RED_ASSERT+GREEN on final tree.
+
+## T-r9-9 GAP9 pins
+- G18–G26 (except G19 NO_CHANGE/Option A) + N3e port: RED_ASSERT+GREEN on final tree ALL run.
+- G19: NO_CHANGE (target removed by Option A); audit proven by G18+G21.
+
+## RULE 2b DDD
+- n/a (no server/domain code in this round; harness scripts only).
