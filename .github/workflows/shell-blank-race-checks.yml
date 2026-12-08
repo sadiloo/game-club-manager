@@ -6,6 +6,7 @@ on:
       - ".github/workflows/shell-blank-race.yml"
       - ".github/workflows/shell-blank-race-checks.yml"
       - "scripts/windows/shell-blank-race*.ps1"
+      - "scripts/windows/shell-blank-race-pyyaml-requirements.txt"
       - "scripts/windows/ci-shell.ps1"
       - "scripts/windows/ci-shell-integration-filter.ps1"
       - "tests/fixtures/shell-blank-race/**"
@@ -37,6 +38,9 @@ jobs:
       - name: trx parser selftest
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
+
+      - name: install pinned PyYAML for probe-policy guard
+        run: python3 -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt
 
       - name: shell blank race contract tests
         shell: pwsh

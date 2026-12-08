@@ -72,8 +72,23 @@ TREE of quote capture (amendments commit): `647fd8cc85fc2e32d707be7c3986873c03e7
 
 ---
 
-## Item 2 GREEN (T010–T013) — pending
+## Item 2 GREEN (T010–T013 + T018 + T019)
+
+**Positive guard**: `pwsh ... shell-blank-race-ci-probe-policy-guard.ps1` → rc=0 `SHELL-BLANK-RACE-CI-PROBE-POLICY-GUARD PASS`
+
+**T007 on GREEN**: python3 `-I -S` shim → rc=11 and `::error::PyYAML is required...`
+
+**Mutants killed (applied blob + ::error::)**:
+- `z_probe_filter_moved_to_other_job` rc=1 exclude missing on linux test net10
+- `z_probe_step_wrong_condition` rc=2 must not set if:
+- `z_probe_filter_removed` rc=1 exclude missing
+- `z_probe_step_continue_on_error` rc=3 must not set continue-on-error
+- `z_checks_probe_moved_to_other_job` rc=6 archive-proof must run probe
+
+Pinned install step added in `shell_blank_race_static_checks` before contract tests (`--require-hashes`).
 
 ---
 
-## Phase 4 / T019 fail-closed on GREEN — pending
+## Phase 4 / T019 fail-closed on GREEN
+
+Re-run of T007 on GREEN tree recorded above (rc=11, clear PyYAML message). Positive path rc=0.
