@@ -88,3 +88,55 @@ description: "Task list for 007-shell-blank-diag-hook (Stage 3 implementation)"
 - **Phase 2 (US2)**: T007, T008 -> T009 (RED commit) -> T010, T011, T012 -> T013 (GREEN commit).
 - **Phase 3**: T014 -> T015 after Phases 1 and 2 are complete.
 - US1 and US2 are independent; executing sequentially keeps RED/GREEN commit history clean and auditable.
+- **Phase 4 (Amendments 1–5)**: T016–T020 bind additional mutants, base env quote, fail-closed-on-GREEN, and TREE headers; execute alongside T004/T005/T007/T008/T012/T014/T015 (no existing task text above is edited).
+
+---
+
+## Phase 4: Amendments (coordinator AUTHORITATIVE list 2026-12-08 13:23; additions only)
+
+Provenance: coordinator AUTHORITATIVE amendments 1–5 (verbatim) supersede every paraphrase / "binding minimum reading". Added as T016–T020 with cross-references; existing T001–T015 text is unchanged.
+
+### Amendment 1 — Mutants for the T004 behaviour tests (cross-ref T001, T004, T005)
+
+AUTHORITATIVE: "The T001 reflection tests are only the RED trigger; the T004 behaviour tests are the real proof, so each needs a mutant that turns it RED (add to the mutant suite next to z_diag_enabled_by_default):
+- remove the `if (!Enabled) return` in one Log* method -> RED on log_methods_are_noop;
+- re-read env on every call instead of caching -> RED on caches_enabled_state;
+- break the URI sanitization -> RED on logs_trace_when_env_is_one."
+
+- [ ] **T016** [US1] Add named mutants to `scripts/windows/shell-blank-race-mutant-suite.ps1` next to `z_diag_enabled_by_default` (T005). Each must apply (blob differs from GREEN), fail RED on the named T004 assertion, then GREEN after revert:
+  - `z_diag_log_guard_removed` — remove `if (!Enabled) return;` in one `Log*` method → RED on `shell_blank_race_diagnostics_log_methods_are_noop_when_disabled`.
+  - `z_diag_env_reread_no_cache` — re-read env on every call instead of caching → RED on `shell_blank_race_diagnostics_caches_enabled_state_at_construction`.
+  - `z_diag_uri_sanitize_broken` — break URI sanitization → RED on `shell_blank_race_diagnostics_logs_trace_when_env_is_one`.
+  - Keep `z_diag_enabled_by_default` (T005) as the killer for default-OFF / unset-env behaviour.
+  - Mutant table (handoff): name, killing test, RED assertion line, applied (blob differs), GREEN.
+
+### Amendment 2 — Base accepted-values quote (cross-ref T004)
+
+AUTHORITATIVE: "No behaviour change: the set of accepted env values must match base exactly. Before the rejects_non_one theory goes in, quote the base parsing line (file:line at 82cc31e) in red-green-log. If base accepted any of \"1 \" / \"true\", that row follows base, not your preference."
+
+- [ ] **T017** [US1] Before adding `shell_blank_race_diagnostics_rejects_non_one_env_values`, quote the base (82cc31e) accepted-values parse in `specs/007-shell-blank-diag-hook/red-green-log.md` with the command that printed it.
+  - Verified at 82cc31e: `src/GameClub.Shell/Shell/ShellBlankRaceDiagnostics.cs:62-66` — `IsEnabledCore()` is `var raw = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE"); return string.Equals(raw, "1", StringComparison.Ordinal);` (exact ordinal `"1"` only). Cached field at `:11` `private static readonly bool EnabledCached = IsEnabledCore();`.
+  - Therefore theory rows `"1 "` and `"true"` MUST assert `Enabled == false` (follow base; do not widen acceptance). Refactor must keep that accepted set.
+
+### Amendment 3 — Guard mutants `z_probe_filter_removed` and `z_probe_step_continue_on_error` (cross-ref T008)
+
+AUTHORITATIVE: "Guard mutants, add: z_probe_filter_removed (drop the exclusion entirely) and z_probe_step_continue_on_error (`continue-on-error: true` on that step). Both must go RED."
+
+- [ ] **T018** [US2] In addition to the three T008 mutants, add to `scripts/windows/shell-blank-race-mutant-suite.ps1`:
+  - `z_probe_filter_removed` — drop `Category!=ShellBlankRaceCiMetadataProbe` entirely from the Linux `test net10` step of `ci.yml` → guard exits non-zero (RED on `::error::` text); GREEN after revert.
+  - `z_probe_step_continue_on_error` — add `continue-on-error: true` on that same `test net10` step (temporary mutation only) → guard exits non-zero (RED on `::error::` text); GREEN after revert.
+
+### Amendment 4 — T007 fail-closed check on GREEN (cross-ref T007, T011, T012)
+
+AUTHORITATIVE: "The guard runs in shell_blank_race_static_checks after the pinned PyYAML install (--require-hashes). Also prove that a run without the install step fails closed (non-zero, clear message) - that is the T007 contract, and it must hold on the GREEN tree as well."
+
+- [ ] **T019** [US2] After T012 GREEN:
+  - Confirm `.github/workflows/shell-blank-race-checks.yml` job `shell_blank_race_static_checks` installs pinned PyYAML via `--require-hashes` **before** the step that runs the probe-policy guard (directly or via contract tests).
+  - Re-execute the T007 fail-closed contract (python3 shim so PyYAML is missing → non-zero + clear PyYAML message) on the GREEN tree and record PASS with a TREE header.
+  - Also record the positive case on GREEN: PyYAML present → guard exits 0 on the clean tree (TREE header). No skip path when python3/PyYAML is missing.
+
+### Amendment 5 — TREE headers (cross-ref T014, T015)
+
+AUTHORITATIVE: "Every log carries a TREE header; each mutant is reported as applied (blob differs from GREEN) plus RED by assertion."
+
+- [ ] **T020** [P3] Every handoff log (suites, RED/GREEN runs, mutant logs, newline checks, actionlint, gitleaks, build logs) begins with `TREE=<output of git rev-parse HEAD^{tree}>` of the tree that produced it; intermediate-commit logs carry that commit's tree and say so. Mutant evidence: applied (blob differs from GREEN) + RED by assertion. Stage-3 handoff directory (replaces the path named in T015): `/cursor/stores/bot/handoff/shell-blank-ab/stage3-impl/`.
