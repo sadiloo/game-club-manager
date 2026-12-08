@@ -101,7 +101,8 @@ Full TRX quotes → `red-green-log.md` after CI only.
 |----|--------|----------|
 | **M1** | Remove stderr from exception message | T1 or T2 **RED** |
 | **M2** | Omit parameterless `WaitForExit()` after timed exit | T2 may flake **RED**; report honestly if GREEN on CI |
-| **M3** | Skip `taskkill` on timeout | T3 **RED** (child still running) |
+| **M3** | Skip `taskkill` on timeout (do not call `TryTaskKillTree`) | T3 **RED** (child still running) |
+| **M4** | Read `proc.ExitCode` on timeout path before tree kill | T3 **RED** (wrong exception or processes survive) |
 
 ## Commit strategy (Stage 3)
 
@@ -111,7 +112,7 @@ Full TRX quotes → `red-green-log.md` after CI only.
 | 2 | RED-2 | T2 test |
 | 3 | RED-3 | T3 test |
 | 4 | GREEN | Harness fix + all tests pass |
-| 5+ | M1, M2, M3 | Separate mutant commits on `cursor/diag-harness-ps-stderr` |
+| 5+ | M1-full, M2, M3, M4 | Separate mutant commits on `cursor/diag-harness-ps-stderr` (each restored before the next locally; coordinator FF-pushes mutant tips only) |
 
 PR branch `cursor/harness-ps-stderr` fast-forwards same commits after coordinator gates tree SHA.
 

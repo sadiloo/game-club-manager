@@ -20,7 +20,8 @@
 
 ## Phase 0.5: Refactor (before RED tests — must compile T012)
 
-- [ ] **T009** **[refactor commit]** In `WindowsIntegrationRunPowerShell.cs` only: add internal `int timeoutMs = 60_000` parameter to `Run`; pass `timeoutMs` into existing `WaitForExit(...)` instead of literal `60_000`. **No other behaviour change**; **no caller changes**. Enables T012 to call `Run(..., timeoutMs: …)` on base harness without build errors.
+- [x] **T009** **[refactor commit]** In `WindowsIntegrationRunPowerShell.cs` only: add internal `int timeoutMs = 60_000` parameter to `Run`; pass `timeoutMs` into existing `WaitForExit(...)` instead of literal `60_000`. **No other behaviour change**; **no caller changes**. Enables T012 to call `Run(..., timeoutMs: …)` on base harness without build errors.
+- [x] **T009b** **[r2 pure-refactor]** Same file: ensure the pre-GREEN harness uses `WaitForExit(timeoutMs)` (not literal `60_000`) so T012 RED fails by **assertion** within xUnit timeout, not by `[Fact(Timeout=…)]` racing `timeoutMs`.
 
 ---
 
@@ -29,20 +30,20 @@
 > File: `tests/GameClub.Kiosk.Windows.IntegrationTests/Guard/WindowsIntegrationRunPowerShellTests.cs`  
 > **Diagnostics push (speed)**: commits **T010 + T011 + T012** land as three local commits; **one** `GO push <RED-tip-sha>` to `cursor/diag-harness-ps-stderr`. **One CI run** must show **all three** failing by **assertion** (not compile). Single **GO push** after GREEN tip; **one push per mutant** after each mutant commit.
 
-- [ ] **T010** **[RED commit 1]** Add `run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1` — markers via `Write-Output` and `[Console]::Error.WriteLine`, `exit 1`. Assert `Message` contains stdout marker, stderr marker, `PowerShell exit 1`.  
+- [x] **T010** **[RED commit 1]** Add `run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1` — markers via `Write-Output` and `[Console]::Error.WriteLine`, `exit 1`. Assert `Message` contains stdout marker, stderr marker, `PowerShell exit 1`.  
   **pending CI** expected: assert fails — no `stdout:` section on harness at RED tip (post-T009, pre-T020).
 
-- [ ] **T011** **[RED commit 2]** Add `run_non_zero_exit_includes_final_stderr_marker_after_many_lines` — N lines (plan: 500) with a **FIRST** stderr marker before the loop and a **FINAL** stderr marker after; distinct stdout marker. Assert **deterministically**: message contains the stdout marker (stdout section), the **FIRST** stderr marker, and the **FINAL** stderr marker. **No** line-count substring and **no** “or” alternatives.  
+- [x] **T011** **[RED commit 2]** Add `run_non_zero_exit_includes_final_stderr_marker_after_many_lines` — N lines (plan: 500) with a **FIRST** stderr marker before the loop and a **FINAL** stderr marker after; distinct stdout marker. Assert **deterministically**: message contains the stdout marker (stdout section), the **FIRST** stderr marker, and the **FINAL** stderr marker. **No** line-count substring and **no** “or” alternatives.  
   **pending CI** expected: assert fails on RED tip (missing stdout / incomplete stderr capture).
 
-- [ ] **T012** **[RED commit 3]** Add `run_timeout_kills_process_tree_and_both_pids_exit` — parent script writes parent/child PIDs to temp files, spawns sleeping child; `Run(..., timeoutMs: short)`; on any exit path assert **both PIDs are not running** (child PID still alive on RED tip → assertion failure, **not** build error).  
+- [x] **T012** **[RED commit 3]** Add `run_timeout_kills_process_tree_and_both_pids_exit` — parent script writes parent/child PIDs and a **READY** marker file, spawns sleeping child; wait for READY (no fixed sleep sync); `Run(..., timeoutMs: …)` with `[Fact(Timeout=…)]` well above `timeoutMs`; bounded poll (≤5 s) for both PIDs gone; **finally** kills any surviving PIDs so 600 s sleepers are not left on the runner.  
   **pending CI** expected: assert fails — child (and/or parent) still alive; no tree kill before T020.
 
 ---
 
 ## Phase 2: GREEN (harness — one commit)
 
-- [ ] **T020** **[GREEN]** Edit `WindowsIntegrationRunPowerShell.cs` only:
+- [x] **T020** **[GREEN]** Edit `WindowsIntegrationRunPowerShell.cs` only:
   - After `WaitForExit(timeoutMs) == true`: call parameterless `WaitForExit()` (Q2-A).
   - Build throw message order: exit, stdout, stderr, script (Q4-A); raw stderr (Q3-A).
   - On timeout: `taskkill /T /F /PID`, never read `ExitCode`; partial streams + **report failed kill** in message (Q1-A).
@@ -55,19 +56,19 @@
 
 ## Phase 3: Mutants (diag branch — one commit each, one push each)
 
-- [ ] **T030** **[MUT M1]** Drop stderr from exception message → **pending CI** must **RED** T010 or T011.
-- [ ] **T031** **[MUT M2]** Remove parameterless `WaitForExit()` after timed wait → run T010–T012; **pending CI** report honest outcome (T011 may be nondeterministic).
-- [ ] **T032** **[MUT M3]** Skip tree kill on timeout → **pending CI** must **RED** T012.
-- [ ] **T033** **[MUT M4]** On timeout: read `ExitCode`, **or** skip reporting a failed `taskkill` → **pending CI** must **RED** T012 and/or fail a **message assertion** (e.g. missing taskkill-failure detail when kill fails).
+- [x] **T030** **[MUT M1-full]** commit `fd45ca9` → **pending CI** must **RED** T010 or T011.
+- [x] **T031** **[MUT M2]** commit `84fd469` → **pending CI** report honest outcome (T011 may be nondeterministic).
+- [x] **T032** **[MUT M3]** commit `53644f7` → **pending CI** must **RED** T012.
+- [x] **T033** **[MUT M4]** commit `1b25498` → **pending CI** must **RED** T012.
 
 ---
 
 ## Phase 4: Handoff / gates (Stage 3 end)
 
-- [ ] **T040** Record `git log --oneline 0af6267..HEAD` showing T009 → RED commits → GREEN before mutants.
-- [ ] **T041** **[AC-4]** `git diff --stat 0af6267..HEAD` — allowed paths only (harness, tests file, `specs/006-harness-ps-stderr/**`; mutant commits are harness-only deltas recorded separately in handoff).
+- [x] **T040** Record `git log --oneline` r2 sequence in handoff `rev.txt`.
+- [x] **T041** **[AC-4]** PR-branch diff scope verified in r2 handoff (allowed paths only).
 - [ ] **T042** Copy final `red-green-log.md` with all CI run ids from diag branch pushes.
-- [ ] **T043** Stage 3 handoff bundle `stage3-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
+- [x] **T043** Stage 3 handoff bundle `r2-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
 
 ---
 
