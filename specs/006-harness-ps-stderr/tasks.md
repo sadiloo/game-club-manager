@@ -7,7 +7,7 @@
 
 **Legend**: **RED** = harness defect (PRODUCT per Rule 1). **GREEN** = harness implementation. **MUT** = throwaway commit on diag branch. **pending CI** = not run on Linux agent.
 
-**Binding amendments (coordinator stage-2 review, 2026-12-08; r3/r4 fix 2026-12-08)** — see Phase 0.5 / Phase 1 / Phase 1b / Phase 3 / diagnostics push rules.
+**Binding amendments (coordinator stage-2 review, 2026-12-08; r3/r4/r5 fix 2026-12-08)** — see Phase 0.5 / Phase 1 / Phase 1b / Phase 1c / Phase 3 / diagnostics push rules.
 
 ---
 
@@ -44,6 +44,11 @@
 - [ ] **T-r4a** T010, T011, T012: `public async Task` with **unchanged** `[Fact(Timeout = 60_000|60_000|120_000)]`; await sync `Run` via `Task.Run` / `Assert.ThrowsAsync`; **no** assert or timeout-value changes.
 - [ ] **T-r4b** After GO push RED tip, CI TRX must show each test duration **> 1 s** and failure text from **product asserts** (not xUnit “only supported for async tests”). See `timeout-sync-audit.md`.
 
+### Phase 1c: r5 (non-vacuous markers — binding)
+
+- [ ] **T-r5a** T010/T011 scripts: build each marker at **PowerShell runtime** so the contiguous full marker string never appears in the script text (e.g. `Write-Output ('GCM006_STDOUT_' + '<guid>')`, `[Console]::Error.WriteLine('GCM006_STDERR_' + '<guid>')`; same for FIRST/FINAL). Keep asserting `Assert.Contains` on the **full** marker string. Same Timeout values; assertions unchanged; harness unchanged.
+- [ ] **T-r5b** Non-vacuity proof: for every Contains-style assert in T010–T012, show it **FAILS** on a mutant/emulation where the asserted output is missing from the message; re-run gate emulation against RED / M1-full / M2 / GREEN; rewrite expected-RED rows in `red-green-log.md`.
+
 ---
 
 ## Phase 2: GREEN (harness — one commit)
@@ -70,10 +75,10 @@
 
 ## Phase 4: Handoff / gates (Stage 3 end)
 
-- [ ] **T040** Record `git log --oneline` r4 sequence in handoff `rev.txt`.
+- [ ] **T040** Record `git log --oneline` r5 sequence in handoff `rev.txt`.
 - [ ] **T041** **[AC-4]** PR-branch diff scope verified in handoff (allowed paths only).
 - [ ] **T042** Copy final `red-green-log.md` with all CI run ids from diag branch pushes.
-- [ ] **T043** Handoff bundle `r4-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
+- [ ] **T043** Handoff bundle `r5-impl` per KERNEL-SK (`rev.txt`: HEAD, tree, RED-tip, GREEN, each mutant SHA).
 
 ---
 
@@ -97,8 +102,8 @@
 ## Dependencies
 
 ```text
-T001 → T009 → T009b → T010 → T011 → T012 → T-r4a → (one GO push RED tip) → T020 → (GO push GREEN) → T021
-→ T030 → (GO push) → T031 → (GO push) → T032 → (GO push) → T033 → (GO push) → T040–T043
+T001 → T009 → T009b → T010 → T011 → T012 → T-r4a → T-r5a → (one GO push RED tip) → T020 → (GO push GREEN) → T021
+→ T030 → (GO push) → T031 → (GO push) → T032 → (GO push) → T033 → (GO push) → T-r5b → T040–T043
 ```
 
 ---
@@ -110,4 +115,4 @@ T001 → T009 → T009b → T010 → T011 → T012 → T-r4a → (one GO push RE
 | `WindowsIntegrationRunPowerShellTests` | 0 (file absent) | **3** methods |
 | FW `Category=PcInternetFirewall` discovered | ≥ 40 | ≥ 43 |
 
-All Windows test execution: **pending CI** until GO push to `cursor/diag-harness-ps-stderr` (RED tip: one run for T010–T012; then GREEN; then per-mutant).
+All Windows test execution: **pending CI** until GO push to `cursor/diag-harness-ps-stderr` (r5 RED tip: one run for T010–T012; then GREEN; then per-mutant).
