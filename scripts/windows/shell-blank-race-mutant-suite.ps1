@@ -1060,6 +1060,61 @@ Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_bypasses_create_default" -
     -KillTestNeedle "shell_blank_race_diagnostics_default_is_built_through_create_default" `
     -AssertLabel "default_is_built_through_create_default"
 
+# S-R4-A1 / A-1: structural Default enforcement (gate-mutants-r4-diag.py.txt anchors).
+$dlLine = 'private static readonly ShellBlankRaceTrace Default = CreateDefault();'
+$newTrace = 'new ShellBlankRaceTrace(Environment.GetEnvironmentVariable, _ => { })'
+$logNavExpr = "    internal static void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)`n        => Default.LogNavigationStarting(navigationId, uri, offlineShown);"
+$structureNeedle = "shell_blank_race_diagnostics_default_structure_"
+
+$d1Mut = $diagOrig.Replace(
+    $dlLine,
+    "// $dlLine`n    private static readonly ShellBlankRaceTrace Default = $newTrace;")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_comment_only_line_plus_new" -MutatedText $d1Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_comment_only_line_plus_new"
+
+$d1bMut = $diagOrig.Replace(
+    $dlLine,
+    "/* $dlLine */`n    private static readonly ShellBlankRaceTrace Default = $newTrace;")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_block_comment_line_plus_new" -MutatedText $d1bMut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_block_comment_line_plus_new"
+
+$d2Mut = $diagOrig.Replace(
+    $dlLine,
+    "$dlLine`n`n    static ShellBlankRaceDiagnostics()`n    {`n        Default = $newTrace;`n    }")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_static_ctor_reassign" -MutatedText $d2Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_static_ctor_reassign"
+
+$d3Mut = $diagOrig.Replace($dlLine, ($dlLine -replace 'static readonly', 'static')).Replace(
+    $logNavExpr,
+    "    internal static void LogNavigationStarting(ulong navigationId, string uri, bool offlineShown)`n    {`n        Default = $newTrace;`n        Default.LogNavigationStarting(navigationId, uri, offlineShown);`n    }")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_other_assignment_site" -MutatedText $d3Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_other_assignment_site"
+
+$d4Mut = $diagOrig.Replace(
+    $dlLine,
+    "private static readonly ShellBlankRaceTrace Default = CreateDefault() ?? $newTrace;")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_initializer_coalesce_bypass" -MutatedText $d4Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_initializer_coalesce_bypass"
+
+$d5Mut = $diagOrig.Replace(
+    $dlLine,
+    "private static ShellBlankRaceTrace Default => $newTrace;")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_property_replaces_field" -MutatedText $d5Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_property_replaces_field"
+
+$d8Mut = $diagOrig.Replace(
+    $dlLine,
+    "$dlLine`n`n    static ShellBlankRaceDiagnostics()`n    {`n        Default = CreateDefault();`n    }")
+Invoke-ShellBlankRaceDiagMutant -Name "z_diag_default_static_ctor_reassign_via_create_default" -MutatedText $d8Mut `
+    -KillTestNeedle $structureNeedle `
+    -AssertLabel "default_structure_static_ctor_reassign_via_create_default"
+
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
 
