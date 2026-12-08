@@ -1431,16 +1431,15 @@ public sealed class ShellPanelNavigationFailureTests
         }
     }
 
+    [Trait("Category", "ShellBlankRaceCiProof")]
     [Fact]
-    public void shell_blank_race_ci_primary_assert_stays_primary_when_archive_also_fails()
+    public void shell_blank_race_ci_proof_primary_assert_with_archive_note()
     {
         var priorForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
         try
         {
             Environment.SetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR", "missing logs dir");
-            var ex = Assert.ThrowsAny<Exception>(() =>
-                ExecuteWithShellDataRoot(() => Assert.Fail("SHELL-BLANK-RACE-PRIMARY-ASSERT")));
-            Assert.Contains("SHELL-BLANK-RACE-PRIMARY-ASSERT", ex.Message, StringComparison.Ordinal);
+            ExecuteWithShellDataRoot(() => Assert.Fail("SHELL-BLANK-RACE-PRIMARY-ASSERT"));
         }
         finally
         {
@@ -1450,16 +1449,22 @@ public sealed class ShellPanelNavigationFailureTests
 
     private static string? TryArchiveShellBlankRaceIterationArtifacts(string root)
     {
-        var destRoot = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
-        if (string.IsNullOrWhiteSpace(destRoot))
-        {
-            return null;
-        }
-
         var testForce = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_TEST_FORCE_ARCHIVE_ERROR");
         if (!string.IsNullOrWhiteSpace(testForce))
         {
+            var destRoot = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
+            if (string.IsNullOrWhiteSpace(destRoot))
+            {
+                return null;
+            }
+
             return testForce;
+        }
+
+        var destRootNormal = Environment.GetEnvironmentVariable("GCM_SHELL_BLANK_RACE_ARTIFACT_DIR");
+        if (string.IsNullOrWhiteSpace(destRootNormal))
+        {
+            return null;
         }
 
         var logsDir = Path.Combine(root, "logs");
@@ -1470,8 +1475,8 @@ public sealed class ShellPanelNavigationFailureTests
 
         try
         {
-            Directory.CreateDirectory(destRoot);
-            File.WriteAllText(Path.Combine(destRoot, "shell-data-root.txt"), root);
+            Directory.CreateDirectory(destRootNormal);
+            File.WriteAllText(Path.Combine(destRootNormal, "shell-data-root.txt"), root);
             foreach (var logPath in Directory.GetFiles(logsDir, "shell-*.log"))
             {
                 var text = File.ReadAllText(logPath);
@@ -1480,12 +1485,12 @@ public sealed class ShellPanelNavigationFailureTests
                     continue;
                 }
 
-                File.Copy(logPath, Path.Combine(destRoot, Path.GetFileName(logPath)), overwrite: true);
+                File.Copy(logPath, Path.Combine(destRootNormal, Path.GetFileName(logPath)), overwrite: true);
             }
         }
         catch (Exception ex)
         {
-            return $"failed archiving race logs to '{destRoot}': {ex.Message}";
+            return $"failed archiving race logs to '{destRootNormal}': {ex.Message}";
         }
 
         return null;

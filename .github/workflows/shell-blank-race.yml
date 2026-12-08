@@ -38,6 +38,8 @@ jobs:
       shard_count: ${{ env.GCM_SHELL_RACE_SHARD_COUNT }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: validate ref_under_test SHA
         id: validate

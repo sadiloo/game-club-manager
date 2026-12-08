@@ -32,3 +32,4 @@ $expectedExecuted = switch ($token) {
 $classifyScript = Join-Path $ScriptsDir "shell-blank-race-classify-test-run.ps1"
 & $classifyScript -TrxPath $TrxPath -TestExit $TestExit -ExpectedExecuted $expectedExecuted -ConsoleText $ConsoleText
 exit $LASTEXITCODE
+

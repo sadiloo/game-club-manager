@@ -11,3 +11,4 @@ public sealed class ShellBlankRaceTrxFixtureGeneratorTests
         Assert.Fail("SHELL-BLANK-RACE-FIXTURE-FAIL");
     }
 }
+

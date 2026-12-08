@@ -187,7 +187,7 @@ Invoke-WithTempYamlMutant -SourceRelativePath ".github/workflows/shell-blank-rac
 }
 
 $tempGuardDir = Join-Path ([IO.Path]::GetTempPath()) ("gcm-guard-mut-" + [Guid]::NewGuid().ToString("N"))
-Copy-ShellBlankRaceScriptTree -DestDir $tempGuardDir
+Copy-ShellBlankRaceScriptTree -DestDir $tempGuardDir | Out-Null
 $guardPath = Join-Path $tempGuardDir "shell-blank-race-workflow-guard.ps1"
 $guardOrig = [System.IO.File]::ReadAllText($guardPath)
 $guardMut = $guardOrig -replace 'if \(\$matrixIds\.Count -ne \$shardCount\)', 'if ($false)'
@@ -206,25 +206,80 @@ Write-ShellBlankRaceMutantResult -Name "drop-matrix-length-comparison" -Phase "G
 Remove-Item -Recurse -Force $tempGuardDir -ErrorAction SilentlyContinue
 Remove-Item -Force $mutWf -ErrorAction SilentlyContinue
 
-$aggNoNl = Join-Path ([IO.Path]::GetTempPath()) ("gcm-agg-nonl-" + [Guid]::NewGuid().ToString("N") + ".ps1")
-$aggText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot "scripts/windows/shell-blank-race-aggregate.ps1")).TrimEnd()
-[System.IO.File]::WriteAllBytes($aggNoNl, [System.Text.Encoding]::UTF8.GetBytes($aggText))
-Write-Host "MUTANT-APPLY name=strip-newline-in-aggregate.ps1"
-$bytes = [System.IO.File]::ReadAllBytes($aggNoNl)
-Write-ShellBlankRaceMutantResult -Name "strip-newline-in-aggregate.ps1" -Phase "RED" -Pass ($bytes[$bytes.Length - 1] -ne 0x0A)
-$bytesProd = [System.IO.File]::ReadAllBytes((Join-Path $RepoRoot "scripts/windows/shell-blank-race-aggregate.ps1"))
-Write-ShellBlankRaceMutantResult -Name "strip-newline-in-aggregate.ps1" -Phase "GREEN" -Pass ($bytesProd[$bytesProd.Length - 1] -eq 0x0A)
-Remove-Item -Force $aggNoNl -ErrorAction SilentlyContinue
+Write-Host "MUTANT-APPLY name=strip-newline-in-aggregate.ps1 (temp git repo + final-newline-check)"
+Write-ShellBlankRaceMutantResult -Name "strip-newline-in-aggregate.ps1" -Phase "RED" -Pass ((Invoke-ShellBlankRaceNewlineCheckOnStrippedAggregate) -ne 0)
+Write-ShellBlankRaceMutantResult -Name "strip-newline-in-aggregate.ps1" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceNewlineCheck) -eq 0)
 
-$testsPath = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
-$testsNoNl = Join-Path ([IO.Path]::GetTempPath()) ("gcm-tests-nonl-" + [Guid]::NewGuid().ToString("N") + ".cs")
-[System.IO.File]::WriteAllBytes($testsNoNl, [System.Text.Encoding]::UTF8.GetBytes([System.IO.File]::ReadAllText($testsPath).TrimEnd()))
-Write-Host "MUTANT-APPLY name=strip-newline-ShellPanelNavigationFailureTests.cs"
-$tb = [System.IO.File]::ReadAllBytes($testsNoNl)
-Write-ShellBlankRaceMutantResult -Name "strip-newline-ShellPanelNavigationFailureTests.cs" -Phase "RED" -Pass ($tb[$tb.Length - 1] -ne 0x0A)
-$pb = [System.IO.File]::ReadAllBytes($testsPath)
-Write-ShellBlankRaceMutantResult -Name "strip-newline-ShellPanelNavigationFailureTests.cs" -Phase "GREEN" -Pass ($pb[$pb.Length - 1] -eq 0x0A)
-Remove-Item -Force $testsNoNl -ErrorAction SilentlyContinue
+$integrationRel = "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
+Write-Host "MUTANT-APPLY name=strip-newline-in-ShellPanelNavigationFailureTests.cs"
+Write-ShellBlankRaceMutantResult -Name "strip-newline-in-ShellPanelNavigationFailureTests.cs" -Phase "RED" -Pass ((Invoke-ShellBlankRaceNewlineCheckOnStrippedFile -RelativePath $integrationRel) -ne 0)
+Write-ShellBlankRaceMutantResult -Name "strip-newline-in-ShellPanelNavigationFailureTests.cs" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceNewlineCheck) -eq 0)
+
+Write-Host "MUTANT-APPLY name=newline-check-shallow-clone"
+Write-ShellBlankRaceMutantResult -Name "newline-check-shallow-clone" -Phase "RED" -Pass ((Invoke-ShellBlankRaceNewlineCheckOnShallowClone) -ne 0)
+Write-ShellBlankRaceMutantResult -Name "newline-check-shallow-clone" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceNewlineCheck) -eq 0)
+
+$nlCheckPath = Join-Path $RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1"
+$patternsLines = New-Object System.Collections.Generic.List[string]
+$skipGitDiffBlock = $false
+foreach ($line in ([System.IO.File]::ReadAllLines($nlCheckPath))) {
+    if ($line -match '^\$diffLines = @\(git diff') {
+        $patternsLines.Add('$changed = @(Get-ChildItem -Path (Join-Path $repoRoot "scripts/windows/shell-blank-race*.ps1") -File | ForEach-Object { $_.Name })') | Out-Null
+        $skipGitDiffBlock = $true
+        continue
+    }
+
+    if ($skipGitDiffBlock) {
+        if ($line -match '^\$skipSuffixes') {
+            $skipGitDiffBlock = $false
+            $patternsLines.Add($line) | Out-Null
+        }
+
+        continue
+    }
+
+    $patternsLines.Add($line) | Out-Null
+}
+
+$patternsMutant = ($patternsLines -join "`n") + "`n"
+$mutScript = Join-Path ([IO.Path]::GetTempPath()) ("gcm-nl-patterns-" + [Guid]::NewGuid().ToString("N") + ".ps1")
+Set-Content -Path $mutScript -Value $patternsMutant -Encoding UTF8
+Write-Host "MUTANT-APPLY name=newline-check-reverted-to-patterns"
+Write-ShellBlankRaceMutantResult -Name "newline-check-reverted-to-patterns" -Phase "RED" -Pass ((Invoke-ShellBlankRaceNewlineCheckOnStrippedAggregate -CheckScriptPath $mutScript) -eq 0)
+Write-ShellBlankRaceMutantResult -Name "newline-check-reverted-to-patterns" -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceNewlineCheckOnStrippedAggregate) -ne 0)
+Remove-Item -Force $mutScript -ErrorAction SilentlyContinue
+
+$wf = [System.IO.File]::ReadAllText((Join-Path $RepoRoot ".github/workflows/shell-blank-race.yml"))
+foreach ($case in @(
+        @{ name = "guard-range-id-29"; mut = { param($t) $t -replace '(\s+)0,', '${1}29,' } },
+        @{ name = "guard-range-id-minus-1"; mut = { param($t) $t -replace '(\s+)0,', '${1}-1,' } },
+        @{ name = "guard-duplicate-id"; mut = { param($t) $t -replace '(?ms)(shard:\s*\[\s*)0,', '${1}0, 0,' } }
+    )) {
+    $bad = Join-Path ([IO.Path]::GetTempPath()) ("gcm-wf-" + $case.name + ".yml")
+    Set-Content -Path $bad -Value (& $case.mut $wf) -Encoding UTF8
+    Write-Host "MUTANT-APPLY name=$($case.name)"
+    Write-ShellBlankRaceMutantResult -Name $case.name -Phase "RED" -Pass ((Invoke-ShellBlankRaceWorkflowGuard -WorkflowYamlPath $bad) -ne 0)
+    Write-ShellBlankRaceMutantResult -Name $case.name -Phase "GREEN" -Pass ((Invoke-ShellBlankRaceWorkflowGuard -WorkflowYamlPath (Join-Path $RepoRoot ".github/workflows/shell-blank-race.yml")) -eq 0)
+    Remove-Item -Force $bad -ErrorAction SilentlyContinue
+}
+
+$tempGuardDir = Join-Path ([IO.Path]::GetTempPath()) ("gcm-guard-range-" + [Guid]::NewGuid().ToString("N"))
+Copy-ShellBlankRaceScriptTree -DestDir $tempGuardDir | Out-Null
+$guardPath = Join-Path $tempGuardDir "shell-blank-race-workflow-guard.ps1"
+$guardMut = [System.IO.File]::ReadAllText($guardPath) -replace '(?ms)foreach \(\$id in \$matrixIds\) \{\s*if \(\$id -lt 0[^\}]+\}\s*\}', ''
+Set-ShellBlankRaceScriptText -Dir $tempGuardDir -Leaf "shell-blank-race-workflow-guard.ps1" -Text $guardMut
+$bad29 = Join-Path ([IO.Path]::GetTempPath()) ("gcm-wf-guard-off-29.yml")
+$wf29 = $wf -replace '(\s+)0,', '${1}29,'
+Set-Content -Path $bad29 -Value $wf29 -Encoding UTF8
+$env:GCM_SHELL_RACE_WORKFLOW_YAML = $bad29
+& (Join-Path $tempGuardDir "shell-blank-race-workflow-guard.ps1") | Out-Null
+Write-Host "MUTANT-APPLY name=guard-range-check-off"
+Write-ShellBlankRaceMutantResult -Name "guard-range-check-off" -Phase "RED" -Pass ($LASTEXITCODE -eq 0)
+$env:GCM_SHELL_RACE_WORKFLOW_YAML = (Join-Path $RepoRoot ".github/workflows/shell-blank-race.yml")
+& (Join-Path $RepoRoot "scripts/windows/shell-blank-race-workflow-guard.ps1") | Out-Null
+Write-ShellBlankRaceMutantResult -Name "guard-range-check-off" -Phase "GREEN" -Pass ($LASTEXITCODE -eq 0)
+Remove-Item -Recurse -Force $tempGuardDir -ErrorAction SilentlyContinue
+Remove-Item -Force $bad29 -ErrorAction SilentlyContinue
 
 Invoke-WithTempYamlMutant -SourceRelativePath ".github/workflows/shell-blank-race-checks.yml" -Name "remove-scripts-glob-from-pr-paths" -ApplyMutant {
     param($text)
@@ -245,3 +300,4 @@ Write-ShellBlankRaceMutantResult -Name "archive-reporter-throws-again" -Phase "G
 
 Write-Host "SHELL-BLANK-RACE-MUTANT-SUITE PASS"
 exit 0
+

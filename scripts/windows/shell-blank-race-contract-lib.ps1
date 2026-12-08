@@ -70,17 +70,90 @@ function Invoke-ShellBlankRacePrPathsGuard {
 }
 
 function Invoke-ShellBlankRaceNewlineCheck {
-    param([string] $BaseRef = "0af6267abfe993dccb9369e08ddf2e0fd16df162")
+    param(
+        [string] $BaseRef = "0af6267abfe993dccb9369e08ddf2e0fd16df162",
+        [string] $CheckScriptPath = "",
+        [string] $RepoRootOverride = ""
+    )
 
-    $prior = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $scriptPath = if ([string]::IsNullOrWhiteSpace($CheckScriptPath)) {
+        Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1"
+    } else {
+        $CheckScriptPath
+    }
+
+    $priorBase = $env:GCM_SHELL_RACE_NEWLINE_BASE_REF
+    $priorRepo = $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT
     $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $BaseRef
+    if (-not [string]::IsNullOrWhiteSpace($RepoRootOverride)) {
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $RepoRootOverride
+    }
     try {
-        & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-final-newline-check.ps1") | Out-Null
+        & pwsh -NoProfile -File $scriptPath | Out-Null
         return $LASTEXITCODE
     }
     finally {
-        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $prior
+        $env:GCM_SHELL_RACE_NEWLINE_BASE_REF = $priorBase
+        $env:GCM_SHELL_RACE_NEWLINE_REPO_ROOT = $priorRepo
     }
+}
+
+function Invoke-ShellBlankRaceNewlineCheckOnShallowClone {
+    $tempRepo = Join-Path ([IO.Path]::GetTempPath()) ("gcm-shallow-nl-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $tempRepo | Out-Null
+    try {
+        Push-Location $tempRepo
+        git init -q
+        git config user.email "agent@test.local"
+        git config user.name "agent"
+        Set-Content -Path "readme.txt" -Value "shallow" -Encoding UTF8
+        git add readme.txt
+        git commit -q -m "only"
+        Pop-Location
+        $code = Invoke-ShellBlankRaceNewlineCheck -RepoRootOverride $tempRepo
+        return $code
+    }
+    finally {
+        Pop-Location -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $tempRepo -ErrorAction SilentlyContinue
+    }
+}
+
+function Invoke-ShellBlankRaceNewlineCheckOnStrippedFile {
+    param(
+        [string] $RelativePath,
+        [string] $CheckScriptPath = ""
+    )
+
+    $tempRepo = Join-Path ([IO.Path]::GetTempPath()) ("gcm-gitrepo-nl-" + [Guid]::NewGuid().ToString("N"))
+    $worktreeAdded = $false
+    try {
+        & git -C $script:RepoRoot worktree add $tempRepo HEAD -q 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "git worktree add failed for newline strip test"
+        }
+
+        $worktreeAdded = $true
+        $targetPath = Join-Path $tempRepo $RelativePath
+        $text = [System.IO.File]::ReadAllText($targetPath).TrimEnd()
+        [System.IO.File]::WriteAllBytes($targetPath, [System.Text.Encoding]::UTF8.GetBytes($text))
+        $code = Invoke-ShellBlankRaceNewlineCheck -CheckScriptPath $CheckScriptPath -RepoRootOverride $tempRepo
+        return $code
+    }
+    finally {
+        Pop-Location -ErrorAction SilentlyContinue
+        if ($worktreeAdded) {
+            & git -C $script:RepoRoot worktree remove $tempRepo --force 2>$null | Out-Null
+        }
+    }
+}
+
+function Invoke-ShellBlankRaceNewlineCheckOnStrippedAggregate {
+    param(
+        [string] $CheckScriptPath = ""
+    )
+
+    return Invoke-ShellBlankRaceNewlineCheckOnStrippedFile -RelativePath "scripts/windows/shell-blank-race-aggregate.ps1" -CheckScriptPath $CheckScriptPath
 }
 
 function Invoke-WithTempScriptMutant {
@@ -141,3 +214,4 @@ function Invoke-WithTempYamlMutant {
 
     Write-ShellBlankRaceMutantResult -Name $Name -Phase "GREEN" -Pass (& $GreenAssertion (Join-Path $script:RepoRoot $SourceRelativePath))
 }
+
