@@ -1,5 +1,17 @@
 # S51-K1 red-green log
 
+## r11 fix round (AB relaunch, base `10f798bba6694cc7c8aaa4384bbb5f8a5e72806b`, tree `05232817fb4aa899be045a04c6fbe91461ab9dfe`)
+
+Rename recorded (R11-1): `drift_probe_product_fail_closed_contract_in_source` -> `drift_probe_product_fail_closed_contract` (body replaced in place; zero source-text reading).
+
+| Task | RED (commit / proof) | GREEN (commit / proof) |
+|------|----------------------|------------------------|
+| T-r11-1 | `PROBE1_waitforexit_unchecked`, `PROBE2_no_kill_on_timeout`, `PROBE3_no_resolve_cache` all RED against rewritten behavioural `drift_probe_product_fail_closed_contract` (`41bbe23`) | 6/6 `DriftCapturePesterProbeTests` PASS standalone; no source-text grep |
+| T-r11-2 | `PROBE1`/`PROBE2` RED in `drift_probe_hung_executable_returns_false_without_orphan` with child-PID polling timeline (`41bbe23`) | 6/6 standalone; 20/20 shuffle seeds GREEN (505, 808 included); no `Process.GetProcesses()` |
+| T-r11-3 | `MARK1_chunk_no_ok_marker` RED (`Expected: 2, Actual: 0`) in `drift_repair_split_steps_second_chunk_runs_after_first_ok` (`983c994`) | 3/3 `InternetFirewallDriftRepairExecutionTests` PASS; `Assert.Equal(steps.Count, markerCount);` matches r9 byte for byte |
+| T-r11-4 | RED commit `9ef2282`: `scripts/agent/test.sh ... --filter "FullyQualifiedName~CiYamlMutantRedGuardTests"` -> 2/2 FAILED (`No exception was thrown, Expected: typeof(System.TimeoutException)` on timeout; `Not found: "42"` on non-zero exit) | GREEN commit `8b0712d`: `CiYamlMutantRedGuard.RunProcess` async stdout/stderr drain, checks `WaitForExit`, kills tree on timeout, includes timeout/command/stderr; 3/3 PASS (`CiYamlMutantRedGuardTests` + `ci_yml_filters_list_tests_exclude_mutant_red_logs`); `CIGUARD1..3` RED -> GREEN |
+| T-r11-5 | `PROBE1`, `PROBE2`, `PROBE3` RED -> GREEN under deterministic behavioural killers (`drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan`, `drift_probe_resolve_caches_first_success_when_override_cleared`) | All 3 GREEN after revert |
+
 ## r10 fix round (parent `37e63d2cba999d5348b6759c16fe80327202f073`)
 
 | Task | RED | GREEN |

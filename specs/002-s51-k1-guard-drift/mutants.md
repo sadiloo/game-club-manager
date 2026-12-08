@@ -46,9 +46,23 @@ Runner filter: `FullyQualifiedName!~GuardInternetPipeFramingTests&FullyQualified
 | SPLIT1_flush_drops_triggering_line | `drift_repair_split_steps_second_chunk_runs_after_first_ok` |
 | P2b_tcp_no_localport | `drift_in_place_server_tcp_pins_P2b_set_rule_and_tcp_filters` |
 | P2f_new_tcp_no_localport | `drift_new_server_tcp_pins_P2f_localport_on_add` |
-| PROBE1_waitforexit_unchecked | `drift_probe_product_fail_closed_contract_in_source` |
-| PROBE2_no_kill_on_timeout | `drift_probe_hung_executable_returns_false_without_orphan` |
-| PROBE3_no_resolve_cache | `drift_probe_resolve_caches_first_success_when_override_cleared` |
+| PROBE1_waitforexit_unchecked | `drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan` (r11 behavioural; source grep removed) |
+| PROBE2_no_kill_on_timeout | `drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan` (r11 child-PID scoped) |
+| PROBE3_no_resolve_cache | `drift_probe_product_fail_closed_contract`, `drift_probe_resolve_caches_first_success_when_override_cleared` |
+
+## r11 gate blockers closed (base `10f798bba6694cc7c8aaa4384bbb5f8a5e72806b`)
+
+| Mutant | Killing test(s) |
+|--------|-----------------|
+| MARK1_chunk_no_ok_marker | `drift_repair_split_steps_second_chunk_runs_after_first_ok` (`Assert.Equal(steps.Count, markerCount);`) |
+| PROBE1_waitforexit_unchecked | `drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan` |
+| PROBE2_no_kill_on_timeout | `drift_probe_product_fail_closed_contract`, `drift_probe_hung_executable_returns_false_without_orphan` |
+| PROBE3_no_resolve_cache | `drift_probe_product_fail_closed_contract`, `drift_probe_resolve_caches_first_success_when_override_cleared` |
+| CIGUARD1_waitforexit_unchecked | `ci_yaml_guard_run_process_times_out_kills_tree_and_includes_timeout_command_stderr` |
+| CIGUARD2_no_kill_on_timeout | `ci_yaml_guard_run_process_times_out_kills_tree_and_includes_timeout_command_stderr` |
+| CIGUARD3_nonzero_exit_ignored | `ci_yaml_guard_run_process_non_zero_exit_throws_with_command_and_stderr` |
+
+All r10 killed mutants (`F1-F9`, `F11-F13`, `K4-K9`, `K12`, `K15`, `R6`, `R7`, `R9`, `GUARD1/2/4/5`, `SPLIT1`, `P2b`, `P2f`, `PROBE3`, plus carried r9 `PP1/2/4/5/6/7`, `SIM1/2`, `P2a/c/d/e`) verified KILLED (RED -> GREEN) in r11.
 
 Runner: `scripts/agent/k1-box-mutants/run-r10-mutant-kill.sh` (single-file `git checkout` restore).
 
