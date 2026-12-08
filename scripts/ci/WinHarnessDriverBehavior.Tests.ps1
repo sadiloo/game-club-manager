@@ -164,6 +164,105 @@ Wait-Process -Id @(`$p1.Id, `$p2.Id)
             Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
         }
     }
+    It "Get-CiHarnessLinuxDescendantPids throws CI_PROCESS_TREE_PGREP_MISSING when pgrep is unavailable (R9-4)" -Skip:($IsWindows -or $env:OS -match 'Windows') {
+        $origPath = $env:PATH
+        $emptyBin = Join-Path $TestDrive 'no-pgrep-bin'
+        New-Item -ItemType Directory -Path $emptyBin -Force | Out-Null
+        try {
+            $env:PATH = $emptyBin
+            { Get-CiHarnessLinuxDescendantPids -ParentProcessId $PID } | Should -Throw '*CI_PROCESS_TREE_PGREP_MISSING*'
+        }
+        finally {
+            $env:PATH = $origPath
+        }
+    }
+    It "Stop-CiHarnessProcessDescendants stops descendants while root stays alive (R9-4, G20)" -Skip:($IsWindows -or $env:OS -match 'Windows') {
+        $pidFile = [IO.Path]::GetTempFileName()
+        $rootScript = @"
+`$pidFile = '$pidFile'
+`$p1 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
+`$p2 = Start-Process -FilePath /bin/sleep -ArgumentList 60 -PassThru -NoNewWindow
+Set-Content -LiteralPath `$pidFile -Value @(`$p1.Id, `$p2.Id)
+Start-Sleep -Seconds 60
+"@
+        $root = Start-CiHarnessTestPwshProcessDetached -ArgumentList @('-NoProfile', '-Command', $rootScript) -DeadlineMs 30000
+        $recorded = @()
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $deadline = (Get-Date).AddSeconds(15)
+        $polls = 0
+        $alive = @()
+        try {
+            while ((Get-Date) -lt $deadline) {
+                $polls++
+                if (Test-Path -LiteralPath $pidFile) {
+                    $recorded = @(Get-Content -LiteralPath $pidFile | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
+                    if ($recorded.Count -ge 2) {
+                        $alive = @($recorded | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+                        if ($alive.Count -ge 2) { break }
+                    }
+                }
+                Start-Sleep -Milliseconds 50
+            }
+            $alive.Count | Should -Be 2 -Because "polled $polls times over $($sw.ElapsedMilliseconds)ms; recorded=[$($recorded -join ',')] alive=[$($alive -join ',')]"
+            Test-CiHarnessProcessTreeHasNoChildren -RootProcessId $root.Id | Should -Be $false
+            Stop-CiHarnessProcessDescendants -RootProcessId $root.Id
+            Get-Process -Id $root.Id -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+            Test-CiHarnessProcessTreeHasNoChildren -RootProcessId $root.Id | Should -Be $true
+            foreach ($rp in $recorded) {
+                Get-Process -Id $rp -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+            }
+        }
+        finally {
+            foreach ($rp in $recorded) {
+                Stop-CiHarnessLinuxProcess -ProcessId $rp -Signal '-KILL' -ErrorAction SilentlyContinue 2>$null
+            }
+            Stop-CiHarnessProcessTree -RootProcessId $root.Id -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+    It "Stop-CiHarnessProcessTree escalates to KILL for descendants ignoring TERM (R9-4, G23, G8)" -Skip:($IsWindows -or $env:OS -match 'Windows') {
+        $pidFile = [IO.Path]::GetTempFileName()
+        $shFile = Join-Path $TestDrive 'ignore-term.sh'
+        Set-Content -LiteralPath $shFile -Value "trap '' TERM`nexec /bin/sleep 60`n" -NoNewline -Encoding utf8
+        $rootScript = @"
+`$pidFile = '$pidFile'
+`$p1 = Start-Process -FilePath /bin/sh -ArgumentList @('$shFile') -PassThru -NoNewWindow
+`$p2 = Start-Process -FilePath /bin/sh -ArgumentList @('$shFile') -PassThru -NoNewWindow
+Set-Content -LiteralPath `$pidFile -Value @(`$p1.Id, `$p2.Id)
+Start-Sleep -Seconds 60
+"@
+        $root = Start-CiHarnessTestPwshProcessDetached -ArgumentList @('-NoProfile', '-Command', $rootScript) -DeadlineMs 30000
+        $recorded = @()
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $deadline = (Get-Date).AddSeconds(15)
+        $polls = 0
+        $alive = @()
+        try {
+            while ((Get-Date) -lt $deadline) {
+                $polls++
+                if (Test-Path -LiteralPath $pidFile) {
+                    $recorded = @(Get-Content -LiteralPath $pidFile | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
+                    if ($recorded.Count -ge 2) {
+                        $alive = @($recorded | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+                        if ($alive.Count -ge 2) { break }
+                    }
+                }
+                Start-Sleep -Milliseconds 50
+            }
+            $alive.Count | Should -Be 2 -Because "polled $polls times over $($sw.ElapsedMilliseconds)ms; recorded=[$($recorded -join ',')] alive=[$($alive -join ',')]"
+            Stop-CiHarnessProcessTree -RootProcessId $root.Id
+            foreach ($rp in $recorded) {
+                Get-Process -Id $rp -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+            }
+        }
+        finally {
+            foreach ($rp in $recorded) {
+                Stop-CiHarnessLinuxProcess -ProcessId $rp -Signal '-KILL' -ErrorAction SilentlyContinue 2>$null
+            }
+            Stop-CiHarnessProcessTree -RootProcessId $root.Id -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
+        }
+    }
     It "Invoke-CiHarnessDotNetPhase returns 124 on timeout not zero" {
         $proc = [pscustomobject]@{ Id = 515151; Handle = 1; ExitCode = 0 }
         $proc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param([int]$t) return $false }
@@ -183,6 +282,6 @@ Describe "Pester CI child process behaviour" {
         Invoke-CiHarnessPesterChildProcess -Mode 'Invoke' -ExpectedTotal $pin | Should -Not -Be 0
     }
     It "ci.yml ExpectedTotal matches enforcement helper" {
-        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 153
+        Get-CiHarnessPesterExpectedTotalFromWorkflow -WorkflowPath $script:WorkflowPath | Should -Be 156
     }
 }
