@@ -30,6 +30,8 @@ internal static class CiYamlMutantRedGuard
         return ListTestsFromProject(csproj, filterExpression, framework: "net10.0");
     }
 
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(120);
+
     private static List<string> ListTestsFromSolution(string repoRoot, string filter)
     {
         var psi = new ProcessStartInfo("dotnet", $"test GameClub.slnx -c Release --list-tests --filter \"{filter}\"")
@@ -39,14 +41,7 @@ internal static class CiYamlMutantRedGuard
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("dotnet list-tests start failed");
-        var stdout = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit(120_000);
-        if (proc.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"dotnet slnx list-tests failed: {stdout}");
-        }
-
+        var stdout = RunProcess(psi, DefaultTimeout);
         return ParseListTestsLines(stdout);
     }
 
@@ -60,15 +55,21 @@ internal static class CiYamlMutantRedGuard
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        var stdout = RunProcess(psi, DefaultTimeout);
+        return ParseListTestsLines(stdout);
+    }
+
+    internal static string RunProcess(ProcessStartInfo psi, TimeSpan timeout)
+    {
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("dotnet list-tests start failed");
         var stdout = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit(120_000);
+        proc.WaitForExit((int)timeout.TotalMilliseconds);
         if (proc.ExitCode != 0)
         {
             throw new InvalidOperationException($"dotnet list-tests failed: {stdout}");
         }
 
-        return ParseListTestsLines(stdout);
+        return stdout;
     }
 
     private static List<string> ParseListTestsLines(string stdout)
