@@ -772,6 +772,37 @@ public sealed class LoginAttemptTrackerTests
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7N6")]
+    public void client_ip_eviction_equal_last_failure_evicts_ordinal_smallest_unlocked_key()
+    {
+        var tracker = new LoginAttemptTracker(new PanelLoginClientIpPolicyState());
+        var start = T();
+        var lockedIp = IPAddress.Parse("198.18.255.255");
+        for (var k = 0; k < LoginAttemptTracker.ClientIpWrongLimit; k++)
+        {
+            tracker.RegisterClientIpFailure(lockedIp, start);
+        }
+
+        Assert.True(tracker.GetClientIpState(lockedIp, start).IsLocked);
+
+        for (var i = 0; i < LoginAttemptTracker.MaxClientIpEntries - 1; i++)
+        {
+            var ip = IPAddress.Parse($"198.18.{i / 256}.{i % 256}");
+            tracker.RegisterClientIpFailure(ip, start);
+        }
+
+        Assert.Equal(LoginAttemptTracker.MaxClientIpEntries, tracker.ClientIpEntryCountForTests);
+        var newcomer = IPAddress.Parse("198.19.0.1");
+        var outcome = tracker.RegisterClientIpFailure(newcomer, start.AddMilliseconds(1));
+        var smallest = IPAddress.Parse("198.18.0.0");
+        Console.WriteLine("R7N6-MARKER m28b outcome=" + outcome + " smallest_fc=" + tracker.GetClientIpState(smallest, start.AddMilliseconds(1)).FailureCount);
+        Assert.Equal(LoginAttemptTracker.FailureResult.Counted, outcome);
+        Assert.Equal(0, tracker.GetClientIpState(smallest, start.AddMilliseconds(1)).FailureCount);
+        Assert.True(tracker.GetClientIpState(lockedIp, start.AddMilliseconds(1)).IsLocked);
+        Assert.Equal(1, tracker.GetClientIpState(newcomer, start.AddMilliseconds(1)).FailureCount);
+    }
+
+    [Fact]
     [Trait("PanelLoginLock", "R7N7")]
     public void client_ip_sliding_19_at_t0_plus_one_at_14m59s_locks()
     {

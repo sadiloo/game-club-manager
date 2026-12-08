@@ -938,6 +938,27 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     }
 
     [Fact]
+    [Trait("PanelLoginLock", "R7N2")]
+    [Trait("PanelLoginLock", "F3IpAtomic")]
+    public async Task parallel_distinct_usernames_one_ip_allows_at_most_ip_wrong_limit_hash_verifies()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        factory.SimulatedRemoteIpAddress = IPAddress.Parse("203.0.113.240");
+        var ipLimit = ReadCurrentIpPolicy().WrongLimit;
+        Console.WriteLine("R7N2-MARKER rf3_distinct ipLimit=" + ipLimit);
+        OperatorAuthService.ResetHashVerificationCountersForTests();
+        var names = Enumerable.Range(0, 128).Select(i => $"r7-dn-{i:D3}-{Guid.NewGuid():N}"[..20]).ToArray();
+        var responses = await Task.WhenAll(names.Select(n => PostLoginAsync(factory.CreateClient(), n, WrongPin)));
+        var status401 = responses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized);
+        var status429 = responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests);
+        var hashes = OperatorAuthService.HashVerificationsTotal;
+        Console.WriteLine("R7N2-MARKER rf3_distinct 401=" + status401 + " 429=" + status429 + " hashes=" + hashes);
+        Assert.Equal(ipLimit - 1, status401);
+        Assert.Equal(128 - (ipLimit - 1), status429);
+        Assert.True(hashes <= ipLimit, "R7N2 per-IP gate: hashes " + hashes + " exceeded ipLimit " + ipLimit);
+    }
+
+    [Fact]
     [Trait("PanelLoginLock", "F6DualAudit")]
     public async Task fifth_user_and_ip_failure_same_login_audit_user_and_client_ip()
     {
