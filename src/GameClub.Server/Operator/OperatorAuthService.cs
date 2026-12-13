@@ -1,31 +1,230 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GameClub.Server.Data;
 using GameClub.Server.Services;
 using GameClub.Server.Data.Entities;
+using GameClub.Server.Time;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace GameClub.Server.Operator;
 
-public sealed class OperatorAuthService(AppDbContext db, OperatorContext context)
+public sealed class OperatorAuthService(
+    AppDbContext db,
+    OperatorContext context,
+    LoginAttemptTracker tracker,
+    IClock clock,
+    AuditService audit)
 {
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
+    private static readonly OperatorUserEntity DummyUser = new() { Id = Guid.Empty, Username = "__dummy__" };
+    private static readonly string DummyPinHash = Hasher.HashPassword(DummyUser, "__dummy-pin-never-used__");
 
-    public async Task<OperatorUserEntity> LoginAsync(string username, string pin, CancellationToken ct)
+    /// <summary>Hash verifications performed in the most recent <see cref="LoginAsync"/> (tests only).</summary>
+    internal static int HashVerificationsInLastLogin { get; private set; }
+
+    private static long _hashVerificationsTotal;
+
+    /// <summary>Cumulative hash verifications across parallel logins (tests only).</summary>
+    internal static long HashVerificationsTotal => Interlocked.Read(ref _hashVerificationsTotal);
+
+    internal static void ResetHashVerificationCountersForTests()
     {
-        var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == username && u.IsActive, ct)
-            ?? throw new Services.ApiException(StatusCodes.Status401Unauthorized, "invalid_login", "Invalid username or PIN.");
-        var result = Hasher.VerifyHashedPassword(user, user.PinHash, pin);
-        if (result == PasswordVerificationResult.Failed)
+        HashVerificationsInLastLogin = 0;
+        Interlocked.Exchange(ref _hashVerificationsTotal, 0);
+    }
+
+    public async Task<OperatorUserEntity> LoginAsync(string username, string pin, IPAddress? remoteIp, CancellationToken ct)
+    {
+        HashVerificationsInLastLogin = 0;
+        var now = clock.UtcNow;
+
+        using var clientIpScope = await tracker.EnterClientIpDecisionAsync(remoteIp, now, ct).ConfigureAwait(false);
+        EnsureClientIpNotLockedOrThrow(username, remoteIp, now);
+        using (await tracker.EnterLoginDecisionAsync(username, now, ct).ConfigureAwait(false))
         {
-            throw new Services.ApiException(StatusCodes.Status401Unauthorized, "invalid_login", "Invalid username or PIN.");
+            var reservation = tracker.ReservePinVerifySlot(username, now);
+            if (reservation is LoginAttemptTracker.VerifyReservation.AlreadyLocked)
+            {
+                ThrowLoginLockedForActiveLocks(username, remoteIp, now);
+            }
+
+            EnsureNotLockedOrThrow(username, remoteIp, now);
+
+            var lookupName = OperatorLoginUsername.NormalizeForLoginLookup(username);
+            var user = await db.OperatorUsers.FirstOrDefaultAsync(u => u.Username == lookupName && u.IsActive, ct);
+
+            // Clarification 12: a full username table never blocks a correct PIN and never 500s.
+            // Verify without tracking the name; wrong PIN still counts against the client IP.
+            if (reservation is LoginAttemptTracker.VerifyReservation.NotTrackableCapacityFull)
+            {
+                if (user is null)
+                {
+                    VerifyPinHash(DummyUser, DummyPinHash, pin);
+                    await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                    EnsureNotLockedOrThrow(username, remoteIp, now);
+                    ThrowInvalidLogin();
+                }
+
+                var capacityResult = VerifyPinHash(user, user.PinHash, pin);
+                if (capacityResult == PasswordVerificationResult.Failed)
+                {
+                    await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                    EnsureNotLockedOrThrow(username, remoteIp, now);
+                    ThrowInvalidLogin();
+                }
+
+                EnsureNotLockedOrThrow(username, remoteIp, now);
+                context.UserId = user.Id;
+                context.Role = user.Role;
+                return user;
+            }
+
+            if (user is null)
+            {
+                VerifyPinHash(DummyUser, DummyPinHash, pin);
+                await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                EnsureNotLockedOrThrow(username, remoteIp, now);
+                ThrowInvalidLogin();
+            }
+
+            if (reservation is not LoginAttemptTracker.VerifyReservation.MayVerify)
+            {
+                ThrowLoginLockedForActiveLocks(username, remoteIp, now);
+            }
+
+            var result = VerifyPinHash(user, user.PinHash, pin);
+            if (result == PasswordVerificationResult.Failed)
+            {
+                await RecordFailuresAfterWrongPinAsync(user, username, remoteIp, now, ct).ConfigureAwait(false);
+                EnsureNotLockedOrThrow(username, remoteIp, now);
+                ThrowInvalidLogin();
+            }
+
+            EnsureNotLockedOrThrow(username, remoteIp, now);
+            tracker.RegisterSuccess(username, now);
+            EnsureNotLockedOrThrow(username, remoteIp, now);
+            context.UserId = user.Id;
+            context.Role = user.Role;
+            return user;
+        }
+    }
+
+    private void EnsureNotLockedOrThrow(string username, IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var effectiveUntil = GetMaxActiveLockUntil(username, remoteIp, now);
+        if (effectiveUntil is not null)
+        {
+            ThrowLoginLocked(now, effectiveUntil.Value);
+        }
+    }
+
+    private void ThrowLoginLockedForActiveLocks(string username, IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var effectiveUntil = GetMaxActiveLockUntil(username, remoteIp, now);
+        if (effectiveUntil is not null)
+        {
+            ThrowLoginLocked(now, effectiveUntil.Value);
+        }
+    }
+
+    private void EnsureClientIpNotLockedOrThrow(string username, IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var ipState = tracker.GetClientIpState(remoteIp, now);
+        if (ipState.IsLocked && ipState.LockedUntilUtc is not null)
+        {
+            var userState = tracker.GetState(username, now);
+            var effectiveUntil = PanelLoginLockPolicy.MaxActiveLockUntil(
+                userState.IsLocked ? userState.LockedUntilUtc : null,
+                ipState.LockedUntilUtc);
+            ThrowLoginLocked(now, effectiveUntil!.Value);
+        }
+    }
+
+    private DateTimeOffset? GetMaxActiveLockUntil(string username, IPAddress? remoteIp, DateTimeOffset now)
+    {
+        var userState = tracker.GetState(username, now);
+        var ipState = tracker.GetClientIpState(remoteIp, now);
+        return PanelLoginLockPolicy.MaxActiveLockUntil(
+            userState.IsLocked ? userState.LockedUntilUtc : null,
+            ipState.IsLocked ? ipState.LockedUntilUtc : null);
+    }
+
+    private async Task RecordFailuresAfterWrongPinAsync(
+        OperatorUserEntity? user,
+        string username,
+        IPAddress? remoteIp,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var userOutcome = tracker.RegisterFailure(username, now);
+        var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
+
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked && user is not null)
+        {
+            await audit.AppendAsync(
+                "user.login_locked",
+                new
+                {
+                    userId = user.Id,
+                    username = user.Username,
+                    lockedUntilUtc = tracker.GetState(username, now).LockedUntilUtc!.Value.UtcDateTime,
+                },
+                ct).ConfigureAwait(false);
         }
 
-        context.UserId = user.Id;
-        context.Role = user.Role;
-        return user;
+        if (ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        {
+            await AppendClientIpLoginLockedAuditAsync(remoteIp, now, ct).ConfigureAwait(false);
+        }
+
+        if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked
+            || ipOutcome == LoginAttemptTracker.FailureResult.NewlyLocked)
+        {
+            ThrowLoginLockedForActiveLocks(username, remoteIp, now);
+        }
+    }
+
+    private async Task AppendClientIpLoginLockedAuditAsync(IPAddress? remoteIp, DateTimeOffset now, CancellationToken ct)
+    {
+        var lockedUntil = tracker.GetClientIpState(remoteIp, now).LockedUntilUtc!.Value.UtcDateTime;
+        await audit.AppendAsync(
+            "user.login_locked",
+            new
+            {
+                clientIp = LoginAttemptTracker.FormatClientIp(remoteIp),
+                lockedUntilUtc = lockedUntil,
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    private PasswordVerificationResult VerifyPinHash(OperatorUserEntity userEntity, string storedHash, string pin)
+    {
+        HashVerificationsInLastLogin++;
+        Interlocked.Increment(ref _hashVerificationsTotal);
+        return Hasher.VerifyHashedPassword(userEntity, storedHash, pin);
+    }
+
+    [DoesNotReturn]
+    private static void ThrowInvalidLogin()
+        => throw new ApiException(StatusCodes.Status401Unauthorized, "invalid_login", "Invalid username or PIN.");
+
+    [DoesNotReturn]
+    private static void ThrowLoginLocked(DateTimeOffset now, DateTimeOffset lockedUntilUtc)
+    {
+        var seconds = LoginAttemptTracker.RetryAfterSeconds(now, lockedUntilUtc);
+        var message = PanelLoginLockPolicy.FormatLockMessage(now, lockedUntilUtc);
+        throw new ApiException(StatusCodes.Status429TooManyRequests, "login_locked", message)
+        {
+            Extras = new Dictionary<string, object>
+            {
+                ["retryAfterSeconds"] = seconds,
+                ["lockedUntilUtc"] = lockedUntilUtc.UtcDateTime.ToString("O"),
+            },
+        };
     }
 
     public static string HashPin(OperatorUserEntity user, string pin) => Hasher.HashPassword(user, pin);
@@ -60,17 +259,39 @@ public sealed class OperatorAuthService(AppDbContext db, OperatorContext context
     }
 }
 
-public sealed class OperatorUserService(AppDbContext db, AuditService audit, OperatorContext context)
+public sealed class OperatorUserService(
+    AppDbContext db,
+    AuditService audit,
+    OperatorContext context,
+    LoginAttemptTracker tracker,
+    IClock clock)
 {
     public async Task<IReadOnlyList<OperatorUserEntity>> ListAsync(CancellationToken ct)
         => await db.OperatorUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
+
+    public IReadOnlyList<OperatorUserListRow> ListWithLockState(IReadOnlyList<OperatorUserEntity> users)
+    {
+        var now = clock.UtcNow;
+        return users.Select(u =>
+        {
+            var state = tracker.GetState(u.Username, now);
+            return new OperatorUserListRow(
+                u.Id,
+                u.Username,
+                u.Role,
+                state.IsLocked,
+                state.IsLocked && state.LockedUntilUtc is not null
+                    ? state.LockedUntilUtc.Value.UtcDateTime.ToString("O")
+                    : null);
+        }).ToList();
+    }
 
     public async Task<OperatorUserEntity> CreateAsync(string username, string pin, UserRole role, CancellationToken ct)
     {
         RequireManager();
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(pin))
         {
-            throw new Services.ApiException(StatusCodes.Status400BadRequest, "invalid_user", "Username and PIN are required.");
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_user", "Username and PIN are required.");
         }
 
         var user = new OperatorUserEntity { Id = Guid.NewGuid(), Username = username.Trim(), Role = role };
@@ -81,14 +302,52 @@ public sealed class OperatorUserService(AppDbContext db, AuditService audit, Ope
         return user;
     }
 
+    public async Task UnlockAsync(Guid targetUserId, CancellationToken ct)
+    {
+        RequireManager();
+
+        if (context.UserId == targetUserId)
+        {
+            throw new ApiException(StatusCodes.Status403Forbidden, "self_unlock_forbidden", "Cannot unlock your own account.");
+        }
+
+        var user = await db.OperatorUsers.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "User not found.");
+
+        var wasLocked = tracker.GetState(user.Username, clock.UtcNow).IsLocked;
+        tracker.Clear(user.Username);
+
+        if (wasLocked)
+        {
+            await audit.AppendAsync(
+                "user.unlocked",
+                new { actorUserId = context.UserId, targetUserId = user.Id, username = user.Username },
+                ct);
+        }
+        else
+        {
+            await audit.AppendAsync(
+                "user.unlock_noop",
+                new { actorUserId = context.UserId, targetUserId = user.Id, username = user.Username },
+                ct);
+        }
+    }
+
     private void RequireManager()
     {
         if (context.Role is not UserRole.Manager and not UserRole.Owner)
         {
-            throw new Services.ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
+            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
         }
     }
 }
+
+public sealed record OperatorUserListRow(
+    Guid Id,
+    string Username,
+    UserRole Role,
+    bool IsLocked,
+    string? LockedUntilUtc);
 
 public sealed class DestinationCardService(AppDbContext db, AuditService audit, OperatorContext context)
 {
@@ -116,7 +375,7 @@ public sealed class DestinationCardService(AppDbContext db, AuditService audit, 
     {
         if (context.Role is not UserRole.Manager and not UserRole.Owner)
         {
-            throw new Services.ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
+            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
         }
     }
 }
