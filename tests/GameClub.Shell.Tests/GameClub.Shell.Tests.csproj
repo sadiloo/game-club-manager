@@ -32,6 +32,7 @@
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellFileLog.cs" Link="Shell\ShellFileLog.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceDiagnostics.cs" Link="Shell\ShellBlankRaceDiagnostics.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceArtifactReporter.cs" Link="Shell\ShellBlankRaceArtifactReporter.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPanelLoadingHtml.cs" Link="Shell\ShellPanelLoadingHtml.cs" />
   </ItemGroup>
 
   <ItemGroup>

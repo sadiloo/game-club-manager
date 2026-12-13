@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private Task? _exhaustedRecoveryRetryTask;
     private int _panelWebViewWireCount;
     private int _navigationCompletedHandledCount;
+    private TaskCompletionSource<bool>? _loadingPlaceholderCompletion;
 
     public int NavigationStartingCount => _navigationStartingCount;
 
@@ -196,6 +197,10 @@ public partial class MainWindow : Window
             _webViewReady = true;
             PanelWebView.Visibility = Visibility.Visible;
             NativeHost.Visibility = Visibility.Collapsed;
+
+            // Commit a non-blank loading data: document before any /operator/ nav so
+            // location.href is never about:blank during the first in-flight panel load.
+            await ShowInitialLoadingPlaceholderAsync();
 
             if (_pendingOffline)
             {
@@ -419,6 +424,29 @@ public partial class MainWindow : Window
         if (startUri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase))
         {
             _allowOfflineDataNav = false;
+            if (ShellPanelLoadingHtml.IsLoadingDataUri(startUri))
+            {
+                // Loading placeholder must not mark offline-shown; /operator/ and offline fallback still apply.
+                _loadingPlaceholderCompletion?.TrySetResult(e.IsSuccess);
+                LogOfflineTrace(
+                    "nav-completed-loading-data",
+                    $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus}");
+                if (ShellBlankRaceDiagnostics.Enabled)
+                {
+                    ShellBlankRaceDiagnostics.LogNavigationCompleted(
+                        e.NavigationId,
+                        e.IsSuccess,
+                        e.WebErrorStatus.ToString(),
+                        e.HttpStatusCode,
+                        startUri,
+                        CurrentPanelUriForTrace(),
+                        _offlineShown,
+                        _currentOfflineState);
+                }
+
+                return;
+            }
+
             _offlinePresentInFlightState = null;
             if (e.IsSuccess)
             {
@@ -1577,9 +1605,56 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task ShowInitialLoadingPlaceholderAsync()
+    {
+        if (_closed || PanelWebView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        var dataUri = ShellPanelLoadingHtml.BuildDataUri();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _loadingPlaceholderCompletion = tcs;
+        _lastNavigationUri = dataUri;
+        LogOfflineTrace("loading-placeholder-nav", "initial");
+        LogRaceNav("ShowInitialLoadingPlaceholder.NavigateData");
+        _allowOfflineDataNav = true;
+        try
+        {
+            PanelWebView.CoreWebView2.Navigate(dataUri);
+        }
+        catch
+        {
+            _allowOfflineDataNav = false;
+            _loadingPlaceholderCompletion = null;
+            throw;
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using (timeout.Token.Register(() => tcs.TrySetResult(false)))
+            {
+                await tcs.Task.ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadingPlaceholderCompletion, tcs))
+            {
+                _loadingPlaceholderCompletion = null;
+            }
+        }
+    }
+
     private bool IsOfflineDataPageActive()
     {
         var uri = CurrentPanelUriForTrace();
+        if (ShellPanelLoadingHtml.IsLoadingDataUri(uri))
+        {
+            return false;
+        }
+
         return uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
     }
 

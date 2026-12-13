@@ -10,6 +10,10 @@
 
 ## Clarifications
 
+### 2026-12-13 (صادق, via بن)
+
+On initial panel open, a blank `about:blank` page during the ~4s first in-flight `/operator/` navigation is NOT acceptable — show a non-blank loading/placeholder `data:` page immediately before the first panel navigation starts.
+
 ### Coordinator ruling 2026-12-08 (reviewer, technical)
 
 - Q1 B: keep the cache, behind an injected env reader/option that production uses too (a single code path). No process-global env mutation inside tests, because it races with parallel tests.
