@@ -1328,17 +1328,8 @@ public sealed class ShellPanelNavigationFailureTests
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(300);
-            var sample = UnquoteWebViewScriptString(
-                await wv.CoreWebView2.ExecuteScriptAsync(
-                    "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
-            if (string.IsNullOrWhiteSpace(sample)
-                || sample.TrimStart()[0] != '{')
-            {
-                continue;
-            }
-
-            using var doc = JsonDocument.Parse(sample);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            using var doc = await TryReadOfflineSampleObjectAsync(wv);
+            if (doc is null)
             {
                 continue;
             }
@@ -1363,17 +1354,8 @@ public sealed class ShellPanelNavigationFailureTests
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(300);
-            var sample = UnquoteWebViewScriptString(
-                await wv.CoreWebView2.ExecuteScriptAsync(
-                    "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
-            if (string.IsNullOrWhiteSpace(sample)
-                || sample.TrimStart()[0] != '{')
-            {
-                continue;
-            }
-
-            using var doc = JsonDocument.Parse(sample);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            using var doc = await TryReadOfflineSampleObjectAsync(wv);
+            if (doc is null)
             {
                 continue;
             }
@@ -1388,6 +1370,41 @@ public sealed class ShellPanelNavigationFailureTests
         }
 
         throw new InvalidOperationException("panel-unavailable offline page did not appear");
+    }
+
+    private static async Task<JsonDocument?> TryReadOfflineSampleObjectAsync(
+        Microsoft.Web.WebView2.Wpf.WebView2 wv)
+    {
+        try
+        {
+            var core = wv.CoreWebView2;
+            if (core is null)
+            {
+                return null;
+            }
+
+            var sample = UnquoteWebViewScriptString(
+                await core.ExecuteScriptAsync(
+                    "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
+            if (string.IsNullOrWhiteSpace(sample)
+                || sample.TrimStart()[0] != '{')
+            {
+                return null;
+            }
+
+            var doc = JsonDocument.Parse(sample);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                doc.Dispose();
+                return null;
+            }
+
+            return doc;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static bool WebView2RuntimePresent()
