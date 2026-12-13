@@ -123,8 +123,6 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     internal Action<KioskInternetAppliedReport>? TestSyntheticStalePublishedForTests { get; set; }
 
-    internal object TestInternetApplyGateForTests => _internetApplyGate;
-
     internal int TestInternetApplyWorkerStartCountForTests => Volatile.Read(ref _internetApplyWorkerStartCount);
 
     internal void TestEnqueueInternetCommandForTests(SignedInternetCommand command)
@@ -575,21 +573,11 @@ public sealed class KioskRuntime : IAsyncDisposable
                     break;
                 }
 
-                // Gate self-locks TryOffer; also take apply lock so dequeue admission cannot
-                // interleave with OfferInternetCommand / PublishInternetReport on this runtime.
-                bool skip;
-                KioskInternetAppliedReport? skipReport;
-                bool skipAsFinal;
-                lock (_internetApplyGate)
-                {
-                    skip = _internetOfferGate.ShouldSkipDequeuedCommand(
+                if (_internetOfferGate.ShouldSkipDequeuedCommand(
                         command!,
                         StationId,
-                        out skipReport,
-                        out skipAsFinal);
-                }
-
-                if (skip)
+                        out var skipReport,
+                        out var skipAsFinal))
                 {
                     if (skipReport is not null)
                     {
