@@ -264,3 +264,21 @@ Fix round for stage3-r4 NO-GO blockers B-1, B-2, B-3 and required follow-up F-1.
 ### T044 / S-R4-REC — record verified inputs SUMS (cross-ref T038)
 
 - [ ] **T044** [T044] First message quotes `sha256sum SHA256SUMS` value and file count from INPUTS-SUMS-VERIFIED (`sha=2712fa76… files=20`). Handoff contains `inputs-verified.log` (verbatim verify-base.sh output); its INPUTS-SUMS-VERIFIED sha equals brief L4.
+
+---
+
+## Phase 9: stage3-r6 fixes (gate verdict stage3-r5; coordinator ruled B-2R REQUIRED + advisory 1 docs; additions only)
+
+Fix round for stage3-r5 NO-GO blocker B-2R and advisory 1 documentation. One task per verdict item. Do not edit T001–T044 text above. Handoff: `handoff/sb-stage3-r6/`. Base: e250219 (r5 tip); preserve all r5 work unchanged.
+
+### B-2R / S-R5-B2R — option tokens between pip invocation and install (cross-ref T041, verdict B-2R)
+
+- [ ] **T045** [B-2R] Harden `has_forbidden_system_install` in `scripts/windows/shell-blank-race-pyyaml-install-guard.ps1` so any non-comment system pip install is forbidden when option tokens sit between the pip invocation and the subcommand `install` (short/long options and options with values; still one simple command — `;` `&` `|` `(` `)` `<` `>` end the match; `install` matched as a whole word). Keep `--break-system-packages` forbidden anywhere and the two allowed venv lines; keep r5 bash comment tokenisation and all existing spellings (`pip`/`pip3`/`pip3.N`, abs paths, `python3(.N) -m pip` / `-mpip`, bare `python -m pip`, with/without sudo). No workflow YAML edit; baseline PASS. TDD: RED adds 28 mutants (14 bases × `_checks`/`_validate`) with exact names/lines from the stage3-r6 brief (rows 1–7 mut_sha first-12 match gate); GREEN hardens the guard only. Differential vs d4fbe202: REGRESSIONS 0 / SURVIVE-BOTH 0 / CONTROL-DEFECTS 0 for pip-subcommand `install` lines. Non-vacuity: each regex alternative (pip branch, python -m pip branch) and the option-token part proven by branch-removal survivors. Existing pyyaml/probe/diag mutants stay killed.
+
+### Advisory 1 / S-R5-ADV1 — document kept vacuity-guard asserts (cross-ref T040, verdict advisory 1)
+
+- [ ] **T046** [advisory 1] DOCS ONLY (additions): in `follow-ups.md` and a short `red-green-log.md` entry, one row per vacuity-guard assert in `shell_blank_race_diagnostics_default_structure_exact_il_sequence` that no compilable mutant can reach (`storeIndex > 0`, preceding-call `InlineToken` not-null, `ReflectionTypeLoadException` branch, `scannedMethods > 0`, `types.Length > 0`, final conjunction). Per row: test-file line at HEAD, what it guards, concrete unreachable reason, KEPT as mandated vacuity guard; note the two shared-message asserts are told apart by `SB_R5_IL_FOUND_STORE` marker values. No `tests/` change (`git diff e250219 HEAD -- tests/` empty).
+
+### T047 / S-R6-REC — record verified inputs SUMS (cross-ref T044)
+
+- [ ] **T047** [T047] First message quotes `sha256sum SHA256SUMS` value and file count from INPUTS-SUMS-VERIFIED (`sha=dfcf20ce… files=15`). Handoff contains `inputs-verified.log` (verbatim verify-base.sh output); its INPUTS-SUMS-VERIFIED sha equals brief L4.
