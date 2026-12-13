@@ -130,38 +130,15 @@ def has_forbidden_system_install(line: str) -> bool:
         return True
     if is_allowed_venv_pip_line(line):
         return False
-    # Any non-comment system pip/pip3/pip3.x / python3(.x) -m pip / -mpip install.
-    # Absolute paths included; sudo optional.
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?pip3(?:\.\d+)?\s+install\b",
-        line,
-    ):
+    # Any non-comment system pip install through pip/pip3/pip3.N or python(3)(.N) -m pip,
+    # with optional absolute paths and optional option tokens before the install subcommand.
+    # Option tokens stay inside one simple command: ; & | ( ) < > end the match.
+    # `install` is a whole word (\\b) so pip's install subcommand is caught, not installx.
+    pre = r"(?:^|[\s;&|()<>])(?:/\S+/)?"
+    opts = r"(?:\s+[^\s;&|()<>]+)*?"
+    if re.search(pre + r"pip3?(?:\.\d+)?" + opts + r"\s+install\b", line):
         return True
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?pip\s+install\b",
-        line,
-    ):
-        return True
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?python3(?:\.\d+)?\s+-m\s+pip\s+install\b",
-        line,
-    ):
-        return True
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?python3(?:\.\d+)?\s+-mpip\s+install\b",
-        line,
-    ):
-        return True
-    # Also catch bare `python -m pip` (no 3) as system install.
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?python\s+-m\s+pip\s+install\b",
-        line,
-    ):
-        return True
-    if re.search(
-        r"(?:^|[\s;&|()<>])(?:/\S+/)?python\s+-mpip\s+install\b",
-        line,
-    ):
+    if re.search(pre + r"python3?(?:\.\d+)?\s+-m\s*pip" + opts + r"\s+install\b", line):
         return True
     return False
 
