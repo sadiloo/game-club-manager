@@ -27,9 +27,16 @@ public sealed class CiYamlMutantRedGuardTests
         try
         {
             var psi = BuildScriptStartInfo(scriptPath);
-            var timeout = TimeSpan.FromMilliseconds(500);
+            // Windows: 10s window (بن 2026-12-13) for cold runner start-up — not a sync device.
+            // Linux: keep 500ms.
+            var timeout = OperatingSystem.IsWindows()
+                ? TimeSpan.FromSeconds(10)
+                : TimeSpan.FromMilliseconds(500);
             var ex = Assert.Throws<TimeoutException>(() => CiYamlMutantRedGuard.RunProcess(psi, timeout));
-            Assert.Contains("500ms", ex.Message, StringComparison.Ordinal);
+            Assert.Contains(
+                OperatingSystem.IsWindows() ? "10000ms" : "500ms",
+                ex.Message,
+                StringComparison.Ordinal);
             Assert.Contains(scriptPath, ex.Message, StringComparison.Ordinal);
             Assert.Contains("guard_timeout_stderr_marker", ex.Message, StringComparison.Ordinal);
 
@@ -140,6 +147,32 @@ public sealed class CiYamlMutantRedGuardTests
         }
     }
 
+    /// <summary>Pure builder for the Windows hang script (marker first from cmd.exe).</summary>
+    internal static string BuildWindowsHangScriptText(string stderrMarker, string pidFile)
+    {
+        // Marker is the FIRST statement (cmd echo), before any powershell launch.
+        // PID file: start ping synchronously via powershell -PassThru after the marker;
+        // ping's PID does not depend on a nested Start-Sleep powershell startup race for the marker.
+        return
+            "@echo off\r\n" +
+            "echo " + stderrMarker + " 1>&2\r\n" +
+            "powershell -NoProfile -Command \"" +
+            "$c = Start-Process -FilePath 'ping' -ArgumentList '-n','31','127.0.0.1' -PassThru -WindowStyle Hidden; " +
+            "Set-Content -Path '" + pidFile + ".tmp' -Value @($c.Id); " +
+            "Move-Item -Force '" + pidFile + ".tmp' '" + pidFile + "'; " +
+            "Wait-Process -Id $c.Id\"\r\n";
+    }
+
+    /// <summary>Pure builder for the Linux hang script (marker first).</summary>
+    internal static string BuildLinuxHangScriptText(string stderrMarker, string pidFile)
+        => "#!/bin/sh\n" +
+           $"printf '%s\\n' '{stderrMarker}' >&2\n" +
+           "sleep 30 &\n" +
+           "child_pid=$!\n" +
+           $"printf '%s\\n%s\\n' \"$$\" \"$child_pid\" > \"{pidFile}.tmp\"\n" +
+           $"mv \"{pidFile}.tmp\" \"{pidFile}\"\n" +
+           "wait \"$child_pid\"\n";
+
     private static (string ScriptPath, string PidFile) WriteHangingScriptWithStderr(string stderrMarker)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -147,25 +180,13 @@ public sealed class CiYamlMutantRedGuardTests
         if (OperatingSystem.IsWindows())
         {
             var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-hang-{id}.cmd");
-            var psCmd =
-                $"$c = Start-Process -FilePath 'powershell' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30' -PassThru -WindowStyle Hidden; " +
-                $"Set-Content -Path '{pidFile}.tmp' -Value @($PID, $c.Id); Move-Item -Force '{pidFile}.tmp' '{pidFile}'; " +
-                $"[Console]::Error.WriteLine('{stderrMarker}'); Wait-Process -Id $c.Id";
-            File.WriteAllText(path, $"@echo off\r\npowershell -NoProfile -Command \"{psCmd}\"\r\n");
+            File.WriteAllText(path, BuildWindowsHangScriptText(stderrMarker, pidFile));
             return (path, pidFile);
         }
         else
         {
             var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-hang-{id}.sh");
-            var script =
-                "#!/bin/sh\n" +
-                $"printf '%s\\n' '{stderrMarker}' >&2\n" +
-                "sleep 30 &\n" +
-                "child_pid=$!\n" +
-                $"printf '%s\\n%s\\n' \"$$\" \"$child_pid\" > \"{pidFile}.tmp\"\n" +
-                $"mv \"{pidFile}.tmp\" \"{pidFile}\"\n" +
-                "wait \"$child_pid\"\n";
-            File.WriteAllText(path, script);
+            File.WriteAllText(path, BuildLinuxHangScriptText(stderrMarker, pidFile));
             var chmod = Process.Start(new ProcessStartInfo("chmod", $"+x \"{path}\"")
             {
                 RedirectStandardOutput = true,

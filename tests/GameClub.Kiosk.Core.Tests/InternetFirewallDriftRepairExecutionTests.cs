@@ -69,7 +69,9 @@ public sealed class InternetFirewallDriftRepairExecutionTests
             var chunkScript = new StringBuilder(InternetFirewallDriftRepairPwshHarness.BuildEmptyHarness());
             chunkScript.AppendLine(step);
             chunkScript.AppendLine("Write-RuleState");
-            var run = DriftCapturePesterHost.RunEncoded(ps, chunkScript.ToString());
+            // Rule 1 (F-4): EncodedCommand of harness+budget step exceeds Windows 32767; product step alone fits.
+            // Execute via temp .ps1 -File so the command line stays short (PENDING CI on Windows).
+            var run = DriftCapturePesterHost.RunScriptFile(ps, chunkScript.ToString());
             Assert.Equal(0, run.ExitCode);
             foreach (var name in namesInStep)
             {

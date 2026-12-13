@@ -140,6 +140,66 @@ try {{
         return RunWithAsyncDrain(psi);
     }
 
+    /// <summary>
+    /// Runs harness+step via a temp .ps1 file so the Windows CreateProcess command line
+    /// stays short (product step text is executed byte-for-byte).
+    /// </summary>
+    internal static PesterRunResult RunScriptFile(string psExe, string script)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "gcm-drift-step-" + Guid.NewGuid().ToString("N") + ".ps1");
+        try
+        {
+            File.WriteAllText(path, "$ProgressPreference='SilentlyContinue'\n" + script, Encoding.UTF8);
+            var args = OperatingSystem.IsWindows()
+                ? $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\""
+                : $"-NoProfile -NonInteractive -File \"{path}\"";
+            var psi = new ProcessStartInfo(psExe, args)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            return RunWithAsyncDrain(psi);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+    }
+
+    /// <summary>
+    /// Command-line length of the harness+step execution helper (FileName + Arguments).
+    /// GREEN uses the file runner; M-F4 / RED stub uses EncodedCommand.
+    /// </summary>
+    internal static bool UseFileRunnerForHarnessSteps { get; set; } = true;
+
+    internal static int MeasureHarnessStepCommandLineLength(string psExe, string harnessPlusStep)
+    {
+        if (UseFileRunnerForHarnessSteps)
+        {
+            var path = Path.Combine(Path.GetTempPath(), "gcm-lenprobe.ps1");
+            var args = OperatingSystem.IsWindows()
+                ? $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\""
+                : $"-NoProfile -NonInteractive -File \"{path}\"";
+            return psExe.Length + 1 + args.Length;
+        }
+
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + harnessPlusStep));
+        var encArgs = $"-NoProfile -NonInteractive -EncodedCommand {encoded}";
+        return psExe.Length + 1 + encArgs.Length;
+    }
+
     internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi)
     {
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");

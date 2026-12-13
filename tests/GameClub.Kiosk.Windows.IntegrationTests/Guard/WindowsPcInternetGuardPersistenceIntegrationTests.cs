@@ -1075,8 +1075,31 @@ $g = 'Checkpoint Internet Off'
                     config.ExtraAllowPrograms,
                     120_000,
                     runner);
-                Assert.Equal(InternetFirewallDriftPassResultKind.Repaired, result.Kind);
-                Assert.True(result.PowerShellStepCount > 2, "split repair must invoke multiple steps");
+                if (result.Kind != InternetFirewallDriftPassResultKind.Repaired)
+                {
+                    try
+                    {
+                        var capture = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+                        var captureOut = WindowsIntegrationRunPowerShell.Run(capture, tolerateNonZeroExit: true);
+                        Console.WriteLine("K1R13_W100_CAPTURE_ON_FAIL len=" + captureOut.Length);
+                        Console.WriteLine(
+                            captureOut.Length > 4000 ? captureOut.Substring(0, 4000) : captureOut);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("K1R13_W100_CAPTURE_ON_FAIL_ERR " + ex.Message);
+                    }
+                }
+
+                Assert.True(
+                    result.Kind == InternetFirewallDriftPassResultKind.Repaired,
+                    "K1R13_W100_KIND outcome=" + result.Outcome
+                    + " steps=" + result.PowerShellStepCount
+                    + " elapsedMs=" + result.ElapsedMs);
+                Assert.True(
+                    result.PowerShellStepCount > 2,
+                    "K1R13_W100_STEPS split repair must invoke multiple steps; got "
+                    + result.PowerShellStepCount);
             }
             finally
             {
@@ -1144,13 +1167,39 @@ function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true;
 
     private sealed class InternetOffDriftRealPowerShellRunner : IInternetFirewallDriftScriptRunner
     {
+        private int _stepIndex;
+
         public bool ValidateStepFitsCommandLine(string script)
             => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
 
         public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
         {
-            stdout = WindowsIntegrationRunPowerShell.Run(script, tolerateNonZeroExit: true);
+            var idx = _stepIndex++;
+            var sw = Stopwatch.StartNew();
+            stdout = "";
             stderr = "";
+            var exit = 0;
+            try
+            {
+                stdout = WindowsIntegrationRunPowerShell.Run(script, tolerateNonZeroExit: true);
+            }
+            catch (Exception ex)
+            {
+                exit = -1;
+                stderr = ex.Message;
+            }
+
+            sw.Stop();
+            var stdoutTail = stdout.Length <= 1500 ? stdout : stdout.Substring(stdout.Length - 1500);
+            var stderrBound = stderr.Length <= 4000 ? stderr : stderr.Substring(0, 4000);
+            Console.WriteLine(
+                "K1R13_W100_STEP index=" + idx
+                + " name=" + stepName
+                + " scriptLen=" + script.Length
+                + " elapsedMs=" + sw.ElapsedMilliseconds
+                + " exit=" + exit);
+            Console.WriteLine("K1R13_W100_STEP_STDOUT_TAIL " + stdoutTail);
+            Console.WriteLine("K1R13_W100_STEP_STDERR " + stderrBound);
             return true;
         }
     }
