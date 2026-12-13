@@ -46,12 +46,18 @@ public sealed class KraceR10R7JobShapeTests
             "KRACE_R10_F5_BEFORE_ASSERT scriptLen=" + script.Length
             + " workflowLen=" + workflow.Length);
 
-        // Measured test must be net48 (CI firewall phase), not net10.0.
+        // Measured test invocation (testArgs), not the prerequisite builds, must be net48.
         Assert.True(
-            Regex.IsMatch(script, @"-f"",\s*""net48""|-f',\s*'net48'|""-f"",\s*""net48""|-f\s+net48"),
+            Regex.IsMatch(
+                script,
+                @"(?s)\$testArgs\s*=\s*@\([\s\S]*?""-f"",\s*""net48""",
+                RegexOptions.CultureInvariant),
             "KRACE_R10_F5_NOT_NET48");
         Assert.False(
-            Regex.IsMatch(script, @"-f"",\s*""net10\.0""|-f\s+net10\.0"),
+            Regex.IsMatch(
+                script,
+                @"(?s)\$testArgs\s*=\s*@\([\s\S]*?""-f"",\s*""net10\.0""",
+                RegexOptions.CultureInvariant),
             "KRACE_R10_F5_STILL_NET10");
 
         Assert.True(
