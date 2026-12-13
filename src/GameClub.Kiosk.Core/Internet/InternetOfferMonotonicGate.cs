@@ -65,7 +65,6 @@ public sealed class InternetOfferMonotonicGate
 
     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
     {
-        lock (_sync)
         {
             var epoch = report.Epoch;
             RegisterAdmittedEpoch(epoch);
