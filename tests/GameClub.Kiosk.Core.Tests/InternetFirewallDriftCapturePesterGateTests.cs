@@ -42,18 +42,27 @@ public sealed class InternetFirewallDriftCapturePesterGateTests(ITestOutputHelpe
     [Fact]
     public void ci_yml_filters_list_tests_exclude_mutant_red_logs()
     {
-        var ubuntu = CiYamlMutantRedGuard.UbuntuPcInternetOffFilter;
+        Console.WriteLine("K1R13_CI_UBUNTU_NOT_EXCLUDED_BODY_START");
+        output.WriteLine("K1R13_CI_UBUNTU_NOT_EXCLUDED_BODY_START");
+        var ubuntuNet10 = CiYamlMutantRedGuard.UbuntuTestNet10Filter;
+        var ubuntuPc = CiYamlMutantRedGuard.UbuntuPcInternetOffFilter;
         var windows = CiYamlMutantRedGuard.WindowsSolutionExcludingIntegrationFilter;
-        Assert.Contains("Category!=MutantRed", ubuntu, StringComparison.Ordinal);
+        Console.WriteLine("K1R13_CI_UBUNTU_NOT_EXCLUDED_BEFORE_ASSERTS");
+        output.WriteLine("K1R13_CI_UBUNTU_NOT_EXCLUDED_BEFORE_ASSERTS");
+        Assert.True(
+            ubuntuNet10.Contains("Category!=MutantRed", StringComparison.Ordinal),
+            "K1R13_CI_UBUNTU_NOT_EXCLUDED ubuntu test net10 filter must exclude MutantRed: " + ubuntuNet10);
+        Assert.Contains("Category!=MutantRed", ubuntuPc, StringComparison.Ordinal);
         Assert.Contains("Category!=MutantRed", windows, StringComparison.Ordinal);
 
-        foreach (var filter in new[] { ubuntu, windows })
+        foreach (var filter in CiYamlMutantRedGuard.AllCoreSelectingFilters)
         {
             var listed = CiYamlMutantRedGuard.ListTestsForFilter(filter);
             Assert.NotEmpty(listed);
             Assert.DoesNotContain(
                 listed,
-                t => t.Contains(nameof(InternetFirewallDriftBoxMutantRedLogTests), StringComparison.Ordinal));
+                t => t.Contains(nameof(InternetFirewallDriftBoxMutantRedLogTests), StringComparison.Ordinal)
+                    || t.Contains(".red_", StringComparison.Ordinal));
         }
     }
 

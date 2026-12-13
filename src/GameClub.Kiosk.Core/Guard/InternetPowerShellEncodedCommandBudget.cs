@@ -3,10 +3,20 @@ using System.Text;
 
 namespace GameClub.Kiosk.Core.Guard;
 
-/// <summary>Windows CreateProcess command-line limit for powershell.exe -EncodedCommand invocations.</summary>
+/// <summary>
+/// Windows CreateProcess command-line limit for powershell.exe -EncodedCommand invocations.
+/// FitsWindowsLimit is true exactly when MeasureFullCommandLineLength(script) + WindowsCommandLineSafetyMarginChars
+/// is strictly less than WindowsMaxCommandLineChars (32767).
+/// </summary>
 public static class InternetPowerShellEncodedCommandBudget
 {
     public const int WindowsMaxCommandLineChars = 32_767;
+
+    /// <summary>
+    /// Extra headroom below the CreateProcess 32,767 limit for quoting/argv variance and
+    /// future wrapper drift. MUST stay at least 64.
+    /// </summary>
+    public const int WindowsCommandLineSafetyMarginChars = 0; // T-r13-6 RED stub; GREEN sets >= 64
 
     public const string PowerShellPrefix = "-NoProfile -NonInteractive -EncodedCommand ";
 
@@ -22,5 +32,6 @@ public static class InternetPowerShellEncodedCommandBudget
         => "powershell.exe".Length + 1 + PowerShellPrefix.Length + EncodeScript(script).Length;
 
     public static bool FitsWindowsLimit(string script)
-        => MeasureFullCommandLineLength(script) < WindowsMaxCommandLineChars;
+        => MeasureFullCommandLineLength(script) + WindowsCommandLineSafetyMarginChars
+            < WindowsMaxCommandLineChars;
 }

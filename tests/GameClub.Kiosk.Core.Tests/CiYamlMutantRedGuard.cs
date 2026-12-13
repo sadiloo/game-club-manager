@@ -13,11 +13,18 @@ internal static class CiYamlMutantRedGuard
 {
     private const string WorkflowRelativePath = ".github/workflows/ci.yml";
 
+    internal static string UbuntuTestNet10Filter
+        => ExtractDotnetFilterForStep("test net10");
+
     internal static string UbuntuPcInternetOffFilter
         => ExtractDotnetFilterForStep("pc internet off verification unit tests");
 
     internal static string WindowsSolutionExcludingIntegrationFilter
         => ExtractDotnetFilterForStep("test every target framework except server and windows kiosk integration");
+
+    /// <summary>Every ci.yml dotnet test filter that can select GameClub.Kiosk.Core.Tests.</summary>
+    internal static IReadOnlyList<string> AllCoreSelectingFilters
+        => [UbuntuTestNet10Filter, UbuntuPcInternetOffFilter, WindowsSolutionExcludingIntegrationFilter];
 
     internal static IReadOnlyList<string> ListTestsForFilter(string filterExpression)
     {
