@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..4f1cdac5 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -89,6 +89,7 @@ public sealed class InternetOfferMonotonicGate
+         if (!IsIssuedAtUtcValid(payload))
+         {
+             IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
++            RegisterAdmittedEpoch(payload.Epoch);
+             return SyntheticStale(payload);
+         }
+ 

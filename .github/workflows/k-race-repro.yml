@@ -1,0 +1,249 @@
+name: k-race-repro
+
+on:
+  push:
+    branches:
+      - cursor/k-race-fix
+      - cursor/k-race-fix-r3
+      - cursor/k-race-ab
+  workflow_dispatch:
+    inputs:
+      r7_seed:
+        description: "Seed for krace-r7-flake schedule shuffle (default 20261208)"
+        required: false
+        default: "20261208"
+
+jobs:
+  krace-windows:
+    name: krace windows (${{ matrix.cell }} shard ${{ matrix.shard }})
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: net48/noload
+            cell_slug: net48-noload
+            tfm: net48
+            load: false
+            shard: 0
+          - cell: net48/noload
+            cell_slug: net48-noload
+            tfm: net48
+            load: false
+            shard: 1
+          - cell: net48/noload
+            cell_slug: net48-noload
+            tfm: net48
+            load: false
+            shard: 2
+          - cell: net48/noload
+            cell_slug: net48-noload
+            tfm: net48
+            load: false
+            shard: 3
+          - cell: net48/load
+            cell_slug: net48-load
+            tfm: net48
+            load: true
+            shard: 0
+          - cell: net48/load
+            cell_slug: net48-load
+            tfm: net48
+            load: true
+            shard: 1
+          - cell: net48/load
+            cell_slug: net48-load
+            tfm: net48
+            load: true
+            shard: 2
+          - cell: net48/load
+            cell_slug: net48-load
+            tfm: net48
+            load: true
+            shard: 3
+          - cell: net10.0/noload
+            cell_slug: net10.0-noload
+            tfm: net10.0
+            load: false
+            shard: 0
+          - cell: net10.0/noload
+            cell_slug: net10.0-noload
+            tfm: net10.0
+            load: false
+            shard: 1
+          - cell: net10.0/noload
+            cell_slug: net10.0-noload
+            tfm: net10.0
+            load: false
+            shard: 2
+          - cell: net10.0/noload
+            cell_slug: net10.0-noload
+            tfm: net10.0
+            load: false
+            shard: 3
+          - cell: net10.0/load
+            cell_slug: net10.0-load
+            tfm: net10.0
+            load: true
+            shard: 0
+          - cell: net10.0/load
+            cell_slug: net10.0-load
+            tfm: net10.0
+            load: true
+            shard: 1
+          - cell: net10.0/load
+            cell_slug: net10.0-load
+            tfm: net10.0
+            load: true
+            shard: 2
+          - cell: net10.0/load
+            cell_slug: net10.0-load
+            tfm: net10.0
+            load: true
+            shard: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: discover production test (fail closed)
+        shell: pwsh
+        run: |
+          $filter = 'FullyQualifiedName=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetApplyTests.PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap'
+          $n = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo --list-tests --filter $filter |
+            Select-String 'PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap').Count
+          if ($n -lt 1) { Write-Error "KRACE_TEST_DISCOVERY_COUNT 0"; exit 1 }
+          Write-Output "KRACE_TEST_DISCOVERY_COUNT $n"
+      - name: KRACE cell loop
+        shell: pwsh
+        run: |
+          $shard = ${{ matrix.shard }}
+          $runsPerShard = 50
+          $offset = $shard * $runsPerShard
+          $summary = "krace-summary-${{ matrix.cell_slug }}-s${{ matrix.shard }}.txt"
+          $args = @{ Cell = '${{ matrix.cell }}/s${{ matrix.shard }}'; Runs = $runsPerShard; RunOffset = $offset; Tfm = '${{ matrix.tfm }}'; SummaryFile = $summary }
+          if ('${{ matrix.load }}' -eq 'true') { $args.Load = $true }
+          & ./scripts/krace/run-cell.ps1 @args
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krace-win-${{ matrix.cell_slug }}-s${{ matrix.shard }}
+          path: krace-summary-${{ matrix.cell_slug }}-s${{ matrix.shard }}.txt
+
+  krace-linux:
+    name: krace linux (net10.0/load shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: discover production test (fail closed)
+        run: |
+          set -euo pipefail
+          filter='FullyQualifiedName=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetApplyTests.PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap'
+          n=$(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo --list-tests --filter "$filter" | grep -c 'PcInternet_command_offered_after_worker_exit_decision_applied_by_new_worker_without_overlap' || true)
+          if [ "$n" -lt 1 ]; then echo "KRACE_TEST_DISCOVERY_COUNT 0"; exit 1; fi
+          echo "KRACE_TEST_DISCOVERY_COUNT $n"
+      - name: KRACE cell loop
+        env:
+          KRACE_CELL: linux/net10.0/load/s${{ matrix.shard }}
+          KRACE_RUNS: "50"
+          KRACE_TFM: net10.0
+          KRACE_LOAD: "1"
+          KRACE_SUMMARY_FILE: krace-summary-linux-net10.0-load-s${{ matrix.shard }}.txt
+        run: |
+          chmod +x ./scripts/krace/run-cell.sh
+          shard=${{ matrix.shard }}
+          export KRACE_RUN_OFFSET=$((shard * 50))
+          ./scripts/krace/run-cell.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krace-linux-net10.0-load-s${{ matrix.shard }}
+          path: krace-summary-linux-net10.0-load-s${{ matrix.shard }}.txt
+
+  krace-aggregate:
+    name: krace aggregate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [krace-windows, krace-linux]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: krace-*
+          merge-multiple: true
+          path: summaries
+      - name: Validate 200/200 per cell
+        run: |
+          chmod +x ./scripts/krace/aggregate-cells.sh
+          ./scripts/krace/aggregate-cells.sh summaries
+
+  # R7/F5: net48 + CI firewall phase setup (ExtraAllow, TestHost, restore).
+  # Arithmetic: 100 × Fact 120s = 200 min; dual-tree builds ~15; setup×2 ~10;
+  # per-run cleanup + restores ~15; margin → timeout-minutes 260 (ci.yml FW step 22 min
+  # for many tests; FW_PHASE_BUDGET 18 min — single-test job uses the 120s Fact bound).
+  krace-r7-flake:
+    name: krace-r7-flake (50 MAIN vs 50 HEAD net48)
+    runs-on: windows-2022
+    timeout-minutes: 260
+    env:
+      GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
+      GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
+      GAMECLUB_API_KEY: ci-test-key
+      OperatorSessionSecret: ci-operator-secret-r11
+      CHECKPOINT_SERVER_URL: http://127.0.0.1:5225
+      ASPNETCORE_URLS: http://127.0.0.1:5225
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: install and start postgresql
+        shell: pwsh
+        run: |
+          choco install postgresql16 --params '/Password:postgres' -y --no-progress
+          $env:PGPASSWORD = 'postgres'
+          $pgIsReady = 'C:\Program Files\PostgreSQL\16\bin\pg_isready.exe'
+          $psql = 'C:\Program Files\PostgreSQL\16\bin\psql.exe'
+          $deadline = (Get-Date).AddMinutes(5)
+          while ((Get-Date) -lt $deadline) {
+            & $pgIsReady -U postgres 2>$null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 3
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'postgresql service not ready' }
+          $exists = & $psql -h 127.0.0.1 -U postgres -c "SELECT 1 FROM pg_database WHERE datname='gameclub_test_ci'" -tA 2>$null
+          if (-not $exists) { & $psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE gameclub_test_ci;" }
+      - name: krace-r7-flake 50x MAIN vs 50x HEAD
+        shell: pwsh
+        env:
+          R7_SEED: ${{ github.event.inputs.r7_seed || '20261208' }}
+        run: |
+          $seed = [int]$env:R7_SEED
+          ./specs/002-k-race-monotonic-offer/r7-flake/run-r7-flake.ps1 `
+            -MainSha '0af6267abfe993dccb9369e08ddf2e0fd16df162' `
+            -HeadSha $env:GITHUB_SHA `
+            -Seed $seed `
+            -NPerTree 50 `
+            -OutDir 'specs/002-k-race-monotonic-offer/r7-flake/out'
+      - name: reset kiosk ci firewall and probe egress
+        if: always()
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./scripts/windows/ci-firewall-restore.ps1 -Restore -Evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: krace-r7-flake
+          path: specs/002-k-race-monotonic-offer/r7-flake/out/**

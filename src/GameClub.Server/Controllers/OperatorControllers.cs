@@ -18,7 +18,7 @@ public sealed class OperatorAuthController(OperatorAuthService auth) : Controlle
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest body, CancellationToken ct)
     {
-        var user = await auth.LoginAsync(body.Username, body.Pin, ct);
+        var user = await auth.LoginAsync(body.Username, body.Pin, HttpContext.Connection.RemoteIpAddress, ct);
         var secret = HttpContext.RequestServices.GetRequiredService<IConfiguration>()["OperatorSessionSecret"] ?? "dev-operator-secret";
         var token = OperatorAuthService.CreateSessionToken(user.Id, secret);
         Response.Cookies.Append(
@@ -44,6 +44,7 @@ public sealed class OperatorPanelController(
     OperatorBuffetSaleService buffetSales,
     OperatorCustomerService customers,
     OperatorPrepaidService prepaid,
+    PanelLoginLockAdminService panelLoginLock,
     OperatorContext context) : ControllerBase
 {
     [HttpGet("grid")]
@@ -536,7 +537,63 @@ public sealed class OperatorPanelController(
 
     [HttpGet("users")]
     public async Task<IActionResult> ListUsers(CancellationToken ct)
-        => Ok((await users.ListAsync(ct)).Select(u => new { u.Id, u.Username, role = u.Role.ToString() }));
+    {
+        var rows = users.ListWithLockState(await users.ListAsync(ct));
+        return Ok(rows.Select(u => new
+        {
+            u.Id,
+            u.Username,
+            role = u.Role.ToString(),
+            isLocked = u.IsLocked,
+            lockedUntilUtc = u.LockedUntilUtc,
+        }));
+    }
+
+    [HttpPost("users/{id:guid}/unlock")]
+    public async Task<IActionResult> UnlockUser(Guid id, CancellationToken ct)
+    {
+        await users.UnlockAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpGet("panel-login-lock/client-ips")]
+    public async Task<IActionResult> ListLockedClientIps(CancellationToken ct)
+    {
+        var rows = await panelLoginLock.ListLockedClientIpsAsync(
+            HttpContext.Connection.RemoteIpAddress,
+            ct);
+        return Ok(rows.Select(r => new
+        {
+            clientIp = r.ClientIp,
+            failureCount = r.FailureCount,
+            lockedUntilUtc = r.LockedUntilUtc,
+            retryAfterSeconds = r.RetryAfterSeconds,
+            isCurrentClient = r.IsCurrentClient,
+        }));
+    }
+
+    public sealed record UnlockClientIpRequest(string ClientIp);
+
+    [HttpPost("panel-login-lock/client-ips/unlock")]
+    public async Task<IActionResult> UnlockClientIp(UnlockClientIpRequest body, CancellationToken ct)
+    {
+        await panelLoginLock.UnlockClientIpAsync(body.ClientIp, ct);
+        return NoContent();
+    }
+
+    [HttpGet("panel-login-lock/ip-settings")]
+    public async Task<IActionResult> GetPanelLoginIpLockSettings(CancellationToken ct)
+        => Ok(await panelLoginLock.GetIpLockSettingsAsync(ct));
+
+    public sealed record PutPanelLoginIpLockSettingsRequest(int WrongLimit, int FailureWindowMinutes, int LockMinutes);
+
+    [HttpPut("panel-login-lock/ip-settings")]
+    public async Task<IActionResult> PutPanelLoginIpLockSettings(
+        PutPanelLoginIpLockSettingsRequest body,
+        CancellationToken ct)
+        => Ok(await panelLoginLock.UpdateIpLockSettingsAsync(
+            new PanelLoginIpLockSettingsUpdate(body.WrongLimit, body.FailureWindowMinutes, body.LockMinutes),
+            ct));
 
     public sealed record CreateUserRequest(string Username, string Pin, string Role);
 

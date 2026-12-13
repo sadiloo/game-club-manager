@@ -4,15 +4,19 @@ param(
     [string] $BaseRefParam = ""
 )
 
+$script:FinalExitCode = 0
+
 if ($env:GITHUB_ACTIONS -eq "true" -or $env:GITHUB_ACTIONS -eq "True") {
     if (-not [string]::IsNullOrWhiteSpace($RepoRootParam)) {
         Write-Host "::error::ci-shell.ps1: -RepoRootParam is not allowed in CI"
-        exit 20
+        $script:FinalExitCode = 20
+        exit $script:FinalExitCode
     }
 
     if (-not [string]::IsNullOrWhiteSpace($BaseRefParam)) {
         Write-Host "::error::ci-shell.ps1: -BaseRefParam is not allowed in CI"
-        exit 21
+        $script:FinalExitCode = 21
+        exit $script:FinalExitCode
     }
 }
 
@@ -30,12 +34,32 @@ if ($ListTestsOnly) {
         }
 
         Write-Host "::error::ci-shell -ListTestsOnly list reason=$($list.reason)"
-        exit 1
+        $script:FinalExitCode = 1
+        exit $script:FinalExitCode
     }
 
     Write-Host "CI-SHELL-LIST-TESTS PASS filter=$($list.filter) count=$($list.names.Count)"
-    exit 0
+    exit $script:FinalExitCode
 }
+
+. (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessShellExit.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDotNetPhase.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessShellList.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
+Assert-CiTimeoutScheduleValid -StepKey "shell"
+$script:CiPhaseCapTable = Initialize-CiHarnessPhaseCapTable -StepKey "shell"
+Initialize-CiHarnessTestDatabaseEnv
+if ($env:GITHUB_ACTIONS -eq "true") {
+    Assert-CiPostgresHarnessPort
+}
+Write-CiPwshResolvedOnce
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -44,8 +68,43 @@ if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
 New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 $logDir = Join-Path $artifactDir "shell-windows-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$phaseLog = Join-Path $logDir "ci-phase.log"
+$timeoutMarker = Join-Path $artifactDir "ci-timeout-marker.log"
+$cancelFile = Join-Path $logDir "deadman.cancel"
+$script:CiStepSchedule = Get-CiHarnessStepSchedule -StepKey "shell"
+$script:GlobalDeadline = (Get-Date).AddSeconds($script:CiStepSchedule.GlobalS)
+$script:PhaseDiscovered = @{}
 
-$env:GAMECLUB_DATABASE = $env:GAMECLUB_DATABASE ?? "Host=127.0.0.1;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable"
+function Write-PhaseLog([string]$message) {
+    $line = "{0:u}  {1}" -f (Get-Date), $message
+    Add-Content -Path $phaseLog -Value $line -Encoding UTF8
+    Write-Host $line
+}
+
+$scriptStartUtc = (Get-Date).ToUniversalTime()
+$deadmanDeadlineUtc = $scriptStartUtc.AddSeconds($script:CiStepSchedule.DeadmanS).ToString("o")
+$deadmanLog = Join-Path $logDir "deadman.supervisor.log"
+$deadmanScript = Join-Path $PSScriptRoot "ci-integration-deadman.ps1"
+$deadmanArgs = @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $deadmanScript,
+    "-DeadlineUtcIso", $deadmanDeadlineUtc,
+    "-CancelFilePath", $cancelFile,
+    "-MarkerPath", $timeoutMarker,
+    "-SupervisorLogPath", $deadmanLog,
+    "-PhaseLogPath", $phaseLog,
+    "-HeartbeatLogPath", (Join-Path $logDir "ci-heartbeat.log"),
+    "-LogDir", $logDir,
+    "-RepoRoot", $repoRoot
+)
+$ciPwshExe = Get-CiWindowsPwshExe
+$null = Invoke-CiHarnessShellDeadmanArm -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot `
+    -LogPhase { param($l) Write-PhaseLog $l } -StepLabel 'shell-integration'
+Write-PhaseLog "CI_DEADMAN deadline=$deadmanDeadlineUtc"
+Write-Host "CI_DEADMAN deadline=$deadmanDeadlineUtc"
+
+if (-not $env:GAMECLUB_DATABASE) {
+    $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
+}
 $env:GAMECLUB_API_KEY = $env:GAMECLUB_API_KEY ?? "ci-test-key"
 $env:OperatorSessionSecret = $env:OperatorSessionSecret ?? "ci-operator-secret-r11"
 $env:CHECKPOINT_SERVER_URL = "http://127.0.0.1:5000"
@@ -146,23 +205,43 @@ if (-not $wv2) {
 }
 
 $integrationProj = Get-CiShellIntegrationTestProject -RepoRoot $repoRoot
+$shellFilter = Get-CiShellIntegrationTestFilterForExecution
 dotnet build $integrationProj -c Release -f net48 --nologo
-& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell
+$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell)
+$shellDiscovered = Write-CiShellInventoryDiscoveryLogs -InventoryOutput $shellInventoryOut `
+    -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
+$script:PhaseDiscovered["dotnet-test-windows-shell"] = $shellDiscovered
+
+$shellTrx = Join-Path $artifactDir "shell-windows.trx"
+$shellTestArgs = @(
+    "test", $integrationProj,
+    "-c", "Release", "-f", "net48", "--no-build", "--nologo",
+    "--filter", $shellFilter,
+    "--logger", "console;verbosity=normal",
+    "--results-directory", $artifactDir,
+    "--logger", "trx;LogFileName=shell-windows.trx"
+)
 $testExitCode = 0
 try {
-    $runExit = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot `
-        -ResultsDirectory $artifactDir `
-        -TrxFileName "shell-windows.trx"
+    $testExitCode = Invoke-CiHarnessShellDotNetTestPhase -PhaseName "dotnet-test-windows-shell" -ArgumentList $shellTestArgs `
+        -GlobalDeadline $script:GlobalDeadline -PhaseCapTable $script:CiPhaseCapTable `
+        -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l } -WorkingDirectory $repoRoot
+    $runExit = $testExitCode
     if ($runExit -is [System.Array]) {
         throw "ci-shell: Invoke-CiShellIntegrationTestRun returned an array (exit code masked); length=$($runExit.Count)"
     }
 
     $runExit = [int]$runExit
-    if ($runExit -ne 0) {
+    if ($runExit -ne $testExitCode) {
         $testExitCode = $runExit
     }
 }
 finally {
+    $shellCounts = Get-PhaseVstestResultCounts -ConsoleLogPath "" -TrxPath $shellTrx
+    Invoke-CiPhaseInventoryGate -Name "dotnet-test-windows-shell" -Discovered $shellDiscovered `
+        -Executed $shellCounts.Executed -Passed $shellCounts.Passed -Failed $shellCounts.Failed -Skipped $shellCounts.Skipped `
+        -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
+
     $shellLogsSource = Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\logs"
 
     # Rule: missing log directory → fail loudly. Filtered runs that never start MainWindow may skip
@@ -208,6 +287,8 @@ if (Test-Path (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json")) {
     Copy-Item (Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\window.json") (Join-Path $artifactDir "window.json") -Force
 }
 
-if ($testExitCode -ne 0) {
-    exit $testExitCode
+$script:FinalExitCode = Complete-CiHarnessShellJob -TestExitCode $testExitCode -CurrentFinalExitCode $script:FinalExitCode
+if (-not [string]::IsNullOrWhiteSpace($cancelFile)) {
+    try { New-Item -Force -Path $cancelFile -ItemType File | Out-Null } catch { }
 }
+exit $script:FinalExitCode

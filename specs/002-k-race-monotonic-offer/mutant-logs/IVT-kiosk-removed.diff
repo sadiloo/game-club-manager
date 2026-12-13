@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj b/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj
+index 507f234f..bb6a48a2 100644
+--- a/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj
++++ b/src/GameClub.Kiosk.Core/GameClub.Kiosk.Core.csproj
+@@ -2,7 +2,6 @@
+ 
+   <ItemGroup>
+     <InternalsVisibleTo Include="GameClub.Kiosk.Core.Tests" />
+-    <InternalsVisibleTo Include="GameClub.Kiosk" />
+     <InternalsVisibleTo Include="GameClub.Kiosk.Guard" />
+     <InternalsVisibleTo Include="GameClub.Kiosk.Windows.IntegrationTests" />
+   </ItemGroup>

@@ -724,6 +724,7 @@ document.getElementById("loginBtn").onclick = async () => {
     await refreshPendingWalletTopups();
     await refreshShiftState();
     await refreshCafeSettingsUi();
+    if (typeof pllRefreshForRole === "function") pllRefreshForRole(currentRole);
     await refreshServerStatusChip();
     setInterval(refreshServerStatusChip, 60000);
     const pollMs =
@@ -2244,6 +2245,9 @@ async function refreshCafeSettingsUi() {
   if (typeof pcInternetRefreshManagerRatesUi === "function") {
     pcInternetRefreshManagerRatesUi(isMgr);
   }
+  if (typeof pllRefreshForRole === "function") {
+    pllRefreshForRole(isMgr ? currentRole : "Operator");
+  }
 }
 
 // --- SS-14 game tariff ---
@@ -3180,3 +3184,774 @@ async function pcSavePcRates(groupId, wrap, errEl) {
 }
 
 document.addEventListener("DOMContentLoaded", () => pcEnsurePcRatesPanel());
+// --- panel login lock UI ---
+const PLL_POLL_MS = 30000;
+const PLL_UNLOCK_GONE_MS = 4000;
+const PLL_EXPIRE_REFRESH_DELAY_MS = 2000;
+
+let pllLocksRoot = null;
+let pllSettingsRoot = null;
+let pllListRows = new Map();
+let pllUnlockInFlight = new Set();
+let pllPollTimer = null;
+let pllTickTimer = null;
+let pllFetchGen = 0;
+let pllStaleBanner = false;
+let pllSettingsCache = null;
+let pllExpireRefreshTimer = null;
+
+function pllCssEscape(value) {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+  return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function pllGetPollIntervalMs() {
+  return PLL_POLL_MS;
+}
+
+function pllIsMgrRole(role) {
+  const r = role || (typeof currentRole !== "undefined" ? currentRole : "");
+  return r === "Manager" || r === "Owner";
+}
+
+function pllApi(path, options) {
+  const fn = globalThis.api || api;
+  return fn(path, options);
+}
+
+function pllFmtLatnTehranHm(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tehran",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const hh = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const mm = parts.find((p) => p.type === "minute")?.value ?? "00";
+  const dayParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const lockDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+  const today = `${dayParts.find((p) => p.type === "year")?.value}-${dayParts.find((p) => p.type === "month")?.value}-${dayParts.find((p) => p.type === "day")?.value}`;
+  if (lockDay === today) return `${hh}:${mm}`;
+  const j = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+  return j.replace(",", "");
+}
+
+function pllFmtRemaining(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(r).padStart(2, "0");
+  if (h > 0) return `${h}:${mm}:${ss}`;
+  return `${mm}:${ss}`;
+}
+
+function pllFmtUpdatedAt(date) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tehran",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function pllEnsureUi() {
+  const mgr = document.getElementById("managerPanel");
+  const cafe = document.getElementById("cafeSettings");
+  if (!mgr || !cafe) return;
+
+  if (!document.getElementById("pllIpLocksSection")) {
+    const section = document.createElement("div");
+    section.id = "pllIpLocksSection";
+    section.dir = "rtl";
+    section.innerHTML = "";
+    const header = document.createElement("div");
+    header.className = "pll-section-header";
+    const title = document.createElement("h3");
+    title.id = "pllIpLocksTitle";
+    title.tabIndex = -1;
+    title.textContent = "قفل‌های IP";
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.id = "pllRefreshBtn";
+    refreshBtn.textContent = "تازه‌سازی";
+    refreshBtn.addEventListener("click", () => pllLoadList({ manual: true }));
+    header.appendChild(title);
+    header.appendChild(refreshBtn);
+    const body = document.createElement("p");
+    body.id = "pllBodyHelp";
+    body.className = "muted";
+    body.textContent =
+      "دستگاه‌هایی که به‌خاطر رمز اشتباه زیاد نمی‌توانند وارد پنل شوند. باز کردن قفل در گزارش ثبت می‌شود.";
+    const rule = document.createElement("p");
+    rule.id = "pllRuleLine";
+    rule.className = "muted";
+    rule.hidden = true;
+    const ruleLink = document.createElement("button");
+    ruleLink.type = "button";
+    ruleLink.id = "pllRuleLink";
+    ruleLink.textContent = "تغییر در تنظیمات کافه";
+    ruleLink.addEventListener("click", () => {
+      document.getElementById("pllIpSettingsSection")?.scrollIntoView?.({ behavior: "smooth" });
+      document.getElementById("pllWrongLimit")?.focus?.();
+    });
+    const updated = document.createElement("p");
+    updated.id = "pllUpdatedAt";
+    updated.className = "muted";
+    updated.hidden = true;
+    const stale = document.createElement("p");
+    stale.id = "pllStaleBanner";
+    stale.className = "muted";
+    stale.hidden = true;
+    stale.setAttribute("role", "status");
+    stale.textContent = "فهرست تازه نشد؛ ممکن است قدیمی باشد.";
+    const content = document.createElement("div");
+    content.id = "pllLocksContent";
+    const sr = document.createElement("span");
+    sr.id = "pllSrCount";
+    sr.className = "sr-only";
+    sr.setAttribute("aria-live", "polite");
+    section.appendChild(header);
+    section.appendChild(body);
+    section.appendChild(rule);
+    section.appendChild(ruleLink);
+    section.appendChild(updated);
+    section.appendChild(stale);
+    section.appendChild(content);
+    section.appendChild(sr);
+    mgr.appendChild(section);
+    pllLocksRoot = section;
+  }
+
+  if (!document.getElementById("pllIpSettingsSection")) {
+    const box = document.createElement("div");
+    box.id = "pllIpSettingsSection";
+    box.dir = "rtl";
+    const title = document.createElement("h3");
+    title.id = "pllIpSettingsTitle";
+    title.textContent = "قفل IP ورود";
+    const help = document.createElement("p");
+    help.id = "pllSettingsHelp";
+    help.className = "muted";
+    help.textContent =
+      "اگر از یک دستگاه در بازهٔ شمارش به تعداد مجاز رمز اشتباه زده شود، ورود به پنل از آن دستگاه مدتی بسته می‌شود. قفل حساب‌ها (5 رمز اشتباه) جداست و این‌جا عوض نمی‌شود.";
+    const mkField = (id, label, helpText, suffix) => {
+      const wrap = document.createElement("div");
+      const lab = document.createElement("label");
+      lab.htmlFor = id;
+      lab.textContent = label;
+      const input = document.createElement("input");
+      input.id = id;
+      input.type = "text";
+      input.inputMode = "numeric";
+      input.dir = "ltr";
+      const h = document.createElement("p");
+      h.className = "muted";
+      h.textContent = helpText;
+      const err = document.createElement("p");
+      err.id = id + "Err";
+      err.className = "hidden";
+      err.setAttribute("role", "alert");
+      wrap.appendChild(lab);
+      wrap.appendChild(input);
+      if (suffix) {
+        const suf = document.createElement("span");
+        suf.className = "muted";
+        suf.textContent = suffix;
+        wrap.appendChild(suf);
+      }
+      wrap.appendChild(h);
+      wrap.appendChild(err);
+      return wrap;
+    };
+    box.appendChild(title);
+    box.appendChild(help);
+    box.appendChild(
+      mkField(
+        "pllWrongLimit",
+        "تعداد رمز اشتباه از یک دستگاه",
+        "پیش‌فرض 20. عدد کامل از 1 تا 500.",
+        null,
+      ),
+    );
+    box.appendChild(
+      mkField(
+        "pllFailureWindowMinutes",
+        "بازهٔ شمارش",
+        "پیش‌فرض 15 دقیقه. فقط رمزهای اشتباهِ همین چند دقیقهٔ اخیر شمرده می‌شوند؛ قدیمی‌تر کنار می‌رود. عدد کامل از 1 تا 1440.",
+        "دقیقه",
+      ),
+    );
+    box.appendChild(
+      mkField(
+        "pllLockMinutes",
+        "مدت قفل",
+        "پیش‌فرض 15 دقیقه. عدد کامل از 1 تا 1440.",
+        "دقیقه",
+      ),
+    );
+    const summary = document.createElement("p");
+    summary.id = "pllSettingsSummary";
+    summary.className = "muted";
+    summary.hidden = true;
+    const applyNote = document.createElement("p");
+    applyNote.className = "muted";
+    applyNote.textContent =
+      "مقدار تازه برای قفل‌های بعدی است؛ قفل‌های فعلی با مدت قبلی تمام می‌شوند.";
+    const save = document.createElement("button");
+    save.type = "button";
+    save.id = "pllSettingsSaveBtn";
+    save.textContent = "ذخیره";
+    save.addEventListener("click", () => pllSaveSettings());
+    const formErr = document.createElement("p");
+    formErr.id = "pllSettingsFormErr";
+    formErr.className = "hidden";
+    formErr.setAttribute("role", "alert");
+    const saved = document.createElement("p");
+    saved.id = "pllSettingsSaved";
+    saved.className = "muted hidden";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.id = "pllSettingsRetryBtn";
+    retry.textContent = "تلاش دوباره";
+    retry.hidden = true;
+    retry.addEventListener("click", () => pllLoadSettings());
+    box.appendChild(summary);
+    box.appendChild(applyNote);
+    box.appendChild(save);
+    box.appendChild(formErr);
+    box.appendChild(saved);
+    box.appendChild(retry);
+    cafe.appendChild(box);
+    pllSettingsRoot = box;
+    ["pllWrongLimit", "pllFailureWindowMinutes", "pllLockMinutes"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", () => pllUpdateSettingsSummary());
+    });
+  }
+}
+
+function pllDestroyUi() {
+  document.getElementById("pllIpLocksSection")?.remove();
+  document.getElementById("pllIpSettingsSection")?.remove();
+  pllLocksRoot = null;
+  pllSettingsRoot = null;
+  pllListRows = new Map();
+  pllStopTimers();
+}
+
+function pllStopTimers() {
+  if (pllPollTimer) {
+    clearInterval(pllPollTimer);
+    pllPollTimer = null;
+  }
+  if (pllTickTimer) {
+    clearInterval(pllTickTimer);
+    pllTickTimer = null;
+  }
+  if (pllExpireRefreshTimer) {
+    clearTimeout(pllExpireRefreshTimer);
+    pllExpireRefreshTimer = null;
+  }
+}
+
+function pllStartTimers() {
+  pllStopTimers();
+  pllPollTimer = setInterval(() => {
+    if (document.hidden) return;
+    if (pllUnlockInFlight.size > 0) return;
+    if (!document.getElementById("pllIpLocksSection")) return;
+    pllLoadList({ background: true });
+  }, pllGetPollIntervalMs());
+  pllTickTimer = setInterval(() => pllTickCountdowns(), 1000);
+  if (typeof pllPollTimer?.unref === "function") pllPollTimer.unref();
+  if (typeof pllTickTimer?.unref === "function") pllTickTimer.unref();
+}
+
+function pllRefreshForRole(role) {
+  const r = role || (typeof currentRole !== "undefined" ? currentRole : "");
+  if (!pllIsMgrRole(r)) {
+    pllDestroyUi();
+    return;
+  }
+  pllEnsureUi();
+  pllStartTimers();
+  pllLoadList({ initial: true });
+  pllLoadSettings();
+}
+
+function pllRemainingOf(row) {
+  const elapsed = (performance.now() - row._fetchedAt) / 1000;
+  return Math.max(0, row.retryAfterSeconds - elapsed);
+}
+
+function pllTickCountdowns() {
+  if (document.hidden) return;
+  let hitZero = false;
+  for (const [ip, row] of pllListRows) {
+    if (row._unlockedFlash) continue;
+    const rem = pllRemainingOf(row);
+    const el = document.querySelector(`[data-pll-remaining="${pllCssEscape(ip)}"]`);
+    if (el) el.textContent = pllFmtRemaining(rem);
+    if (rem <= 0 && !row._expiredUi) {
+      row._expiredUi = true;
+      hitZero = true;
+      const btn = document.querySelector(`[data-pll-unlock="${pllCssEscape(ip)}"]`);
+      if (btn) {
+        const badge = document.createElement("span");
+        badge.textContent = "باز شد";
+        btn.replaceWith(badge);
+      }
+    }
+  }
+  if (hitZero && !pllExpireRefreshTimer) {
+    pllExpireRefreshTimer = setTimeout(() => {
+      pllExpireRefreshTimer = null;
+      pllLoadList({ background: true });
+    }, PLL_EXPIRE_REFRESH_DELAY_MS);
+    if (typeof pllExpireRefreshTimer?.unref === "function") pllExpireRefreshTimer.unref();
+  }
+}
+
+function pllRenderRuleLine(settings) {
+  const rule = document.getElementById("pllRuleLine");
+  if (!rule) return;
+  if (!settings) {
+    rule.hidden = true;
+    return;
+  }
+  rule.hidden = false;
+  rule.textContent = `قاعدهٔ فعلی: \u2068${settings.wrongLimit}\u2069 رمز اشتباه در \u2068${settings.failureWindowMinutes}\u2069 دقیقه ← \u2068${settings.lockMinutes}\u2069 دقیقه قفل.`;
+}
+
+async function pllLoadSettings() {
+  const retry = document.getElementById("pllSettingsRetryBtn");
+  const formErr = document.getElementById("pllSettingsFormErr");
+  try {
+    const s = await pllApi("/api/operator/panel-login-lock/ip-settings", {
+      background: true,
+      suppressError: true,
+    });
+    pllSettingsCache = s;
+    document.getElementById("pllWrongLimit").value = String(s.wrongLimit);
+    document.getElementById("pllFailureWindowMinutes").value = String(s.failureWindowMinutes);
+    document.getElementById("pllLockMinutes").value = String(s.lockMinutes);
+    if (retry) retry.hidden = true;
+    if (formErr) {
+      formErr.textContent = "";
+      formErr.classList.add("hidden");
+    }
+    pllRenderRuleLine(s);
+    pllUpdateSettingsSummary();
+  } catch (e) {
+    pllSettingsCache = null;
+    pllRenderRuleLine(null);
+    if (formErr) {
+      formErr.textContent =
+        e && e.message && /network|fetch|Failed to fetch/i.test(String(e.message))
+          ? "سرور در دسترس نیست. اتصال را بررسی کنید."
+          : "تنظیم قفل IP خوانده نشد.";
+      formErr.classList.remove("hidden");
+    }
+    if (retry) retry.hidden = false;
+  }
+}
+
+function pllParseIntField(raw) {
+  const mapped = String(raw ?? "")
+    .trim()
+    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  if (mapped === "") return { empty: true };
+  if (!/^\d+$/.test(mapped)) return { bad: true };
+  if (mapped.length > 15) return { tooLong: true };
+  return { value: Number(mapped) };
+}
+
+function pllUpdateSettingsSummary() {
+  const summary = document.getElementById("pllSettingsSummary");
+  if (!summary) return;
+  const a = pllParseIntField(document.getElementById("pllWrongLimit")?.value);
+  const b = pllParseIntField(document.getElementById("pllFailureWindowMinutes")?.value);
+  const c = pllParseIntField(document.getElementById("pllLockMinutes")?.value);
+  if (a.value == null || b.value == null || c.value == null) {
+    summary.hidden = true;
+    return;
+  }
+  if (a.value < 1 || a.value > 500 || b.value < 1 || b.value > 1440 || c.value < 1 || c.value > 1440) {
+    summary.hidden = true;
+    return;
+  }
+  summary.hidden = false;
+  summary.textContent = `با \u2068${a.value}\u2069 رمز اشتباه از یک دستگاه در \u2068${b.value}\u2069 دقیقه، ورود از آن دستگاه \u2068${c.value}\u2069 دقیقه بسته می‌شود.`;
+}
+
+function pllFieldError(id, text) {
+  const el = document.getElementById(id + "Err");
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("hidden", !text);
+}
+
+async function pllSaveSettings() {
+  ["pllWrongLimit", "pllFailureWindowMinutes", "pllLockMinutes"].forEach((id) => pllFieldError(id, ""));
+  const formErr = document.getElementById("pllSettingsFormErr");
+  if (formErr) {
+    formErr.textContent = "";
+    formErr.classList.add("hidden");
+  }
+  const fields = [
+    { id: "pllWrongLimit", min: 1, max: 500 },
+    { id: "pllFailureWindowMinutes", min: 1, max: 1440 },
+    { id: "pllLockMinutes", min: 1, max: 1440 },
+  ];
+  const values = {};
+  for (const f of fields) {
+    const parsed = pllParseIntField(document.getElementById(f.id)?.value);
+    if (parsed.empty) {
+      pllFieldError(f.id, "عدد را وارد کنید.");
+      return;
+    }
+    if (parsed.bad) {
+      pllFieldError(f.id, "عدد درست نیست؛ فقط رقم بنویسید.");
+      return;
+    }
+    if (parsed.tooLong) {
+      pllFieldError(f.id, "عدد نباید بیشتر از ۱۵ رقم باشد.");
+      return;
+    }
+    if (parsed.value < f.min || parsed.value > f.max) {
+      pllFieldError(f.id, `عدد باید از \u2068${f.min}\u2069 تا \u2068${f.max}\u2069 باشد.`);
+      return;
+    }
+    values[f.id] = parsed.value;
+  }
+  const body = {
+    wrongLimit: values.pllWrongLimit,
+    failureWindowMinutes: values.pllFailureWindowMinutes,
+    lockMinutes: values.pllLockMinutes,
+  };
+  const saveBtn = document.getElementById("pllSettingsSaveBtn");
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "…";
+  }
+  try {
+    const saved = await pllApi("/api/operator/panel-login-lock/ip-settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+      suppressError: true,
+    });
+    document.getElementById("pllWrongLimit").value = String(saved.wrongLimit);
+    document.getElementById("pllFailureWindowMinutes").value = String(saved.failureWindowMinutes);
+    document.getElementById("pllLockMinutes").value = String(saved.lockMinutes);
+    pllSettingsCache = saved;
+    pllRenderRuleLine(saved);
+    pllUpdateSettingsSummary();
+    const toast = document.getElementById("pllSettingsSaved");
+    if (toast) {
+      toast.textContent = "تنظیم قفل IP ذخیره شد.";
+      toast.classList.remove("hidden");
+    }
+  } catch (e) {
+    if (e && e.status === 400) {
+      for (const f of fields) {
+        const v = values[f.id];
+        if (v < f.min || v > f.max) {
+          pllFieldError(f.id, `عدد باید از \u2068${f.min}\u2069 تا \u2068${f.max}\u2069 باشد.`);
+          break;
+        }
+      }
+    } else if (e && e.status === 403) {
+      if (formErr) {
+        formErr.textContent = "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.";
+        formErr.classList.remove("hidden");
+      }
+    } else if (formErr) {
+      formErr.textContent =
+        e && /network|fetch|Failed to fetch/i.test(String(e.message || e))
+          ? "سرور در دسترس نیست. اتصال را بررسی کنید."
+          : "کار انجام نشد. دوباره تلاش کنید.";
+      formErr.classList.remove("hidden");
+    }
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "ذخیره";
+    }
+  }
+}
+
+function pllRenderList() {
+  const content = document.getElementById("pllLocksContent");
+  if (!content) return;
+  content.textContent = "";
+  const rows = [...pllListRows.values()].filter((r) => !r._removeAfterFlash || r._unlockedFlash);
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.id = "pllEmptyState";
+    const et = document.createElement("p");
+    et.id = "pllEmptyTitle";
+    et.textContent = "هیچ IP قفل‌شده‌ای نیست.";
+    const eb = document.createElement("p");
+    eb.className = "muted";
+    eb.textContent = "اگر از دستگاهی رمز اشتباه زیاد زده شود، این‌جا می‌آید.";
+    empty.appendChild(et);
+    empty.appendChild(eb);
+    content.appendChild(empty);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.id = "pllLocksTable";
+  const caption = document.createElement("caption");
+  caption.className = "sr-only";
+  caption.textContent = "قفل‌های IP";
+  table.appendChild(caption);
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of ["IP", "پایان قفل", "زمان مانده", "تلاش اشتباه", ""]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = h;
+    if (!h) th.setAttribute("aria-label", "کار");
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    tr.setAttribute("data-pll-client-ip", row.clientIp);
+    const ipTd = document.createElement("td");
+    const bdi = document.createElement("bdi");
+    bdi.dir = "ltr";
+    bdi.textContent = row.clientIp;
+    ipTd.appendChild(bdi);
+    if (row.isCurrentClient === true) {
+      const badge = document.createElement("span");
+      badge.className = "pll-self-badge";
+      badge.textContent = "IP شما";
+      ipTd.appendChild(document.createTextNode(" "));
+      ipTd.appendChild(badge);
+    }
+    const untilTd = document.createElement("td");
+    untilTd.textContent = pllFmtLatnTehranHm(row.lockedUntilUtc);
+    const remTd = document.createElement("td");
+    remTd.setAttribute("data-pll-remaining", row.clientIp);
+    remTd.setAttribute("role", "timer");
+    remTd.setAttribute("aria-live", "off");
+    remTd.textContent = row._unlockedFlash ? "—" : pllFmtRemaining(pllRemainingOf(row));
+    const failTd = document.createElement("td");
+    failTd.textContent = String(row.failureCount);
+    const actTd = document.createElement("td");
+    if (row._unlockedFlash) {
+      const ok = document.createElement("p");
+      ok.setAttribute("role", "status");
+      ok.setAttribute("aria-live", "polite");
+      ok.textContent = "قفل این دستگاه باز شد.";
+      actTd.appendChild(ok);
+    } else if (row._expiredUi) {
+      const badge = document.createElement("span");
+      badge.textContent = "باز شد";
+      actTd.appendChild(badge);
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "باز کردن قفل";
+      btn.setAttribute("data-pll-unlock", row.clientIp);
+      btn.setAttribute("aria-label", `باز کردن قفل \u2068${row.clientIp}\u2069`);
+      btn.addEventListener("click", () => pllUnlock(row.clientIp));
+      actTd.appendChild(btn);
+    }
+    tr.appendChild(ipTd);
+    tr.appendChild(untilTd);
+    tr.appendChild(remTd);
+    tr.appendChild(failTd);
+    tr.appendChild(actTd);
+    tbody.appendChild(tr);
+    if (row._rowError) {
+      const er = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.setAttribute("role", "alert");
+      td.textContent = row._rowError;
+      er.appendChild(td);
+      tbody.appendChild(er);
+    }
+  }
+  table.appendChild(tbody);
+  content.appendChild(table);
+  const sr = document.getElementById("pllSrCount");
+  if (sr) sr.textContent = `\u2068${rows.length}\u2069 دستگاه قفل‌شده`;
+}
+
+async function pllUnlock(clientIp) {
+  if (pllUnlockInFlight.has(clientIp)) return;
+  const row = pllListRows.get(clientIp);
+  if (!row) return;
+  pllUnlockInFlight.add(clientIp);
+  const btn = document.querySelector(`[data-pll-unlock="${pllCssEscape(clientIp)}"]`);
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "در حال باز کردن…";
+  }
+  const refreshBtn = document.getElementById("pllRefreshBtn");
+  if (refreshBtn) refreshBtn.disabled = true;
+  try {
+    await pllApi("/api/operator/panel-login-lock/client-ips/unlock", {
+      method: "POST",
+      body: JSON.stringify({ clientIp }),
+      suppressError: true,
+    });
+    row._unlockedFlash = true;
+    row._rowError = null;
+    pllRenderList();
+    setTimeout(() => {
+      pllListRows.delete(clientIp);
+      pllRenderList();
+    }, PLL_UNLOCK_GONE_MS);
+  } catch (e) {
+    if (e && e.status === 403) {
+      pllShowForbidden();
+    } else {
+      row._rowError =
+        e && /network|fetch|Failed to fetch/i.test(String(e.message || e))
+          ? "سرور در دسترس نیست. اتصال را بررسی کنید."
+          : "کار انجام نشد. دوباره تلاش کنید.";
+      pllRenderList();
+    }
+  } finally {
+    pllUnlockInFlight.delete(clientIp);
+    if (refreshBtn) refreshBtn.disabled = pllUnlockInFlight.size > 0;
+  }
+}
+
+function pllShowForbidden() {
+  const content = document.getElementById("pllLocksContent");
+  if (!content) return;
+  pllStopTimers();
+  content.textContent = "";
+  const p = document.createElement("p");
+  p.setAttribute("role", "alert");
+  p.textContent = "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.";
+  content.appendChild(p);
+  document.getElementById("pllRefreshBtn")?.remove();
+}
+
+async function pllLoadList({ initial = false, manual = false, background = false } = {}) {
+  const content = document.getElementById("pllLocksContent");
+  const refreshBtn = document.getElementById("pllRefreshBtn");
+  const stale = document.getElementById("pllStaleBanner");
+  if (!content) return;
+  if (pllUnlockInFlight.size > 0 && !initial) return;
+  const gen = ++pllFetchGen;
+  if (initial && pllListRows.size === 0) {
+    content.textContent = "";
+    const loading = document.createElement("p");
+    loading.className = "muted";
+    loading.textContent = "در حال خواندن…";
+    content.appendChild(loading);
+    if (refreshBtn) refreshBtn.disabled = true;
+  }
+  if (manual && refreshBtn) {
+    refreshBtn.setAttribute("aria-busy", "true");
+    refreshBtn.textContent = "…";
+  }
+  try {
+    const rows = (await pllApi("/api/operator/panel-login-lock/client-ips", {
+      background: background || !initial,
+      suppressError: true,
+    })) || [];
+    if (gen !== pllFetchGen) return;
+    const now = performance.now();
+    const next = new Map();
+    for (const r of rows) {
+      const prev = pllListRows.get(r.clientIp);
+      next.set(r.clientIp, {
+        clientIp: r.clientIp,
+        failureCount: r.failureCount,
+        lockedUntilUtc: r.lockedUntilUtc,
+        retryAfterSeconds: r.retryAfterSeconds,
+        isCurrentClient: r.isCurrentClient === true,
+        _fetchedAt: now,
+        _unlockedFlash: prev?._unlockedFlash || false,
+        _rowError: null,
+        _expiredUi: false,
+      });
+    }
+    for (const [ip, prev] of pllListRows) {
+      if (prev._unlockedFlash && !next.has(ip)) next.set(ip, prev);
+    }
+    pllListRows = next;
+    pllStaleBanner = false;
+    if (stale) stale.hidden = true;
+    const updated = document.getElementById("pllUpdatedAt");
+    if (updated) {
+      updated.hidden = false;
+      updated.textContent = `به‌روز شده: \u2068${pllFmtUpdatedAt(new Date())}\u2069`;
+    }
+    pllRenderList();
+  } catch (e) {
+    if (gen !== pllFetchGen) return;
+    if (e && e.status === 403) {
+      pllShowForbidden();
+      return;
+    }
+    if (pllListRows.size > 0) {
+      pllStaleBanner = true;
+      if (stale) stale.hidden = false;
+    } else {
+      content.textContent = "";
+      const err = document.createElement("p");
+      err.setAttribute("role", "alert");
+      err.textContent =
+        e && /network|fetch|Failed to fetch/i.test(String(e.message || e))
+          ? "سرور در دسترس نیست. اتصال را بررسی کنید."
+          : "فهرست قفل‌ها خوانده نشد.";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "تلاش دوباره";
+      retry.addEventListener("click", () => pllLoadList({ initial: true }));
+      content.appendChild(err);
+      content.appendChild(retry);
+    }
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.disabled = pllUnlockInFlight.size > 0;
+      refreshBtn.removeAttribute("aria-busy");
+      refreshBtn.textContent = "تازه‌سازی";
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.pllEnsureUi = pllEnsureUi;
+  window.pllRefreshForRole = pllRefreshForRole;
+  window.pllGetPollIntervalMs = pllGetPollIntervalMs;
+  window.pllLoadList = pllLoadList;
+  window.pllUnlock = pllUnlock;
+}
+// --- end panel login lock UI ---
