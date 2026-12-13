@@ -61,8 +61,10 @@ public sealed class KraceR10R7JobShapeTests
             "KRACE_R10_F5_STILL_NET10");
 
         Assert.True(
-            script.Contains("Set-CiRunnerInternetExtraAllow", StringComparison.Ordinal)
-            || script.Contains("CHECKPOINT_INTERNET_EXTRA_ALLOW", StringComparison.Ordinal),
+            Regex.IsMatch(
+                script,
+                @"\$env:CHECKPOINT_INTERNET_EXTRA_ALLOW\s*=",
+                RegexOptions.CultureInvariant),
             "KRACE_R10_F5_NO_EXTRA_ALLOW");
 
         Assert.True(
