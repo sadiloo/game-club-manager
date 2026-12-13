@@ -18,9 +18,10 @@ public enum InternetPowerShellLaunchKind
 /// </summary>
 public static class InternetPowerShellLaunch
 {
-    // RED stub (r15): always EncodedCommand — over-budget test must fail until GREEN.
     public static InternetPowerShellLaunchKind ChooseKind(string script)
-        => InternetPowerShellLaunchKind.EncodedCommand;
+        => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script)
+            ? InternetPowerShellLaunchKind.EncodedCommand
+            : InternetPowerShellLaunchKind.TempScriptFile;
 
     public static string BuildEncodedCommandArguments(string script)
         => InternetPowerShellEncodedCommandBudget.PowerShellPrefix
@@ -70,10 +71,16 @@ public static class InternetPowerShellLaunch
         }
     }
 
-    // RED stub (r15): skips finally delete on exception — cleanup-on-throw test must fail until GREEN.
     public static T WithTempScriptUtf8Bom<T>(string script, Func<string, T> usePath)
     {
         var path = WriteTempScriptUtf8Bom(script);
-        return usePath(path);
+        try
+        {
+            return usePath(path);
+        }
+        finally
+        {
+            TryDeleteTempScript(path);
+        }
     }
 }

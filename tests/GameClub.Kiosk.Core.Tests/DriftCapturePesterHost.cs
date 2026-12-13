@@ -128,12 +128,28 @@ try {{
     }
 
     /// <summary>
-    /// Runs a PowerShell script via a unique temp .ps1 (-File), not -EncodedCommand.
-    /// Large harness+repair scripts exceed Windows CreateProcess's 32,767-char limit when
-    /// base64 UTF-16LE-encoded on the command line (Win32Exception: filename too long).
+    /// Runs a PowerShell script with -EncodedCommand when it fits the Windows CreateProcess
+    /// budget (fast CLIXML drain path); otherwise falls back to a temp .ps1 -File.
     /// </summary>
     internal static PesterRunResult RunEncoded(string psExe, string script)
-        => RunScriptFile(psExe, script);
+    {
+        if (InternetPowerShellLaunch.ChooseKind(script) == InternetPowerShellLaunchKind.EncodedCommand)
+        {
+            var encoded = InternetPowerShellEncodedCommandBudget.EncodeScript(script);
+            var psi = new ProcessStartInfo(
+                psExe,
+                InternetPowerShellEncodedCommandBudget.PowerShellPrefix + encoded)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            return RunWithAsyncDrain(psi);
+        }
+
+        return RunScriptFile(psExe, script);
+    }
 
     /// <summary>
     /// Runs harness+step via a temp .ps1 file so the Windows CreateProcess command line

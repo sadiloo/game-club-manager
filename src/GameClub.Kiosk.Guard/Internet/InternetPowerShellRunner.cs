@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using GameClub.Kiosk.Core.Guard;
@@ -71,10 +70,8 @@ internal static class InternetPowerShellRunner
     internal static bool IsReconcileAbandoned()
         => Volatile.Read(ref ReconcileRunCallCountAtAbandon) >= 0;
 
-    internal static string WrapScript(string script) =>
-        "$ProgressPreference = 'SilentlyContinue'\n"
-        + "$InformationPreference = 'SilentlyContinue'\n"
-        + script;
+    internal static string WrapScript(string script)
+        => InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding(script);
 
     public static string Run(string script, int timeoutMs = 120_000, string? stepName = null)
         => RunWithTelemetry(script, timeoutMs, stepName).Output;
@@ -90,20 +87,39 @@ internal static class InternetPowerShellRunner
         }
 
         Process? proc = null;
+        string? tempScriptPath = null;
         long psStartMs = 0;
         var stderr = "";
         try
         {
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(WrapScript(script)));
-            var psi = new ProcessStartInfo
+            ProcessStartInfo psi;
+            if (InternetPowerShellLaunch.ChooseKind(script) == InternetPowerShellLaunchKind.EncodedCommand)
             {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
+                psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = InternetPowerShellLaunch.BuildEncodedCommandArguments(script),
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+            }
+            else
+            {
+                // Over Windows CreateProcess budget: Guard-scoped temp .ps1 (UTF-8 BOM), -File.
+                tempScriptPath = InternetPowerShellLaunch.WriteTempScriptUtf8Bom(script);
+                psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = InternetPowerShellLaunch.BuildTempFileArguments(tempScriptPath),
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+            }
+
             proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
             psStartMs = psStartSw.ElapsedMilliseconds;
             var pid = proc.Id;
@@ -170,6 +186,8 @@ internal static class InternetPowerShellRunner
         }
         finally
         {
+            InternetPowerShellLaunch.TryDeleteTempScript(tempScriptPath);
+
             if (proc is not null
                 && Volatile.Read(ref _inFlightRootPid) == proc.Id)
             {
