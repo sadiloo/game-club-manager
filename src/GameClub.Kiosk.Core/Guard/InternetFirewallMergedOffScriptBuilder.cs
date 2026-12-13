@@ -202,7 +202,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
                 return;
             }
 
-            chunk.AppendLine("'drift_repair_ok'");
+            chunk.Append("'drift_repair_ok'\n");
             steps.Add(chunk.ToString());
             chunk.Clear();
             chunkHasOps = false;
@@ -215,13 +215,14 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
                 return;
             }
 
-            chunk.AppendLine("$ErrorActionPreference = 'Stop'");
-            chunk.AppendLine($"$group = '{GroupName}'");
+            // Explicit LF so probe and emitted text match on every OS (not Environment.NewLine).
+            chunk.Append("$ErrorActionPreference = 'Stop'\n");
+            chunk.Append($"$group = '{GroupName}'\n");
             if (profilesNeedBlock && !profilesEmitted)
             {
-                chunk.AppendLine("foreach ($prof in @('Domain','Private','Public')) {");
-                chunk.AppendLine("  Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop");
-                chunk.AppendLine("}");
+                chunk.Append("foreach ($prof in @('Domain','Private','Public')) {\n");
+                chunk.Append("  Set-NetFirewallProfile -Name $prof -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop\n");
+                chunk.Append("}\n");
                 profilesEmitted = true;
             }
         }
@@ -245,7 +246,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
 
             foreach (var line in opLines)
             {
-                chunk.AppendLine(line);
+                chunk.Append(line).Append('\n');
             }
 
             chunkHasOps = true;

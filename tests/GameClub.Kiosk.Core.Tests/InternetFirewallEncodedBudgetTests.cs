@@ -38,16 +38,32 @@ public sealed class InternetFirewallEncodedBudgetTests
         var margin = InternetPowerShellEncodedCommandBudget.WindowsCommandLineSafetyMarginChars;
         Assert.True(margin >= 64, "K1R13_F6_MARGIN margin must be >= 64");
         var limit = InternetPowerShellEncodedCommandBudget.WindowsMaxCommandLineChars;
-        var maxFitMeasure = limit - margin - 1;
-        var justFits = BuildScriptWithMeasuredLength(maxFitMeasure);
-        var tooLong = BuildScriptWithMeasuredLength(maxFitMeasure + 1);
+        var sb = new StringBuilder();
+        string? justFits = null;
+        while (InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(sb.ToString()))
+        {
+            justFits = sb.ToString();
+            sb.Append('A');
+            if (sb.Length > 200_000)
+            {
+                Assert.Fail("K1R13_F6_MARGIN could not cross Fits boundary");
+            }
+        }
+
+        var tooLong = sb.ToString();
         Console.WriteLine("K1R13_F6_MARGIN_BEFORE_ASSERTS");
         _output.WriteLine("K1R13_F6_MARGIN_BEFORE_ASSERTS");
+        Assert.NotNull(justFits);
+        var justMeasure = InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(justFits!);
+        var tooMeasure = InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(tooLong);
         Assert.True(
-            InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(justFits) == maxFitMeasure,
-            "K1R13_F6_MARGIN justFits measure mismatch");
+            justMeasure + margin < limit,
+            "K1R13_F6_MARGIN justFits measure+margin must be < limit");
         Assert.True(
-            InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(justFits),
+            tooMeasure + margin >= limit,
+            "K1R13_F6_MARGIN tooLong measure+margin must be >= limit");
+        Assert.True(
+            InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(justFits!),
             "K1R13_F6_MARGIN justFits must Fit");
         Assert.True(
             !InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(tooLong),
@@ -76,47 +92,4 @@ public sealed class InternetFirewallEncodedBudgetTests
         }
     }
 
-    private static string BuildScriptWithMeasuredLength(int targetMeasure)
-    {
-        // Binary search a payload of 'A's so MeasureFullCommandLineLength == targetMeasure.
-        var lo = 0;
-        var hi = Math.Max(targetMeasure, 8);
-        string? best = null;
-        while (lo <= hi)
-        {
-            var mid = (lo + hi) / 2;
-            var candidate = new string('A', mid);
-            var m = InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(candidate);
-            if (m == targetMeasure)
-            {
-                return candidate;
-            }
-
-            if (m < targetMeasure)
-            {
-                best = candidate;
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-
-        // Fallback: grow from best
-        var sb = new StringBuilder(best ?? "");
-        while (InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(sb.ToString()) < targetMeasure)
-        {
-            sb.Append('A');
-        }
-
-        while (InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(sb.ToString()) > targetMeasure
-               && sb.Length > 0)
-        {
-            sb.Length--;
-        }
-
-        Assert.Equal(targetMeasure, InternetPowerShellEncodedCommandBudget.MeasureFullCommandLineLength(sb.ToString()));
-        return sb.ToString();
-    }
 }
