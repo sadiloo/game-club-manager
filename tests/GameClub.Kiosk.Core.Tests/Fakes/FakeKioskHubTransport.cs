@@ -95,6 +95,10 @@ internal sealed class FakeKioskHubTransport : IKioskHubTransport
     {
         IsDisposed = true;
         _state = HubConnectionState.Disconnected;
+#if NET48
+        return default;
+#else
         return ValueTask.CompletedTask;
+#endif
     }
 }

@@ -1,0 +1,13 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..1a1cdb80 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -106,7 +106,7 @@ public sealed class InternetOfferMonotonicGate
+             }
+ 
+             var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
+-            if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
++            if (sameEpochWatermark > 0 && payload.Version < sameEpochWatermark)
+             {
+                 if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
+                     && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))

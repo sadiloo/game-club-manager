@@ -1,0 +1,22 @@
+== tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P9_rejected_older_final_no_publish_lo_hi [2 s]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T06:37:36.1587839Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = null, On = False, Version = 2 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T06:37:38.1629743Z, Epoch = ffffffff-ffff-ffff-ffff-fffffffffffe, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.RejectedOlderFinalNoPublish(Guid x, Guid e) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 240
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.19]     GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P9_rejected_older_final_no_publish_hi_lo [FAIL]
+  Failed GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P9_rejected_older_final_no_publish_hi_lo [2 s]
+  Error Message:
+   Assert.Same() Failure: Values are not the same instance
+Expected: KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T06:37:38.1787188Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = null, On = False, Version = 2 }
+Actual:   KioskInternetAppliedReport { AppliedAtUtc = 2026-12-08T06:37:40.1780625Z, Epoch = 00000000-0000-0000-0000-000000000001, Error = "rejected_stale", On = False, Version = 1 }
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.RejectedOlderFinalNoPublish(Guid x, Guid e) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 240
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 4 s - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-VkEu.log
