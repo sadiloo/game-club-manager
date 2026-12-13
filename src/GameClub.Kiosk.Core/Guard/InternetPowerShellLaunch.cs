@@ -1,6 +1,4 @@
-using System;
-using System.IO;
-using System.Text;
+using System.Diagnostics;
 
 namespace GameClub.Kiosk.Core.Guard;
 
@@ -8,14 +6,14 @@ public enum InternetPowerShellLaunchKind
 {
     EncodedCommand,
     StdinBootstrap,
-    TempScriptFile,
 }
 
 /// <summary>
-/// Single source of truth for powershell.exe launch: -EncodedCommand when
-/// <see cref="InternetPowerShellEncodedCommandBudget.FitsWindowsLimit"/>, otherwise a
-/// Guard-scoped temp .ps1 via -File (UTF-8 BOM). Used by Guard's InternetPowerShellRunner
-/// and the Core.Tests DriftCapture host.
+/// Single source of truth for powershell.exe / pwsh launch.
+/// In-budget scripts use -EncodedCommand of the wrapped script (no stdin).
+/// Over-budget scripts use a tiny fixed -EncodedCommand bootstrap that reads
+/// ASCII Base64(UTF-16LE(WrapScriptForEncoding(script))) from stdin, then
+/// StandardInput is closed immediately. Zero temp files.
 /// </summary>
 public static class InternetPowerShellLaunch
 {
@@ -27,72 +25,55 @@ public static class InternetPowerShellLaunch
             ? InternetPowerShellLaunchKind.EncodedCommand
             : InternetPowerShellLaunchKind.StdinBootstrap;
 
-    // RED stub (r16): always direct EncodedCommand — over-budget tests must fail until GREEN.
     public static InternetPowerShellLaunchPlan Plan(string script)
-        => new(
-            InternetPowerShellLaunchKind.EncodedCommand,
-            BuildEncodedCommandArguments(script),
-            stdinAsciiBase64Payload: null);
+    {
+        if (ChooseKind(script) == InternetPowerShellLaunchKind.EncodedCommand)
+        {
+            return new InternetPowerShellLaunchPlan(
+                InternetPowerShellLaunchKind.EncodedCommand,
+                BuildEncodedCommandArguments(script),
+                stdinAsciiBase64Payload: null);
+        }
+
+        return new InternetPowerShellLaunchPlan(
+            InternetPowerShellLaunchKind.StdinBootstrap,
+            BuildEncodedCommandArguments(StdinBootstrapScript),
+            stdinAsciiBase64Payload: InternetPowerShellEncodedCommandBudget.EncodeScript(script));
+    }
 
     public static string BuildEncodedCommandArguments(string script)
         => InternetPowerShellEncodedCommandBudget.PowerShellPrefix
             + InternetPowerShellEncodedCommandBudget.EncodeScript(script);
 
-    public static string BuildTempFileArguments(string scriptPath)
-        => "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + scriptPath + "\"";
+    public static ProcessStartInfo CreateStartInfo(string fileName, string script)
+    {
+        var plan = Plan(script);
+        return new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = plan.Arguments,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = plan.RedirectStandardInput,
+            CreateNoWindow = true,
+        };
+    }
 
     /// <summary>
-    /// Guard-only temp directory under the process temp root (service-local; not a shared
-    /// world-writable script drop). Unique .ps1 names are written here.
+    /// Write the ASCII Base64 payload (if any) and close stdin immediately so
+    /// [Console]::In.ReadToEnd() returns. Call after starting stdout/stderr drains.
     /// </summary>
-    public static string GuardTempScriptDirectory()
+    public static void WriteAndCloseStdin(Process proc, InternetPowerShellLaunchPlan plan)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "GameClub.Kiosk.Guard", "ps");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    public static string WriteTempScriptUtf8Bom(string script, string? directory = null)
-    {
-        var dir = directory ?? GuardTempScriptDirectory();
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "gcm-" + Guid.NewGuid().ToString("N") + ".ps1");
-        var body = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding(script);
-        File.WriteAllText(path, body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        return path;
-    }
-
-    public static void TryDeleteTempScript(string? path)
-    {
-        if (string.IsNullOrEmpty(path))
+        if (!plan.RedirectStandardInput || plan.StdinAsciiBase64Payload is null)
         {
             return;
         }
 
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // best effort
-        }
-    }
-
-    public static T WithTempScriptUtf8Bom<T>(string script, Func<string, T> usePath)
-    {
-        var path = WriteTempScriptUtf8Bom(script);
-        try
-        {
-            return usePath(path);
-        }
-        finally
-        {
-            TryDeleteTempScript(path);
-        }
+        proc.StandardInput.Write(plan.StdinAsciiBase64Payload);
+        proc.StandardInput.Flush();
+        proc.StandardInput.Close();
     }
 }
 

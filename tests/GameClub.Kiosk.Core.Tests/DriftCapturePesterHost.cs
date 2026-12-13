@@ -129,97 +129,46 @@ try {{
 
     /// <summary>
     /// Runs a PowerShell script with -EncodedCommand when it fits the Windows CreateProcess
-    /// budget (fast CLIXML drain path); otherwise falls back to a temp .ps1 -File.
+    /// budget; otherwise uses the shared stdin-Base64 bootstrap EncodedCommand (no temp files).
     /// </summary>
     internal static PesterRunResult RunEncoded(string psExe, string script)
     {
-        if (InternetPowerShellLaunch.ChooseKind(script) == InternetPowerShellLaunchKind.EncodedCommand)
-        {
-            var encoded = InternetPowerShellEncodedCommandBudget.EncodeScript(script);
-            var psi = new ProcessStartInfo(
-                psExe,
-                InternetPowerShellEncodedCommandBudget.PowerShellPrefix + encoded)
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
-            return RunWithAsyncDrain(psi);
-        }
-
-        return RunScriptFile(psExe, script);
-    }
-
-    /// <summary>
-    /// Runs harness+step via a temp .ps1 file so the Windows CreateProcess command line
-    /// stays short (product step text is executed byte-for-byte).
-    /// </summary>
-    internal static PesterRunResult RunScriptFile(string psExe, string script)
-    {
-        var path = Path.Combine(Path.GetTempPath(), "gcm-drift-step-" + Guid.NewGuid().ToString("N") + ".ps1");
-        try
-        {
-            // UTF-8 BOM helps Windows powershell.exe default encoding; pwsh accepts UTF-8 either way.
-            File.WriteAllText(
-                path,
-                "$ProgressPreference='SilentlyContinue'\n" + script,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-            var args = OperatingSystem.IsWindows()
-                ? $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\""
-                : $"-NoProfile -NonInteractive -File \"{path}\"";
-            var psi = new ProcessStartInfo(psExe, args)
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
-            return RunWithAsyncDrain(psi);
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-            }
-            catch
-            {
-                // best effort
-            }
-        }
+        var plan = InternetPowerShellLaunch.Plan(script);
+        var psi = InternetPowerShellLaunch.CreateStartInfo(psExe, script);
+        return RunWithAsyncDrain(psi, plan);
     }
 
     /// <summary>
     /// Command-line length of the harness+step execution helper (FileName + Arguments).
-    /// GREEN uses the file runner; M-F4 / RED stub uses EncodedCommand.
+    /// Uses the same launch plan as RunEncoded (bootstrap EncodedCommand when over budget).
     /// </summary>
     internal static bool UseFileRunnerForHarnessSteps { get; set; } = true;
 
     internal static int MeasureHarnessStepCommandLineLength(string psExe, string harnessPlusStep)
     {
-        if (UseFileRunnerForHarnessSteps)
+        if (!UseFileRunnerForHarnessSteps)
         {
-            var path = Path.Combine(Path.GetTempPath(), "gcm-lenprobe.ps1");
-            var args = OperatingSystem.IsWindows()
-                ? $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\""
-                : $"-NoProfile -NonInteractive -File \"{path}\"";
-            return psExe.Length + 1 + args.Length;
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + harnessPlusStep));
+            var encArgs = $"-NoProfile -NonInteractive -EncodedCommand {encoded}";
+            return psExe.Length + 1 + encArgs.Length;
         }
 
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + harnessPlusStep));
-        var encArgs = $"-NoProfile -NonInteractive -EncodedCommand {encoded}";
-        return psExe.Length + 1 + encArgs.Length;
+        var plan = InternetPowerShellLaunch.Plan(harnessPlusStep);
+        return psExe.Length + 1 + plan.Arguments.Length;
     }
 
     internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi)
+        => RunWithAsyncDrain(psi, plan: null);
+
+    internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi, InternetPowerShellLaunchPlan? plan)
     {
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
         var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
         var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+        if (plan is not null)
+        {
+            InternetPowerShellLaunch.WriteAndCloseStdin(proc, plan);
+        }
         if (!proc.WaitForExit(180_000))
         {
             try

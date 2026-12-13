@@ -78,7 +78,9 @@ public sealed class InternetPowerShellRunnerLaunchTests
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
         var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
         var run = DriftCapturePesterHost.RunEncoded(ps, script);
-        Assert.Equal(0, run.ExitCode);
+        Assert.True(
+            run.ExitCode == 0,
+            "exit=" + run.ExitCode + " stdout=" + run.Stdout + " stderr=" + run.Stderr);
         Assert.Contains(marker, run.Stdout, StringComparison.Ordinal);
     }
 
@@ -115,16 +117,16 @@ public sealed class InternetPowerShellRunnerLaunchTests
     {
         var sb = new StringBuilder();
         sb.AppendLine("$x = @(");
-        while (InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(sb.ToString() + ")'end'"))
+        while (InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(sb.ToString() + "'z')\n"))
         {
-            sb.Append('\'').Append(new string('A', 200)).Append("',");
+            sb.Append('\'').Append(new string('A', 200)).AppendLine("',");
             if (sb.Length > 200_000)
             {
                 break;
             }
         }
 
-        sb.AppendLine(")'end'");
+        sb.AppendLine("'z')");
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(sb.ToString()));
         return sb.ToString();
     }

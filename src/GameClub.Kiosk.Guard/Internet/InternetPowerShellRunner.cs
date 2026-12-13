@@ -87,39 +87,12 @@ internal static class InternetPowerShellRunner
         }
 
         Process? proc = null;
-        string? tempScriptPath = null;
         long psStartMs = 0;
         var stderr = "";
         try
         {
-            ProcessStartInfo psi;
-            if (InternetPowerShellLaunch.ChooseKind(script) == InternetPowerShellLaunchKind.EncodedCommand)
-            {
-                psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = InternetPowerShellLaunch.BuildEncodedCommandArguments(script),
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true,
-                };
-            }
-            else
-            {
-                // Over Windows CreateProcess budget: Guard-scoped temp .ps1 (UTF-8 BOM), -File.
-                tempScriptPath = InternetPowerShellLaunch.WriteTempScriptUtf8Bom(script);
-                psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = InternetPowerShellLaunch.BuildTempFileArguments(tempScriptPath),
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true,
-                };
-            }
-
+            var plan = InternetPowerShellLaunch.Plan(script);
+            var psi = InternetPowerShellLaunch.CreateStartInfo("powershell.exe", script);
             proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
             psStartMs = psStartSw.ElapsedMilliseconds;
             var pid = proc.Id;
@@ -127,6 +100,7 @@ internal static class InternetPowerShellRunner
             var killGenAtStart = Volatile.Read(ref _killInFlightGeneration);
             var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
             var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+            InternetPowerShellLaunch.WriteAndCloseStdin(proc, plan);
 
             var waitDeadline = Environment.TickCount + timeoutMs;
             var exited = false;
@@ -186,8 +160,6 @@ internal static class InternetPowerShellRunner
         }
         finally
         {
-            InternetPowerShellLaunch.TryDeleteTempScript(tempScriptPath);
-
             if (proc is not null
                 && Volatile.Read(ref _inFlightRootPid) == proc.Id)
             {
