@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 
 namespace GameClub.Kiosk.Core.Guard;
@@ -98,54 +97,25 @@ public sealed record InternetFirewallDriftRepairOp(
     InternetFirewallOffRuleSnapshot Rule,
     string? LegacyRuleNameToRemove = null);
 
-/// <summary>Parses drift-off pass stdout/stderr (stderr holds DRIFT_PASS_ELAPSED_MS and LOCALHOST_CLEANUP tags).</summary>
+/// <summary>Parses drift-off pass stdout for Success/Outcome (stderr tags unused by callers).</summary>
 internal static class InternetFirewallDriftOffPassInterpreter
 {
-    internal sealed record ParsedPass(bool Success, string Outcome, string? CleanupResult, long? ElapsedMs, int? WriteCount);
+    internal sealed record ParsedPass(bool Success, string Outcome);
 
     internal static ParsedPass Parse(string stdout, string stderr)
     {
         stdout ??= "";
-        stderr ??= "";
-        var cleanup = TryReadTag(stderr, "LOCALHOST_CLEANUP=");
-        var elapsed = TryReadLongTag(stderr, "DRIFT_PASS_ELAPSED_MS=");
-        var writes = TryReadIntTag(stderr, "DRIFT_WRITE_COUNT=");
+        _ = stderr;
         var trimmed = stdout.Trim();
         if (!trimmed.Contains("drift_repair_ok", StringComparison.Ordinal))
         {
             var outcome = trimmed.StartsWith("apply_failed", StringComparison.Ordinal)
                 ? trimmed
                 : "drift_repair_failed";
-            return new ParsedPass(false, outcome, cleanup, elapsed, writes);
+            return new ParsedPass(false, outcome);
         }
 
-        return new ParsedPass(true, "drift_repair_applied", cleanup, elapsed, writes);
-    }
-
-    private static string? TryReadTag(string text, string prefix)
-    {
-        foreach (var line in text.Split('\n'))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return trimmed.Substring(prefix.Length);
-            }
-        }
-
-        return null;
-    }
-
-    private static long? TryReadLongTag(string text, string prefix)
-    {
-        var raw = TryReadTag(text, prefix);
-        return long.TryParse(raw, out var v) ? v : null;
-    }
-
-    private static int? TryReadIntTag(string text, string prefix)
-    {
-        var raw = TryReadTag(text, prefix);
-        return int.TryParse(raw, out var v) ? v : null;
+        return new ParsedPass(true, "drift_repair_applied");
     }
 }
 
@@ -507,7 +477,7 @@ public static class InternetFirewallDriftCompare
     }
 }
 
-/// <summary>Single source of truth for drift rule content fields (C# compare + emitted PowerShell checks).</summary>
+/// <summary>Single source of truth for drift rule content field matching (C# compare only; no PowerShell checks are emitted).</summary>
 internal static class InternetFirewallDriftRuleContent
 {
     internal static bool MatchRuleContent(InternetFirewallOffRuleSnapshot desired, InternetFirewallOffRuleSnapshot actual)
@@ -575,140 +545,6 @@ internal static class InternetFirewallDriftRuleContent
                 return InternetFirewallDriftCompare.RemoteAddressesEquivalent(desired.RemoteAddress, actual.RemoteAddress);
             default:
                 return true;
-        }
-    }
-
-    /// <summary>Emit drift-pass helper functions once before any rule compare (P-4: must not live inside per-rule branches).</summary>
-    internal static void AppendDriftPassScriptHelperFunctions(StringBuilder sb)
-    {
-        sb.AppendLine("function Gcm-ProfileEquivalent([string]$desired, [string]$actual) {");
-        sb.AppendLine("  $d = if ($desired) { $desired.Trim() } else { '' }");
-        sb.AppendLine("  $a = if ($actual) { $actual.Trim() } else { '' }");
-        sb.AppendLine("  if ($d -ieq 'Any') { return ($a -ieq 'Any') }");
-        sb.AppendLine("  $ds = @($d.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Sort-Object");
-        sb.AppendLine("  $as = @($a.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Sort-Object");
-        sb.AppendLine("  return (($ds -join ',') -ieq ($as -join ','))");
-        sb.AppendLine("}");
-    }
-
-    internal static void AppendProfileEquivalenceFunctionIfNeeded(StringBuilder sb, ref bool emitted)
-    {
-        if (emitted)
-        {
-            return;
-        }
-
-        emitted = true;
-        AppendDriftPassScriptHelperFunctions(sb);
-    }
-
-    internal static void AppendPowerShellMismatchCheck(
-        StringBuilder sb,
-        InternetFirewallOffRuleSnapshot desired,
-        string flagVar,
-        string ruleVar,
-        ref bool profileFnEmitted,
-        ISet<string>? omitFields = null,
-        string? groupRepairFlagVar = null)
-    {
-        var omitted = omitFields ?? new HashSet<string>(StringComparer.Ordinal);
-        _ = profileFnEmitted;
-        if (!omitted.Contains("DisplayName"))
-        {
-            var display = desired.DisplayName.Replace("'", "''");
-            sb.AppendLine($"  if ([string]{ruleVar}.DisplayName -ne '{display}') {{ {flagVar} = $true }}");
-        }
-
-        if (!omitted.Contains("Direction"))
-        {
-            var direction = desired.Direction.Replace("'", "''");
-            sb.AppendLine($"  if ([string]{ruleVar}.Direction -ne '{direction}') {{ {flagVar} = $true }}");
-        }
-
-        if (!omitted.Contains("Action"))
-        {
-            var action = desired.Action.Replace("'", "''");
-            sb.AppendLine($"  if ([string]{ruleVar}.Action -ne '{action}') {{ {flagVar} = $true }}");
-        }
-
-        if (!omitted.Contains("Group"))
-        {
-            var group = desired.Group.Replace("'", "''");
-            var groupSet = groupRepairFlagVar is not null
-                ? $" {{ {flagVar} = $true; {groupRepairFlagVar} = $true }}"
-                : $" {{ {flagVar} = $true }}";
-            sb.AppendLine($"  if ([string]{ruleVar}.Group -ne '{group}'){groupSet}");
-        }
-
-        if (!omitted.Contains("Profile"))
-        {
-            var profile = (string.IsNullOrWhiteSpace(desired.Profile) ? "Any" : desired.Profile).Replace("'", "''");
-            sb.AppendLine($"  if (-not (Gcm-ProfileEquivalent '{profile}' ([string]{ruleVar}.Profile))) {{ {flagVar} = $true }}");
-        }
-
-        if (!omitted.Contains("Enabled"))
-        {
-            var enabledExpect = desired.Enabled ? "True" : "False";
-            sb.AppendLine($"  $__en = [string]{ruleVar}.Enabled");
-            sb.AppendLine($"  if ($__en -notin @('{enabledExpect}','{(desired.Enabled ? "1" : "0")}')) {{ {flagVar} = $true }}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(desired.Program))
-        {
-            if (!omitted.Contains("Program"))
-            {
-                var program = desired.Program!.Replace("'", "''");
-                sb.AppendLine($"  $__app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
-                sb.AppendLine($"  if (-not $__app -or [string]$__app.Program -ne '{program}') {{ {flagVar} = $true }}");
-            }
-        }
-        else if (string.Equals(desired.Protocol, "UDP", StringComparison.OrdinalIgnoreCase))
-        {
-            var localPort = desired.LocalPort ?? "68";
-            var remotePort = desired.RemotePort ?? "67";
-            sb.AppendLine($"  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
-            if (!omitted.Contains("Protocol"))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'UDP') {{ {flagVar} = $true }}");
-            }
-
-            if (!omitted.Contains("LocalPort"))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.LocalPort -ne '{localPort}') {{ {flagVar} = $true }}");
-            }
-
-            if (!omitted.Contains("RemotePort"))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flagVar} = $true }}");
-            }
-        }
-        else
-        {
-            var remoteAddr = desired.RemoteAddress.Replace("'", "''");
-            var remotePort = desired.RemotePort ?? "5225";
-            var localPortTcp = desired.LocalPort ?? "";
-            sb.AppendLine($"  $__addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
-            sb.AppendLine($"  $__port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule {ruleVar} -ErrorAction SilentlyContinue");
-            if (!omitted.Contains("RemoteAddress"))
-            {
-                sb.AppendLine(
-                    $"  if (-not $__addr -or -not (('{remoteAddr}' -eq [string]$__addr.RemoteAddress) -or (('{remoteAddr}'.Replace(',',' ') -eq [string]$__addr.RemoteAddress)))) {{ {flagVar} = $true }}");
-            }
-
-            if (!omitted.Contains("Protocol"))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.Protocol -ne 'TCP') {{ {flagVar} = $true }}");
-            }
-
-            if (!omitted.Contains("LocalPort") && !string.IsNullOrEmpty(localPortTcp))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.LocalPort -ne '{localPortTcp.Replace("'", "''")}') {{ {flagVar} = $true }}");
-            }
-
-            if (!omitted.Contains("RemotePort"))
-            {
-                sb.AppendLine($"  if (-not $__port -or [string]$__port.RemotePort -ne '{remotePort}') {{ {flagVar} = $true }}");
-            }
         }
     }
 }

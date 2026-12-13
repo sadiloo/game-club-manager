@@ -131,15 +131,9 @@ public static class InternetFirewallOffDriftPass
         var repairSteps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(
             profilesNeedBlock: !profilesMatch,
             ops);
-        if (repairSteps.Count == 0)
-        {
-            return new InternetFirewallDriftPassResult(
-                InternetFirewallDriftPassResultKind.Failed,
-                "apply_failed:drift_repair_empty",
-                sw.ElapsedMilliseconds,
-                stepCount);
-        }
-
+        // apply_failed:drift_repair_empty removed (r13): unreachable because !rulesMatch implies
+        // PlanRepair returns a non-empty op list (SetsMatch/PlanRepair coupling; see K1R13_M2_R13 proof),
+        // and profilesNeedBlock alone emits a header step. Empty ops + matching profiles never reach here.
         foreach (var repairScript in repairSteps)
         {
             if (!TryInvoke(runner, repairScript, budgetMs, "drift_repair", ref stepCount, diagnostics, out var repairOut, out _, out var repairFailure))
