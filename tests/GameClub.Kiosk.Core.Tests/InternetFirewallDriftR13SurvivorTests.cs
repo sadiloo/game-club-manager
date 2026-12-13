@@ -50,6 +50,17 @@ public sealed class InternetFirewallDriftR13SurvivorTests
         _output.WriteLine("K1R13_M2_F14_BODY_START");
         var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
         var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+        // Literal script-text pins (kill F14): PS -eq coerces 1/'True' to $true, so runtime alone
+        // cannot distinguish Enabled=($r.Enabled -eq $true) from the three-disjunct product form.
+        Assert.True(
+            product.Contains("($r.Enabled -eq $true)", StringComparison.Ordinal),
+            "K1R13_M2_F14 script must contain -eq $true disjunct");
+        Assert.True(
+            product.Contains("($r.Enabled -eq 1)", StringComparison.Ordinal),
+            "K1R13_M2_F14 script must contain -eq 1 disjunct");
+        Assert.True(
+            product.Contains("([string]$r.Enabled -ieq 'True')", StringComparison.Ordinal),
+            "K1R13_M2_F14 script must contain -ieq 'True' disjunct");
         // Extract the Enabled expression region by executing a minimal mock rule for each form.
         foreach (var (form, expectTrue) in new (object, bool)[]
                  {
