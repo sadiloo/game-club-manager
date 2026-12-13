@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..18a5e54 100644
+index 3e5582ae..e5f647ca 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -64,6 +64,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -47,6 +47,7 @@ public sealed class InternetOfferMonotonicGate
          }
      }
  
@@ -10,24 +10,24 @@ index f5e0c7b..18a5e54 100644
      internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
      {
          lock (_sync)
-@@ -116,10 +117,11 @@ public sealed class InternetOfferMonotonicGate
-             }
+@@ -86,10 +87,11 @@ public sealed class InternetOfferMonotonicGate
+     {
+         var payload = command.Payload;
+         // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.
++        MutReason = 0;
+         if (!IsIssuedAtUtcValid(payload))
+         {
+             IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
+-            return SyntheticStale(payload);
++            MutReason = 1; return SyntheticStale(payload);
+         }
  
-             var payload = command.Payload;
-+            MutReason = 0;
-             if (!IsIssuedAtUtcValid(payload))
-             {
-                 IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
--                return SyntheticStale(payload);
-+                MutReason = 1; return SyntheticStale(payload);
-             }
- 
-             if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))
+         lock (_sync)
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..5cce28e 100644
+index fe5cb362..40ac9ef1 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -731,6 +731,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -719,6 +719,7 @@ public sealed class KioskRuntime : IAsyncDisposable
      private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
      {
          TestSyntheticStalePublishedForTests?.Invoke(report);

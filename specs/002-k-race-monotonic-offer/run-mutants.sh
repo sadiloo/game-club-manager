@@ -90,8 +90,13 @@ def inject_mut_reason_helpers():
     )
     replace_exact(
         G,
-        "            var payload = command.Payload;\n            if (!IsIssuedAtUtcValid(payload))",
-        "            var payload = command.Payload;\n            MutReason = 0;\n            if (!IsIssuedAtUtcValid(payload))",
+        "        var payload = command.Payload;\n"
+        "        // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.\n"
+        "        if (!IsIssuedAtUtcValid(payload))",
+        "        var payload = command.Payload;\n"
+        "        // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.\n"
+        "        MutReason = 0;\n"
+        "        if (!IsIssuedAtUtcValid(payload))",
     )
 
 def md_purge_empty():
@@ -155,22 +160,22 @@ add("M-c", "KILLED", lambda: replace_all(G, "payload.Version <= sameEpochWaterma
 add("M-d", "KILLED", md_purge_empty)
 add("M-e", "KILLED", lambda: replace_exact(
     K,
-    "                    skip = _internetOfferGate.ShouldSkipDequeuedCommand(\n"
+    "                if (_internetOfferGate.ShouldSkipDequeuedCommand(\n"
     "                        command!,\n"
     "                        StationId,\n"
-    "                        out skipReport,\n"
-    "                        out skipAsFinal);",
-    "                    skipReport = null;\n"
-    "                    skipAsFinal = false;\n"
-    "                    skip = false;\n"
-    "                    _ = command!;\n"
-    "                    _ = StationId;"))
+    "                        out var skipReport,\n"
+    "                        out var skipAsFinal))",
+    "                if (false && _internetOfferGate.ShouldSkipDequeuedCommand(\n"
+    "                        command!,\n"
+    "                        StationId,\n"
+    "                        out var skipReport,\n"
+    "                        out var skipAsFinal))"))
 add("M-g", "KILLED", lambda: replace_exact(G, "            return false;", "            return true;"))
 add("M-h", "KILLED", mh_reset)
 add("X2", "KILLED", lambda: replace_exact(
     K, "                            NotifySyntheticStaleRejection(skipReport);", "                            _ = skipReport;"))
 add("X4-audit-hook-removed", "KILLED", lambda: replace_exact(
-    G, '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n', ""))
+    G, '            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n', ""))
 add("X5-cross-epoch-removed", "KILLED", lambda: replace_exact(
     G,
     "            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)",
@@ -261,8 +266,8 @@ add("RJ3-register-on-cross-epoch-reject", "KILLED", lambda: replace_exact(
     '                if (admission == "rejected_stale")\n                {\n                    RegisterAdmittedEpoch(payload.Epoch);\n                    return SyntheticStale(payload);'))
 add("RJ4-register-on-invalid-issuedat", "KILLED", lambda: replace_exact(
     G,
-    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                return SyntheticStale(payload);',
-    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                RegisterAdmittedEpoch(payload.Epoch);\n                return SyntheticStale(payload);'))
+    '            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n            return SyntheticStale(payload);',
+    '            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n            RegisterAdmittedEpoch(payload.Epoch);\n            return SyntheticStale(payload);'))
 add("RJ5-register-before-checks", "KILLED", lambda: replace_exact(
     G,
     "            var payloadSeq = SequenceOf(payload.Epoch);",
@@ -354,8 +359,8 @@ def wr(reason_code, gate_old, gate_new):
 
 add("WR-invalid-reason-write", "KILLED", wr(
     1,
-    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                return SyntheticStale(payload);',
-    '                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n                MutReason = 1; return SyntheticStale(payload);'))
+    '            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n            return SyntheticStale(payload);',
+    '            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");\n            MutReason = 1; return SyntheticStale(payload);'))
 add("WR-lowerseq-reason-write", "KILLED", wr(
     2,
     "            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)\n"

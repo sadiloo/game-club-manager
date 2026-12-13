@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..df23060 100644
+index fe5cb362..67dfe355 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -722,7 +722,6 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -710,7 +710,6 @@ public sealed class KioskRuntime : IAsyncDisposable
              if (guardDecided && decidedPayload is not null)
              {
                  _internetOfferGate.RecordGuardDecided(report, decidedPayload);

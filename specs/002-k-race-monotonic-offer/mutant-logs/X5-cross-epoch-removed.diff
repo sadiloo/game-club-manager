@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..612a998 100644
+index 3e5582ae..e690c5e5 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -150,7 +150,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -122,7 +122,7 @@ public sealed class InternetOfferMonotonicGate
                  return SyntheticStale(payload);
              }
  

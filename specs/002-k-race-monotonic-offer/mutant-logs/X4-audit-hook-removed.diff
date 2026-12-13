@@ -1,12 +1,12 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..bfcd7f9 100644
+index 3e5582ae..3b57f978 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -118,7 +118,6 @@ public sealed class InternetOfferMonotonicGate
-             var payload = command.Payload;
-             if (!IsIssuedAtUtcValid(payload))
-             {
--                IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
-                 return SyntheticStale(payload);
-             }
+@@ -88,7 +88,6 @@ public sealed class InternetOfferMonotonicGate
+         // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.
+         if (!IsIssuedAtUtcValid(payload))
+         {
+-            IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
+             return SyntheticStale(payload);
+         }
  

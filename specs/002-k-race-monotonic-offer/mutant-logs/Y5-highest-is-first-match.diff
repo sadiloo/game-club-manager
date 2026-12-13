@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..4d608de 100644
+index 3e5582ae..1fa28133 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -234,6 +234,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -207,6 +207,7 @@ public sealed class InternetOfferMonotonicGate
              if (key.Epoch == epoch && key.Version > max)
              {
                  max = key.Version;

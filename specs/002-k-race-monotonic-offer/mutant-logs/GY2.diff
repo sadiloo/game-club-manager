@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..f2ed124 100644
+index 3e5582ae..c6d30524 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -231,7 +231,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -204,7 +204,7 @@ public sealed class InternetOfferMonotonicGate
          long max = 0;
          foreach (var key in _finalGuardReports.Keys)
          {

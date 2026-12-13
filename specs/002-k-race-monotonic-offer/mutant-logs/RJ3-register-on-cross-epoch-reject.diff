@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..caac75d 100644
+index 3e5582ae..bb74a42a 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -164,6 +164,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -136,6 +136,7 @@ public sealed class InternetOfferMonotonicGate
                  // rejected_station is already handled above; only rejected_stale remains here.
                  if (admission == "rejected_stale")
                  {

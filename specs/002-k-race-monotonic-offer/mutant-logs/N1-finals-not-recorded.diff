@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..1bd5daa 100644
+index 3e5582ae..52d30f6c 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -93,7 +93,6 @@ public sealed class InternetOfferMonotonicGate
+@@ -76,7 +76,6 @@ public sealed class InternetOfferMonotonicGate
              }
  
              _lastPayloadByEpoch[epoch] = payload;

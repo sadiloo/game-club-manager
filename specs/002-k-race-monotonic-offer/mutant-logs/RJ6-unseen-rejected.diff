@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..0c7391a 100644
+index 3e5582ae..11f7c1fa 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -128,7 +128,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -100,7 +100,7 @@ public sealed class InternetOfferMonotonicGate
              }
  
              var payloadSeq = SequenceOf(payload.Epoch);

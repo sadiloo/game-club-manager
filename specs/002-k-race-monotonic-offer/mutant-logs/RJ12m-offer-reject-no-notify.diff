@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..65d83f5 100644
+index fe5cb362..ea85aea3 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -471,7 +471,6 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -469,7 +469,6 @@ public sealed class KioskRuntime : IAsyncDisposable
              if (admission.Decision == InternetOfferDecision.RejectSyntheticStale
                  && admission.SyntheticStaleReport is not null)
              {

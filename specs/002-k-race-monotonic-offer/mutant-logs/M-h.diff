@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-index f5e0c7b..10b1823 100644
+index 3e5582ae..f3d425c3 100644
 --- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
 +++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
-@@ -64,6 +64,7 @@ public sealed class InternetOfferMonotonicGate
+@@ -47,6 +47,7 @@ public sealed class InternetOfferMonotonicGate
          }
      }
  
@@ -11,10 +11,10 @@ index f5e0c7b..10b1823 100644
      {
          lock (_sync)
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..83b7192 100644
+index fe5cb362..8eeea99e 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -287,6 +287,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -285,6 +285,7 @@ public sealed class KioskRuntime : IAsyncDisposable
              _internetApplyWorker = null;
          }
  

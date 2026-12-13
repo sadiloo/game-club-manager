@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..74d43e4 100644
+index fe5cb362..ded188e3 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -731,6 +731,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -719,6 +719,7 @@ public sealed class KioskRuntime : IAsyncDisposable
      private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
      {
          TestSyntheticStalePublishedForTests?.Invoke(report);

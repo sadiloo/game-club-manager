@@ -1,8 +1,8 @@
 diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-index 41f459c..421477c 100644
+index fe5cb362..1a29ed99 100644
 --- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
 +++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
-@@ -599,7 +599,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+@@ -587,7 +587,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                          }
                          else
                          {
