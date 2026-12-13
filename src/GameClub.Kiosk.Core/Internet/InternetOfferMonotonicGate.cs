@@ -23,6 +23,7 @@ public readonly struct InternetOfferAdmissionResult
 /// <summary>Monotonic internet command offer admission and watermark (k-race-monotonic-offer).</summary>
 public sealed class InternetOfferMonotonicGate
 {
+    private readonly object _sync = new();
     private readonly Dictionary<Guid, long> _watermarkByEpoch = new();
     private readonly Dictionary<Guid, InternetCommandPayload> _lastPayloadByEpoch = new();
     private readonly Dictionary<(Guid Epoch, long Version), KioskInternetAppliedReport> _finalGuardReports = new();
@@ -39,38 +40,44 @@ public sealed class InternetOfferMonotonicGate
     internal Action<string>? TestGateProbeForTests { get; set; }
 
     internal long WatermarkForTests(Guid epoch)
-        => _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
+    {
+        lock (_sync)
+        {
+            return _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
+        }
+    }
 
     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
-        => _finalGuardReports.TryGetValue((epoch, version), out report!);
-
+    {
+        lock (_sync)
+        {
+            return _finalGuardReports.TryGetValue((epoch, version), out report!);
+        }
+    }
 
     public long HighestFinalGuardVersion(Guid epoch)
     {
-        long max = 0;
-        foreach (var key in _finalGuardReports.Keys)
+        lock (_sync)
         {
-            if (key.Epoch == epoch && key.Version > max)
-            {
-                max = key.Version;
-            }
+            return HighestFinalGuardVersionUnlocked(epoch);
         }
-
-        return max;
     }
 
     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
     {
-        var epoch = report.Epoch;
-        RegisterAdmittedEpoch(epoch);
-        _currentEpoch = epoch;
-        if (!_watermarkByEpoch.TryGetValue(epoch, out var prev) || report.Version > prev)
+        lock (_sync)
         {
-            _watermarkByEpoch[epoch] = report.Version;
-        }
+            var epoch = report.Epoch;
+            RegisterAdmittedEpoch(epoch);
+            _currentEpoch = epoch;
+            if (!_watermarkByEpoch.TryGetValue(epoch, out var prev) || report.Version > prev)
+            {
+                _watermarkByEpoch[epoch] = report.Version;
+            }
 
-        _lastPayloadByEpoch[epoch] = payload;
-        _finalGuardReports[(epoch, report.Version)] = report;
+            _lastPayloadByEpoch[epoch] = payload;
+            _finalGuardReports[(epoch, report.Version)] = report;
+        }
     }
 
     public InternetOfferAdmissionResult TryOffer(
@@ -78,60 +85,64 @@ public sealed class InternetOfferMonotonicGate
         string configuredStationId)
     {
         var payload = command.Payload;
+        // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.
         if (!IsIssuedAtUtcValid(payload))
         {
             IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
             return SyntheticStale(payload);
         }
 
-        if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))
+        lock (_sync)
         {
-            return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
-        }
-
-        var payloadSeq = SequenceOf(payload.Epoch);
-        if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
-        {
-            return SyntheticStale(payload);
-        }
-
-        var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
-        if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
-        {
-            if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
-                && payload.Version == HighestFinalGuardVersion(payload.Epoch))
+            if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))
             {
-                RegisterAdmittedEpoch(payload.Epoch);
-                return new InternetOfferAdmissionResult
-                {
-                    Decision = InternetOfferDecision.RepublishGuardFinal,
-                    FinalGuardReport = final,
-                };
+                return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
             }
 
-            return SyntheticStale(payload);
-        }
-
-        if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)
-        {
-            _lastPayloadByEpoch.TryGetValue(_currentEpoch, out var applied);
-            var appliedVersion = _watermarkByEpoch.TryGetValue(_currentEpoch, out var av) ? av : 0;
-            var admission = InternetCommandAdmission.TryRejectBeforeApply(
-                payload,
-                configuredStationId,
-                _currentEpoch,
-                appliedVersion,
-                applied);
-            // TryRejectBeforeApply returns only rejected_station, rejected_stale, or null.
-            // rejected_station is already handled above; only rejected_stale remains here.
-            if (admission == "rejected_stale")
+            var payloadSeq = SequenceOf(payload.Epoch);
+            if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
             {
                 return SyntheticStale(payload);
             }
-        }
 
-        RegisterAdmittedEpoch(payload.Epoch);
-        return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
+            var sameEpochWatermark = _watermarkByEpoch.TryGetValue(payload.Epoch, out var wm) ? wm : 0;
+            if (sameEpochWatermark > 0 && payload.Version <= sameEpochWatermark)
+            {
+                if (_finalGuardReports.TryGetValue((payload.Epoch, payload.Version), out var final)
+                    && payload.Version == HighestFinalGuardVersionUnlocked(payload.Epoch))
+                {
+                    RegisterAdmittedEpoch(payload.Epoch);
+                    return new InternetOfferAdmissionResult
+                    {
+                        Decision = InternetOfferDecision.RepublishGuardFinal,
+                        FinalGuardReport = final,
+                    };
+                }
+
+                return SyntheticStale(payload);
+            }
+
+            if (_currentEpoch != Guid.Empty && payload.Epoch != _currentEpoch)
+            {
+                _lastPayloadByEpoch.TryGetValue(_currentEpoch, out var applied);
+                var appliedVersion = _watermarkByEpoch.TryGetValue(_currentEpoch, out var av) ? av : 0;
+                var admission = InternetCommandAdmission.TryRejectBeforeApply(
+                    payload,
+                    configuredStationId,
+                    _currentEpoch,
+                    appliedVersion,
+                    applied);
+                // TryRejectBeforeApply returns only rejected_station, rejected_stale, or null.
+                // rejected_station is already handled above; only rejected_stale remains here.
+                if (admission == "rejected_stale")
+                {
+                    return SyntheticStale(payload);
+                }
+            }
+
+            RegisterAdmittedEpoch(payload.Epoch);
+            return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
+        }
     }
 
     public bool ShouldSkipDequeuedCommand(
@@ -142,6 +153,7 @@ public sealed class InternetOfferMonotonicGate
     {
         publishReport = null;
         publishAsGuardFinal = false;
+        // TryOffer takes _sync; no separate lock here (leaf gate lock only).
         var result = TryOffer(command, configuredStationId);
         if (result.Decision == InternetOfferDecision.RejectSyntheticStale && result.SyntheticStaleReport is not null)
         {
@@ -161,27 +173,44 @@ public sealed class InternetOfferMonotonicGate
 
     public void PurgeStaleFromQueue(Queue<SignedInternetCommand> queue)
     {
-        if (queue.Count == 0)
+        lock (_sync)
         {
-            return;
-        }
-
-        var kept = new Queue<SignedInternetCommand>(queue.Count);
-        while (queue.Count > 0)
-        {
-            var item = queue.Dequeue();
-            var epoch = item.Payload.Epoch;
-            var wm = _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
-            if (item.Payload.Version > wm)
+            if (queue.Count == 0)
             {
-                kept.Enqueue(item);
+                return;
+            }
+
+            var kept = new Queue<SignedInternetCommand>(queue.Count);
+            while (queue.Count > 0)
+            {
+                var item = queue.Dequeue();
+                var epoch = item.Payload.Epoch;
+                var wm = _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
+                if (item.Payload.Version > wm)
+                {
+                    kept.Enqueue(item);
+                }
+            }
+
+            while (kept.Count > 0)
+            {
+                queue.Enqueue(kept.Dequeue());
+            }
+        }
+    }
+
+    private long HighestFinalGuardVersionUnlocked(Guid epoch)
+    {
+        long max = 0;
+        foreach (var key in _finalGuardReports.Keys)
+        {
+            if (key.Epoch == epoch && key.Version > max)
+            {
+                max = key.Version;
             }
         }
 
-        while (kept.Count > 0)
-        {
-            queue.Enqueue(kept.Dequeue());
-        }
+        return max;
     }
 
     private void RegisterAdmittedEpoch(Guid epoch)
