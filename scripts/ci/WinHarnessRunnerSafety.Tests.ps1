@@ -162,11 +162,16 @@ trap { exit 0 }
         ($raw2 -ne $raw) | Should -Be $true
         Set-Content -LiteralPath $invokeCopy -Value $raw2 -NoNewline -Encoding utf8NoBOM
         $assertCopy = Join-Path $ciCopy 'Assert-WinHarnessPesterSuite.ps1'
-        $emptySearch = Join-Path $TestDrive 'no-pester-gm11'
-        New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
+        # Real Pester search path so Assert's module pre-check passes and Invoke actually runs
+        # (empty search short-circuited before artifact/exit checks — Z1/Z4 survivors).
+        $pesterMod = @(Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1)
+        $pesterMod.Count | Should -BeGreaterThan 0
+        $pesterSearch = Split-Path -Parent $pesterMod[0].ModuleBase
+        # Wrong ExpectedTotal: Invoke runs the suite, writes artifact, then fails; mutated exit 0.
+        # Assert must still exit non-zero via artifact total/failed and/or child ExitCode (Z6).
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '182', '-PesterModuleSearchPath', $emptySearch
-        ) -DeadlineMs 120000
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '99999', '-PesterModuleSearchPath', $pesterSearch
+        ) -DeadlineMs 300000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke exits 0 on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
     }
     It "Assert Invoke child inherits nested __CI_HARNESS_IN_CHILD to prevent re-entry hang (R10-4)" {
@@ -205,11 +210,16 @@ trap { exit 0 }
         ($raw2 -ne $raw) | Should -Be $true
         Set-Content -LiteralPath $invokeCopy -Value $raw2 -NoNewline -Encoding utf8NoBOM
         $assertCopy = Join-Path $ciCopy 'Assert-WinHarnessPesterSuite.ps1'
-        $emptySearch = Join-Path $TestDrive 'no-pester-gm12'
-        New-Item -ItemType Directory -Path $emptySearch -Force | Out-Null
+        # Real Pester search path so Assert's module pre-check passes and Invoke actually runs
+        # (empty search short-circuited before artifact/exit checks — Z1/Z4 survivors).
+        $pesterMod = @(Get-Module -ListAvailable -Name Pester | Sort-Object Version -Descending | Select-Object -First 1)
+        $pesterMod.Count | Should -BeGreaterThan 0
+        $pesterSearch = Split-Path -Parent $pesterMod[0].ModuleBase
+        # Wrong ExpectedTotal: Invoke runs the suite, writes artifact, then fails; mutated Exit(0).
+        # Assert must still exit non-zero via artifact total/failed and/or child ExitCode (Z6).
         $run = Start-CiHarnessTestPwshProcess -ArgumentList @(
-            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '182', '-PesterModuleSearchPath', $emptySearch
-        ) -DeadlineMs 120000
+            '-NoProfile', '-File', $assertCopy, '-ExpectedTotal', '99999', '-PesterModuleSearchPath', $pesterSearch
+        ) -DeadlineMs 300000
         $run.ExitCode | Should -Not -Be 0 -Because "Assert must not pass when Invoke Environment::Exit(0) on failure (timedOut=$($run.TimedOut) exit=$($run.ExitCode))"
     }
 }

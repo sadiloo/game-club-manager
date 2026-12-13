@@ -69,4 +69,10 @@ if ($map['total'] -ne $ExpectedTotal) {
     Write-Host "CI_ASSERT_PESTER_TOTAL expected=$ExpectedTotal got=$($map['total'])"
     exit 1
 }
+# Z6: Invoke can write failed=0 while still exiting non-zero (e.g. total mismatch);
+# do not trust a clean artifact alone when the child process failed.
+if ($run.ExitCode -ne 0) {
+    Write-Host "CI_ASSERT_INVOKE_EXIT exit=$($run.ExitCode)"
+    exit 1
+}
 exit 0
