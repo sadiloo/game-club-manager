@@ -1331,7 +1331,18 @@ public sealed class ShellPanelNavigationFailureTests
             var sample = UnquoteWebViewScriptString(
                 await wv.CoreWebView2.ExecuteScriptAsync(
                     "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
+            if (string.IsNullOrWhiteSpace(sample)
+                || sample.TrimStart()[0] != '{')
+            {
+                continue;
+            }
+
             using var doc = JsonDocument.Parse(sample);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
             if (doc.RootElement.GetProperty("protocol").GetString() == "data:"
                 && doc.RootElement.GetProperty("offline").GetString() == "1"
                 && (doc.RootElement.GetProperty("title").GetString() ?? "")
@@ -1355,7 +1366,18 @@ public sealed class ShellPanelNavigationFailureTests
             var sample = UnquoteWebViewScriptString(
                 await wv.CoreWebView2.ExecuteScriptAsync(
                     "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
+            if (string.IsNullOrWhiteSpace(sample)
+                || sample.TrimStart()[0] != '{')
+            {
+                continue;
+            }
+
             using var doc = JsonDocument.Parse(sample);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
             if (doc.RootElement.GetProperty("protocol").GetString() == "data:"
                 && doc.RootElement.GetProperty("offline").GetString() == "1"
                 && (doc.RootElement.GetProperty("title").GetString() ?? "")
