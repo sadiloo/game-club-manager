@@ -886,6 +886,63 @@ foreach ($job in @(
     $absMpip = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/python3 -mpip install pyyaml")
     Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_abs_python3_mpip_nospace_install_$($job.Tag)" `
         -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $absMpip
+
+    # stage3-r6 B-2R: option tokens between pip invocation and install (gate opt-between rows 1-7 + extras 8-14).
+    $opt1 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3 --quiet install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip3_long_quiet_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt1
+
+    $opt2 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3 -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip3_short_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt2
+
+    $opt3 = $job.Orig.Replace($pinLine, "$pinLine`n          sudo pip -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_sudo_pip_short_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt3
+
+    $opt4 = $job.Orig.Replace($pinLine, "$pinLine`n          pip --no-cache-dir install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip_no_cache_dir_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt4
+
+    $opt5 = $job.Orig.Replace($pinLine, "$pinLine`n          python3 -m pip --quiet install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_python3_m_pip_quiet_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt5
+
+    $opt6 = $job.Orig.Replace($pinLine, "$pinLine`n          python3.11 -m pip -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_python3x_m_pip_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt6
+
+    $opt7 = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/pip3 -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_abs_pip3_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt7
+
+    $opt8 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3.11 -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip3_11_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt8
+
+    $opt9 = $job.Orig.Replace($pinLine, "$pinLine`n          python3 -mpip -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_python3_mpip_nospace_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt9
+
+    $opt10 = $job.Orig.Replace($pinLine, "$pinLine`n          /usr/bin/python3.12 -mpip --quiet install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_abs_python3x_mpip_quiet_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt10
+
+    $opt11 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3 --index-url https://example.invalid/simple install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip3_index_url_value_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt11
+
+    $opt12 = $job.Orig.Replace($pinLine, "$pinLine`n          sudo -H /usr/local/bin/pip3.11 --disable-pip-version-check install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_sudo_H_abs_pip3_11_option_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt12
+
+    $opt13 = $job.Orig.Replace($pinLine, "$pinLine`n          python -m pip -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_python_m_pip_q_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt13
+
+    $opt14 = $job.Orig.Replace($pinLine, "$pinLine`n          pip3 --isolated -q install pyyaml")
+    Invoke-ShellBlankRacePyyamlInstallMutantOnFile -Name "z_pyyaml_opt_pip3_two_options_install_$($job.Tag)" `
+        -TargetPath $job.Path -OriginalText $job.Orig -GreenHash $job.Hash -MutatedText $opt14
 }
 
 Write-Host "MUTANT-APPLY name=z_probe_excluded_on_windows_checks"
