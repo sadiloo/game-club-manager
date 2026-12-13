@@ -28,8 +28,8 @@ public sealed class DriftCapturePesterProbeTests
             Assert.True(DriftCapturePesterHost.TryResolvePowerShell(out var first, out _), "first resolve from PATH caches pwsh");
             Assert.Equal(expected, first);
 
-            var priorPath = Environment.GetEnvironmentVariable("PATH");
-            Environment.SetEnvironmentVariable("PATH", "/nonexistent-ci-guard-path");
+            var priorPathOverride = DriftCapturePesterHost.PathEnvironmentOverrideForTests;
+            DriftCapturePesterHost.PathEnvironmentOverrideForTests = "/nonexistent-ci-guard-path";
             try
             {
                 Assert.True(DriftCapturePesterHost.TryResolvePowerShell(out var cached, out _));
@@ -37,7 +37,7 @@ public sealed class DriftCapturePesterProbeTests
             }
             finally
             {
-                Environment.SetEnvironmentVariable("PATH", priorPath);
+                DriftCapturePesterHost.PathEnvironmentOverrideForTests = priorPathOverride;
             }
         }
         finally
@@ -94,20 +94,20 @@ public sealed class DriftCapturePesterProbeTests
         {
             DriftCapturePesterHost.ClearResolvedPowerShellCacheForTests();
             var priorOverride = Environment.GetEnvironmentVariable(DriftCapturePesterHost.PwshOverrideEnv);
-            var priorPath = Environment.GetEnvironmentVariable("PATH");
+            var priorPathOverride = DriftCapturePesterHost.PathEnvironmentOverrideForTests;
             try
             {
                 Environment.SetEnvironmentVariable(DriftCapturePesterHost.PwshOverrideEnv, null);
                 Assert.True(DriftCapturePesterHost.TryResolvePowerShell(out var first, out _));
                 Assert.Equal(expected, first);
 
-                Environment.SetEnvironmentVariable("PATH", "/nonexistent-ci-guard-path");
+                DriftCapturePesterHost.PathEnvironmentOverrideForTests = "/nonexistent-ci-guard-path";
                 Assert.True(DriftCapturePesterHost.TryResolvePowerShell(out var cached, out _));
                 Assert.Equal(expected, cached);
             }
             finally
             {
-                Environment.SetEnvironmentVariable("PATH", priorPath);
+                DriftCapturePesterHost.PathEnvironmentOverrideForTests = priorPathOverride;
                 Environment.SetEnvironmentVariable(DriftCapturePesterHost.PwshOverrideEnv, priorOverride);
                 DriftCapturePesterHost.ClearResolvedPowerShellCacheForTests();
             }

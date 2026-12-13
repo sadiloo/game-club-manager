@@ -28,17 +28,19 @@ public sealed class InternetFirewallProgramPathTests
     [Fact]
     public void program_path_normalize_expands_percent_systemroot_when_set()
     {
-        var prior = Environment.GetEnvironmentVariable("SystemRoot");
-        try
+        // Never mutate process-wide SystemRoot: on net48 that breaks CNG/crypto
+        // (FileLoadException System.ValueTuple / provider 0x8009001D) for parallel tests.
+        var root = Environment.GetEnvironmentVariable("SystemRoot");
+        if (root is null)
         {
-            Environment.SetEnvironmentVariable("SystemRoot", @"C:\WinRoot");
             Assert.Equal(
-                @"C:\WinRoot\System32\cmd.exe",
+                @"C:\Windows\System32\cmd.exe",
                 InternetFirewallProgramPath.Normalize(@"%SystemRoot%\System32\cmd.exe"));
+            return;
         }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SystemRoot", prior);
-        }
+
+        Assert.Equal(
+            InternetFirewallProgramPath.Normalize(root + @"\System32\cmd.exe"),
+            InternetFirewallProgramPath.Normalize(@"%SystemRoot%\System32\cmd.exe"));
     }
 }

@@ -228,7 +228,7 @@ try {{
 
     private static string? FindOnPath(string name)
     {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        var pathEnv = PathEnvironmentOverrideForTests ?? Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathEnv))
         {
             return null;
@@ -257,6 +257,11 @@ try {{
 
     internal static void ClearResolvedPowerShellCacheForTests()
         => _resolvedPowerShell = null;
+
+    /// <summary>
+    /// Test-only PATH injection. Avoids mutating process-wide PATH (breaks parallel tests).
+    /// </summary>
+    internal static string? PathEnvironmentOverrideForTests { get; set; }
 
     internal static bool ProbeExecutable(string candidate)
     {
