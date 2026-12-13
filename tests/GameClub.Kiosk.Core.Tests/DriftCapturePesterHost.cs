@@ -127,18 +127,13 @@ try {{
         return RunEncoded(psExe, block);
     }
 
+    /// <summary>
+    /// Runs a PowerShell script via a unique temp .ps1 (-File), not -EncodedCommand.
+    /// Large harness+repair scripts exceed Windows CreateProcess's 32,767-char limit when
+    /// base64 UTF-16LE-encoded on the command line (Win32Exception: filename too long).
+    /// </summary>
     internal static PesterRunResult RunEncoded(string psExe, string script)
-    {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
-        var psi = new ProcessStartInfo(psExe, $"-NoProfile -NonInteractive -EncodedCommand {encoded}")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        return RunWithAsyncDrain(psi);
-    }
+        => RunScriptFile(psExe, script);
 
     /// <summary>
     /// Runs harness+step via a temp .ps1 file so the Windows CreateProcess command line
@@ -149,7 +144,11 @@ try {{
         var path = Path.Combine(Path.GetTempPath(), "gcm-drift-step-" + Guid.NewGuid().ToString("N") + ".ps1");
         try
         {
-            File.WriteAllText(path, "$ProgressPreference='SilentlyContinue'\n" + script, Encoding.UTF8);
+            // UTF-8 BOM helps Windows powershell.exe default encoding; pwsh accepts UTF-8 either way.
+            File.WriteAllText(
+                path,
+                "$ProgressPreference='SilentlyContinue'\n" + script,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             var args = OperatingSystem.IsWindows()
                 ? $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\""
                 : $"-NoProfile -NonInteractive -File \"{path}\"";
