@@ -95,6 +95,10 @@ public sealed class ShellPollerCloseRaceTests
                     HookStatusLineForPostCloseUpdates(statusLine, () => Volatile.Read(ref closedFlag), () => Interlocked.Increment(ref updateSnapshotAfterClose));
                 }
 
+                await WaitForNavigationStartingCountStableAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(400),
+                    timeout: TimeSpan.FromSeconds(20));
                 var navBeforeClose = window.NavigationStartingCount;
                 var logBeforeClose = ReadShellLogTail();
 
@@ -102,7 +106,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 Volatile.Write(ref closedFlag, 1);
                 ShellEnvironment.ForceExit = true;
-                LogShellRace("before-window-close", "");
+                LogShellRace("before-window-close", $"navBeforeClose={navBeforeClose}");
                 window.Close();
                 LogShellRace("after-window-close", "");
                 ShellEnvironment.ForceExit = false;
@@ -162,6 +166,36 @@ public sealed class ShellPollerCloseRaceTests
             ShellSeams.BeforeBuildSnapshot = null;
             buildGate.Set();
         }
+    }
+
+    private static async Task WaitForNavigationStartingCountStableAsync(
+        MainWindow window,
+        TimeSpan quietPeriod,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow.Add(timeout);
+        var last = window.NavigationStartingCount;
+        var lastChangeUtc = DateTime.UtcNow;
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+            var now = window.NavigationStartingCount;
+            if (now != last)
+            {
+                last = now;
+                lastChangeUtc = DateTime.UtcNow;
+                continue;
+            }
+
+            if (DateTime.UtcNow - lastChangeUtc >= quietPeriod)
+            {
+                return;
+            }
+        }
+
+        throw new System.TimeoutException(
+            $"NavigationStartingCount did not stay stable for {quietPeriod.TotalMilliseconds:F0}ms "
+            + $"(last={last}) within {timeout.TotalSeconds:F0}s");
     }
 
     private static void AssertZero(int actual, string message)

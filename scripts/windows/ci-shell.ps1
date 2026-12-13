@@ -207,7 +207,7 @@ if (-not $wv2) {
 $integrationProj = Get-CiShellIntegrationTestProject -RepoRoot $repoRoot
 $shellFilter = Get-CiShellIntegrationTestFilterForExecution
 dotnet build $integrationProj -c Release -f net48 --nologo
-$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell)
+$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell -Filter $shellFilter)
 $shellDiscovered = Write-CiShellInventoryDiscoveryLogs -InventoryOutput $shellInventoryOut `
     -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
 $script:PhaseDiscovered["dotnet-test-windows-shell"] = $shellDiscovered

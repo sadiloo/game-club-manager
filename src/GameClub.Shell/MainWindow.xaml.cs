@@ -187,6 +187,11 @@ public partial class MainWindow : Window
             _webViewEnvironment.BrowserProcessExited -= OnEnvironmentBrowserProcessExited;
             _webViewEnvironment.BrowserProcessExited += OnEnvironmentBrowserProcessExited;
             await PanelWebView.EnsureCoreWebView2Async(_webViewEnvironment);
+            if (_closed)
+            {
+                return;
+            }
+
             if (PanelWebView.CoreWebView2 is null)
             {
                 throw new InvalidOperationException("Panel WebView2 core is null after EnsureCoreWebView2Async");
@@ -202,6 +207,11 @@ public partial class MainWindow : Window
             // Keep _webViewReady false until this wait finishes (or its 15s timeout fires);
             // otherwise a poller tick can Navigate(/operator/) while the placeholder is in flight.
             await ShowInitialLoadingPlaceholderAsync();
+            if (_closed)
+            {
+                return;
+            }
+
             _webViewReady = true;
 
             if (_pendingOffline)
@@ -318,6 +328,12 @@ public partial class MainWindow : Window
 
     private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        if (_closed)
+        {
+            args.Cancel = true;
+            return;
+        }
+
         _lastNavigationUri = args.Uri;
         LogOfflineTrace("nav-starting", $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)}");
         _panelNavigationPending.RecordNavigationStarting(args.NavigationId, args.Uri, DateTime.UtcNow);
@@ -1811,6 +1827,12 @@ public partial class MainWindow : Window
 
     private Task PresentOfflinePageAsync(string state)
     {
+        if (_closed)
+        {
+            LogOfflineTrace("present-offline-skip", $"closed=true offlineState={state}");
+            return Task.CompletedTask;
+        }
+
         if (!_webViewReady)
         {
             LogOfflineTrace("present-offline-skip", $"webViewReady=false offlineState={state}");

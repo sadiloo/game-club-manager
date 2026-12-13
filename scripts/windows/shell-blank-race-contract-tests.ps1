@@ -210,6 +210,9 @@ if ($LASTEXITCODE -ne 0) { throw "ci probe policy guard failed on clean tree" }
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-ci-shell-source-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "ci-shell source guard failed on clean tree" }
 
+& pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-windowshell-inventory-filter-parity.ps1") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "shell windowshell inventory filter parity failed on clean tree" }
+
 & pwsh -NoProfile -File (Join-Path $script:RepoRoot "scripts/windows/shell-blank-race-archive-force-guard.ps1") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "archive force guard failed on clean tree" }
 
