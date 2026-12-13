@@ -285,6 +285,22 @@ Run before handoff squash. Mark each when verified; Linux may mark DB suites **C
 
 ---
 
+
+
+## Phase 19: r13 — close QA + review findings on 90876fdf (F-1..F-6, B-P1/P2/CI/B5/M1/M2)
+
+- [ ] T-r13-1 **[RED/IMPL] [F-1 / B-P1]** Atomic repair ops: chunk by whole `InternetFirewallDriftRepairOp` (never split multi-line in-place Update / New-then-Remove); flush before an op that would not fit; oversized single op → own chunk → `ValidateStepFitsCommandLine`. Structure + pwsh per-step + pass-level one-pass tests (N=16/18/30/100). Mutants M-F1a/b/c.
+- [ ] T-r13-2 **[RED/IMPL] [B-P2]** Unsafe legacy `LegacyRuleNameToRemove` fail-closed (`apply_failed:drift_repair_unsafe_rule_name`); `Run` never throws (wrap → `apply_failed:drift_pass_exception`); Core `RequiresFullReassert` + Guard thin glue (log + `ReassertPersistedLocked`); drift-loop catch logs. Mutants M-P2a/b/c. Guard wiring: net48 build only.
+- [ ] T-r13-3 **[RED/IMPL] [F-3 / B-CI1]** Add `&Category!=MutantRed` to ubuntu `test net10` filter (ci.yml); extend `CiYamlMutantRedGuard` to every Core-selecting `dotnet test` filter; list-tests 0 MutantRed. Mutant M-CI1.
+- [ ] T-r13-4 **[RED/IMPL] [F-4 / B-CI2]** Split-execution via temp `.ps1` `-File` (not `-EncodedCommand` harness+step); OS-independent cmdline-length assert. Mutant M-F4. Windows run PENDING CI.
+- [ ] T-r13-5 **[RED/IMPL] [F-5 / B-CI3]** Windows hang script: stderr marker from cmd first; pid recording independent of powershell startup; Windows timeout window 10 s (Linux 500 ms). Pure builder shape test. Mutant M-F5. Windows run PENDING CI.
+- [ ] T-r13-6 **[RED/IMPL] [F-6 + F-2 / B-CI4]** Budget: quoted `"powershell.exe"`, LF-only chunks, ≥64-char safety margin. Hundred-programs: assert messages + per-step console diag; `WaitForExit()` flush after timed wait. Windows PENDING CI; root cause UNPROVEN until CI. Mutants M-F6a/b/c.
+- [ ] T-r13-7 **[IMPL/RED] [B-B5]** Remove dead/test-only members (greps first); fix misleading doc; honest `TryRunStep` via Core `IsRunnerFailure`; single cancel check in drift loop. TryRunStep keeps RED/GREEN. Mutant M-B5a.
+- [ ] T-r13-8 **[RED] [B-M1]** Literal escaping oracle (hard-coded expected quotes) + pwsh no-side-effect. Mutant L1 → RED on `K1R13_M1_LITERAL`.
+- [ ] T-r13-9 **[RED] [B-M2]** Kill survivors E2, E3, F14, K13, K18, R13, R19 (or prove equivalent). Ids `K1R13_M2_*`.
+- [ ] T-r13-10 **[EVIDENCE]** RED/GREEN logs with TREE headers, real assertion text, body-ran markers.
+- [ ] T-r13-11 **[VERIFY]** Full verification on the final tree (builds, suites, list-tests×3, 20 shuffles, mutants, Pester, actionlint, newline, merge-tree, gitleaks, pwsh one-pass proofs).
+
 ## Implementation strategy
 
 1. Execute phases 2→9 in order (TDD pairs).
