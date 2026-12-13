@@ -1,0 +1,17 @@
+== tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 34 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed [11 ms]
+  Error Message:
+   Assert.NotNull() Failure: Value is null
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 1057
+--- End of stack trace from previous location ---
+  Failed GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_stale_offer_rejected_synchronously_at_offer_no_worker_start [10 ms]
+  Error Message:
+   Assert.NotNull() Failure: Value is null
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_stale_offer_rejected_synchronously_at_offer_no_worker_start() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/KioskRuntimeInternetMonotonicOfferTests.cs:line 92
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 34 ms - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-HAwO.log

@@ -1,0 +1,24 @@
+== tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
+Failed!  - Failed:     2, Passed:     2, Skipped:     0, Total:     4, Duration: 24 s - GameClub.Kiosk.Core.Tests.dll (net10.0)
+  Failed GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P6_restart_keeps_sequence_lo_hi [10 s]
+  Error Message:
+   Assert.True() Failure
+Expected: True
+Actual:   False
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.OfferAndDrain(Ctx c, SignedInternetCommand cmd) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 56
+   at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.Restart(Guid a, Guid b) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 177
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:22.22]     GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P6_restart_keeps_sequence_hi_lo [FAIL]
+  Failed GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P6_restart_keeps_sequence_hi_lo [10 s]
+  Error Message:
+   Assert.True() Failure
+Expected: True
+Actual:   False
+  Stack Trace:
+     at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.OfferAndDrain(Ctx c, SignedInternetCommand cmd) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 56
+   at GameClub.Kiosk.Core.Tests.GateBoxR5Tests.Restart(Guid a, Guid b) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/GateBoxR5Tests.cs:line 177
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:     2, Skipped:     0, Total:     4, Duration: 24 s - GameClub.Kiosk.Core.Tests.dll (net10.0)
+full log: /tmp/agent-test-TLKv.log

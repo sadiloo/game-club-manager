@@ -7,6 +7,17 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
 
+. (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessCommon.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessKioskIntegrationInventory.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPhaseInventoryGate.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessFirewallConsole.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
+
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
     $artifactDir = Join-Path $repoRoot "artifacts"
@@ -45,13 +56,15 @@ if ($EntrySmoke) {
     exit 0
 }
 
-if ($PcInternetFirewallOnly) {
-    $script:GlobalDeadline = (Get-Date).AddHours(2)
-    $script:CiIntegrationStepLabel = "firewall"
-} else {
-    $script:GlobalDeadline = (Get-Date).AddMinutes(19)
-    $script:CiIntegrationStepLabel = "main"
+$script:CiHarnessStepKey = if ($PcInternetFirewallOnly) { "firewall" } else { "main" }
+$script:CiIntegrationStepLabel = if ($PcInternetFirewallOnly) { "firewall" } else { "main" }
+if (-not $EntrySmoke) {
+    Assert-CiTimeoutScheduleValid -StepKey $script:CiHarnessStepKey
 }
+$script:CiStepSchedule = Get-CiHarnessStepSchedule -StepKey $script:CiHarnessStepKey
+$script:CiPhaseCapTable = Initialize-CiHarnessPhaseCapTable -StepKey $script:CiHarnessStepKey
+$script:GlobalDeadline = (Get-Date).AddSeconds($script:CiStepSchedule.GlobalS)
+$script:PhaseDiscovered = @{}
 $script:FinalExitCode = 0
 $script:PhaseLogStartOffset = 0
 $script:WatchdogLogStartOffset = 0
@@ -65,26 +78,8 @@ if (Test-Path $watchdogAtStart) {
 $script:NightLineVstestPhases = @{}
 $nightLineToken = "wpf_remaining_time_matches_funded_session_special_band_night_line"
 
-function Assert-TestPhaseExit([string]$PhaseName, [int]$Exit) {
-    if ($Exit -eq 124) {
-        throw "$PhaseName watchdog"
-    }
-
-    if ($Exit -ne 0) {
-        throw "$PhaseName failed with exit code $Exit"
-    }
-}
-
-function Get-VstestConsoleResultCounts {
-    param([string]$ConsoleLogPath)
-
-    if ([string]::IsNullOrWhiteSpace($ConsoleLogPath) -or -not (Test-Path -LiteralPath $ConsoleLogPath)) {
-        return @{ Executed = 0; Failed = 0 }
-    }
-
-    $passed = @(Select-String -Path $ConsoleLogPath -Pattern '(?m)^\s*Passed\s+' -ErrorAction SilentlyContinue).Count
-    $failed = @(Select-String -Path $ConsoleLogPath -Pattern '(?m)^\s*Failed\s+' -ErrorAction SilentlyContinue).Count
-    return @{ Executed = $passed + $failed; Failed = $failed }
+function Assert-TestPhaseExit([string]$PhaseName, [int]$Exit, [string]$ConsoleLogPath = "") {
+    Assert-TestPhaseExitWithConsole -PhaseName $PhaseName -Exit $Exit -ConsoleLogPath $ConsoleLogPath
 }
 
 function Test-CiGitHubRunnerReachable([string]$label) {
@@ -339,8 +334,7 @@ function Write-ProcessTree([int]$rootProcId) {
 }
 
 function Stop-ProcessTree([int]$rootProcId) {
-    & taskkill.exe /T /F /PID $rootProcId 2>$null | Out-Null
-    # taskkill on an already-dead PID leaves a non-zero exit code; do not leak it to the GitHub pwsh wrapper.
+    Stop-CiHarnessProcessTree -RootProcessId $rootProcId
     $global:LASTEXITCODE = 0
 }
 
@@ -586,14 +580,25 @@ function Ensure-PcInternetFirewallBuildOutputs {
     }
 }
 
-function Write-VstestPhaseList([string]$phaseName, [string]$framework, [string]$filterExpr) {
+function Write-VstestPhaseList(
+    [string]$phaseName,
+    [string]$framework,
+    [string]$filterExpr,
+    [string]$testProject = "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj"
+) {
     $listArgs = @(
-        "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
+        "test", $testProject,
         "-c", "Release", "-f", $framework, "--no-build", "--nologo",
         "--list-tests", "--filter", $filterExpr
     )
     $listOut = & dotnet @listArgs 2>&1
-    $names = @($listOut | Where-Object { $_ -match '^\s+GameClub\.Kiosk\.Windows\.IntegrationTests\.' })
+    $namePattern = if ($testProject -match 'Kiosk\.Core\.Tests') {
+        '^\s+GameClub\.Kiosk\.Core\.Tests\.'
+    } else {
+        '^\s+GameClub\.Kiosk\.Windows\.IntegrationTests\.'
+    }
+    $names = @($listOut | Where-Object { $_ -match $namePattern })
+    $script:PhaseDiscovered[$phaseName] = $names.Count
     Write-PhaseLog "VSTEST_LIST phase=$phaseName framework=$framework count=$($names.Count) filter=$filterExpr"
   $hasNightLine = $false
     foreach ($name in $names) {
@@ -673,12 +678,14 @@ function Invoke-DotNetWithWatchdog {
         [int]$PhaseCapMs,
         [string]$DiagLogPath = "",
         [string]$StdOutLog = "",
-        [string]$StdErrLog = ""
+        [string]$StdErrLog = "",
+        [string]$TrxPath = ""
     )
+    $PhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName $PhaseName -PhaseCapTable $script:CiPhaseCapTable -FallbackMs $PhaseCapMs
     $timeoutMs = Get-EffectiveTimeoutMs -phaseCapMs $PhaseCapMs
     if ($timeoutMs -le 0) {
         $sec = 0
-        $msg = "WATCHDOG TIMEOUT $PhaseName after ${sec}s (no time left on global deadline)"
+        $msg = "CI_GLOBAL_DEADLINE $PhaseName after ${sec}s (no time left on global deadline)"
         Write-TimeoutLine $msg
         Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
         $script:FinalExitCode = 124
@@ -708,7 +715,7 @@ function Invoke-DotNetWithWatchdog {
     $exited = $proc.WaitForExit($timeoutMs)
     if (-not $exited) {
         $elapsedSec = [int]($timeoutMs / 1000)
-        $msg = "WATCHDOG TIMEOUT $PhaseName after ${elapsedSec}s"
+        $msg = "CI_WATCHDOG_TIMEOUT $PhaseName after ${elapsedSec}s"
         Write-TimeoutLine $msg
         Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
         Write-ProcessTree -rootProcId $proc.Id
@@ -722,13 +729,27 @@ function Invoke-DotNetWithWatchdog {
     if ($proc.ExitCode -ne 0) {
         if ($script:FinalExitCode -eq 0) { $script:FinalExitCode = $proc.ExitCode }
     }
+    $discovered = if ($script:PhaseDiscovered.ContainsKey($PhaseName)) { $script:PhaseDiscovered[$PhaseName] } else { 0 }
+    if ([string]::IsNullOrWhiteSpace($TrxPath)) {
+        $TrxPath = Resolve-VstestTrxPathFromDotNetArgs -ArgumentList $ArgumentList -ResultsDirectory $artifactDir
+    }
+    $counts = Get-PhaseVstestResultCounts -ConsoleLogPath $StdOutLog -TrxPath $TrxPath
+    $buildOnly = $PhaseName -like "dotnet-build-*"
+    $isTestPhase = Test-CiIntegrationTestPhaseName -Name $PhaseName
+    Invoke-CiHarnessPhaseInventoryIfScheduled -PhaseName $PhaseName -Discovered $discovered `
+        -Executed $counts.Executed -Passed $counts.Passed -Failed $counts.Failed -Skipped $counts.Skipped `
+        -BuildPhaseOnly:$buildOnly -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
     return $proc.ExitCode
 }
 
-if (-not $env:GAMECLUB_TEST_DATABASE) {
-    $env:GAMECLUB_TEST_DATABASE = "Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable"
-    $env:GAMECLUB_DATABASE = $env:GAMECLUB_TEST_DATABASE
+if (-not $env:GAMECLUB_API_KEY) {
     $env:GAMECLUB_API_KEY = "ci-test-key"
+}
+if (-not $EntrySmoke) {
+    Initialize-CiHarnessTestDatabaseEnv
+    if ($env:GITHUB_ACTIONS -eq "true") {
+        Assert-CiPostgresHarnessPort
+    }
 }
 
 $script:ServerPcBandArgs = @('--pc-band', 'day')
@@ -798,7 +819,7 @@ Save-CiFirewallInitialState -LogDir $logDir | Out-Null
 Write-PhaseLog "START phase=script-entry"
 
 $scriptStartUtc = (Get-Date).ToUniversalTime()
-$deadmanDeadlineUtc = $scriptStartUtc.AddMinutes(18).ToString("o")
+$deadmanDeadlineUtc = $scriptStartUtc.AddSeconds($script:CiStepSchedule.DeadmanS).ToString("o")
 $deadmanLog = Join-Path $logDir "deadman.supervisor.log"
 Remove-StaleDeadmanCancelFile -Reason "before-deadman-arm"
 $deadmanScript = Join-Path $PSScriptRoot "ci-integration-deadman.ps1"
@@ -813,11 +834,16 @@ $deadmanArgs = @(
     "-LogDir", $logDir,
     "-RepoRoot", $repoRoot
 )
-$supervisorProc = Start-Process -FilePath "pwsh" -ArgumentList $deadmanArgs -PassThru -NoNewWindow -WorkingDirectory $repoRoot
-$null = $supervisorProc.Handle
+$ciPwshExe = Get-CiWindowsPwshExe
+Write-CiPwshResolvedOnce
+$deadmanStart = Start-CiHarnessDeadmanSupervisor -PwshExe $ciPwshExe -ArgumentList $deadmanArgs -WorkingDirectory $repoRoot
+if (-not (Test-CiHarnessDeadmanSupervisorStarted -StartResult $deadmanStart)) {
+    $failLabel = if ($PcInternetFirewallOnly) { "firewall-step" } else { "main-integration" }
+    throw "CI_DEADMAN arm failed step=$failLabel"
+}
 $deadmanLabel = if ($PcInternetFirewallOnly) { "firewall-step" } else { "main-integration" }
-Write-PhaseLog "CI_DEADMAN armed step=$deadmanLabel pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc cancelFile=$cancelFile"
-Write-Host "CI_DEADMAN armed step=$deadmanLabel pid=$($supervisorProc.Id) deadline=$deadmanDeadlineUtc"
+Write-PhaseLog "CI_DEADMAN armed step=$deadmanLabel pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc cancelFile=$cancelFile"
+Write-Host "CI_DEADMAN armed step=$deadmanLabel pid=$($deadmanStart.SupervisorPid) deadline=$deadmanDeadlineUtc"
 
 Write-CiPhaseFirewallProbe -label "pre-integration"
 
@@ -859,14 +885,18 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     Assert-GameClubServerCiEnv
     Write-Host "Running PC internet off verification unit tests (Category=PcInternetFirewall, Core)..."
     $coreFwFilter = "Category=PcInternetFirewall&FullyQualifiedName~PcInternetFirewallOffVerificationTests"
-    Write-VstestPhaseList -phaseName "dotnet-test-pc-internet-firewall-core" -framework "net10.0" -filterExpr $coreFwFilter | Out-Null
+    $coreFwProject = Get-CiKioskIntegrationListTestProject -PhaseName "dotnet-test-pc-internet-firewall-core"
+    Write-VstestPhaseList -phaseName "dotnet-test-pc-internet-firewall-core" -framework "net10.0" -filterExpr $coreFwFilter -testProject $coreFwProject | Out-Null
     $coreFwArgs = @(
         "test", "tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-build", "--nologo",
         "--filter", $coreFwFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-pc-internet-firewall-core.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $coreFwExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall-core" -ArgumentList $coreFwArgs -PhaseCapMs (2 * 60 * 1000)
+    $coreFwTrx = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-core.trx"
+    $coreFwExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall-core" -ArgumentList $coreFwArgs -PhaseCapMs (2 * 60 * 1000) -TrxPath $coreFwTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall-core" -Exit $coreFwExit
 
     Write-Host "Running PC internet firewall integration (Category=PcInternetFirewall)..."
@@ -895,14 +925,15 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     $fwConsoleLog = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-console.log"
     $fwPhaseCapMs = 18 * 60 * 1000
     $fwEffectiveCapMs = Get-EffectiveTimeoutMs -phaseCapMs $fwPhaseCapMs
-    Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=22"
-    Write-PhaseLog "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=22"
+    $fwStepMin = (Get-CiHarnessStepSchedule -StepKey 'firewall').StepTimeoutMinutes
+    Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"
+    Write-PhaseLog "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"
     $fwTestExit = 0
     try {
-        $fwTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall" -ArgumentList $fwTestArgs -PhaseCapMs $fwEffectiveCapMs -StdOutLog $fwConsoleLog
+        $fwTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-internet-firewall" -ArgumentList $fwTestArgs -PhaseCapMs $fwEffectiveCapMs -StdOutLog $fwConsoleLog -TrxPath $fwTrxPath
         Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-pc-internet-firewall" -TrxPath $fwTrxPath
         Write-CiPhaseFirewallProbe -label "after-dotnet-test-pc-internet-firewall"
-        Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall" -Exit $fwTestExit
+        Assert-TestPhaseExit -PhaseName "dotnet-test-pc-internet-firewall" -Exit $fwTestExit -ConsoleLogPath $fwConsoleLog
         Assert-FirewallPhaseTestsExecuted -TrxPath $fwTrxPath -DiscoveredCount $fwDiscoveredNames.Count
     }
     finally {
@@ -988,7 +1019,7 @@ try {
         $buildIdx++
         $remainingMs = [int](($buildDeadline - (Get-Date)).TotalMilliseconds)
         if ($remainingMs -le 0) {
-            $msg = "WATCHDOG TIMEOUT phase=builds after build step $buildIdx (build budget exhausted)"
+            $msg = "CI_WATCHDOG_TIMEOUT phase=builds after build step $buildIdx (build budget exhausted)"
             Write-TimeoutLine $msg
             Write-PhaseLog "WATCHDOG: dotnet-dump not available; skipped"
             $script:FinalExitCode = 124
@@ -1042,7 +1073,8 @@ try {
     "--logger", "console;verbosity=detailed"
 )
     $serverDiag = Join-Path $logDir "vstest-diag-dotnet-test-net10-server.log"
-    $serverTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net10-server" -ArgumentList $serverTestArgs -PhaseCapMs (10 * 60 * 1000) -DiagLogPath $serverDiag
+    $serverTrx = Join-Path $artifactDir "kiosk-windows-server.trx"
+    $serverTestExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net10-server" -ArgumentList $serverTestArgs -PhaseCapMs (10 * 60 * 1000) -DiagLogPath $serverDiag -TrxPath $serverTrx
     $leaseBuildError = Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net10-server" -TrxPath (Join-Path $artifactDir "kiosk-windows-server.trx")
     Write-CiPhaseFirewallProbe -label "after-dotnet-test-net10-server"
     if ($leaseBuildError) { throw $leaseBuildError }
@@ -1062,7 +1094,8 @@ try {
     )
     $liveNet48Out = Join-Path $logDir "live-checkpoint-net48-console.log"
     $liveNet48Err = Join-Path $logDir "live-checkpoint-net48-console-err.log"
-    $liveNet48Exit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-live-checkpoint" -ArgumentList $liveNet48Args -PhaseCapMs (6 * 60 * 1000) -StdOutLog $liveNet48Out -StdErrLog $liveNet48Err
+    $liveNet48Trx = Join-Path $artifactDir "kiosk-windows-live-checkpoint-net48.trx"
+    $liveNet48Exit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-live-checkpoint" -ArgumentList $liveNet48Args -PhaseCapMs (6 * 60 * 1000) -StdOutLog $liveNet48Out -StdErrLog $liveNet48Err -TrxPath $liveNet48Trx
     Copy-Item $serverLog (Join-Path $logDir "live-checkpoint-server-out.log") -Force -ErrorAction SilentlyContinue
     Copy-Item $serverErr (Join-Path $logDir "live-checkpoint-server-err.log") -Force -ErrorAction SilentlyContinue
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-live-checkpoint" -TrxPath (Join-Path $artifactDir "kiosk-windows-live-checkpoint-net48.trx")
@@ -1094,10 +1127,13 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $nightWpfFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-wpf-night.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $nightWpfExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-wpf-night" -ArgumentList $nightWpfArgs -PhaseCapMs (5 * 60 * 1000)
-    Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-wpf-night" -TrxPath ""
+    $nightWpfTrx = Join-Path $artifactDir "kiosk-windows-wpf-night.trx"
+    $nightWpfExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-wpf-night" -ArgumentList $nightWpfArgs -PhaseCapMs (5 * 60 * 1000) -TrxPath $nightWpfTrx
+    Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-wpf-night" -TrxPath $nightWpfTrx
     if ($nightWpfExit -ne 0) { $script:FinalExitCode = $nightWpfExit; throw "night WPF test failed" }
     $env:CHECKPOINT_SERVER_PC_BAND = $null
     Set-CiServerPcBandArgs -Mode day
@@ -1115,9 +1151,12 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $hostTimerFailFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-host-timer-fail.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $hostTimerFailExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-host-timer-fail" -ArgumentList $hostTimerFailArgs -PhaseCapMs (5 * 60 * 1000)
+    $hostTimerFailTrx = Join-Path $artifactDir "kiosk-windows-host-timer-fail.trx"
+    $hostTimerFailExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-host-timer-fail" -ArgumentList $hostTimerFailArgs -PhaseCapMs (5 * 60 * 1000) -TrxPath $hostTimerFailTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-net48-host-timer-fail" -Exit $hostTimerFailExit
 
     $hostTimerFailExclude = @(
@@ -1167,7 +1206,8 @@ try {
     $guardHostTimerDiag = Join-Path $logDir "vstest-diag-dotnet-test-net48-guard-wpf-host-timers.log"
     $guardHostTimerBudgetMs = 5 * 60 * 1000
     Write-Host "GUARD_WPF_PHASE_BUDGET phase=dotnet-test-net48-guard-wpf-host-timers cap_ms=$guardHostTimerBudgetMs"
-    $guardHostTimerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -ArgumentList $guardHostTimerArgs -PhaseCapMs $guardHostTimerBudgetMs -DiagLogPath $guardHostTimerDiag
+    $guardHostTimerTrx = Join-Path $artifactDir "kiosk-windows-guard-host-timers.trx"
+    $guardHostTimerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -ArgumentList $guardHostTimerArgs -PhaseCapMs $guardHostTimerBudgetMs -DiagLogPath $guardHostTimerDiag -TrxPath $guardHostTimerTrx
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-guard-wpf-host-timers" -TrxPath (Join-Path $artifactDir "kiosk-windows-guard-host-timers.trx")
     Assert-TestPhaseExit -PhaseName "dotnet-test-net48-guard-wpf-host-timers" -Exit $guardHostTimerExit
 
@@ -1183,7 +1223,8 @@ try {
     $guardDiag = Join-Path $logDir "vstest-diag-dotnet-test-net48-guard-wpf-wpf-server.log"
     $guardWpfServerBudgetMs = 5 * 60 * 1000
     Write-Host "GUARD_WPF_PHASE_BUDGET phase=dotnet-test-net48-guard-wpf-wpf-server cap_ms=$guardWpfServerBudgetMs"
-    $guardWpfServerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-wpf-server" -ArgumentList $guardWpfServerArgs -PhaseCapMs $guardWpfServerBudgetMs -DiagLogPath $guardDiag
+    $guardWpfTrx = Join-Path $artifactDir "kiosk-windows-guard.trx"
+    $guardWpfServerExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-net48-guard-wpf-wpf-server" -ArgumentList $guardWpfServerArgs -PhaseCapMs $guardWpfServerBudgetMs -DiagLogPath $guardDiag -TrxPath $guardWpfTrx
     Publish-ServerLeaseBuildEvidence -phaseName "dotnet-test-net48-guard-wpf-wpf-server" -TrxPath (Join-Path $artifactDir "kiosk-windows-guard.trx")
     Assert-NightLineOnlyInNightPhase
     Write-CiPhaseFirewallProbe -label "after-dotnet-test-net48-guard-wpf"
@@ -1196,9 +1237,12 @@ try {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-build", "--nologo",
         "--filter", $oracleFilter,
+        "--logger", "trx;LogFileName=kiosk-windows-pc-special-band-oracle.trx",
+        "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
-    $oracleExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-special-band-oracle" -ArgumentList $oracleArgs -PhaseCapMs (3 * 60 * 1000)
+    $oracleTrx = Join-Path $artifactDir "kiosk-windows-pc-special-band-oracle.trx"
+    $oracleExit = Invoke-DotNetWithWatchdog -PhaseName "dotnet-test-pc-special-band-oracle" -ArgumentList $oracleArgs -PhaseCapMs (3 * 60 * 1000) -TrxPath $oracleTrx
     Assert-TestPhaseExit -PhaseName "dotnet-test-pc-special-band-oracle" -Exit $oracleExit
 
     $wpfStabilityRuns = 0
@@ -1258,6 +1302,5 @@ try {
     }
 }
 
-Write-PhaseLog "SCRIPT_EXIT FinalExitCode=$($script:FinalExitCode) LASTEXITCODE=$LASTEXITCODE"
-Write-Host "ci-integration.ps1 completed."
-exit $script:FinalExitCode
+exit (Write-CiHarnessIntegrationScriptExitAudit -FinalExitCode $script:FinalExitCode `
+    -LogPhase { param($l) Write-PhaseLog $l } -LogHost { param($l) Write-Host $l })

@@ -1,0 +1,6 @@
+TREE=92440c7be2c06c973534e80f321862b9822f5181
+== tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj
+Test run for /agent/repos/game-club-manager/tests/GameClub.Kiosk.Core.Tests/bin/Debug/net10.0/GameClub.Kiosk.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   337, Skipped:     0, Total:   337, Duration: 36 s - GameClub.Kiosk.Core.Tests.dll (net10.0)

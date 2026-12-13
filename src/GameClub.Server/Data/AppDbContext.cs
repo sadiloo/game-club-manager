@@ -78,6 +78,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<BranchCafeSettingsEntity> BranchCafeSettings => Set<BranchCafeSettingsEntity>();
 
+    public DbSet<PanelLoginIpLockSettingsEntity> PanelLoginIpLockSettings => Set<PanelLoginIpLockSettingsEntity>();
+
     public DbSet<ShiftEntity> Shifts => Set<ShiftEntity>();
 
     public DbSet<CloseRecordEntity> CloseRecords => Set<CloseRecordEntity>();
@@ -404,6 +406,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<BranchCafeSettingsEntity>(e =>
         {
             e.ToTable("branch_cafe_settings");
+            e.HasKey(x => x.Id);
+        });
+
+        modelBuilder.Entity<PanelLoginIpLockSettingsEntity>(e =>
+        {
+            e.ToTable("panel_login_ip_lock_settings");
             e.HasKey(x => x.Id);
         });
 

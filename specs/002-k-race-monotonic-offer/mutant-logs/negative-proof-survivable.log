@@ -1,0 +1,3 @@
+== RJ1-register-on-lower-seq-reject expected=KILLED
+RJ1-register-on-lower-seq-reject: SURVIVED_OR_BROKEN expected=KILLED killers=0 first= rc=0 dur=38.3s log=RJ1-register-on-lower-seq-reject-red.log
+SUMMARY written specs/002-k-race-monotonic-offer/mutant-logs/r9-summary.txt exit_bad=1

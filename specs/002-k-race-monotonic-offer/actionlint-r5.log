@@ -1,0 +1,5 @@
+command: actionlint 1.7.7 .github/workflows/k-race-repro.yml
+1.7.7
+installed by downloading from release page
+built with go1.23.4 compiler for linux/amd64
+exit=0

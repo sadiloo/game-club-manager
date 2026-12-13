@@ -1,0 +1,19 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  GameClub.Billing -> /agent/repos/game-club-manager/src/GameClub.Billing/bin/Release/netstandard2.0/GameClub.Billing.dll
+  GameClub.Kiosk.Core -> /agent/repos/game-club-manager/src/GameClub.Kiosk.Core/bin/Release/netstandard2.0/GameClub.Kiosk.Core.dll
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(13,12): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(21,22): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(22,15): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(23,15): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+
+Build FAILED.
+
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(13,12): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(21,22): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(22,15): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/Internet/InternetFirewallMergedApplyRunner.cs(23,15): error CS0122: 'InternetFirewallMergedOffScriptBuilder' is inaccessible due to its protection level [/agent/repos/game-club-manager/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj]
+    0 Warning(s)
+    4 Error(s)
+
+Time Elapsed 00:00:01.18

@@ -44,10 +44,12 @@ public sealed class ServerRestartBillingParityTests
 
         Guid consoleId;
         Guid pcId;
+        string? connectionString = null;
 
         await using (var factory = new GameClubWebApplicationFactory())
         {
             await S3TestHelpers.ResetAsync(factory);
+            connectionString = factory.ConnectionString;
             var api = factory.CreateClientWithKey();
             var op = await factory.CreateOperatorClientAsync();
             await S3TestHelpers.RegisterConsole(api, op, ps5, 1);
@@ -69,16 +71,20 @@ public sealed class ServerRestartBillingParityTests
             {
                 return await FinishAndBillAsync(factory, api, op, consoleId, pcId, resume, closeAt);
             }
-        }
 
-        await using (var factory = new GameClubWebApplicationFactory { PreserveDatabaseOnBootstrap = true })
-        {
-            factory.Clock.SetUtc(downtime.AddSeconds(30));
-            factory.Clock.SetUtc(downtime.AddMinutes(5));
-            factory.Clock.SetUtc(resume);
-            var api = factory.CreateClientWithKey();
-            var op = await factory.CreateOperatorClientAsync();
-            return await FinishAndBillAsync(factory, api, op, consoleId, pcId, resume, closeAt);
+            await using (var restarted = new GameClubWebApplicationFactory
+            {
+                PreserveDatabaseOnBootstrap = true,
+                ConnectionStringOverride = connectionString,
+            })
+            {
+                restarted.Clock.SetUtc(downtime.AddSeconds(30));
+                restarted.Clock.SetUtc(downtime.AddMinutes(5));
+                restarted.Clock.SetUtc(resume);
+                var api2 = restarted.CreateClientWithKey();
+                var op2 = await restarted.CreateOperatorClientAsync();
+                return await FinishAndBillAsync(restarted, api2, op2, consoleId, pcId, resume, closeAt);
+            }
         }
     }
 

@@ -1,0 +1,41 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..d67fcb1f 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -47,6 +47,7 @@ public sealed class InternetOfferMonotonicGate
+         }
+     }
+ 
++    [ThreadStatic] internal static int MutReason;
+     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
+     {
+         lock (_sync)
+@@ -86,6 +87,7 @@ public sealed class InternetOfferMonotonicGate
+     {
+         var payload = command.Payload;
+         // IssuedAt validity uses only the payload; invoke audit hook outside the gate lock.
++        MutReason = 0;
+         if (!IsIssuedAtUtcValid(payload))
+         {
+             IssuedAtAuditHook?.Invoke(payload, "invalid_issued_at");
+@@ -136,7 +138,7 @@ public sealed class InternetOfferMonotonicGate
+                 // rejected_station is already handled above; only rejected_stale remains here.
+                 if (admission == "rejected_stale")
+                 {
+-                    return SyntheticStale(payload);
++                    MutReason = 4; return SyntheticStale(payload);
+                 }
+             }
+ 
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index fe5cb362..73ffd889 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -588,6 +588,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+                         else
+                         {
+                             NotifySyntheticStaleRejection(skipReport);
++                            if (InternetOfferMonotonicGate.MutReason == 4) { var report = skipReport; lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }
+                         }
+                     }
+ 

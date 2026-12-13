@@ -1,0 +1,20 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..6dc11d37 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -217,11 +217,13 @@ public sealed class InternetOfferMonotonicGate
+     {
+         if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))
+         {
+-            // Probe sits between miss and increment so tests can force the GL2 interleaving.
+-            TestGateProbeForTests?.Invoke("register-miss");
+             seq = ++_nextEpochSequence;
+             _epochArrivalSequence[epoch] = seq;
+         }
++        else
++        {
++            TestGateProbeForTests?.Invoke("register-miss");
++        }
+ 
+         if (seq > _highestEpochSequence)
+         {

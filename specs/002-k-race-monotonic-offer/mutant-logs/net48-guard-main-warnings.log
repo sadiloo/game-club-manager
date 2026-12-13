@@ -1,0 +1,12 @@
+  Determining projects to restore...
+  Restored /tmp/main-wt/src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj (in 209 ms).
+  2 of 3 projects are up-to-date for restore.
+  GameClub.Billing -> /tmp/main-wt/src/GameClub.Billing/bin/Release/netstandard2.0/GameClub.Billing.dll
+  GameClub.Kiosk.Core -> /tmp/main-wt/src/GameClub.Kiosk.Core/bin/Release/netstandard2.0/GameClub.Kiosk.Core.dll
+  GameClub.Kiosk.Guard -> /tmp/main-wt/src/GameClub.Kiosk.Guard/bin/Release/net48/GameClub.Kiosk.Guard.exe
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:00.53
