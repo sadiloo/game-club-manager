@@ -194,13 +194,15 @@ public partial class MainWindow : Window
 
             WirePanelWebView(PanelWebView.CoreWebView2);
 
-            _webViewReady = true;
             PanelWebView.Visibility = Visibility.Visible;
             NativeHost.Visibility = Visibility.Collapsed;
 
             // Commit a non-blank loading data: document before any /operator/ nav so
             // location.href is never about:blank during the first in-flight panel load.
+            // Keep _webViewReady false until this wait finishes (or its 15s timeout fires);
+            // otherwise a poller tick can Navigate(/operator/) while the placeholder is in flight.
             await ShowInitialLoadingPlaceholderAsync();
+            _webViewReady = true;
 
             if (_pendingOffline)
             {
