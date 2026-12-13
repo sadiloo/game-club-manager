@@ -130,6 +130,40 @@ public sealed class InternetFirewallDriftAtomicChunkTests
             $"{id} second pass expected Noop got Kind={second.Kind} Outcome={second.Outcome}");
     }
 
+
+    [Fact]
+    public void drift_rename_update_new_and_remove_stay_atomic_in_one_step()
+    {
+        Console.WriteLine("K1R13_F1_PAIR_SPLIT_BODY_START");
+        _output.WriteLine("K1R13_F1_PAIR_SPLIT_BODY_START");
+        var desired = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, []);
+        var server = desired.Single(r => r.Name == InternetFirewallCheckpointRuleNames.Server);
+        var legacyGuid = Guid.NewGuid().ToString("D");
+        var legacy = server with { Name = legacyGuid, RemoteAddress = "Any" };
+        var actual = desired.Select(r => r.Name == server.Name ? legacy : r).ToList();
+        var ops = InternetFirewallDriftCompare.PlanRepair(desired, actual).ToList();
+        Assert.Contains(ops, o => o.Kind == InternetFirewallDriftRepairOpKind.Update
+            && o.LegacyRuleNameToRemove == legacyGuid
+            && o.Rule.Name == server.Name);
+        // Pad with many in-place program updates so budget forces multiple steps.
+        var programs = Enumerable.Range(0, 40).Select(i => $@"C:\Pad\App{i}.exe").ToArray();
+        var desiredPad = InternetFirewallOffDesiredRules.Build(Group, ["203.0.113.10"], 5225, programs);
+        var actualPad = desiredPad.Select(r => string.IsNullOrWhiteSpace(r.Program) ? r : r with { Program = null }).ToList();
+        // Replace server in pad sets with the legacy rename scenario.
+        actualPad = actualPad.Select(r => r.Name == server.Name ? legacy : r).ToList();
+        var opsPad = InternetFirewallDriftCompare.PlanRepair(desiredPad, actualPad).ToList();
+        var steps = InternetFirewallMergedOffScriptBuilder.BuildDriftRepairScriptSteps(false, opsPad);
+        Assert.True(steps.Count > 1, "K1R13_F1_PRECOND_SPLIT");
+        Console.WriteLine("K1R13_F1_PAIR_SPLIT_BEFORE_ASSERTS steps=" + steps.Count);
+        _output.WriteLine("K1R13_F1_PAIR_SPLIT_BEFORE_ASSERTS steps=" + steps.Count);
+        var stepWithNew = steps.Single(s => s.Contains("New-NetFirewallRule", StringComparison.Ordinal)
+            && s.Contains(server.Name, StringComparison.Ordinal));
+        Assert.True(
+            stepWithNew.Contains("Remove-NetFirewallRule", StringComparison.Ordinal)
+            && stepWithNew.Contains(legacyGuid, StringComparison.Ordinal),
+            "K1R13_F1_PAIR_SPLIT New-then-Remove pair split across steps");
+    }
+
     internal static (IReadOnlyList<InternetFirewallOffRuleSnapshot> Desired, List<InternetFirewallDriftRepairOp> Ops)
         BuildInPlaceProgramPlan(int programCount)
     {
