@@ -207,9 +207,9 @@ Base HEAD `411ded1ead7afe22c4b9d52020755731b98ab6d7` (tree `ce40ab5d547a78e43be1
 
 Base HEAD `394ad5e88d2b044a34987925e35b4d3561c35b97` (tree `730f7cba58656f43bf296b2722d60dc51d6d4807`). Branch `cursor/k-race-ab`. Scope: r9 box-gate VERDICT.md F1–F6 (sha256 `0b360ed32c5cfc59fe0c7869d38af22c3682335ec3d79bab9f2547454f268681`); بن technical rulings 2026-12-13.
 
-- [ ] **T-r10-1** [F1/F2/F4 / B2] Real GL2 RED→GREEN. C0 docs (this section). C1 RESET: remove gate `_sync`/locks, all r9 B2 `Test*` seams (`TestOnGateEnterForTests`, `TestHoldGateEnterForTests`, `TestReleaseGateEnterForTests`, `TestGateSyncForTests`, `TestInternetApplyGateForTests`, TimeoutException), and the `lock (_internetApplyGate)` around `ShouldSkipDequeuedCommand`; delete `KraceR9GateLockTests.cs` (never on origin `411ded1e`). C2 optional observation-only probe. C3 RED test (new file) 20/20 on own ids, zero timing windows. C4 GREEN gate self-lock (src only; test bytes identical to C3). Mutants M-R10-a/b/c. Entry-point audit in `red-green-log.md`.
-- [ ] **T-r10-2** [F3] KioskRuntime dequeue lock: default REMOVE (done in C1). Gate self-locks; supersedes T-r9-2 apply-lock choice. Record former runtime lock REMOVED in `mutants.md`. No untested lock left.
-- [ ] **T-r10-3** [F5 / R7] `krace-r7-flake` runs net48 with full CI firewall-integration setup (ExtraAllow, kiosk/guest env, TestHost, per-run cleanup, `ci-firewall-restore.ps1` + always-restore step). TDD pin test RED→GREEN on script/workflow shape. actionlint + pwsh parse + seed dry-run ×2. Outcome PENDING coordinator after GO push.
-- [ ] **T-r10-4** [F6] Every cited B1/B2/mutant/20x/50x log inside handoff `logs/` (re-run B1 RED at `01e142b` in detached worktree). `red-green-log.md` r10 section cites handoff-relative paths only; no `/tmp` citations.
-- [ ] **T-r10-5** Mutants runner re-anchored (R2 + M-R10-*); end-to-end `run-mutants.sh` + negative proof; AC-1 net48 kiosk/guard builds vs main warning counts; Core.Tests net10+net48 `-warnaserror`.
-- [ ] **T-r10-6** VERIFY block 9 on final tree; handoff `/cursor/stores/bot/handoff/k-race-r10/` with patches, bundle, SHA256SUMS; STOP and WAIT (no push).
+- [x] **T-r10-1** [F1/F2/F4 / B2] Real GL2 RED→GREEN. C0–C4 done; mutants M-R10-a/b/c; entry-point audit in `red-green-log.md` r10.
+- [x] **T-r10-2** [F3] KioskRuntime dequeue lock REMOVED (C1); gate self-locks; `mutants.md` REMOVED row.
+- [x] **T-r10-3** [F5 / R7] `krace-r7-flake` net48 + CI setup; pin TDD; actionlint OK; pwsh MISSING (noted); seed dry-run ×2 identical. Outcome PENDING CI.
+- [x] **T-r10-4** [F6] Logs copied into handoff `logs/`; r10 `red-green-log.md` handoff-relative only.
+- [x] **T-r10-5** Mutants runner re-anchored; e2e + negative proof; AC-1 builds.
+- [x] **T-r10-6** VERIFY + handoff; STOP and WAIT (no push).

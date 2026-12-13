@@ -129,3 +129,44 @@ already appeared on non-K-RACE branches (CI 45745853343). No deterministic Linux
 outcome recorded by coordinator after push.
 
 R2 20/20 consecutive: PASS (`/tmp/r2-20x.log`). Mutant e2e exit_bad=0 (`mutant-logs/r9-summary-e2e.txt`); negative proof exit 1 (`mutant-logs/negative-proof-survivable.log`).
+
+## r10 (base `394ad5e88d2b044a34987925e35b4d3561c35b97` → HEAD)
+
+Note: r9 B2 section above cites `/tmp` RED logs that are **not** in any handoff; superseded by this r10 section (handoff-relative paths only).
+
+ASSUMPTIONS (technical):
+- **Probe:** `TestGateProbeForTests` (`Action<string>?`), invoked only between `TryGetValue` miss and `++_nextEpochSequence` in `RegisterAdmittedEpoch`. Null by default; never blocks/returns/throws; parking is only in the test delegate.
+- **Interleaving:** Thread A parks on first `register-miss`; test starts B; spin until B completes **or** `WaitSleepJoin`. Unlocked → B finishes while A parked → old epoch resequenced (RED). Locked → B blocks on `_sync` → no interleave (GREEN). Hang detector uses `KRACE_R10_B2_HANG` (never the race verdict). Cannot misclassify: pass/fail never depends on a timeout success path.
+- **Runtime lock:** REMOVED in C1; gate self-locks every entry (C4). Supersedes T-r9-2 apply-lock choice.
+- **F5:** `r7-flake/run-r7-flake.ps1` + `krace-r7-flake` job only; replicate ExtraAllow/TestHost/restore; measured TFM net48. `git diff 0af6267 HEAD --stat -- scripts/windows .github/workflows/ci.yml` empty (HEAD scripts used for both trees).
+
+### Entry-point audit (AC-M)
+
+| Member | Callers (file:line) | Thread(s) | Shared state | Lock | Killing test/mutant |
+|--------|---------------------|-----------|--------------|------|---------------------|
+| `TryOffer` | `KioskRuntime.cs:461` (offer); `ShouldSkipDequeuedCommand` | heartbeat/offer + worker | dicts/counters | `lock (_sync)` | `KraceR10GateRaceTests` / `R2-lock-removed` / `M-R10-a` |
+| `ShouldSkipDequeuedCommand` | `KioskRuntime.cs:576` (worker) | worker | via `TryOffer` | none extra (delegates to `TryOffer`) | same as `TryOffer` |
+| `RecordGuardDecided` | `KioskRuntime.cs:712` (under apply lock) | worker publish | dicts/counters | `lock (_sync)` | `KraceR10RecordGuardRaceTests` / `M-R10-b-recordguard-lock-removed` |
+| `PurgeStaleFromQueue` | `KioskRuntime.cs:713` (same publish path) | worker publish | watermarks + queue | `lock (_sync)` | existing purge tests / `M-d` / `X6` |
+| `HighestFinalGuardVersion` | tests + republish path via Unlocked | any | finals | `lock (_sync)` | `Y2`/`GY2` family |
+| `TryGetFinalGuardReport` | tests | test | finals | `lock (_sync)` | covered with finals mutants |
+| `WatermarkForTests` | tests | test | watermarks | `lock (_sync)` | test-only accessor |
+| `RegisterAdmittedEpoch` | only under `_sync` callers | — | sequences | unlocked helper under lock | `M-R10-c-probe-moved` |
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r10-1 C0 | — | `tasks.md` r10 section |
+| T-r10-1 C1 RESET | — | unlocked gate + delete `KraceR9GateLockTests`; suite **336/336**; net48 0W/0E; diff vs `411ded1e` = B3 only |
+| T-r10-1 C2 | — | observation probe; suite 336/336 |
+| T-r10-1 C3 | `bcc6b501`: `KRACE_R10_B2_BODY_START` + `KRACE_R10_B2_OLD_EPOCH_RESEQUENCED` (`logs/c3-red-once.log`, `logs/c3-20x.log` **20/20**) | — |
+| T-r10-1 C4 | — | `b44e2dfc`: gate `_sync`; `git diff C3 HEAD -- KraceR10GateRaceTests.cs` empty; `logs/c4-50x.log` **50/50**; PRODUCT defect on C3 |
+| T-r10-2 | — | runtime apply-lock REMOVED (C1); `mutants.md` row REMOVED |
+| T-r10-3 F5 | `caa56ab0`/`f29d1449`: `KRACE_R10_F5_NOT_NET48` (`logs/f5-red.log`) | `c3cd10de`: net48 + ExtraAllow + TestHost + restore; pin PASS; mutants `logs/f5-mut-*.log` |
+| T-r10-1 M-R10-b | unlock prep + `cfc28d38`: `KRACE_R10_B2_RG_RECORD_EPOCH_RESEQUENCED` (`logs/rg-red.log`) | `a06a6db8`: RecordGuard lock restored (`logs/rg-green.log`) |
+| T-r10-4 F6 | B1 at `01e142b`: `KRACE_R9_B1_MISSING_IVT_KIOSK` + body marker (`logs/b1-red-01e142b.log`); IVT mutants `logs/ivt-*-mut.log` | handoff-relative citations only |
+| T-r10-5 | negative survivable mutant proof | `run-mutants.sh` e2e `mutant-logs/r10-summary.txt` |
+| T-r10-6 | — | final VERIFY + handoff |
+
+### R7 (unproven hypothesis — unchanged)
+
+Outcome of 100 Windows runs is the coordinator's after GO push. **PENDING CI.**

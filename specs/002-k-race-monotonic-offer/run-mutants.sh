@@ -26,7 +26,7 @@ restore() {
 }
 trap restore EXIT
 
-SUMMARY="$MDIR/r9-summary.txt"
+SUMMARY="$MDIR/r10-summary.txt"
 : >"$SUMMARY"
 FAILS=0
 
@@ -395,11 +395,23 @@ add("GY7", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
 add("GM1-noprev", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
 add("GM1-noprev-observable", "KILLED", lambda: replace_exact(K, NOTIFY, WRITE_LAST))
 
-# R2: unlock TryOffer
+# R2 / M-R10-a: unlock TryOffer (gate self-lock)
 add("R2-lock-removed", "KILLED", lambda: replace_exact(
     G,
-    "        lock (_sync)\n        {\n            TestOnGateEnterForTests?.Invoke();",
-    "        {\n            TestOnGateEnterForTests?.Invoke();"))
+    "        lock (_sync)\n        {\n            if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))",
+    "        {\n            if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))"))
+
+# M-R10-b: unlock RecordGuardDecided
+add("M-R10-b-recordguard-lock-removed", "KILLED", lambda: replace_exact(
+    G,
+    "    public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)\n    {\n        lock (_sync)\n        {\n            var epoch = report.Epoch;",
+    "    public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)\n    {\n        {\n            var epoch = report.Epoch;"))
+
+# M-R10-c: probe only on hit (not between miss and increment)
+add("M-R10-c-probe-moved", "KILLED", lambda: replace_exact(
+    G,
+    "        if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))\n        {\n            // Probe sits between miss and increment so tests can force the GL2 interleaving.\n            TestGateProbeForTests?.Invoke(\"register-miss\");\n            seq = ++_nextEpochSequence;\n            _epochArrivalSequence[epoch] = seq;\n        }",
+    "        if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))\n        {\n            seq = ++_nextEpochSequence;\n            _epochArrivalSequence[epoch] = seq;\n        }\n        else\n        {\n            TestGateProbeForTests?.Invoke(\"register-miss\");\n        }"))
 
 # R1 IVT (build-only; exercised separately — still listed for completeness when --ivt-only)
 add("IVT-kiosk-removed", "KILLED", lambda: replace_exact(

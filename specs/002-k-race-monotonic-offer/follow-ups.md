@@ -29,3 +29,8 @@ Rebase onto main was **rejected** by بن (2026-12-08). Integration with main is
 ## N6 — docs
 
 `k-race-repro.yml` would land on main pointing at dead branch names. Retarget it to `workflow_dispatch` only, or remove it, **before** merging to main. (r9 only added `cursor/k-race-ab` to the push trigger plus the `krace-r7-flake` job; full retarget is deferred.)
+
+## r10 follow-ups
+
+- N-r10-1: Windows `krace-r7-flake` 100-run outcome is the coordinator's after GO push (PENDING CI).
+- N-r10-2: `pwsh` was missing on the Linux agent VM; PowerShell parse check not run locally (actionlint OK).

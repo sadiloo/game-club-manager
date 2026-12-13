@@ -78,7 +78,7 @@ False r5 claims (`R5_G1_offer` / `R5_G2_offer`) removed. Z3–Z5 / CompareVerdic
 | `GY7` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GY7-red.log` |
 | `GM1-noprev` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GM1-noprev-red.log` |
 | `GM1-noprev-observable` | KILLED | 81 | GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo | `mutant-logs/GM1-noprev-observable-red.log` |
-| `R2-lock-removed` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KraceR9GateLockTests.dequeue_should_skip_runs_under_internet_apply_gate | `mutant-logs/R2-lock-removed-red.log` |
+| `R2-lock-removed` | KILLED | 1 | GameClub.Kiosk.Core.Tests.KraceR10GateRaceTests.GL2_stale_old_epoch_must_not_win_arrival_sequence_over_newer_epoch (r10 re-anchor) | `mutant-logs/R2-lock-removed-red.log` |
 | `IVT-kiosk-removed` | KILLED | 1 | build-error | `mutant-logs/IVT-kiosk-removed-red.log` |
 
 ## EQUIVALENT arguments
@@ -92,3 +92,18 @@ False r5 claims (`R5_G1_offer` / `R5_G2_offer`) removed. Z3–Z5 / CompareVerdic
 ## R3 REMOVED (commit `99188dc`)
 
 Dead code removed; suite 337/337 after removal. Behavioural stand-ins for old suppress mutants: `Z2`/`GY7`/`GM1-*` write-on-reject (KILLED).
+
+## r10 (F1–F4 / F5 mutants)
+
+Former `KioskRuntime` apply-lock around `ShouldSkipDequeuedCommand`: **REMOVED** in C1 (`eadc58e0`); gate self-locks every entry (C4). Gate item AC-M: no untested runtime lock remains.
+
+| ID | Status | Killers | First killer / note | Red log |
+|----|--------|---------|---------------------|---------|
+| `R2-lock-removed` | KILLED | 1 | `KraceR10GateRaceTests.GL2_stale_old_epoch_must_not_win_arrival_sequence_over_newer_epoch` (re-anchored to TryOffer `_sync`) | `mutant-logs/R2-lock-removed-red.log` |
+| `M-R10-a` | KILLED | 1 | alias of `R2-lock-removed` | `logs/m-r10a-red.log` (handoff) |
+| `M-R10-b-recordguard-lock-removed` | KILLED | 1 | `KraceR10RecordGuardRaceTests.RecordGuardDecided_register_must_not_resequence_below_concurrent_offer` | `logs/m-r10b-red.log` (handoff) |
+| `M-R10-c-probe-moved` | KILLED | 1 | `KraceR10GateRaceTests` → `KRACE_R10_B2_HANG` when probe only on hit | `logs/m-r10c-red.log` (handoff) |
+| `M-F5-net10` | KILLED | 1 | `KraceR10R7JobShapeTests` → `KRACE_R10_F5_NOT_NET48` | `logs/f5-mut-net10.log` (handoff) |
+| `M-F5-extra-allow` | KILLED | 1 | `KraceR10R7JobShapeTests` → `KRACE_R10_F5_NO_EXTRA_ALLOW` | `logs/f5-mut-allow.log` (handoff) |
+| `M-F5-restore` | KILLED | 1 | `KraceR10R7JobShapeTests` → `KRACE_R10_F5_NO_RESTORE` | `logs/f5-mut-restore.log` (handoff) |
+| `runtime-apply-lock-shouldskip` | REMOVED | 0 | removed C1 `eadc58e0`; superseded by gate `_sync` | (absent vs 411ded1e) |
