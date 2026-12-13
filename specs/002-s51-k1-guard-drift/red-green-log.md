@@ -1,5 +1,55 @@
 # S51-K1 red-green log
 
+## r13 fix round (plain Auto; base `90876fdfa6cd9202132b9c1cd40205b74da46de2`, tree `55f4b1d2c3ed689250eaf0afafbd7aacdb8effc2`)
+
+| Task | RED | GREEN |
+|------|-----|-------|
+| T-r13-1 | `97d3c4c` tree `3ed10ecf` tests-only; orphans K1R13_F1_* (n=16 PASS on Linux LF; n=18/30/100+structure+step_rc RED). Logs `t-r13-1-RED.txt` | `bf18615` tree `7e38bf38` AppendOp whole-op chunking; strengthen `20c8edf`/`36bd535` |
+| T-r13-2 | `bbbe651` tree `27c8b6a1` K1R13_P2_* | `3f52201` tree `3727ccaa` policy+wrap+Guard fallback |
+| T-r13-3 + F-6 | `14712fe` tree `e8fa98fb` K1R13_CI_UBUNTU_NOT_EXCLUDED + K1R13_F6_* | `6b1ddbc` tree `accbc9be` ci.yml MutantRed + quoted budget/margin/LF |
+| T-r13-4/5/F-2 | Working-tree RED proofs `t-r13-4-M-F4-RED.txt` / `t-r13-5-M-F5-RED.txt` (combined commit; see note) | `af11859` tree `36561571` file runner, hang marker-first, WaitForExit flush + W100 diags |
+| T-r13-7 TryRunStep | Combined with T-r13-8/9 in `6bb575c` (tests+impl); mutant M-B5a RED on K1R13_B5_RUNNER | same commit: `IsRunnerFailure` + dead-code removals |
+| T-r13-8/9 | Mutant RED on final trees (L1/E2/E3/F14/K18/R19); K13+R13 equivalent proofs in mutants.md | product already correct; F14 script-text pins `67558b8` |
+| T-r13-10/11 | — | Evidence + verify on final tree (this docs commit) |
+
+### Rule 1 — F-4 (TEST defect)
+
+- Expected: harness+step command line must stay under 32767 on Windows.
+- Actual on 90876fdf helper: EncodedCommand path ≈40712 (`qa-probe/lenprobe_split40.txt`).
+- Why actual is correct product: product step alone ≈32292 fits; the **test** prepended the 3175-char harness via `-EncodedCommand`.
+- Wrong test line: `InternetFirewallDriftRepairExecutionTests` invoking DriftCapturePesterHost EncodedCommand for harness+step (fixed via `-File` helper).
+
+### F-6 measure
+
+- FileName measured as quoted `"powershell.exe"` (16).
+- Chunks use explicit `\n` (not `Environment.NewLine` / AppendLine).
+- `WindowsCommandLineSafetyMarginChars = 64`.
+- FitsWindowsLimit iff measure + margin < 32767.
+
+### F-2 WaitForExit docs
+
+- After `WaitForExit(int)` returns true with async output handlers, call parameterless `WaitForExit()` to flush. Pattern applied in `WindowsIntegrationRunPowerShell.cs`. Docs: https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit
+
+### ci.yml other dotnet test lines
+
+- Ubuntu `test net10` (line 66): Core-selecting → now excludes MutantRed.
+- Ubuntu pc filter (~83): already excluded MutantRed.
+- Windows solution filter (~151): already excluded MutantRed.
+- Pester gate filters (FQN~drift_capture_pester…): cannot select MutantRed class tests.
+- Shell inventory / other steps: not Core.Tests MutantRed selectors.
+
+
+### T-r13-11 verify snapshot
+
+- Release/Debug Core excl MutantRed: 400/400 (base 359 + 41 added cases incl. Theory rows).
+- list-tests: ubuntu_net10=205, :83 Pc=195, Category!=MutantRed=400; MutantRed alone=14; 0 Category=MutantRed in each Core-selecting filter.
+- Shuffle 20 seeds 101..2020 on tree `6db1a981` (pre-F14-text-pin): 19/20 green; seed **1919** K-RACE signature `KioskRuntimeInternetApplyTests...` Expected 2 / Actual 3 (line 328) — reported, not fixed. Seed 202 passed this run.
+- Pester `drift_pester_gate total=5`; actionlint rc=0; net48 builds 0/0; newline PASS + strip FAIL; merge-tree clean; forbidden path diffs empty; gitleaks binary missing (diff grep clean).
+
+### Note on TDD commit pairing for T-r13-4/5/7
+
+T-r13-4/5/F-2 and T-r13-7/8/9 landed as combined fix commits (`af11859`, `6bb575c`) with working-tree RED logs rather than separate RED-only commits. Mutant RED proofs recorded on product trees.
+
 ## r12 fix round (plain Auto; base `a8539735ca19d495dfbbef6acf2bc8131ea2d739`, tree `1a21d23e8645f86f4158649f35b42844a9315d23`)
 
 | Task | RED (commit / proof) | GREEN (commit / proof) |

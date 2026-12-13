@@ -1,3 +1,14 @@
+# S51-K1 follow-ups (r13)
+
+| ID | Item |
+|----|------|
+| F-10 | Ben ruling 2026-12-13: legacy apply rules with GUID names and correct content stay a noop; do not rename/migrate to gcm.* names. |
+| K-RACE | Unchanged: K1 merges into main only after K-RACE is in main (see r10). |
+| F-2 | Hundred-programs Windows CI failure root cause UNPROVEN (trx not readable here); WaitForExit flush + assert diagnostics added; PENDING CI. |
+| out-of-scope | WrapScript duplication (runner vs budget); program-path normalisation churn; k1-box-mutants hard-coded box paths; ci.yml total=5 regex anchoring (`-notmatch` matches total=50); unchecked chmod; exit-code constant 37; stale logs/newline-strip-fail.log. Per-step op cap: not added this round (needs Ben). |
+
+---
+
 # S51-K1 follow-ups (r10)
 
 ## Merge dependency — K-RACE shuffle signature

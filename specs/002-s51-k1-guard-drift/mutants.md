@@ -1,6 +1,43 @@
 # S51-K1 box gate mutants
 
-Runner filter: `Category!=MutantRed` on `tests/GameClub.Kiosk.Core.Tests` (359 tests at r12; command: `scripts/agent/test.sh ... -c Release --filter "Category!=MutantRed"` → Passed: 359).
+Runner filter: `Category!=MutantRed` on `tests/GameClub.Kiosk.Core.Tests` (400 tests at r13; was 359 at r12; command: `scripts/agent/test.sh ... -c Release --filter "Category!=MutantRed"` → Passed: 359).
+
+
+## r13 (base `90876fdf`, final evidence tree recorded in red-green-log)
+
+### Equivalent (proved; not killed)
+
+| Mutant | Proof |
+|--------|-------|
+| K13_sets_dup_display_ok (`sameDisplay.Count != 1` → `== 0`) | `SetsMatch` only reaches the `sameDisplay` check when `desired.Count == checkpointActual.Count`. Desired DisplayNames are unique. If any DisplayName appears twice in actual, pigeonhole ⇒ some other desired DisplayName has count 0. Product (`!= 1`) and mutant (`== 0`) both return false on the missing name; final SetsMatch is false either way. No observable behaviour change. |
+| R13_repair_empty_noop | Branch `apply_failed:drift_repair_empty` deleted: whenever `!rulesMatch`, `PlanRepair` is non-empty (lemma pinned by `r13_empty_repair_unreachable_when_rules_drift_plan_nonempty`); profiles-only drift emits a header step. Unreachable → deleted with stated reason. |
+
+### New mutants killed (working-tree on final/product trees; logs under handoff `logs/mutant-*-RED.txt`)
+
+| Mutant | Killing test | Id |
+|--------|--------------|-----|
+| M-F1a | `drift_inplace_update_steps_never_orphan_associated_rule_variable` | K1R13_F1_ORPHAN_USE |
+| M-F1b | same | K1R13_F1_OP_ATOMIC / K1R13_F1_ |
+| M-F1c | `drift_rename_update_new_and_remove_stay_atomic_in_one_step` | K1R13_F1_PAIR_SPLIT |
+| M-P2a | `drift_pass_unsafe_legacy_update_name_fails_closed_without_throw` | K1R13_P2_UNSAFE_LEGACY |
+| M-P2b | `drift_fallback_policy_requires_full_reassert_only_for_two_outcomes` | K1R13_P2_POLICY_…unsafe… |
+| M-P2c | `drift_pass_runner_exception_becomes_failed_outcome_not_throw` | K1R13_P2_NO_THROW |
+| M-CI1 | `ci_yml_filters_list_tests_exclude_mutant_red_logs` | K1R13_CI_UBUNTU_NOT_EXCLUDED |
+| M-F4 | `InternetFirewallDriftF4CmdlineTests` | K1R13_F4_CMDLINE_TOO_LONG |
+| M-F5 | `CiYamlHangScriptShapeTests` | K1R13_F5_MARKER_NOT_FIRST |
+| M-F6a/b/c | `InternetFirewallEncodedBudgetTests` | K1R13_F6_QUOTED / MARGIN / LF_ONLY |
+| M-B5a | `is_runner_failure_table` | K1R13_B5_RUNNER |
+| L1 | `InternetFirewallDriftR13LiteralOracleTests` | K1R13_M1_LITERAL |
+| E2 | `e2_numeric_rule_enabled_fails_parse` | K1R13_M2_E2 |
+| E3 | `e3_profile_missing_enabled_fails_parse` | K1R13_M2_E3 |
+| F14 | `f14_capture_enabled_maps_true_1_and_string_true` (script-text pins) | K1R13_M2_F14 |
+| K18 | `k18_remote_address_subset_and_superset_are_drift` | K1R13_M2_K18 |
+| R19 | `r19_content_matching_legacy_guid_chosen_over_widened_sibling` | K1R13_M2_R19 |
+
+### Regression sample (re-anchored where AppendLine→LF / budget changed)
+
+CGMSG1-7, CIGUARD1-3, PROBE1/4/5, MARK1, SPLIT1, GUARD1, GUARD5, P2b, R7, F1, F12, K4 — each RED then GREEN after restore (handoff logs). MARK1 re-anchored to `chunk.Append("'drift_repair_ok'\n")`; SPLIT1 to AppendOp early-return after flush; GUARD1/5 on ci.yml MutantRed filters.
+
 
 ## Equivalent (not killed — intentional product behavior)
 
