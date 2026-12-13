@@ -282,3 +282,32 @@ Bash word-boundary `#` + every system-pip spelling. Each of 16 killed with guard
 ## stage3-r5 B-3 / F-1 evidence (T042 / T043)
 
 **Evidence commit (this entry's tree):** mutants.md full Error Message rows (no truncation); follow-ups F-1 CLOSED; red-green-log additions. Truncation self-check PASS (`logs/truncation-check.log`).
+
+---
+
+## stage3-r6 B-2R pyyaml option tokens (T045 / B-2R)
+
+**Docs:** Phase 9 tasks T045–T047 (first commit of this round).
+
+**RED:** `8c0bc1ffefa18cb0730e8b7cd2dd0f25fc52ac25` TREE `b89fedf44938215403f72abc544e181794298154`
+Added 28 mutants (14 bases × checks/validate). Per-mutant driver: each of the 28 survived the r5 guard (rc=0) and failed with verbatim `mutant contract failed: <name> (RED)` (log `logs/b2r-red-each.log`). Rows 1–7 mut_sha first-12 match gate (checks/validate).
+
+**GREEN:** `a91361da8d281dc73a1d00c88449ab241e099ac1` TREE `10ef5290050cb0c2e5ed8a2ccaeb6ab4c3c74096`
+Hardened `has_forbidden_system_install`: option tokens inside one simple command between pip / python -m pip invocation and whole-word `install`. Each of 28 killed with guard `::error::` rc=2 (log `logs/b2r-green-each.log`). Baseline PASS. Differential vs d4fbe202: REGRESSIONS 0, SURVIVE-BOTH 0, CONTROL-DEFECTS 0 (log `logs/b2r-differential.log`). Non-vacuity: removing pip branch lets pip-option rows survive; removing python branch lets `-mpip` option rows 9–10 survive; dropping option-token part lets all 14 option rows survive (log `logs/b2r-nonvacuity.log`).
+
+## stage3-r6 advisory 1 vacuity-guard asserts (T046)
+
+Docs only (follow-ups.md section below). Line numbers from `tests/GameClub.Shell.Tests/ShellBlankRaceDiagnosticsTests.cs` at GREEN HEAD `a91361da…` (unchanged through the evidence commit). Each assert KEPT as a mandated vacuity guard (brief r5 / advisory 1). The two shared-message asserts at lines 250–252 and 267–270 are told apart by `SB_R5_IL_FOUND_STORE` marker values (`prev=<opcode> operand=<method>`) printed before they run.
+
+| line | assert | guards | why no compilable mutant reaches it | KEPT |
+| --- | --- | --- | --- | --- |
+| 242–244 | `storeIndex > 0` | preceding instruction exists before the single `stsfld Default` | A compilable type initializer that stores Default as the first IL instruction would still be preceded by compiler-emitted prolog or would fail earlier asserts (`cctorStores.Count == 1` / call CreateDefault); reachable only by deleting the scanned IL / store discovery code already covered by GX-A2/B2/C2 and branch-bypass mutants | yes |
+| 253–255 | `prev.InlineToken is not null` | call operand token present | After `prev.Op == OpCodes.Call` (line 250–252), a Call without an inline method token is not emit-able by C# for a managed call target; reachable only by deleting token-read code | yes |
+| 309–312 | `ReflectionTypeLoadException` branch | `Assembly.GetTypes()` loader failures | Requires a ReflectionTypeLoadException from `GetTypes()` on the already-loaded `GameClub.Shell` test assembly; not producible by a source mutant of `ShellBlankRaceDiagnostics.cs` alone | yes |
+| 359–361 | `scannedMethods > 0` | assembly method scan non-empty | The loaded Shell assembly always has methods; zero would require deleting the scan loop already proven by foreign-store mutants (X4–X6 style) that depend on the same walk | yes |
+| 362–364 | `types.Length > 0` | assembly type scan non-empty | Same assembly always reports types after a successful `GetTypes()`; empty array unreachable without breaking GetTypes (covered by the ReflectionTypeLoadException path above) | yes |
+| 372–378 | final conjunction | non-vacuous summary of field/store/call/scan | Conjunction of facts already individually asserted; a compilable mutant that falsifies it already fails an earlier unique assert (exact-IL / CreateDefault / scan). KEPT as mandated vacuity guard | yes |
+
+## stage3-r6 B-3 evidence (T045 harvest / T042 rule)
+
+`mutants.md` re-harvested on GREEN tree: 79 rows (18 diag + 1 probe + 60 pyyaml). Truncation self-check: 0 defects (`logs/truncation-check.log`).

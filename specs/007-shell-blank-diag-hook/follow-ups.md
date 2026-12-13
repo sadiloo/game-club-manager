@@ -46,3 +46,20 @@ pyyaml-install-guard still emits one shared `::error::` string per job for forbi
 
 - `z_pyyaml_python3x_m_pip_install_*` was already killed on the stage3-r4 base by the bare `pip` token match before B-2 hardening; still listed and still killed after B-2.
 - Probe mutant `z_probe_filter_in_comment_only` mut_sha on Linux pwsh here-string differs from the stage3-r4 recorded mut_sha; green_sha unchanged. Fresh FINAL-tree sha recorded in mutants.md.
+
+---
+
+## stage3-r6 closings and notices (additions only)
+
+### B-2R CLOSED — option tokens before pip install
+
+`has_forbidden_system_install` now forbids system pip installs when option tokens sit between the pip invocation and whole-word `install` inside one simple command (`;` `&` `|` `(` `)` `<` `>` end the match). Pattern (reference): `pre + pip3?(?:\.\d+)? + opts + \s+install\b` and `pre + python3?(?:\.\d+)?\s+-m\s*pip + opts + \s+install\b` with `opts = (?:\s+[^\s;&|()<>]+)*?`. 28 mutants added and killed. Differential vs d4fbe202: REGRESSIONS 0 / SURVIVE-BOTH 0 / CONTROL-DEFECTS 0.
+
+### Advisory 1 CLOSED — vacuity-guard asserts documented
+
+See red-green-log.md stage3-r6 advisory 1 table (lines from HEAD `tests/GameClub.Shell.Tests/ShellBlankRaceDiagnosticsTests.cs`). No `tests/` change.
+
+### NOTICED BUT NOT TOUCHING (stage3-r6)
+
+- Legacy d4fbe202 loose rules that kill non-pip-install lines stay unreintroduced by ruling: `sudo apt-get install -y python3-pip`, `pip3 list | grep install`, `echo install; pip3 list`, `sudo apt install pip3`, `pip3 --version; echo install` (`;` ends the match under the option-token rule).
+- Gate-known survivors (also on d4fbe202): backtick command substitution, `echo a\ #b; pip3 install` (escaped space before `#`), quoted `"pip3" install` command word.
