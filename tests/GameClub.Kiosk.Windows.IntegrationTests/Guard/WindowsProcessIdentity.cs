@@ -1,6 +1,7 @@
 #if NET48
 #nullable disable
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
@@ -53,6 +54,11 @@ internal static class WindowsProcessIdentity
         }
         catch (InvalidOperationException)
         {
+            return null;
+        }
+        catch (Win32Exception)
+        {
+            // Dying/inaccessible process: treat identity as unknown.
             return null;
         }
     }

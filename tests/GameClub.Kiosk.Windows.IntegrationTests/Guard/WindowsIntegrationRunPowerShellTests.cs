@@ -206,9 +206,26 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var runTask = Task.Run(() => WindowsIntegrationRunPowerShell.Run(script));
 
+            // Script writes parentPidFile then parentStartFile; wait for both non-empty.
             var parentReadyDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (DateTime.UtcNow < parentReadyDeadline && !File.Exists(parentPidFile))
+            while (DateTime.UtcNow < parentReadyDeadline)
             {
+                var pidReady = false;
+                var startReady = false;
+                try
+                {
+                    pidReady = File.Exists(parentPidFile) && File.ReadAllText(parentPidFile).Trim().Length > 0;
+                    startReady = File.Exists(parentStartFile) && File.ReadAllText(parentStartFile).Trim().Length > 0;
+                }
+                catch (IOException)
+                {
+                }
+
+                if (pidReady && startReady)
+                {
+                    break;
+                }
+
                 await Task.Delay(20);
             }
 

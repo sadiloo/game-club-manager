@@ -48,3 +48,7 @@ L6' SIGNATURE + CALLER FREEZE (بن 2026-12-08 19:22 Asia/Tehran): sha256 `50dd0
 ## r7 harness freeze
 
 Whole harness file blob `a20a250e6c02455ed0abba7c5fecc047700760d8` is frozen for r7; residual TOCTOU between identity check and `taskkill` is documented, not solved.
+
+## N-1 — T016 fixture path can vacuous-match `"taskkill"` (logged)
+
+T016 builds a missing exe path under temp whose filename contains the substring `taskkill` (`gcm006-missing-taskkill-… .exe`). On .NET Core, a start-failure detail that embeds the full path can satisfy `Assert.Contains("taskkill", detail)` via the path alone. net48 Windows CI is the verifying surface for the real `TryTaskKillTree` start-failure message; left as follow-up (no assert change in this lean fix).
