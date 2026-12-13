@@ -74,14 +74,22 @@ public sealed class InternetPowerShellRunnerLaunchTests
     public void stdin_bootstrap_round_trips_persian_and_exit_zero_via_pwsh()
     {
         var marker = "سلام-r16";
-        var script = BuildOverBudgetScript() + "\nWrite-Output '" + marker + "'\n";
+        // Emit ASCII Base64(UTF-8 bytes) so the round-trip is independent of Windows OEM stdout.
+        var script = BuildOverBudgetScript()
+            + "\nWrite-Output ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('" + marker + "')))\n";
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
         var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
         var run = DriftCapturePesterHost.RunEncoded(ps, script);
         Assert.True(
             run.ExitCode == 0,
             "exit=" + run.ExitCode + " stdout=" + run.Stdout + " stderr=" + run.Stderr);
-        Assert.Contains(marker, run.Stdout, StringComparison.Ordinal);
+        var b64 = run.Stdout
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Last()
+            .Trim();
+        Assert.True(b64.All(c => c < 128), "stdout payload must stay ASCII Base64: " + b64);
+        var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+        Assert.Equal(marker, decoded);
     }
 
     [Fact]
