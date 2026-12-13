@@ -34,6 +34,15 @@ function Test-CiHarnessPostgresDataRootAllowed {
 }
 
 function Get-CiHarnessPostgres55432DataRoot {
+    # Windows CI: initdb cannot chmod under RUNNER_TEMP (e.g. D:\a\_temp\...); use a
+    # chmod-able root under ProgramData but outside ProgramData\Checkpoint (S8c).
+    $onWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+        [System.Runtime.InteropServices.OSPlatform]::Windows)
+    if ($onWindows) {
+        $pd = $env:ProgramData
+        if ([string]::IsNullOrWhiteSpace($pd)) { $pd = 'C:\ProgramData' }
+        return Join-Path $pd 'gcm-ci-pg55432'
+    }
     if (-not [string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
         return Join-Path $env:RUNNER_TEMP 'gcm-ci-pg55432'
     }

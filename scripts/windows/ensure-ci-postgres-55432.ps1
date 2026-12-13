@@ -24,6 +24,9 @@ else {
         $pwFile = Join-Path $env:TEMP "pg55432_pw.txt"
         Set-Content -LiteralPath $pwFile -Value "gameclub" -Encoding ascii -NoNewline
         & $initdb -D $data -U gameclub -A scram-sha-256 --pwfile=$pwFile -E UTF8 --locale=C
+        if ($LASTEXITCODE -ne 0) {
+            throw "CI_POSTGRES_55432 initdb failed rc=$LASTEXITCODE data=$data"
+        }
         Remove-Item -LiteralPath $pwFile -Force -ErrorAction SilentlyContinue
         Add-Content -LiteralPath (Join-Path $data "postgresql.conf") -Value (Get-CiHarnessPostgresConfPortLine -Port $port)
     }

@@ -4,23 +4,38 @@ BeforeAll {
 }
 
 Describe "Postgres 55432 data directory (H-6, S5, S8)" {
-    It "S8 Get-CiHarnessPostgres55432DataRoot honors RUNNER_TEMP" {
+    It "S8 Get-CiHarnessPostgres55432DataRoot uses ProgramData gcm-ci-pg55432 on Windows (not RUNNER_TEMP/Checkpoint)" {
+        $onWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
+            [System.Runtime.InteropServices.OSPlatform]::Windows)
         $prior = $env:RUNNER_TEMP
         $priorPd = $env:ProgramData
-        $sentinel = Join-Path ([IO.Path]::GetTempPath()) "gcm-ci-h6-sentinel"
-        New-Item -ItemType Directory -Force -Path $sentinel | Out-Null
-        $env:RUNNER_TEMP = $sentinel
-        if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
-            $env:ProgramData = Join-Path ([IO.Path]::GetTempPath()) 'gcm-ci-fake-programdata'
-        }
-        New-Item -ItemType Directory -Force -Path $env:ProgramData | Out-Null
         try {
-            $p = Get-CiHarnessPostgres55432DataRoot
-            $p | Should -Match ([regex]::Escape($sentinel))
-            ($p -like "*$sentinel*") | Should -Be $true
-            Test-CiHarnessPostgresDataRootAllowed -DataRoot $p | Should -Be $true
-            ($p.Contains('ProgramData')) | Should -Be $false
-            $p | Should -Not -Match 'Checkpoint[\\/]'
+            if ($onWindows) {
+                $env:ProgramData = 'C:\ProgramData'
+                $env:RUNNER_TEMP = 'D:\a\_temp'
+                $p = Get-CiHarnessPostgres55432DataRoot
+                $p | Should -Be (Join-Path 'C:\ProgramData' 'gcm-ci-pg55432')
+                $p | Should -Match 'gcm-ci-pg55432$'
+                $p | Should -Not -Match 'Checkpoint[\\/]'
+                $p | Should -Not -Match ([regex]::Escape($env:RUNNER_TEMP))
+                Test-CiHarnessPostgresDataRootAllowed -DataRoot $p | Should -Be $true
+            }
+            else {
+                # Linux/macOS harness keeps temp-based roots for agent/CI Linux runs.
+                $sentinel = Join-Path ([IO.Path]::GetTempPath()) "gcm-ci-h6-sentinel"
+                New-Item -ItemType Directory -Force -Path $sentinel | Out-Null
+                $env:RUNNER_TEMP = $sentinel
+                if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
+                    $env:ProgramData = Join-Path ([IO.Path]::GetTempPath()) 'gcm-ci-fake-programdata'
+                }
+                New-Item -ItemType Directory -Force -Path $env:ProgramData | Out-Null
+                $p = Get-CiHarnessPostgres55432DataRoot
+                $p | Should -Match ([regex]::Escape($sentinel))
+                ($p -like "*$sentinel*") | Should -Be $true
+                Test-CiHarnessPostgresDataRootAllowed -DataRoot $p | Should -Be $true
+                ($p.Contains('ProgramData')) | Should -Be $false
+                $p | Should -Not -Match 'Checkpoint[\\/]'
+            }
         }
         finally {
             if ($null -eq $prior) { Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue }
