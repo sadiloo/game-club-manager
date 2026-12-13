@@ -21,10 +21,20 @@
   <!-- KRACE Windows net48 cells run only the production + trace tests (full suite is net10.0). -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Compile Remove="CheckpointGuardInternetPipeCollection.cs" />
+    <Compile Remove="CiYamlHangScriptShapeTests.cs" />
+    <Compile Remove="CiYamlMutantRedGuard.cs" />
+    <Compile Remove="CiYamlMutantRedGuardTests.cs" />
+    <Compile Remove="DriftBoxMutators.cs" />
+    <Compile Remove="DriftCapturePesterHost.cs" />
+    <Compile Remove="DriftCapturePesterProbeTests.cs" />
+    <Compile Remove="DriftCaptureProcessDrainTests.cs" />
+    <Compile Remove="DriftCaptureScriptMutators.cs" />
     <Compile Remove="GuardInternetPipeFramingTests.cs" />
+    <Compile Remove="InternetFirewallDrift*.cs" />
     <Compile Remove="InternetFirewallMergedOffScriptBuilderTests.cs" />
     <Compile Remove="InternetPipeOwnerDiagnostics.cs" />
     <Compile Remove="InternetPowerShellCompletedOutcomeTests.cs" />
+    <Compile Remove="InternetPowerShellRunnerLaunchTests.cs" />
     <Compile Remove="KioskAdminLockTests.cs" />
     <Compile Remove="KioskCoreAcceptanceTests.cs" />
     <Compile Remove="KioskCredentialVerifierTests.cs" />

@@ -9,6 +9,9 @@ namespace GameClub.Kiosk.Core.Tests;
 
 public sealed class InternetPowerShellRunnerLaunchTests
 {
+    private const string ConsoleOutputEncodingStatement =
+        "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)";
+
     [Fact]
     public void launch_in_budget_uses_direct_encoded_command_without_stdin_or_temp_files()
     {
@@ -75,9 +78,36 @@ public sealed class InternetPowerShellRunnerLaunchTests
     {
         var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding("Write-Output 1");
         Assert.Contains(
-            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
+            ConsoleOutputEncodingStatement,
             wrapped,
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void e4_wrap_script_output_encoding_is_first_statement()
+    {
+        var body = "Write-Output 1";
+        var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding(body);
+        Assert.StartsWith(
+            ConsoleOutputEncodingStatement + "\n",
+            wrapped,
+            StringComparison.Ordinal);
+        Assert.True(
+            wrapped.IndexOf(ConsoleOutputEncodingStatement, StringComparison.Ordinal)
+            < wrapped.IndexOf(body, StringComparison.Ordinal),
+            "E4 encoding statement must precede the script body");
+    }
+
+    [Fact]
+    public void r3_read_to_end_utf8_decodes_persian_across_one_byte_reads()
+    {
+        var marker = "سلام";
+        var bytes = Encoding.UTF8.GetBytes(marker);
+        Assert.True(bytes.Length > marker.Length, "Persian must be multibyte UTF-8");
+        using var stream = new OneBytePerReadStream(bytes);
+        using var decoy = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 1, leaveOpen: true);
+        var decoded = InternetPowerShellLaunch.ReadToEndUtf8(decoy);
+        Assert.Equal(marker, decoded);
     }
 
     [Fact]
@@ -171,5 +201,42 @@ public sealed class InternetPowerShellRunnerLaunchTests
         sb.AppendLine("'z')");
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(sb.ToString()));
         return sb.ToString();
+    }
+
+    private sealed class OneBytePerReadStream : Stream
+    {
+        private readonly byte[] _bytes;
+        private int _offset;
+
+        public OneBytePerReadStream(byte[] bytes) => _bytes = bytes;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _bytes.Length;
+        public override long Position
+        {
+            get => _offset;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset >= _bytes.Length || count <= 0)
+            {
+                return 0;
+            }
+
+            buffer[offset] = _bytes[_offset++];
+            return 1;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
