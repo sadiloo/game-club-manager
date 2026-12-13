@@ -6,7 +6,11 @@ namespace GameClub.Kiosk.Guard.Internet;
 
 internal static class InternetFirewallDriftRepair
 {
-    internal sealed record ReconcileResult(bool RanPass, string PassResult, long ElapsedMs);
+    internal sealed record ReconcileResult(
+        bool RanPass,
+        string PassResult,
+        long ElapsedMs,
+        InternetFirewallDriftPassResult? Pass = null);
 
     internal static int PowerShellInvocationCountForTests;
 
@@ -32,9 +36,13 @@ internal static class InternetFirewallDriftRepair
         if (result.Kind == InternetFirewallDriftPassResultKind.Failed)
         {
             GuardWatchdogLog.Append("drift_repair_failed script_result=" + result.Outcome);
+            if (!string.IsNullOrEmpty(result.Detail))
+            {
+                GuardWatchdogLog.Append("drift_pass_exception_detail " + result.Detail);
+            }
         }
 
-        return new ReconcileResult(true, passResult, passSw.ElapsedMilliseconds);
+        return new ReconcileResult(true, passResult, passSw.ElapsedMilliseconds, result);
     }
 
     private sealed class GuardDriftScriptRunner : IInternetFirewallDriftScriptRunner

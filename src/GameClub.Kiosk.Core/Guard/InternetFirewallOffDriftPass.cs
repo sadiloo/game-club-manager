@@ -16,7 +16,8 @@ public sealed record InternetFirewallDriftPassResult(
     InternetFirewallDriftPassResultKind Kind,
     string Outcome,
     long ElapsedMs,
-    int PowerShellStepCount);
+    int PowerShellStepCount,
+    string? Detail = null);
 
 public interface IInternetFirewallDriftScriptRunner
 {
@@ -50,6 +51,36 @@ public static class InternetFirewallOffDriftPass
         IInternetFirewallDriftPassDiagnostics? diagnostics = null)
     {
         var sw = Stopwatch.StartNew();
+        try
+        {
+            return RunCore(groupName, serverIps, serverPort, extraAllowPrograms, budgetMs, runner, diagnostics, sw);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var detail = ex.GetType().FullName + ": " + Truncate(ex.Message, 200);
+            return new InternetFirewallDriftPassResult(
+                InternetFirewallDriftPassResultKind.Failed,
+                InternetFirewallDriftFallbackPolicy.PassExceptionOutcome,
+                sw.ElapsedMilliseconds,
+                0,
+                detail);
+        }
+    }
+
+    private static InternetFirewallDriftPassResult RunCore(
+        string groupName,
+        string[] serverIps,
+        int serverPort,
+        string[] extraAllowPrograms,
+        int budgetMs,
+        IInternetFirewallDriftScriptRunner runner,
+        IInternetFirewallDriftPassDiagnostics? diagnostics,
+        Stopwatch sw)
+    {
         if (serverIps.Length == 0 || serverPort <= 0)
         {
             return new InternetFirewallDriftPassResult(
@@ -92,7 +123,7 @@ public static class InternetFirewallOffDriftPass
         {
             return new InternetFirewallDriftPassResult(
                 InternetFirewallDriftPassResultKind.Failed,
-                "apply_failed:drift_repair_unsafe_rule_name",
+                InternetFirewallDriftFallbackPolicy.UnsafeRuleNameOutcome,
                 sw.ElapsedMilliseconds,
                 stepCount);
         }
@@ -150,18 +181,32 @@ public static class InternetFirewallOffDriftPass
             stepCount);
     }
 
+    private static string Truncate(string? message, int maxChars)
+    {
+        message ??= "";
+        return message.Length <= maxChars ? message : message.Substring(0, maxChars);
+    }
+
     private static bool ContainsUnsafeRemoveRuleName(IReadOnlyList<InternetFirewallDriftRepairOp> ops)
     {
         foreach (var op in ops)
         {
-            if (op.Kind != InternetFirewallDriftRepairOpKind.Remove)
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Remove)
             {
-                continue;
+                if (!InternetFirewallDriftRuleName.IsSafeForCmdletName(op.Rule.Name))
+                {
+                    return true;
+                }
             }
 
-            if (!InternetFirewallDriftRuleName.IsSafeForCmdletName(op.Rule.Name))
+            if (op.Kind == InternetFirewallDriftRepairOpKind.Update
+                && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove))
             {
-                return true;
+                var legacy = op.LegacyRuleNameToRemove!;
+                if (!InternetFirewallDriftRuleName.IsSafeForCmdletName(legacy))
+                {
+                    return true;
+                }
             }
         }
 

@@ -6,9 +6,17 @@ namespace GameClub.Kiosk.Core.Guard;
 /// </summary>
 public static class InternetFirewallDriftFallbackPolicy
 {
+    public const string UnsafeRuleNameOutcome = "apply_failed:drift_repair_unsafe_rule_name";
+    public const string PassExceptionOutcome = "apply_failed:drift_pass_exception";
+
     public static bool RequiresFullReassert(InternetFirewallDriftPassResult result)
     {
-        // Stub for T-r13-2 RED: always false until GREEN.
-        return false;
+        if (result.Kind != InternetFirewallDriftPassResultKind.Failed)
+        {
+            return false;
+        }
+
+        return result.Outcome == UnsafeRuleNameOutcome
+            || result.Outcome == PassExceptionOutcome;
     }
 }
