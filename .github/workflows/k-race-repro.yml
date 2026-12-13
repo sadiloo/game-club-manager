@@ -187,13 +187,14 @@ jobs:
           chmod +x ./scripts/krace/aggregate-cells.sh
           ./scripts/krace/aggregate-cells.sh summaries
 
-  # R7: settle whether internet_off_guard_process_restart_reasserts_before_pipe_ready
-  # is K-RACE-related. N=50 MAIN (0af6267) + 50 HEAD; Fact timeout 120s; cleanup per CI.
-  # Budget: 100 × ~2.5 min worst-case + dual-tree build ≈ 280 min; timeout 300.
+  # R7/F5: net48 + CI firewall phase setup (ExtraAllow, TestHost, restore).
+  # Arithmetic: 100 × Fact 120s = 200 min; dual-tree builds ~15; setup×2 ~10;
+  # per-run cleanup + restores ~15; margin → timeout-minutes 260 (ci.yml FW step 22 min
+  # for many tests; FW_PHASE_BUDGET 18 min — single-test job uses the 120s Fact bound).
   krace-r7-flake:
-    name: krace-r7-flake (50 MAIN vs 50 HEAD)
+    name: krace-r7-flake (50 MAIN vs 50 HEAD net48)
     runs-on: windows-2022
-    timeout-minutes: 300
+    timeout-minutes: 260
     env:
       GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
       GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_ci;Username=postgres;Password=postgres;SSL Mode=Disable
@@ -236,6 +237,11 @@ jobs:
             -Seed $seed `
             -NPerTree 50 `
             -OutDir 'specs/002-k-race-monotonic-offer/r7-flake/out'
+      - name: reset kiosk ci firewall and probe egress
+        if: always()
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./scripts/windows/ci-firewall-restore.ps1 -Restore -Evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
