@@ -33,6 +33,11 @@ public sealed class InternetOfferMonotonicGate
 
     internal Action<InternetCommandPayload, string>? IssuedAtAuditHook { get; set; }
 
+    /// <summary>
+    /// Observation-only (r10 B2): invoked with a point name; null by default. Never blocks or alters results.
+    /// </summary>
+    internal Action<string>? TestGateProbeForTests { get; set; }
+
     internal long WatermarkForTests(Guid epoch)
         => _watermarkByEpoch.TryGetValue(epoch, out var w) ? w : 0;
 
@@ -183,6 +188,8 @@ public sealed class InternetOfferMonotonicGate
     {
         if (!_epochArrivalSequence.TryGetValue(epoch, out var seq))
         {
+            // Probe sits between miss and increment so tests can force the GL2 interleaving.
+            TestGateProbeForTests?.Invoke("register-miss");
             seq = ++_nextEpochSequence;
             _epochArrivalSequence[epoch] = seq;
         }
