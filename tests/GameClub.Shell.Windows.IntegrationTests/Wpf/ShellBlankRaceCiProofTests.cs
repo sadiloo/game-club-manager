@@ -7,9 +7,11 @@ using Xunit;
 namespace GameClub.Shell.Windows.IntegrationTests.Wpf;
 
 /// <summary>
-/// CI-only proof tests; must not carry <see cref="WindowsShell"/> category (xunit merges class traits).
+/// CI-only proof tests. Carry both <c>WindowsShell</c> (inventory) and
+/// <c>ShellBlankRaceCiProof</c> so <c>Category!=ShellBlankRaceCiProof</c> excludes them from the main filter.
 /// </summary>
 [Collection("windows-shell-sta")]
+[Trait("Category", "WindowsShell")]
 [Trait("Category", "ShellBlankRaceCiProof")]
 public sealed class ShellBlankRaceCiProofTests
 {
