@@ -1061,7 +1061,7 @@ $rules | Remove-NetFirewallRule -ErrorAction Stop
             try
             {
                 Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
-                var runner = new InternetOffDriftRealPowerShellRunner();
+                var runner = new ProductGuardPowerShellDriftRunner();
                 var result = InternetFirewallOffDriftPass.Run(
                     InternetFirewallMergedOffScriptBuilder.GroupName,
                     config.ServerIps,
@@ -1209,6 +1209,24 @@ function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true;
             {
                 return false;
             }
+        }
+    }
+
+    private sealed class ProductGuardPowerShellDriftRunner : IInternetFirewallDriftScriptRunner
+    {
+        public bool ValidateStepFitsCommandLine(string script)
+            => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            var telemetry = InternetPowerShellRunner.RunWithTelemetry(script, budgetMs, stepName: stepName);
+            stdout = telemetry.Output;
+            stderr = telemetry.Stderr;
+            Console.WriteLine(
+                "K1R18_PERSIAN_STEP name=" + stepName
+                + " outcomeLen=" + (stdout ?? "").Length
+                + " stderrLen=" + (stderr ?? "").Length);
+            return !InternetFirewallDriftStepOutcome.IsRunnerFailure(telemetry.Output);
         }
     }
 

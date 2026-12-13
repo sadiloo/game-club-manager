@@ -98,8 +98,8 @@ internal static class InternetPowerShellRunner
             var pid = proc.Id;
             Volatile.Write(ref _inFlightRootPid, pid);
             var killGenAtStart = Volatile.Read(ref _killInFlightGeneration);
-            var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
-            var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+            var stdoutTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardOutput));
+            var stderrTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardError));
             InternetPowerShellLaunch.WriteAndCloseStdin(proc, plan);
 
             var waitDeadline = Environment.TickCount + timeoutMs;

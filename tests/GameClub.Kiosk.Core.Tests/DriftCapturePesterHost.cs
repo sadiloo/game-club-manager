@@ -163,8 +163,8 @@ try {{
     internal static PesterRunResult RunWithAsyncDrain(ProcessStartInfo psi, InternetPowerShellLaunchPlan? plan)
     {
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
-        var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
-        var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+        var stdoutTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardOutput));
+        var stderrTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardError));
         if (plan is not null)
         {
             InternetPowerShellLaunch.WriteAndCloseStdin(proc, plan);

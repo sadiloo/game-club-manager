@@ -1,3 +1,11 @@
+# S51-K1 follow-ups (r18)
+
+| ID | Item |
+|----|------|
+| out-of-scope | BOM strip on net48; empty stdin -> exit 1; bounded stdin write; single Base64 encode; rename UseFileRunnerForHarnessSteps. |
+
+---
+
 # S51-K1 follow-ups (r13)
 
 | ID | Item |

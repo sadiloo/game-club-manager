@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO;
+using System.Text;
 
 namespace GameClub.Kiosk.Core.Guard;
 
@@ -48,7 +50,7 @@ public static class InternetPowerShellLaunch
     public static ProcessStartInfo CreateStartInfo(string fileName, string script)
     {
         var plan = Plan(script);
-        return new ProcessStartInfo
+        var psi = new ProcessStartInfo
         {
             FileName = fileName,
             Arguments = plan.Arguments,
@@ -58,7 +60,25 @@ public static class InternetPowerShellLaunch
             RedirectStandardInput = plan.RedirectStandardInput,
             CreateNoWindow = true,
         };
+#if !NETSTANDARD2_0
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        psi.StandardOutputEncoding = utf8;
+        psi.StandardErrorEncoding = utf8;
+#endif
+        return psi;
     }
+
+    /// <summary>
+    /// Drain redirected stdout/stderr as UTF-8 (no BOM). net48 ProcessStartInfo
+    /// has no StandardOutputEncoding; OEM decode would turn Persian paths into '?'.
+    /// </summary>
+    public static string ReadToEndUtf8(StreamReader redirected)
+        => new StreamReader(
+            redirected.BaseStream,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            detectEncodingFromByteOrderMarks: false,
+            bufferSize: 1024,
+            leaveOpen: true).ReadToEnd();
 
     /// <summary>
     /// Write the ASCII Base64 payload (if any) and close stdin immediately so

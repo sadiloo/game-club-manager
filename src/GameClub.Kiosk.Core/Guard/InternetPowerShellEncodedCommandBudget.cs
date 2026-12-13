@@ -21,7 +21,8 @@ public static class InternetPowerShellEncodedCommandBudget
     public const string PowerShellPrefix = "-NoProfile -NonInteractive -EncodedCommand ";
 
     public static string WrapScriptForEncoding(string script)
-        => "$ProgressPreference = 'SilentlyContinue'\n"
+        => "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n"
+            + "$ProgressPreference = 'SilentlyContinue'\n"
             + "$InformationPreference = 'SilentlyContinue'\n"
             + script;
 
