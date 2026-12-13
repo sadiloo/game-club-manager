@@ -291,7 +291,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
         return steps;
     }
 
-    private static IEnumerable<string> BuildInPlaceRuleUpdateLines(InternetFirewallOffRuleSnapshot rule)
+    internal static IEnumerable<string> BuildInPlaceRuleUpdateLines(InternetFirewallOffRuleSnapshot rule)
     {
         var lines = new List<string>();
         var sb = new StringBuilder();

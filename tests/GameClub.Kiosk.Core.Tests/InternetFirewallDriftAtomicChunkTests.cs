@@ -57,6 +57,16 @@ public sealed class InternetFirewallDriftAtomicChunkTests
                 }
             }
         }
+
+        // Full op atomicity: every in-place Update's lines appear together in one step (kills M-F1b).
+        foreach (var op in ops.Where(o => o.Kind == InternetFirewallDriftRepairOpKind.Update
+                     && string.Equals(o.LegacyRuleNameToRemove, o.Rule.Name, StringComparison.Ordinal)))
+        {
+            var body = string.Join("\n", InternetFirewallMergedOffScriptBuilder.BuildInPlaceRuleUpdateLines(op.Rule));
+            Assert.True(
+                steps.Any(s => s.Replace("\r\n", "\n").Contains(body, StringComparison.Ordinal)),
+                "K1R13_F1_OP_ATOMIC in-place op lines must stay in one step");
+        }
     }
 
     [Fact]
