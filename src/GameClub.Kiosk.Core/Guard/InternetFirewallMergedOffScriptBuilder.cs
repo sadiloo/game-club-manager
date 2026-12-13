@@ -193,6 +193,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
         var steps = new List<string>();
         var chunk = new StringBuilder();
         var profilesEmitted = false;
+        var chunkHasOps = false;
 
         void FlushChunk()
         {
@@ -204,6 +205,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
             chunk.AppendLine("'drift_repair_ok'");
             steps.Add(chunk.ToString());
             chunk.Clear();
+            chunkHasOps = false;
         }
 
         void EnsureChunkHeader()
@@ -224,24 +226,36 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
             }
         }
 
-        void AppendLine(string line)
+        // Chunk by whole repair OP (never flush mid-op). Probe size over the full op text.
+        void AppendOp(IReadOnlyList<string> opLines)
         {
+            if (opLines.Count == 0)
+            {
+                return;
+            }
+
             EnsureChunkHeader();
-            var probe = chunk.ToString() + line + "\n'drift_repair_ok'\n";
-            if (!InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(probe) && chunk.Length > 0)
+            var opBlock = string.Join("\n", opLines) + "\n";
+            var probe = chunk.ToString() + opBlock + "'drift_repair_ok'\n";
+            if (!InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(probe) && chunkHasOps)
             {
                 FlushChunk();
                 EnsureChunkHeader();
             }
 
-            chunk.AppendLine(line);
+            foreach (var line in opLines)
+            {
+                chunk.AppendLine(line);
+            }
+
+            chunkHasOps = true;
         }
 
         foreach (var op in ops)
         {
             if (op.Kind == InternetFirewallDriftRepairOpKind.Remove)
             {
-                AppendLine(BuildRemoveRuleLine(op.Rule.Name));
+                AppendOp([BuildRemoveRuleLine(op.Rule.Name)]);
                 continue;
             }
 
@@ -249,11 +263,7 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
                 && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
                 && string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
             {
-                foreach (var line in BuildInPlaceRuleUpdateLines(op.Rule))
-                {
-                    AppendLine(line);
-                }
-
+                AppendOp(BuildInPlaceRuleUpdateLines(op.Rule).ToList());
                 continue;
             }
 
@@ -261,12 +271,15 @@ $profOut = foreach ($prof in @('Domain','Private','Public')) {{
                 && !string.IsNullOrWhiteSpace(op.LegacyRuleNameToRemove)
                 && !string.Equals(op.LegacyRuleNameToRemove, op.Rule.Name, StringComparison.Ordinal))
             {
-                AppendLine(BuildNewRuleLine(op.Rule));
-                AppendLine(BuildRemoveRuleLine(op.LegacyRuleNameToRemove!));
+                AppendOp(
+                [
+                    BuildNewRuleLine(op.Rule),
+                    BuildRemoveRuleLine(op.LegacyRuleNameToRemove!),
+                ]);
                 continue;
             }
 
-            AppendLine(BuildNewRuleLine(op.Rule));
+            AppendOp([BuildNewRuleLine(op.Rule)]);
         }
 
         if (profilesNeedBlock && !profilesEmitted && ops.Count == 0)
