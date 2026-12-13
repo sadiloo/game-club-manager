@@ -1043,6 +1043,48 @@ $rules | Remove-NetFirewallRule -ErrorAction Stop
         }
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_persian_extra_program_is_noop_after_apply()
+    {
+        await RunWithTestCancellation(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            RequireWindowsAdmin();
+            var applier = new InternetFirewallApplier();
+            using var rsa = RSA.Create(2048);
+            var config = BuildConfig(ExportPublicKeyPem(rsa));
+            var extras = (config.ExtraAllowPrograms ?? Array.Empty<string>())
+                .Concat(new[] { @"C:\سلام\app.exe" })
+                .ToArray();
+            config.ExtraAllowPrograms = extras;
+            config.ServerPort = 443;
+            try
+            {
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var runner = new InternetOffDriftRealPowerShellRunner();
+                var result = InternetFirewallOffDriftPass.Run(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    config.ServerIps,
+                    config.ServerPort,
+                    config.ExtraAllowPrograms,
+                    120_000,
+                    runner);
+                var msg = "K1R18_PERSIAN_NOOP kind=" + result.Kind
+                    + " outcome=" + result.Outcome
+                    + " steps=" + result.PowerShellStepCount
+                    + " elapsedMs=" + result.ElapsedMs;
+                Console.WriteLine(msg);
+                Assert.True(
+                    result.Kind == InternetFirewallDriftPassResultKind.Noop,
+                    msg);
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
+    }
+
     [Fact(Timeout = 180_000)]
     public async Task internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
     {
@@ -1057,7 +1099,7 @@ $rules | Remove-NetFirewallRule -ErrorAction Stop
             using var rsa = RSA.Create(2048);
             var config = BuildConfig(ExportPublicKeyPem(rsa));
             config.ExtraAllowPrograms = extras;
-            config.ServerPort = 5225;
+            config.ServerPort = 443;
             try
             {
                 Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
@@ -1091,15 +1133,20 @@ $g = 'Checkpoint Internet Off'
                     }
                 }
 
+                var kindMsg = "K1R13_W100_KIND outcome=" + result.Outcome
+                    + " kind=" + result.Kind
+                    + " steps=" + result.PowerShellStepCount
+                    + " elapsedMs=" + result.ElapsedMs;
+                Console.WriteLine(kindMsg);
+                var stepsMsg = "K1R13_W100_STEPS split repair must invoke multiple steps; got "
+                    + result.PowerShellStepCount;
+                Console.WriteLine(stepsMsg);
                 Assert.True(
                     result.Kind == InternetFirewallDriftPassResultKind.Repaired,
-                    "K1R13_W100_KIND outcome=" + result.Outcome
-                    + " steps=" + result.PowerShellStepCount
-                    + " elapsedMs=" + result.ElapsedMs);
+                    kindMsg);
                 Assert.True(
                     result.PowerShellStepCount > 2,
-                    "K1R13_W100_STEPS split repair must invoke multiple steps; got "
-                    + result.PowerShellStepCount);
+                    stepsMsg);
             }
             finally
             {

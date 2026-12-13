@@ -71,18 +71,52 @@ public sealed class InternetPowerShellRunnerLaunchTests
     }
 
     [Fact]
+    public void wrap_script_sets_console_output_encoding_utf8_no_bom()
+    {
+        var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding("Write-Output 1");
+        Assert.Contains(
+            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
+            wrapped,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void create_start_info_requests_utf8_stdout_and_stderr()
+    {
+        var psi = InternetPowerShellLaunch.CreateStartInfo("pwsh", "Write-Output 1");
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        Assert.Equal(utf8, psi.StandardOutputEncoding);
+        Assert.Equal(utf8, psi.StandardErrorEncoding);
+    }
+
+    [Fact]
     public void stdin_bootstrap_round_trips_persian_and_exit_zero_via_pwsh()
     {
         var marker = "سلام-r16";
-        // Emit ASCII Base64(UTF-8 bytes) so the round-trip is independent of Windows OEM stdout.
-        var script = BuildOverBudgetScript()
-            + "\nWrite-Output ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('" + marker + "')))\n";
+        var script = BuildOverBudgetScript() + "\nWrite-Output '" + marker + "'\n";
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
         var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
         var run = DriftCapturePesterHost.RunEncoded(ps, script);
         Assert.True(
             run.ExitCode == 0,
             "exit=" + run.ExitCode + " stdout=" + run.Stdout + " stderr=" + run.Stderr);
+        var line = run.Stdout
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Last()
+            .Trim();
+        Assert.Equal(marker, line);
+    }
+
+    [Fact]
+    public void stdin_bootstrap_persian_utf8_base64_stdout_still_round_trips()
+    {
+        var marker = "سلام-r16";
+        var script = BuildOverBudgetScript()
+            + "\nWrite-Output ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('" + marker + "')))\n";
+        Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
+        var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
+        var run = DriftCapturePesterHost.RunEncoded(ps, script);
+        Assert.Equal(0, run.ExitCode);
         var b64 = run.Stdout
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Last()

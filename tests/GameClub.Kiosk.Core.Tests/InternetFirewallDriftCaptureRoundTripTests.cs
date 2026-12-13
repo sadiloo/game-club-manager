@@ -34,6 +34,28 @@ public sealed class InternetFirewallDriftCaptureRoundTripTests
         }
     }
 
+    [Fact]
+    public void drift_capture_extra_program_under_persian_path_round_trips_noop()
+    {
+        var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
+        var persian = @"C:\سلام\app.exe";
+        var desired = InternetFirewallOffDesiredRules.Build(
+            Group,
+            ["203.0.113.10"],
+            443,
+            [persian]);
+        var prep = BuildFullFirewallMocks(desired);
+        var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+        var run = DriftCapturePesterHost.RunCaptureScriptWithPrependedMocks(ps, product, prep);
+        Assert.True(run.ExitCode == 0, run.Stdout + run.Stderr);
+        Assert.Contains("سلام", run.Stdout, StringComparison.Ordinal);
+        Assert.True(InternetFirewallDriftCompare.TryParseCaptureJson(run.Stdout, out var rules, out _));
+        Assert.True(
+            InternetFirewallDriftCompare.SetsMatch(desired, rules),
+            "persian extra-program capture must match desired (OEM '?' would drift)");
+        Assert.Contains(rules, r => r.Program == persian);
+    }
+
     private static string BuildFullFirewallMocks(IReadOnlyList<InternetFirewallOffRuleSnapshot> desired)
     {
         var sb = new StringBuilder();
