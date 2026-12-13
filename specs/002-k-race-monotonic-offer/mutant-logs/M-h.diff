@@ -1,0 +1,24 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..f3d425c3 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -47,6 +47,7 @@ public sealed class InternetOfferMonotonicGate
+         }
+     }
+ 
++    internal void GateMutReset() { _watermarkByEpoch.Clear(); _lastPayloadByEpoch.Clear(); _finalGuardReports.Clear(); _currentEpoch = Guid.Empty; _epochArrivalSequence.Clear(); _nextEpochSequence = 0; _highestEpochSequence = 0; }
+     internal bool TryGetFinalGuardReport(Guid epoch, long version, out KioskInternetAppliedReport report)
+     {
+         lock (_sync)
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index fe5cb362..8eeea99e 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -285,6 +285,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+             _internetApplyWorker = null;
+         }
+ 
++        _internetOfferGate.GateMutReset();
+         _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);
+         State = _sessionId == Guid.Empty ? KioskRuntimeState.Locked : KioskRuntimeState.Playing;
+     }

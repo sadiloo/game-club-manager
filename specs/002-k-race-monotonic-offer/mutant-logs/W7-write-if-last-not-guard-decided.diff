@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+index fe5cb362..6e8d68a8 100644
+--- a/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
++++ b/src/GameClub.Kiosk.Core/Runtime/KioskRuntime.cs
+@@ -719,6 +719,7 @@ public sealed class KioskRuntime : IAsyncDisposable
+     private void NotifySyntheticStaleRejection(KioskInternetAppliedReport report)
+     {
+         TestSyntheticStalePublishedForTests?.Invoke(report);
++        if (_lastInternetReport is not null && !_lastInternetReportGuardDecided) { lock (_internetApplyGate) { _lastInternetReportGuardDecided = false; Volatile.Write(ref _lastInternetReport, report); } }
+     }
+ 
+     private void PublishRepublishedGuardFinalReport(KioskInternetAppliedReport report)

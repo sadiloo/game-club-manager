@@ -1,0 +1,1 @@
+RJ1-register-on-lower-seq-reject: SURVIVED_OR_BROKEN expected=KILLED killers=0 first= rc=0 dur=38.5s log=RJ1-register-on-lower-seq-reject-red.log

@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..b43bf939 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -92,7 +92,6 @@ public sealed class InternetOfferMonotonicGate
+             return SyntheticStale(payload);
+         }
+ 
+-        lock (_sync)
+         {
+             if (!string.Equals(payload.StationId, configuredStationId, StringComparison.Ordinal))
+             {
