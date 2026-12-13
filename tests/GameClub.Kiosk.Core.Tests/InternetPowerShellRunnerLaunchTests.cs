@@ -1,98 +1,117 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using GameClub.Kiosk.Core.Guard;
 using Xunit;
 
 namespace GameClub.Kiosk.Core.Tests;
 
-/// <summary>
-/// Pure Core launch-plan tests for the InternetPowerShellRunner EncodedCommand vs -File decision.
-/// </summary>
 public sealed class InternetPowerShellRunnerLaunchTests
 {
     [Fact]
-    public void launch_chooses_encoded_command_when_script_fits_windows_budget()
+    public void launch_in_budget_uses_direct_encoded_command_without_stdin_or_temp_files()
     {
         var script = "Write-Output 'ok'";
         Assert.True(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
-        Assert.Equal(
-            InternetPowerShellLaunchKind.EncodedCommand,
-            InternetPowerShellLaunch.ChooseKind(script));
+        var plan = InternetPowerShellLaunch.Plan(script);
+        Assert.Equal(InternetPowerShellLaunchKind.EncodedCommand, plan.Kind);
+        Assert.Null(plan.StdinAsciiBase64Payload);
         Assert.StartsWith(
             InternetPowerShellEncodedCommandBudget.PowerShellPrefix,
-            InternetPowerShellLaunch.BuildEncodedCommandArguments(script),
+            plan.Arguments,
             StringComparison.Ordinal);
+        Assert.Equal(
+            InternetPowerShellLaunch.BuildEncodedCommandArguments(script),
+            plan.Arguments);
+        Assert.DoesNotContain("-File", plan.Arguments, StringComparison.Ordinal);
+        Assert.False(plan.RedirectStandardInput);
     }
 
     [Fact]
-    public void launch_chooses_temp_file_when_script_exceeds_windows_budget()
+    public void launch_over_budget_uses_stdin_bootstrap_encoded_command_under_windows_limit()
     {
         var script = BuildOverBudgetScript();
         Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
+        var plan = InternetPowerShellLaunch.Plan(script);
+        Assert.Equal(InternetPowerShellLaunchKind.StdinBootstrap, plan.Kind);
+        Assert.False(string.IsNullOrEmpty(plan.StdinAsciiBase64Payload));
+        Assert.True(plan.StdinAsciiBase64Payload!.All(c => c < 128), "stdin payload must be ASCII");
         Assert.Equal(
-            InternetPowerShellLaunchKind.TempScriptFile,
-            InternetPowerShellLaunch.ChooseKind(script));
-    }
-
-    [Fact]
-    public void temp_script_is_utf8_bom_wrapped_and_deleted_after_success()
-    {
-        string? seenPath = null;
-        var result = InternetPowerShellLaunch.WithTempScriptUtf8Bom(
-            "Write-Output 1",
-            path =>
-            {
-                seenPath = path;
-                Assert.True(File.Exists(path));
-                var bytes = File.ReadAllBytes(path);
-                Assert.True(bytes.Length >= 3);
-                Assert.Equal(0xEF, bytes[0]);
-                Assert.Equal(0xBB, bytes[1]);
-                Assert.Equal(0xBF, bytes[2]);
-                var text = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-                Assert.Contains("$ProgressPreference = 'SilentlyContinue'", text, StringComparison.Ordinal);
-                Assert.Contains("$InformationPreference = 'SilentlyContinue'", text, StringComparison.Ordinal);
-                Assert.Contains("Write-Output 1", text, StringComparison.Ordinal);
-                Assert.Contains(
-                    "GameClub.Kiosk.Guard",
-                    path,
-                    StringComparison.OrdinalIgnoreCase);
-                return 42;
-            });
-        Assert.Equal(42, result);
-        Assert.False(string.IsNullOrEmpty(seenPath));
-        Assert.False(File.Exists(seenPath!));
-    }
-
-    [Fact]
-    public void temp_script_is_deleted_in_finally_when_use_throws()
-    {
-        string? seenPath = null;
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            InternetPowerShellLaunch.WithTempScriptUtf8Bom<int>(
-                "Write-Output 1",
-                path =>
-                {
-                    seenPath = path;
-                    Assert.True(File.Exists(path));
-                    throw new InvalidOperationException("boom");
-                }));
-        Assert.Equal("boom", ex.Message);
-        Assert.False(string.IsNullOrEmpty(seenPath));
-        Assert.False(File.Exists(seenPath!));
-    }
-
-    [Fact]
-    public void file_arguments_use_executionpolicy_bypass_and_quoted_path()
-    {
-        var args = InternetPowerShellLaunch.BuildTempFileArguments(@"C:\temp\gcm-x.ps1");
+            InternetPowerShellEncodedCommandBudget.EncodeScript(script),
+            plan.StdinAsciiBase64Payload);
+        Assert.StartsWith(
+            InternetPowerShellEncodedCommandBudget.PowerShellPrefix,
+            plan.Arguments,
+            StringComparison.Ordinal);
         Assert.Equal(
-            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"C:\\temp\\gcm-x.ps1\"",
-            args);
+            InternetPowerShellLaunch.BuildEncodedCommandArguments(InternetPowerShellLaunch.StdinBootstrapScript),
+            plan.Arguments);
+        Assert.DoesNotContain("-File", plan.Arguments, StringComparison.Ordinal);
+        Assert.True(plan.RedirectStandardInput);
+        var cmdline = "\"powershell.exe\" " + plan.Arguments;
+        Assert.True(
+            cmdline.Length + InternetPowerShellEncodedCommandBudget.WindowsCommandLineSafetyMarginChars
+                < InternetPowerShellEncodedCommandBudget.WindowsMaxCommandLineChars,
+            "bootstrap EncodedCommand must fit CreateProcess: len=" + cmdline.Length);
     }
 
-    private static string BuildOverBudgetScript()
+    [Fact]
+    public void launch_plan_creates_zero_temp_ps1_files()
+    {
+        var before = SnapshotTempPs1();
+        _ = InternetPowerShellLaunch.Plan("Write-Output 1");
+        _ = InternetPowerShellLaunch.Plan(BuildOverBudgetScript());
+        var after = SnapshotTempPs1();
+        var created = after.Except(before)
+            .Where(p => p.IndexOf("gcm-", StringComparison.OrdinalIgnoreCase) >= 0
+                || p.IndexOf("GameClub.Kiosk.Guard", StringComparison.OrdinalIgnoreCase) >= 0)
+            .ToArray();
+        Assert.True(created.Length == 0, "plan must not create temp ps1: " + string.Join(",", created));
+    }
+
+    [Fact]
+    public void stdin_bootstrap_round_trips_persian_and_exit_zero_via_pwsh()
+    {
+        var marker = "سلام-r16";
+        var script = BuildOverBudgetScript() + "\nWrite-Output '" + marker + "'\n";
+        Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
+        var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
+        var run = DriftCapturePesterHost.RunEncoded(ps, script);
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains(marker, run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void stdin_bootstrap_propagates_nonzero_exit_via_pwsh()
+    {
+        var script = BuildOverBudgetScript() + "\nWrite-Error 'r16fail' -ErrorAction Continue\nexit 7\n";
+        Assert.False(InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script));
+        var ps = DriftCapturePesterHost.ResolvePowerShellRequired();
+        var run = DriftCapturePesterHost.RunEncoded(ps, script);
+        Assert.Equal(7, run.ExitCode);
+        Assert.Contains("r16fail", run.Stderr, StringComparison.Ordinal);
+    }
+
+    private static string[] SnapshotTempPs1()
+    {
+        var root = Path.GetTempPath();
+        if (!Directory.Exists(root))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.GetFiles(root, "*.ps1", SearchOption.AllDirectories);
+        }
+        catch
+        {
+            return Directory.GetFiles(root, "*.ps1");
+        }
+    }
+
+    internal static string BuildOverBudgetScript()
     {
         var sb = new StringBuilder();
         sb.AppendLine("$x = @(");

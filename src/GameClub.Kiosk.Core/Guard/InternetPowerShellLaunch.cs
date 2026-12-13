@@ -7,6 +7,7 @@ namespace GameClub.Kiosk.Core.Guard;
 public enum InternetPowerShellLaunchKind
 {
     EncodedCommand,
+    StdinBootstrap,
     TempScriptFile,
 }
 
@@ -18,10 +19,20 @@ public enum InternetPowerShellLaunchKind
 /// </summary>
 public static class InternetPowerShellLaunch
 {
+    public const string StdinBootstrapScript =
+        "$b=[Console]::In.ReadToEnd(); . ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($b))))";
+
     public static InternetPowerShellLaunchKind ChooseKind(string script)
         => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script)
             ? InternetPowerShellLaunchKind.EncodedCommand
-            : InternetPowerShellLaunchKind.TempScriptFile;
+            : InternetPowerShellLaunchKind.StdinBootstrap;
+
+    // RED stub (r16): always direct EncodedCommand — over-budget tests must fail until GREEN.
+    public static InternetPowerShellLaunchPlan Plan(string script)
+        => new(
+            InternetPowerShellLaunchKind.EncodedCommand,
+            BuildEncodedCommandArguments(script),
+            stdinAsciiBase64Payload: null);
 
     public static string BuildEncodedCommandArguments(string script)
         => InternetPowerShellEncodedCommandBudget.PowerShellPrefix
@@ -83,4 +94,22 @@ public static class InternetPowerShellLaunch
             TryDeleteTempScript(path);
         }
     }
+}
+
+public sealed class InternetPowerShellLaunchPlan
+{
+    public InternetPowerShellLaunchPlan(
+        InternetPowerShellLaunchKind kind,
+        string arguments,
+        string? stdinAsciiBase64Payload)
+    {
+        Kind = kind;
+        Arguments = arguments;
+        StdinAsciiBase64Payload = stdinAsciiBase64Payload;
+    }
+
+    public InternetPowerShellLaunchKind Kind { get; }
+    public string Arguments { get; }
+    public string? StdinAsciiBase64Payload { get; }
+    public bool RedirectStandardInput => StdinAsciiBase64Payload != null;
 }
