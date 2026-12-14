@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using GameClub.Kiosk.Core.Guard;
@@ -71,10 +70,8 @@ internal static class InternetPowerShellRunner
     internal static bool IsReconcileAbandoned()
         => Volatile.Read(ref ReconcileRunCallCountAtAbandon) >= 0;
 
-    internal static string WrapScript(string script) =>
-        "$ProgressPreference = 'SilentlyContinue'\n"
-        + "$InformationPreference = 'SilentlyContinue'\n"
-        + script;
+    internal static string WrapScript(string script)
+        => InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding(script);
 
     public static string Run(string script, int timeoutMs = 120_000, string? stepName = null)
         => RunWithTelemetry(script, timeoutMs, stepName).Output;
@@ -94,23 +91,16 @@ internal static class InternetPowerShellRunner
         var stderr = "";
         try
         {
-            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(WrapScript(script)));
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
+            var plan = InternetPowerShellLaunch.Plan(script);
+            var psi = InternetPowerShellLaunch.CreateStartInfo("powershell.exe", script);
             proc = Process.Start(psi) ?? throw new InvalidOperationException("powershell start failed");
             psStartMs = psStartSw.ElapsedMilliseconds;
             var pid = proc.Id;
             Volatile.Write(ref _inFlightRootPid, pid);
             var killGenAtStart = Volatile.Read(ref _killInFlightGeneration);
-            var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
-            var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+            var stdoutTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardOutput));
+            var stderrTask = Task.Run(() => InternetPowerShellLaunch.ReadToEndUtf8(proc.StandardError));
+            InternetPowerShellLaunch.WriteAndCloseStdin(proc, plan);
 
             var waitDeadline = Environment.TickCount + timeoutMs;
             var exited = false;

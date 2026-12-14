@@ -897,6 +897,378 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
         File.WriteAllText(InternetGuardPaths.ConfigPath, JsonSerializer.Serialize(config));
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task internet_off_drift_capture_script_returns_checkpoint_rules_after_apply()
+    {
+        await RunWithTestCancellation(static token =>
+        {
+            token.ThrowIfCancellationRequested();
+            RequireWindowsAdmin();
+            using var rsa = RSA.Create(2048);
+            var pub = ExportPublicKeyPem(rsa);
+            var config = BuildConfig(pub);
+            var applier = new InternetFirewallApplier();
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var script = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+                var stdout = WindowsIntegrationRunPowerShell.Run(script);
+                Assert.True(
+                    InternetFirewallDriftCompare.TryParseCaptureJson(stdout, out var rules, out var profiles),
+                    "capture script must emit parseable rules+profiles JSON");
+                Assert.NotEmpty(rules);
+                Assert.Equal(3, profiles.Count);
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
+    }
+
+    [Fact(Timeout = 90_000)]
+    public async Task internet_off_drift_repairs_injected_deleted_server_rule()
+    {
+        RequireWindowsAdmin();
+        var prior = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "3000");
+        using var rsa = RSA.Create(2048);
+        var pub = ExportPublicKeyPem(rsa);
+        var config = BuildConfig(pub);
+        var applier = new InternetFirewallApplier();
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        try
+        {
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            });
+            var deleteScript = @"
+$ErrorActionPreference = 'Stop'
+$group = 'Checkpoint Internet Off'
+$server = Get-NetFirewallRule -Group $group -ErrorAction Stop | Where-Object { $_.DisplayName -like '*Server*' } | Select-Object -First 1
+if (-not $server) { throw 'precondition: server rule missing before tamper' }
+Remove-NetFirewallRule -Name $server.Name -ErrorAction Stop
+$left = @(Get-NetFirewallRule -Group $group -ErrorAction Stop | Where-Object { $_.DisplayName -like '*Server*' })
+if ($left.Count -gt 0) { throw 'precondition: server rule still present after delete' }
+'deleted'
+";
+            Assert.Contains("deleted", WindowsIntegrationRunPowerShell.Run(deleteScript), StringComparison.Ordinal);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(config).Run(cts.Token)) { IsBackground = true };
+            pipeThread.Start();
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(400);
+                var capture = WindowsIntegrationRunPowerShell.Run(InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript());
+                if (InternetFirewallDriftCompare.TryParseCaptureJson(capture, out var rules, out _)
+                    && rules.Any(r => r.DisplayName.Contains("Server", StringComparison.Ordinal)))
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("Drift pass must restore server rule after display-name delete injection.");
+        }
+        finally
+        {
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            applier.RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", prior);
+        }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_repairs_when_all_group_rules_removed()
+    {
+        RequireWindowsAdmin();
+        var prior = Environment.GetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS");
+        Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", "2000");
+        using var rsa = RSA.Create(2048);
+        var pub = ExportPublicKeyPem(rsa);
+        var config = BuildConfig(pub);
+        var applier = new InternetFirewallApplier();
+        CancellationTokenSource cts = null;
+        Thread pipeThread = null;
+        try
+        {
+            Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+            InternetVerifiedStateFile.Save(InternetGuardPaths.StatePath, new InternetCommandPayload
+            {
+                StationId = config.StationId,
+                Epoch = Guid.NewGuid(),
+                Version = 1,
+                On = false,
+                IssuedAtUtc = DateTime.UtcNow,
+            });
+            var wipeScript = @"
+$ErrorActionPreference = 'Stop'
+$group = 'Checkpoint Internet Off'
+$rules = @(Get-NetFirewallRule -Group $group -ErrorAction Stop)
+$rules | Remove-NetFirewallRule -ErrorAction Stop
+";
+            WindowsIntegrationRunPowerShell.Run(wipeScript);
+            cts = new CancellationTokenSource();
+            pipeThread = new Thread(() => new InternetPipeServer(config).Run(cts.Token)) { IsBackground = true };
+            pipeThread.Start();
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(400);
+                var capture = WindowsIntegrationRunPowerShell.Run(InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript());
+                if (InternetFirewallDriftCompare.TryParseCaptureJson(capture, out var rules, out _)
+                    && rules.Count >= 2)
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("Drift must repair full rule set after empty group capture.");
+        }
+        finally
+        {
+            InternetPipeServerTestTeardown.Stop(cts, pipeThread);
+            applier.RunResetScript();
+            TryDelete(InternetGuardPaths.StatePath);
+            Environment.SetEnvironmentVariable("CHECKPOINT_INTERNET_DRIFT_INTERVAL_MS", prior);
+        }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task internet_off_drift_persian_extra_program_is_noop_after_apply()
+    {
+        await RunWithTestCancellation(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            RequireWindowsAdmin();
+            var applier = new InternetFirewallApplier();
+            using var rsa = RSA.Create(2048);
+            var config = BuildConfig(ExportPublicKeyPem(rsa));
+            var extras = (config.ExtraAllowPrograms ?? Array.Empty<string>())
+                .Concat(new[] { @"C:\سلام\app.exe" })
+                .ToArray();
+            config.ExtraAllowPrograms = extras;
+            config.ServerPort = 443;
+            try
+            {
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var runner = new ProductGuardPowerShellDriftRunner();
+                var result = InternetFirewallOffDriftPass.Run(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    config.ServerIps,
+                    config.ServerPort,
+                    config.ExtraAllowPrograms,
+                    120_000,
+                    runner);
+                var msg = "K1R18_PERSIAN_NOOP kind=" + result.Kind
+                    + " outcome=" + result.Outcome
+                    + " steps=" + result.PowerShellStepCount
+                    + " elapsedMs=" + result.ElapsedMs;
+                Console.WriteLine(msg);
+                Assert.True(
+                    result.Kind == InternetFirewallDriftPassResultKind.Noop,
+                    msg);
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task internet_off_drift_split_repair_succeeds_with_hundred_extra_programs()
+    {
+        await RunWithTestCancellation(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            RequireWindowsAdmin();
+            var applier = new InternetFirewallApplier();
+            var extras = Enumerable.Range(0, 100)
+                .Select(n => $@"C:\Program Files\Example Vendor {n}\App{n}.exe")
+                .ToArray();
+            using var rsa = RSA.Create(2048);
+            var config = BuildConfig(ExportPublicKeyPem(rsa));
+            config.ExtraAllowPrograms = extras;
+            config.ServerPort = 443;
+            try
+            {
+                Assert.Equal("applied", applier.ApplyWithStoreEcho(config, on: false));
+                var wipe = @"
+$ErrorActionPreference = 'Stop'
+$g = 'Checkpoint Internet Off'
+@(Get-NetFirewallRule -Group $g -ErrorAction Stop) | Remove-NetFirewallRule -ErrorAction Stop
+";
+                WindowsIntegrationRunPowerShell.Run(wipe);
+                var runner = new InternetOffDriftRealPowerShellRunner();
+                var result = InternetFirewallOffDriftPass.Run(
+                    InternetFirewallMergedOffScriptBuilder.GroupName,
+                    config.ServerIps,
+                    config.ServerPort,
+                    config.ExtraAllowPrograms,
+                    120_000,
+                    runner);
+                if (result.Kind != InternetFirewallDriftPassResultKind.Repaired)
+                {
+                    try
+                    {
+                        var capture = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+                        var captureOut = WindowsIntegrationRunPowerShell.Run(capture, tolerateNonZeroExit: true);
+                        Console.WriteLine("K1R13_W100_CAPTURE_ON_FAIL len=" + captureOut.Length);
+                        Console.WriteLine(
+                            captureOut.Length > 4000 ? captureOut.Substring(0, 4000) : captureOut);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("K1R13_W100_CAPTURE_ON_FAIL_ERR " + ex.Message);
+                    }
+                }
+
+                var kindMsg = "K1R13_W100_KIND outcome=" + result.Outcome
+                    + " kind=" + result.Kind
+                    + " steps=" + result.PowerShellStepCount
+                    + " elapsedMs=" + result.ElapsedMs;
+                Console.WriteLine(kindMsg);
+                var stepsMsg = "K1R13_W100_STEPS split repair must invoke multiple steps; got "
+                    + result.PowerShellStepCount;
+                Console.WriteLine(stepsMsg);
+                Assert.True(
+                    result.Kind == InternetFirewallDriftPassResultKind.Repaired,
+                    kindMsg);
+                Assert.True(
+                    result.PowerShellStepCount > 2,
+                    stepsMsg);
+            }
+            finally
+            {
+                applier.RunResetScript();
+            }
+        });
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task internet_off_drift_pass_fails_when_product_capture_script_terminates_non_object_not_found()
+    {
+        await RunWithTestCancellation(token =>
+        {
+            token.ThrowIfCancellationRequested();
+            RequireWindowsAdmin();
+            var product = InternetFirewallMergedOffScriptBuilder.BuildDriftCaptureRulesScript();
+            var prep = @"
+function Get-NetFirewallRule { throw [System.UnauthorizedAccessException]::new('denied') }
+function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true; DefaultOutboundAction='Block'; AllowLocalFirewallRules='False'} }
+";
+            var combined = prep + product;
+            var runner = new ProductCaptureWindowsRunner(combined);
+            var result = InternetFirewallOffDriftPass.Run(
+                InternetFirewallMergedOffScriptBuilder.GroupName,
+                ResolveServerIps(),
+                443,
+                [],
+                30_000,
+                runner);
+            Assert.Equal(InternetFirewallDriftPassResultKind.Failed, result.Kind);
+            Assert.NotEqual("noop", result.Outcome);
+            Assert.NotEqual("repaired", result.Outcome);
+            Assert.StartsWith("apply_failed:", result.Outcome, StringComparison.Ordinal);
+        });
+    }
+
+    private sealed class ProductCaptureWindowsRunner : IInternetFirewallDriftScriptRunner
+    {
+        private readonly string _captureBody;
+
+        internal ProductCaptureWindowsRunner(string captureBody) => _captureBody = captureBody;
+
+        public bool ValidateStepFitsCommandLine(string script) => true;
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            stdout = "";
+            stderr = "";
+            if (stepName != "drift_capture")
+            {
+                return true;
+            }
+
+            try
+            {
+                stdout = WindowsIntegrationRunPowerShell.Run(_captureBody);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    private sealed class ProductGuardPowerShellDriftRunner : IInternetFirewallDriftScriptRunner
+    {
+        public bool ValidateStepFitsCommandLine(string script)
+            => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            var telemetry = InternetPowerShellRunner.RunWithTelemetry(script, budgetMs, stepName: stepName);
+            stdout = telemetry.Output;
+            stderr = telemetry.Stderr;
+            Console.WriteLine(
+                "K1R18_PERSIAN_STEP name=" + stepName
+                + " outcomeLen=" + (stdout ?? "").Length
+                + " stderrLen=" + (stderr ?? "").Length);
+            return !InternetFirewallDriftStepOutcome.IsRunnerFailure(telemetry.Output);
+        }
+    }
+
+    private sealed class InternetOffDriftRealPowerShellRunner : IInternetFirewallDriftScriptRunner
+    {
+        private int _stepIndex;
+
+        public bool ValidateStepFitsCommandLine(string script)
+            => InternetPowerShellEncodedCommandBudget.FitsWindowsLimit(script);
+
+        public bool TryRunStep(string script, int budgetMs, string stepName, out string stdout, out string stderr)
+        {
+            var idx = _stepIndex++;
+            var sw = Stopwatch.StartNew();
+            stdout = "";
+            stderr = "";
+            var exit = 0;
+            try
+            {
+                stdout = WindowsIntegrationRunPowerShell.Run(script, tolerateNonZeroExit: true);
+            }
+            catch (Exception ex)
+            {
+                exit = -1;
+                stderr = ex.Message;
+            }
+
+            sw.Stop();
+            var stdoutTail = stdout.Length <= 1500 ? stdout : stdout.Substring(stdout.Length - 1500);
+            var stderrBound = stderr.Length <= 4000 ? stderr : stderr.Substring(0, 4000);
+            Console.WriteLine(
+                "K1R13_W100_STEP index=" + idx
+                + " name=" + stepName
+                + " scriptLen=" + script.Length
+                + " elapsedMs=" + sw.ElapsedMilliseconds
+                + " exit=" + exit);
+            Console.WriteLine("K1R13_W100_STEP_STDOUT_TAIL " + stdoutTail);
+            Console.WriteLine("K1R13_W100_STEP_STDERR " + stderrBound);
+            return true;
+        }
+    }
+
     private static bool TryTcp(string host, int port, int timeoutMs)
     {
         try
@@ -939,6 +1311,27 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             foreach (var proc in shells)
             {
                 proc.Dispose();
+            }
+        }
+    }
+
+    private static async Task RunWithTestCancellation(Action<CancellationToken> body)
+    {
+        using var cts = new CancellationTokenSource();
+        var work = Task.Run(() => body(cts.Token), cts.Token);
+        try
+        {
+            await work.ConfigureAwait(false);
+        }
+        finally
+        {
+            cts.Cancel();
+            try
+            {
+                await work.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
             }
         }
     }

@@ -40,7 +40,33 @@ internal static class WindowsIntegrationRunPowerShell
         };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
-        proc.WaitForExit(60_000);
+        if (!proc.WaitForExit(60_000))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("taskkill", $"/PID {proc.Id} /T /F")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                })?.WaitForExit(10_000);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            throw new TimeoutException($"PowerShell timed out after 60s (pid={proc.Id})");
+        }
+
+        // When stdout/stderr are redirected asynchronously, the timed WaitForExit overload may
+        // return before event handlers finish. Docs:
+        // https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.waitforexit
+        // "When standard output has been redirected to asynchronous event handlers, it is possible
+        // that output processing will not have completed when this method returns. To ensure that
+        // asynchronous event handling has been completed, call the WaitForExit() overload that
+        // takes no parameter after receiving a true from this overload."
+        proc.WaitForExit();
+
         var errText = stderr.ToString();
         if (!string.IsNullOrWhiteSpace(errText))
         {
