@@ -22,6 +22,7 @@ $closeRaceFilter = "FullyQualifiedName~shell_close_during_ensure_webview_does_no
 $placeholderCloseFilter = "FullyQualifiedName~shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 $postCloseApiFilter = "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 $closedCoreNavFilter = "FullyQualifiedName~shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
+$heldNavCompletedFilter = "FullyQualifiedName~shell_held_operator_navigation_completed_after_close_is_noop"
 $orig = [System.IO.File]::ReadAllText($mainPath)
 $script:KillTable = New-Object System.Collections.Generic.List[object]
 
@@ -361,6 +362,7 @@ try {
         "CLOSE_ABORT_NEEDLE_P7_CANCEL",
         "CLOSE_ABORT_NEEDLE_NO_NAV",
         "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED",
+        "CLOSE_ABORT_NEEDLE_HELD_NAV_HANDLED",
         "CLOSE_ABORT_NEEDLE_TRYPROBE_FAIL",
         "CLOSE_ABORT_NEEDLE_SHOW_OFFLINE",
         "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER",
@@ -383,6 +385,9 @@ try {
     Write-Host "=== BASELINE GREEN (closed-core navigate cancel) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-closed-core-nav" -Filter $closedCoreNavFilter)
 
+    Write-Host "=== BASELINE GREEN (held operator NavigationCompleted after close) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-held-nav-completed" -Filter $heldNavCompletedFilter)
+
     # P1: remove the _closed guard after await EnsureCoreWebView2Async (and its seam).
     $p1 = [regex]::Replace(
         $orig,
@@ -404,7 +409,7 @@ try {
     # P3: remove the cancel guard in OnPanelNavigationStarting (including Cancel-true counter).
     $p3 = [regex]::Replace(
         $orig,
-        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*return;\s*\}',
+        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\);\s*return;\s*\}',
         "private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)`n    {`n")
     Invoke-MutantKill -MutantId "P3" -MutatedSource $p3 -Filter $closedCoreNavFilter `
         -NeedleRegex "CLOSE_ABORT_NEEDLE_CANCEL_INC" `
@@ -413,7 +418,7 @@ try {
     # P4: keep Cancel=true but drop the return → pending after closed navigate.
     $p4 = [regex]::Replace(
         $orig,
-        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*)return;',
+        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\);\s*)return;',
         '$1')
     Invoke-MutantKill -MutantId "P4" -MutatedSource $p4 -Filter $closedCoreNavFilter `
         -NeedleRegex "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING" `
@@ -464,14 +469,14 @@ try {
         -NeedleRegex "CLOSE_ABORT_NEEDLE_P2_READY" `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
-    # Root-cause guard: OnNavigationCompleted must abort on _closed (r15 a/b).
+    # Root-cause guard: OnNavigationCompleted must abort on _closed (r15/r17 held-response killer).
     $mNavCompleted = [regex]::Replace(
         $orig,
-        '(?s)(private void OnNavigationCompleted\(object\? sender, CoreWebView2NavigationCompletedEventArgs e\)\s*\{).*?if \(_closed\)\s*\{\s*LogOfflineTrace\(\s*"nav-completed-closed",\s*\$"id=\{e\.NavigationId\} IsSuccess=\{e\.IsSuccess\} webError=\{e\.WebErrorStatus\} http=\{e\.HttpStatusCode\}"\);\s*return;\s*\}',
-        '$1')
-    Invoke-MutantKill -MutantId "OnNavCompleted-_closed" -MutatedSource $mNavCompleted -Filter $closedCoreNavFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED" `
-        -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
+        '(?s)(NavigationCompletedObservedForTests\?\.Invoke\([\s\S]*?\);)[\s\S]*?if \(_closed\)\s*\{\s*LogOfflineTrace\([\s\S]*?"nav-completed-closed"[\s\S]*?return;\s*\}',
+        "`$1`n")
+    Invoke-MutantKill -MutantId "OnNavCompleted-_closed" -MutatedSource $mNavCompleted -Filter $heldNavCompletedFilter `
+        -NeedleRegex "CLOSE_ABORT_NEEDLE_HELD_NAV_HANDLED" `
+        -KilledByTest "shell_held_operator_navigation_completed_after_close_is_noop"
 
     # Method guards — each single removal must RED the post-close API behavioural test.
     $mTry = [regex]::Replace(
@@ -511,6 +516,7 @@ try {
     Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-post-close-api" -Filter $postCloseApiFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-closed-core-nav" -Filter $closedCoreNavFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-held-nav-completed" -Filter $heldNavCompletedFilter)
 
     $required = @(
         "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",

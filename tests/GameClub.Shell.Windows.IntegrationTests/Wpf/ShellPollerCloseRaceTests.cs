@@ -11,6 +11,7 @@ using System.Windows.Forms;
 using GameClub.Shell;
 using GameClub.Shell.Shell;
 using GameClub.Shell.Windows.IntegrationTests.Seams;
+using GameClub.Shell.Windows.IntegrationTests.Shell;
 using Xunit;
 
 namespace GameClub.Shell.Windows.IntegrationTests.Wpf;
@@ -324,13 +325,19 @@ public sealed class ShellPollerCloseRaceTests
         }
     }
 
+    /// <summary>
+    /// Distinct post-close Navigate target used only by the closed-core P7 test (r17).
+    /// Must not match /operator/ or any pre-close panel URL.
+    /// </summary>
+    internal const string ClosedCoreNavigateSentinelUrl =
+        "http://127.0.0.1:5000/shell-blank-r17-p7-sentinel/";
+
     [Fact]
     public void shell_closed_core_navigate_is_cancelled_without_pending_or_loopback()
     {
         // Behavioural kill for OnPanelNavigationStarting cancel mutants (P3/P4/P6/P7):
-        // product entry points abort on _closed before CoreWebView2.Navigate, so mark closed
-        // while CoreWebView2 is still alive and force a loopback Navigate that must be Cancelled
-        // without recording pending or arming the loopback timer.
+        // force a sentinel CoreWebView2.Navigate after MarkClosed; Cancel must be true and Source
+        // must never become the sentinel (independent of whether a pre-close /operator/ was in flight).
         try
         {
             _fixture.RunAsync(async () =>
@@ -367,37 +374,59 @@ public sealed class ShellPollerCloseRaceTests
                 var cancelTrueBefore = window.PostCloseNavigationStartingCancelTrueCount;
                 var navBefore = window.NavigationStartingCount;
                 var handledBefore = window.NavigationCompletedHandledCountForTests;
+                var logBefore = ReadShellLogTail();
+
+                // Wait for NavigationCompleted signals after close (pre-close in-flight + sentinel).
+                // Never sleep for settle — NavigationCompletedObservedForTests is the only wait.
+                var completionsNeeded = pendingBefore + 1;
+                var completionsSeen = 0;
+                var settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.NavigationCompletedObservedForTests = (_, _, _, _) =>
+                {
+                    if (Interlocked.Increment(ref completionsSeen) >= completionsNeeded)
+                    {
+                        settled.TrySetResult(true);
+                    }
+                };
+
+                var cancelObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.PostCloseNavigationStartingObservedForTests = () => cancelObserved.TrySetResult(true);
 
                 window.MarkClosedForTests();
                 Assert.True(
-                    window.TryForceCoreWebView2NavigateForTests(ShellPaths.PanelUrl),
+                    window.TryForceCoreWebView2NavigateForTests(ClosedCoreNavigateSentinelUrl),
                     "forced CoreWebView2.Navigate must run so OnPanelNavigationStarting is exercised");
 
-                await WaitForNavigationStartingCountStableAsync(
-                    window,
-                    quietPeriod: TimeSpan.FromMilliseconds(400),
-                    timeout: TimeSpan.FromSeconds(15));
-                for (var i = 0; i < 30; i++)
-                {
-                    await Task.Delay(50);
-                    if (window.PostCloseCancelledNavigationCount > cancelsBefore
-                        || window.PostCloseNavigationStartingCancelTrueCount > cancelTrueBefore
-                        || window.PanelNavigationPendingCountForTests > pendingBefore
-                        || window.LoopbackPanelNavTimeoutArmedForTests
-                        || window.NavigationStartingCount > navBefore
-                        || window.NavigationCompletedHandledCountForTests > handledBefore)
-                    {
-                        break;
-                    }
-                }
+                await AwaitCompletedOrTimeoutAsync(
+                    cancelObserved.Task,
+                    TimeSpan.FromSeconds(15),
+                    "post-close NavigationStarting cancel was not observed");
 
-                // Allow a wrongly-uncancelled navigation to commit Source away from the placeholder.
-                await Task.Delay(800);
-                var sourceAfter = window.PanelSourceForTests;
+                var sourceAfterForced = window.PanelSourceForTests;
+                Assert.True(
+                    sourceAfterForced.IndexOf("shell-blank-r17-p7-sentinel", StringComparison.OrdinalIgnoreCase) < 0,
+                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become the post-close sentinel after forced Navigate "
+                    + $"(source={sourceAfterForced})");
+
+                await AwaitCompletedOrTimeoutAsync(
+                    settled.Task,
+                    TimeSpan.FromSeconds(30),
+                    "expected NavigationCompleted for pre-close pending and/or cancelled sentinel after MarkClosed");
+
+                var sourceAfterSettled = window.PanelSourceForTests;
+                Assert.True(
+                    sourceAfterSettled.IndexOf("shell-blank-r17-p7-sentinel", StringComparison.OrdinalIgnoreCase) < 0,
+                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become the post-close sentinel after pre-close nav settled "
+                    + $"(source={sourceAfterSettled})");
 
                 var cancelDelta = window.PostCloseCancelledNavigationCount - cancelsBefore;
                 var cancelTrueDelta = window.PostCloseNavigationStartingCancelTrueCount - cancelTrueBefore;
                 var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBefore;
+                var navBodyDelta = window.NavigationStartingCount - navBefore;
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
                 Assert.True(
                     cancelDelta >= 1,
                     "CLOSE_ABORT_NEEDLE_CANCEL_INC post-close cancelled navigation counter must increment when NavigationStarting fires after close "
@@ -413,22 +442,164 @@ public sealed class ShellPollerCloseRaceTests
                     window.NavigationCompletedHandledCountForTests == handledBefore,
                     "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED closed-core navigate must Cancel so NavigationCompleted is not handled as a panel nav "
                     + $"(handledBefore={handledBefore} handledAfter={window.NavigationCompletedHandledCountForTests})");
-                // Cancel observable independent of Source (kills P7 Cancel=false even if Source was already panel).
                 Assert.True(
                     cancelTrueDelta >= 1 && window.PostCloseNavigationStartingCancelTrueCount >= 1,
                     "CLOSE_ABORT_NEEDLE_P7_CANCEL post-close NavigationStarting must record args.Cancel==true "
                     + $"(cancelTrueDelta={cancelTrueDelta} absolute={window.PostCloseNavigationStartingCancelTrueCount})");
-                // Strict Source: in-flight /operator/ must not commit after close (product Stop on MarkClosed).
                 Assert.True(
-                    sourceAfter.IndexOf("/operator/", StringComparison.OrdinalIgnoreCase) < 0,
-                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become /operator/ after closed-core navigate "
-                    + $"(source={sourceAfter})");
+                    navBodyDelta == 0,
+                    "CLOSE_ABORT_NEEDLE_P7_BODY_ZERO post-close navigations must not reach the open NavigationStarting body "
+                    + $"(navBodyDelta={navBodyDelta})");
+                Assert.True(
+                    !logDelta.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal)
+                    && !logDelta.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal)
+                    && !logDelta.Contains("present-offline-enter", StringComparison.Ordinal),
+                    "no NavigatePanel or PresentOffline after closed-core navigate");
             }, TimeSpan.FromSeconds(90));
         }
         finally
         {
             FakeShellSeams.RestoreProduction();
         }
+    }
+
+    [Fact]
+    public void shell_held_operator_navigation_completed_after_close_is_noop()
+    {
+        // r17 item 3: start /operator/ before close, hold the HTTP response, close, release —
+        // NavigationCompleted after close must not handle/offline/pending/loopback/NavigatePanel.
+        // Kills OnNavCompleted-_closed when the early return is deleted.
+        ShellPanelHttpSplitStub? stub = null;
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                stub = new ShellPanelHttpSplitStub(ShellPanelHttpSplitStub.AllocateLoopbackPort())
+                {
+                    OperatorStatusCode = 200,
+                    OperatorDelayMilliseconds = 0,
+                };
+                stub.Start();
+                stub.HoldNextPanelOperatorProbe();
+                var operatorEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                stub.OperatorHandlerEnteredForTests = operatorEntered;
+
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+                FakeShellSeams.Http.OperatorPageOk = true;
+                ShellSeams.PanelOriginOverride = stub.PanelOrigin;
+                ShellSeams.PanelNavigationUrlOverride = stub.OperatorUrl;
+                ShellSeams.HttpProbeUrlOverride = stub.ProbeUrl;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline)
+                {
+                    if (window.PanelWebViewWireCountForTests >= 1 && window.WebViewReadyForTests)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(100);
+                }
+
+                Assert.True(window.WebViewReadyForTests, "WebView must be ready before held operator nav");
+
+                // Ensure a panel navigate is in flight and held at the stub.
+                await AwaitCompletedOrTimeoutAsync(
+                    operatorEntered.Task,
+                    TimeSpan.FromSeconds(45),
+                    "held /operator/ handler did not start before close");
+
+                Assert.True(
+                    window.PanelNavigationPendingCountForTests >= 1,
+                    "CLOSE_ABORT_NEEDLE_HELD_PENDING_BEFORE expected pending /operator/ before MarkClosed");
+
+                var handledBefore = window.NavigationCompletedHandledCountForTests;
+                var pendingBefore = window.PanelNavigationPendingCountForTests;
+                var navBefore = window.NavigationStartingCount;
+                var logBefore = ReadShellLogTail();
+
+                var completedAfterClose = new TaskCompletionSource<(ulong Id, bool Ok)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                window.NavigationCompletedObservedForTests = (id, ok, _, _) =>
+                {
+                    completedAfterClose.TrySetResult((id, ok));
+                };
+
+                window.MarkClosedForTests();
+                stub.ReleasePanelOperatorProbeHold();
+
+                var completed = await AwaitCompletedOrTimeoutAsync(
+                    completedAfterClose.Task,
+                    TimeSpan.FromSeconds(30),
+                    "held /operator/ NavigationCompleted did not arrive after MarkClosed");
+
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
+
+                Assert.True(
+                    window.NavigationCompletedHandledCountForTests == handledBefore,
+                    "CLOSE_ABORT_NEEDLE_HELD_NAV_HANDLED held NavigationCompleted after close must not increment handled counter "
+                    + $"(handledBefore={handledBefore} handledAfter={window.NavigationCompletedHandledCountForTests} "
+                    + $"completedId={completed.Id} ok={completed.Ok})");
+                Assert.True(
+                    window.PanelNavigationPendingCountForTests == pendingBefore
+                    || window.PanelNavigationPendingCountForTests <= pendingBefore,
+                    "CLOSE_ABORT_NEEDLE_HELD_NO_PENDING held completion after close must not record new pending "
+                    + $"(pendingBefore={pendingBefore} pendingAfter={window.PanelNavigationPendingCountForTests})");
+                Assert.False(
+                    window.LoopbackPanelNavTimeoutArmedForTests,
+                    "CLOSE_ABORT_NEEDLE_HELD_NO_LOOPBACK no loopback timer after held completion post-close");
+                Assert.True(
+                    window.NavigationStartingCount == navBefore,
+                    "CLOSE_ABORT_NEEDLE_HELD_NO_NAV_BODY no new NavigationStarting body after close "
+                    + $"(navBefore={navBefore} navAfter={window.NavigationStartingCount})");
+                Assert.True(
+                    !logDelta.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal)
+                    && !logDelta.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal)
+                    && !logDelta.Contains("present-offline-enter", StringComparison.Ordinal)
+                    && !logDelta.Contains("present-offline-navigated", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_HELD_NO_OFFLINE no NavigatePanel/PresentOffline after held completion post-close");
+            }, TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            stub?.ReleasePanelOperatorProbeHold();
+            stub?.Dispose();
+            ShellSeams.PanelOriginOverride = null;
+            ShellSeams.PanelNavigationUrlOverride = null;
+            ShellSeams.HttpProbeUrlOverride = null;
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    private static async Task AwaitCompletedOrTimeoutAsync(Task task, TimeSpan timeout, string timeoutMessage)
+    {
+        var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        if (finished != task)
+        {
+            throw new System.TimeoutException(timeoutMessage);
+        }
+
+        await task.ConfigureAwait(false);
+    }
+
+    private static async Task<T> AwaitCompletedOrTimeoutAsync<T>(Task<T> task, TimeSpan timeout, string timeoutMessage)
+    {
+        var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        if (finished != task)
+        {
+            throw new System.TimeoutException(timeoutMessage);
+        }
+
+        return await task.ConfigureAwait(false);
     }
 
     [Fact]

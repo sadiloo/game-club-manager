@@ -78,6 +78,12 @@ public partial class MainWindow : Window
 
     internal bool LoopbackPanelNavTimeoutArmedForTests => _loopbackPanelNavTimeoutTimer?.IsArmed == true;
 
+    /// <summary>Test-only: fires for every NavigationCompleted (including after close), before product handling.</summary>
+    internal Action<ulong, bool, CoreWebView2WebErrorStatus, int>? NavigationCompletedObservedForTests { get; set; }
+
+    /// <summary>Test-only: fires when post-close OnPanelNavigationStarting cancel path runs (no sleep waits).</summary>
+    internal Action? PostCloseNavigationStartingObservedForTests { get; set; }
+
     public double CurrentZoomFactor => PanelWebView?.ZoomFactor ?? 1.0;
 
     public MainWindow()
@@ -321,30 +327,15 @@ public partial class MainWindow : Window
     /// </summary>
     internal void MarkClosedForTests()
     {
+        // r17: do not abort in-flight CoreWebView2 navigation here — late NavigationCompleted after
+        // close is a no-op via OnNavigationCompleted _closed (item 3). Source-at-close was
+        // timing-dependent on 4f19d1a when an abort call raced the commit.
+        LogOfflineTrace(
+            "mark-closed-source",
+            $"source={FormatUriForLog(PanelWebView?.Source?.ToString())}");
         _closed = true;
-        // Abort in-flight CoreWebView2 navigations so a pre-close /operator/ cannot commit Source after close
-        // (670bde3 CI: nav-starting id=N before tests-mark-closed, nav-completed-closed IsSuccess=True after).
-        StopInFlightPanelNavigation("tests-mark-closed");
         CancelLoopbackPanelNavTimeoutTimer("tests-mark-closed");
         CancelHealthyPanelProbeTimer("tests-mark-closed");
-    }
-
-    private void StopInFlightPanelNavigation(string reason)
-    {
-        try
-        {
-            var core = PanelWebView?.CoreWebView2;
-            if (core is null)
-            {
-                return;
-            }
-
-            core.Stop();
-            LogOfflineTrace("panel-nav-stop-on-close", $"reason={reason}");
-        }
-        catch (InvalidOperationException)
-        {
-        }
     }
 
     /// <summary>
@@ -412,7 +403,16 @@ public partial class MainWindow : Window
         core.NewWindowRequested += OnPanelNewWindowRequested;
         core.NavigationCompleted += OnNavigationCompleted;
         core.ProcessFailed += OnWebViewProcessFailed;
+        core.SourceChanged += OnPanelSourceChangedForTrace;
         _panelWebViewWireCount++;
+    }
+
+    private void OnPanelSourceChangedForTrace(object? sender, CoreWebView2SourceChangedEventArgs e)
+    {
+        var source = PanelWebView?.CoreWebView2?.Source ?? PanelWebView?.Source?.ToString();
+        LogOfflineTrace(
+            "source-changed",
+            $"isNewDocument={e.IsNewDocument} source={FormatUriForLog(source)}");
     }
 
     private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
@@ -427,6 +427,7 @@ public partial class MainWindow : Window
                 _postCloseNavigationStartingCancelTrueCount++;
             }
 
+            PostCloseNavigationStartingObservedForTests?.Invoke();
             return;
         }
 
@@ -499,11 +500,17 @@ public partial class MainWindow : Window
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        NavigationCompletedObservedForTests?.Invoke(
+            e.NavigationId,
+            e.IsSuccess,
+            e.WebErrorStatus,
+            e.HttpStatusCode);
+
         // Close (or MarkClosedForTests) can leave CoreWebView2 alive long enough for an in-flight
         // or superseded panel NavigationCompleted to arrive. Abort before TryTake/handled++/offline
-        // so post-close completions are not treated as panel nav (CLOSED_NAV_HANDLED) and do not
-        // call PresentOffline (TRYPROBE_OFFLINE). Leave pending uncleared so a dropped cancel-return
-        // (P4) still leaves pending visible to the closed-core navigate test.
+        // so post-close completions are not treated as panel nav (CLOSED_NAV_HANDLED / HELD_NAV_HANDLED)
+        // and do not call PresentOffline (TRYPROBE_OFFLINE). Leave pending uncleared so a dropped
+        // cancel-return (P4) still leaves pending visible to the closed-core navigate test.
         if (_closed)
         {
             LogOfflineTrace(
@@ -2062,7 +2069,6 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
-        StopInFlightPanelNavigation("window-closed");
         CancelLoopbackPanelNavTimeoutTimer("window-closed");
         CancelHealthyPanelProbeTimer("window-closed");
         _allowOfflineDataNav = false;

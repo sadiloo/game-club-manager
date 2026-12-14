@@ -42,34 +42,43 @@ public sealed class ShellEnsureWebViewClosedAbortTests
         Assert.True(
             Regex.IsMatch(
                 body,
-                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*return\s*;",
+                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\)\s*;\s*return\s*;",
                 RegexOptions.Singleline),
             "OnPanelNavigationStarting _closed branch must return before nav count/pending/timer");
     }
 
     [Fact]
-    public void mark_closed_and_on_closed_must_stop_in_flight_panel_navigation()
+    public void mark_closed_must_not_call_corewebview2_stop()
     {
-        // r16: 670bde3 CI proved /operator/ NavigationCompleted after tests-mark-closed committed Source.
+        // r17: Stop() at close was timing-dependent (4f19d1a); late NavigationCompleted is a no-op via _closed.
         var src = ReadMainWindowSource();
-        Assert.True(
+        Assert.False(
             Regex.IsMatch(
                 SliceMethod(src, "internal void MarkClosedForTests("),
-                @"StopInFlightPanelNavigation\s*\(\s*""tests-mark-closed""\s*\)",
+                @"\.Stop\s*\(\s*\)",
                 RegexOptions.Singleline),
-            "MarkClosedForTests must Stop in-flight CoreWebView2 navigations so Source cannot commit after close");
-        Assert.True(
+            "MarkClosedForTests must not call CoreWebView2.Stop()");
+        Assert.False(
             Regex.IsMatch(
                 SliceMethod(src, "protected override void OnClosed("),
-                @"StopInFlightPanelNavigation\s*\(\s*""window-closed""\s*\)",
+                @"\.Stop\s*\(\s*\)",
                 RegexOptions.Singleline),
-            "OnClosed must Stop in-flight CoreWebView2 navigations");
+            "OnClosed must not call CoreWebView2.Stop()");
+        Assert.False(
+            Regex.IsMatch(src, @"StopInFlightPanelNavigation", RegexOptions.Singleline),
+            "StopInFlightPanelNavigation must be removed (r17)");
+    }
+
+    [Fact]
+    public void on_navigation_completed_must_abort_when_closed()
+    {
+        var body = SliceMethod(ReadMainWindowSource(), "private void OnNavigationCompleted(");
         Assert.True(
             Regex.IsMatch(
-                SliceMethod(src, "private void StopInFlightPanelNavigation("),
-                @"CoreWebView2[\s\S]{0,120}?\.Stop\s*\(\s*\)",
+                body,
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*LogOfflineTrace\(\s*""nav-completed-closed""",
                 RegexOptions.Singleline),
-            "StopInFlightPanelNavigation must call CoreWebView2.Stop()");
+            "OnNavigationCompleted must return on _closed before TryTake/handled++/offline");
     }
 
     [Fact]

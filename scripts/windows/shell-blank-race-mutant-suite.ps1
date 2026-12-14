@@ -658,9 +658,12 @@ function Invoke-ShellBlankRaceProbePolicyMutant {
 }
 
 # T008: move exclusion from linux test net10 into windows job (string still present → flat guard survives until GREEN).
+# r17: ubuntu filter also excludes MutantRed (merged from main 2c31f0b6).
+$linuxProbeFilterExact = 'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed'
+$linuxProbeFilterWithoutShellBlank = 'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=MutantRed'
 $movedFilterMut = $ciYamlOrig.Replace(
-    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe',
-    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall')
+    $linuxProbeFilterExact,
+    $linuxProbeFilterWithoutShellBlank)
 $movedFilterMut = $movedFilterMut.Replace(
     "      - name: windows shell integration`n        shell: pwsh`n        run: ./scripts/windows/ci-shell.ps1",
     "      - name: windows shell integration`n        shell: pwsh`n        run: ./scripts/windows/ci-shell.ps1 --filter Category!=ShellBlankRaceCiMetadataProbe")
@@ -674,20 +677,24 @@ $wrongCondMut = $ciYamlOrig.Replace(
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_step_wrong_condition" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $wrongCondMut -GreenHash $ciYamlOrigHash
 
-# T018: drop exclusion entirely.
+# T018: drop ShellBlankRaceCiMetadataProbe exclusion (keep MutantRed).
 $removedFilterMut = $ciYamlOrig.Replace(
-    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe',
-    'Category!=LiveCheckpointServer&Category!=PcInternetFirewall')
+    $linuxProbeFilterExact,
+    $linuxProbeFilterWithoutShellBlank)
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_removed" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $removedFilterMut -GreenHash $ciYamlOrigHash
 
-# R-A3 / T023: filter only in a shell comment (substring survivors).
+# R-A3 / T023: filter only in a shell comment (substring survivors). Must match exactly once vs main+r16 filter.
+$linuxDotnetTestLine = 'dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "' + $linuxProbeFilterExact + '" 2>&1 | tee /tmp/linux-net10-test.log'
+if (([regex]::Matches($ciYamlOrig, [regex]::Escape($linuxDotnetTestLine))).Count -ne 1) {
+    throw "z_probe_filter_in_comment_only preflight: linux test filter line matchCount!=1"
+}
 $commentOnlyMut = $ciYamlOrig.Replace(
-    'dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe" 2>&1 | tee /tmp/linux-net10-test.log',
-    @'
+    $linuxDotnetTestLine,
+    @"
 # Category!=ShellBlankRaceCiMetadataProbe (comment only; not on the command)
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall" 2>&1 | tee /tmp/linux-net10-test.log
-'@)
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "$linuxProbeFilterWithoutShellBlank" 2>&1 | tee /tmp/linux-net10-test.log
+"@)
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_in_comment_only" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $commentOnlyMut -GreenHash $ciYamlOrigHash
 
