@@ -183,7 +183,7 @@ def assert_ci_yml_push_branches_ignore_only() -> None:
         if main_push != head_push:
             fail(f"unexpected origin/main on.push shape: {main_push!r}")
 
-    # Unified diff must only touch the push: block (no job/step churn)
+    # Unified diff must only add the push branches-ignore block (no other churn)
     diff = subprocess.check_output(
         ["git", "diff", "origin/main", "--", ".github/workflows/ci.yml"],
         cwd=ROOT,
@@ -191,17 +191,20 @@ def assert_ci_yml_push_branches_ignore_only() -> None:
     )
     if not diff.strip():
         fail("ci.yml has no diff vs origin/main; expected push branches-ignore")
-    forbidden = re.findall(r"^[-+](?!\+\+\+|---)(.*)$", diff, re.M)
-    for line in forbidden:
-        stripped = line.lstrip()
-        if stripped.startswith(("push:", "branches-ignore:", "- 'agent/scratch/**'", '- "agent/scratch/**"')):
+    for raw in diff.splitlines():
+        if raw.startswith(("diff ", "index ", "--- ", "+++ ", "@@")):
             continue
-        if stripped == "'agent/scratch/**'" or stripped == '"agent/scratch/**"':
-            continue
-        # blank context lines in diff hunks appear without +/-; only +/- checked here
-        if stripped == "":
-            continue
-        fail(f"ci.yml diff has unexpected changed line: {line!r}\nfull diff:\n{diff}")
+        if raw.startswith("+"):
+            body = raw[1:].lstrip()
+            if body.startswith("branches-ignore:"):
+                continue
+            if body in ("- 'agent/scratch/**'", '- "agent/scratch/**"', "'agent/scratch/**'", '"agent/scratch/**"'):
+                continue
+            if body.startswith("- ") and "agent/scratch/**" in body:
+                continue
+            fail(f"ci.yml diff has unexpected added line: {raw!r}\nfull diff:\n{diff}")
+        elif raw.startswith("-"):
+            fail(f"ci.yml diff must not remove lines, got: {raw!r}\nfull diff:\n{diff}")
 
 
 def assert_ci_scope() -> None:
