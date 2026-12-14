@@ -168,6 +168,90 @@ public sealed class ShellPollerCloseRaceTests
         }
     }
 
+    [Fact]
+    public void shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter()
+    {
+        var buildGate = new ManualResetEventSlim(false);
+        var buildEntered = new ManualResetEventSlim(false);
+
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+                ShellSeams.BeforeBuildSnapshot = () =>
+                {
+                    buildEntered.Set();
+                    buildGate.Wait(TimeSpan.FromSeconds(30));
+                };
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                await Task.Run(() =>
+                {
+                    if (!buildEntered.Wait(TimeSpan.FromSeconds(30)))
+                    {
+                        throw new System.TimeoutException("Timed out waiting for poller tick to enter BuildSnapshot.");
+                    }
+                });
+
+                await WaitForNavigationStartingCountStableAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(400),
+                    timeout: TimeSpan.FromSeconds(20));
+                var navBeforeClose = window.NavigationStartingCount;
+                var logBeforeClose = ReadShellLogTail();
+                var postCloseCancelsBefore = window.PostCloseCancelledNavigationCount;
+
+                ShellEnvironment.ForceExit = true;
+                window.Close();
+                ShellEnvironment.ForceExit = false;
+
+                buildGate.Set();
+
+                // Observe post-close window without using Delay as a sync barrier: poll until quiet.
+                await WaitForNavigationStartingCountStableAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(800),
+                    timeout: TimeSpan.FromSeconds(15));
+                for (var i = 0; i < 20; i++)
+                {
+                    await Task.Delay(100);
+                    if (window.PostCloseCancelledNavigationCount != postCloseCancelsBefore
+                        || window.NavigationStartingCount != navBeforeClose)
+                    {
+                        break;
+                    }
+                }
+
+                var logAfterClose = ReadShellLogTail();
+                var navDelta = window.NavigationStartingCount - navBeforeClose;
+                var postCloseCancelDelta = window.PostCloseCancelledNavigationCount - postCloseCancelsBefore;
+                var panelNavigateAfterClose = logAfterClose
+                    .Replace(logBeforeClose, "")
+                    .Contains("panel-navigate", StringComparison.Ordinal);
+
+                Assert.True(
+                    navDelta == 0 && !panelNavigateAfterClose,
+                    "no navigation reaches the panel after close "
+                    + $"(navDelta={navDelta} panelNavigateAfterClose={panelNavigateAfterClose})");
+                Assert.True(
+                    postCloseCancelDelta == 0,
+                    "post-close cancelled navigation counter must stay 0 after close during ensure-webview race "
+                    + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+            }, TimeSpan.FromSeconds(60));
+        }
+        finally
+        {
+            ShellSeams.BeforeBuildSnapshot = null;
+            buildGate.Set();
+        }
+    }
+
     private static async Task WaitForNavigationStartingCountStableAsync(
         MainWindow window,
         TimeSpan quietPeriod,

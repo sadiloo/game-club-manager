@@ -57,8 +57,11 @@ public partial class MainWindow : Window
     private int _panelWebViewWireCount;
     private int _navigationCompletedHandledCount;
     private TaskCompletionSource<bool>? _loadingPlaceholderCompletion;
+    private int _postCloseCancelledNavigationCount;
 
     public int NavigationStartingCount => _navigationStartingCount;
+
+    internal int PostCloseCancelledNavigationCount => _postCloseCancelledNavigationCount;
 
     internal int PanelWebViewWireCountForTests => _panelWebViewWireCount;
 
@@ -330,6 +333,7 @@ public partial class MainWindow : Window
     {
         if (_closed)
         {
+            _postCloseCancelledNavigationCount++;
             args.Cancel = true;
             return;
         }

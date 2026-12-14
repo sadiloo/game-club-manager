@@ -97,3 +97,7 @@ jobs:
       - name: archive INFRA vs assert+archive NOTE proof
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-ci-archive-proof.ps1
+
+      - name: close-abort behavioural mutant suite
+        shell: pwsh
+        run: ./scripts/windows/shell-close-abort-mutant-suite.ps1
