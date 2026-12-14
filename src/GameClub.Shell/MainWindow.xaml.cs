@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -61,12 +62,37 @@ public partial class MainWindow : Window
     private int _postCloseCancelledNavigationCount = 0;
     // Counts post-close NavigationStarting where args.Cancel ended true (P7 Cancel=false stays 0).
     private int _postCloseNavigationStartingCancelTrueCount = 0;
+    // At each CoreWebView2.Navigate/Reload call: enqueue whether _closed was already true (issue-time).
+    // Dequeued in NavigationStarting and keyed by NavigationId — test-readable only; product never branches on it.
+    private readonly ConcurrentQueue<bool> _navigateIssuedWhileClosed = new();
+    private readonly ConcurrentDictionary<ulong, bool> _navigationIssuedWhileClosedById = new();
+    private readonly List<(ulong Id, bool IssuedWhileClosed)> _postCloseCancelRecords = new();
+    private readonly object _postCloseCancelRecordsGate = new();
 
     public int NavigationStartingCount => _navigationStartingCount;
 
     internal int PostCloseCancelledNavigationCount => _postCloseCancelledNavigationCount;
 
     internal int PostCloseNavigationStartingCancelTrueCount => _postCloseNavigationStartingCancelTrueCount;
+
+    /// <summary>Test-only: Navigate/Reload calls not yet paired with NavigationStarting.</summary>
+    internal int NavigateIssueAwaitingStartingCountForTests => _navigateIssuedWhileClosed.Count;
+
+    /// <summary>Test-only: snapshot of post-close cancel records (id + issued-while-closed).</summary>
+    internal IReadOnlyList<(ulong Id, bool IssuedWhileClosed)> PostCloseCancelRecordsForTests
+    {
+        get
+        {
+            lock (_postCloseCancelRecordsGate)
+            {
+                return _postCloseCancelRecords.ToArray();
+            }
+        }
+    }
+
+    /// <summary>Test-only: whether Navigate for <paramref name="navigationId"/> was issued while <c>_closed</c>.</summary>
+    internal bool WasNavigationIssuedWhileClosedForTests(ulong navigationId) =>
+        _navigationIssuedWhileClosedById.TryGetValue(navigationId, out var issued) && issued;
 
     internal bool WebViewReadyForTests => _webViewReady;
 
@@ -357,6 +383,7 @@ public partial class MainWindow : Window
             return false;
         }
 
+        NoteNavigateIssued();
         core.Navigate(uri);
         return true;
     }
@@ -423,8 +450,24 @@ public partial class MainWindow : Window
             $"isNewDocument={e.IsNewDocument} source={FormatUriForLog(source)}");
     }
 
+    private void NoteNavigateIssued()
+    {
+        // Record issue-time _closed for the next NavigationStarting (paired by FIFO).
+        // Observable only — never consulted by product control flow.
+        _navigateIssuedWhileClosed.Enqueue(_closed);
+    }
+
+    private bool TakeIssuedWhileClosedForNavigationId(ulong navigationId)
+    {
+        // Unmatched Starting (browser-initiated / no preceding Navigate note) => not issued by us while closed.
+        var issuedWhileClosed = _navigateIssuedWhileClosed.TryDequeue(out var flagged) && flagged;
+        _navigationIssuedWhileClosedById[navigationId] = issuedWhileClosed;
+        return issuedWhileClosed;
+    }
+
     private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        var issuedWhileClosed = TakeIssuedWhileClosedForNavigationId(args.NavigationId);
         if (_closed)
         {
             _postCloseCancelledNavigationCount++;
@@ -435,6 +478,15 @@ public partial class MainWindow : Window
                 _postCloseNavigationStartingCancelTrueCount++;
             }
 
+            lock (_postCloseCancelRecordsGate)
+            {
+                _postCloseCancelRecords.Add((args.NavigationId, issuedWhileClosed));
+            }
+
+            // r19: single cancel-branch trace (id / uri / issued-while-closed). Logging only.
+            LogOfflineTrace(
+                "nav-starting-closed-cancel",
+                $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)} issuedWhileClosed={issuedWhileClosed}");
             return;
         }
 
@@ -1716,6 +1768,7 @@ public partial class MainWindow : Window
         var uriString = uri.IsAbsoluteUri ? uri.AbsoluteUri : uri.ToString();
         _lastNavigationUri = uriString;
         _panelNavigated = true;
+        NoteNavigateIssued();
         core.Navigate(uriString);
         return true;
     }
@@ -1740,6 +1793,7 @@ public partial class MainWindow : Window
         _allowOfflineDataNav = true;
         try
         {
+            NoteNavigateIssued();
             PanelWebView.CoreWebView2!.Navigate(dataUri);
         }
         catch
@@ -1772,6 +1826,7 @@ public partial class MainWindow : Window
         _allowOfflineDataNav = true;
         try
         {
+            NoteNavigateIssued();
             PanelWebView.CoreWebView2.Navigate(dataUri);
         }
         catch
@@ -1923,7 +1978,11 @@ public partial class MainWindow : Window
         {
             PanelProbeNavigateGeneration.Invalidate();
             LogRaceNav("ReloadPanel");
-            PanelWebView.CoreWebView2?.Reload();
+            if (PanelWebView.CoreWebView2 is { } core)
+            {
+                NoteNavigateIssued();
+                core.Reload();
+            }
         }
         catch (InvalidOperationException)
         {

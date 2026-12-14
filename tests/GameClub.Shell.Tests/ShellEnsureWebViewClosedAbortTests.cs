@@ -42,9 +42,15 @@ public sealed class ShellEnsureWebViewClosedAbortTests
         Assert.True(
             Regex.IsMatch(
                 body,
-                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*return\s*;",
+                @"_postCloseNavigationStartingCancelTrueCount\+\+[\s\S]*?LogOfflineTrace\(\s*""nav-starting-closed-cancel""[\s\S]*?\);\s*return\s*;",
                 RegexOptions.Singleline),
-            "OnPanelNavigationStarting _closed branch must return before nav count/pending/timer");
+            "OnPanelNavigationStarting _closed branch must log cancel then return before nav count/pending/timer");
+        Assert.True(
+            Regex.IsMatch(
+                body,
+                @"LogOfflineTrace\(\s*""nav-starting-closed-cancel""",
+                RegexOptions.Singleline),
+            "OnPanelNavigationStarting _closed branch must log nav-starting-closed-cancel (id/uri/issuedWhileClosed)");
     }
 
     [Fact]

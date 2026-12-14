@@ -530,11 +530,11 @@ try {
         -NeedleIds @("P2_READY") `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
-    # P3: remove the cancel guard in OnPanelNavigationStarting (including Cancel-true counter).
+    # P3: remove the cancel guard in OnPanelNavigationStarting (including Cancel-true counter + cancel log).
     $p3 = [regex]::Replace(
         $orig,
-        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*return;\s*\}',
-        "private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)`n    {`n")
+        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*var issuedWhileClosed = TakeIssuedWhileClosedForNavigationId\(args\.NavigationId\);\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*.*?LogOfflineTrace\(\s*"nav-starting-closed-cancel".*?\);\s*return;\s*\}',
+        "private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)`n    {`n        var issuedWhileClosed = TakeIssuedWhileClosedForNavigationId(args.NavigationId);`n")
     Invoke-MutantKill -MutantId "P3" -MutatedSource $p3 -Filter $closedCoreNavFilter `
         -NeedleIds @("CANCEL_INC", "P7_CANCEL", "P7_SOURCE_FORCE", "P7_SOURCE_SETTLED", "CLOSED_NAV_PENDING", "P7_BODY_ZERO", "CLOSED_NAV_HANDLED") `
         -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
@@ -542,7 +542,7 @@ try {
     # P4: keep Cancel=true but drop the return → pending after closed navigate.
     $p4 = [regex]::Replace(
         $orig,
-        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*)return;',
+        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*.*?LogOfflineTrace\(\s*"nav-starting-closed-cancel".*?\);\s*)return;',
         '$1')
     Invoke-MutantKill -MutantId "P4" -MutatedSource $p4 -Filter $closedCoreNavFilter `
         -NeedleIds @("CLOSED_NAV_PENDING", "P7_BODY_ZERO", "CLOSED_NAV_HANDLED") `
@@ -560,7 +560,7 @@ try {
     # P6: invert the guard to !_closed.
     $p6 = [regex]::Replace(
         $orig,
-        '(?s)(private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*)if \(_closed\)',
+        '(?s)(private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*var issuedWhileClosed = TakeIssuedWhileClosedForNavigationId\(args\.NavigationId\);\s*)if \(_closed\)',
         '$1if (!_closed)')
     Invoke-MutantKill -MutantId "P6" -MutatedSource $p6 -Filter $closedCoreNavFilter `
         -NeedleIds @("CANCEL_INC", "P7_CANCEL", "P7_SOURCE_FORCE", "P7_SOURCE_SETTLED", "CLOSED_NAV_PENDING", "P7_BODY_ZERO") `

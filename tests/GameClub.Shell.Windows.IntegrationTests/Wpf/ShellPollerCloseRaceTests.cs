@@ -852,14 +852,28 @@ public sealed class ShellPollerCloseRaceTests
                     && window.NavigationStartingCount >= 1,
                     "CLOSE_ABORT_PRECONDITION_RUNNING_NAV poller Running with at least one NavigationStarting before close");
 
-                var navBeforeClose = window.NavigationStartingCount;
                 var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
                 var logBeforeClose = ReadShellLogTail();
-                var postCloseCancelsBefore = window.PostCloseCancelledNavigationCount;
 
+                // r19 order: Close → settle pre-close navs → baseline → post-close APIs.
                 ShellEnvironment.ForceExit = true;
                 window.Close();
                 ShellEnvironment.ForceExit = false;
+
+                await WaitUntilPreCloseNavigationsSettledAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(400),
+                    timeout: TimeSpan.FromSeconds(30),
+                    preconditionId: "POST_CLOSE_PRE_CLOSE_SETTLE");
+
+                Assert.True(
+                    window.NavigateIssueAwaitingStartingCountForTests == 0,
+                    "CLOSE_ABORT_PRECONDITION_POST_CLOSE_SETTLED all pre-close Navigate calls must have delivered NavigationStarting "
+                    + $"(awaitingStarting={window.NavigateIssueAwaitingStartingCountForTests})");
+
+                var cancelRecordsBaseline = window.PostCloseCancelRecordsForTests.Count;
+                var navAfterSettle = window.NavigationStartingCount;
+                var pendingAfterSettle = window.PanelNavigationPendingCountForTests;
 
                 await window.NavigatePanelAsync();
                 // FakeHttpSeam probes key off OperatorPageOk (not Answers).
@@ -907,9 +921,14 @@ public sealed class ShellPollerCloseRaceTests
                 var logDeltaOffline = logAfterClose.Length >= logBeforeOffline.Length
                     ? logAfterClose.Substring(logBeforeOffline.Length)
                     : logAfterClose;
-                var navDelta = window.NavigationStartingCount - navBeforeClose;
-                var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBeforeClose;
-                var postCloseCancelDelta = window.PostCloseCancelledNavigationCount - postCloseCancelsBefore;
+                var navDelta = window.NavigationStartingCount - navAfterSettle;
+                var pendingDelta = window.PanelNavigationPendingCountForTests - pendingAfterSettle;
+                var cancelsSinceBaseline = window.PostCloseCancelRecordsForTests
+                    .Skip(cancelRecordsBaseline)
+                    .ToList();
+                var issuedAfterCloseCancels = cancelsSinceBaseline
+                    .Where(r => r.IssuedWhileClosed)
+                    .ToList();
 
                 // PRESENT_OFFLINE before API_COUNTER_ZERO so P5 (PresentOffline _closed removed) kills on its own needle first.
                 Assert.True(
@@ -922,17 +941,21 @@ public sealed class ShellPollerCloseRaceTests
                     && !logDeltaOffline.Contains("present-offline-enter", StringComparison.Ordinal)
                     && !logDeltaOffline.Contains("present-offline-navigated", StringComparison.Ordinal),
                     "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE present-offline must not run after close");
+                // Late cancel of a pre-close-issued nav is allowed; cancel of a Navigate issued after Close is a defect.
                 Assert.True(
-                    postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
-                    "CLOSE_ABORT_NEEDLE_API_COUNTER_ZERO post-close cancelled navigation counter must stay 0 after post-close API calls "
-                    + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                    issuedAfterCloseCancels.Count == 0,
+                    "CLOSE_ABORT_NEEDLE_API_COUNTER_ZERO zero cancels whose Navigate was issued after Close "
+                    + $"(issuedAfterClose={issuedAfterCloseCancels.Count} sinceBaseline={cancelsSinceBaseline.Count} "
+                    + $"ids=[{string.Join(",", issuedAfterCloseCancels.Select(r => r.Id.ToString()))}] "
+                    + $"pendingBeforeClose={pendingBeforeClose})");
                 Assert.True(
                     navDelta == 0,
-                    "no NavigationStarting after post-close API calls " + $"(navDelta={navDelta})");
+                    "no open-path NavigationStarting after post-settle baseline "
+                    + $"(navDelta={navDelta} navAfterSettle={navAfterSettle})");
                 Assert.True(
                     pendingDelta <= 0,
                     "no pending navigation is recorded after post-close API calls "
-                    + $"(pendingBefore={pendingBeforeClose} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
+                    + $"(pendingAfterSettle={pendingAfterSettle} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
                 Assert.False(
                     window.LoopbackPanelNavTimeoutArmedForTests,
                     "no loopback timer is armed after post-close API calls");
@@ -942,6 +965,57 @@ public sealed class ShellPollerCloseRaceTests
         {
             FakeShellSeams.RestoreProduction();
         }
+    }
+
+    /// <summary>
+    /// After Close: wait until every Navigate issued before Close has delivered NavigationStarting
+    /// (cancel or open), then quiet on cancel-records + NavigationCompletedObserved.
+    /// Pending may stay &gt;0 after close (OnNavigationCompleted does not TryTake when _closed) — do not require 0.
+    /// Timeout → CLOSE_ABORT_PRECONDITION_* (no fall-through to kill asserts).
+    /// </summary>
+    private static async Task WaitUntilPreCloseNavigationsSettledAsync(
+        MainWindow window,
+        TimeSpan quietPeriod,
+        TimeSpan timeout,
+        string preconditionId)
+    {
+        var completions = 0;
+        window.NavigationCompletedObservedForTests = (_, _, _, _) =>
+        {
+            Interlocked.Increment(ref completions);
+        };
+
+        var deadline = DateTime.UtcNow.Add(timeout);
+        var lastChangeUtc = DateTime.UtcNow;
+        var lastAwaiting = -1;
+        var lastCancels = -1;
+        var lastCompletions = -1;
+        while (DateTime.UtcNow < deadline)
+        {
+            var awaiting = window.NavigateIssueAwaitingStartingCountForTests;
+            var cancels = window.PostCloseCancelRecordsForTests.Count;
+            var comps = Volatile.Read(ref completions);
+            if (awaiting != lastAwaiting || cancels != lastCancels || comps != lastCompletions)
+            {
+                lastAwaiting = awaiting;
+                lastCancels = cancels;
+                lastCompletions = comps;
+                lastChangeUtc = DateTime.UtcNow;
+            }
+            else if (awaiting == 0 && DateTime.UtcNow - lastChangeUtc >= quietPeriod)
+            {
+                return;
+            }
+
+            await window.Dispatcher.InvokeAsync(
+                () => { },
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+
+        throw new Xunit.Sdk.XunitException(
+            $"CLOSE_ABORT_PRECONDITION_{preconditionId} pre-close navigations did not settle "
+            + $"(awaitingStarting={window.NavigateIssueAwaitingStartingCountForTests} "
+            + $"cancelRecords={window.PostCloseCancelRecordsForTests.Count} completionsSeen={Volatile.Read(ref completions)})");
     }
 
     private static async Task WaitForNavigationStartingCountStableAsync(

@@ -108,3 +108,35 @@ jobs:
       - name: close-abort behavioural mutant suite
         shell: pwsh
         run: ./scripts/windows/shell-close-abort-mutant-suite.ps1
+
+      - name: harvest shell logs for race-checks evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE "artifacts/race-checks-shell-logs"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $src = Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\logs"
+          if (Test-Path -LiteralPath $src) {
+            Copy-Item -Path (Join-Path $src "*") -Destination $dest -Force -ErrorAction SilentlyContinue
+            Write-Host "harvested shell logs from $src -> $dest"
+            Get-ChildItem -LiteralPath $dest -File | ForEach-Object { Write-Host ("  " + $_.Name + " bytes=" + $_.Length) }
+          }
+          else {
+            Write-Host "shell logs source missing: $src (upload may be empty)"
+          }
+          if (Test-Path (Join-Path $env:GITHUB_WORKSPACE "artifacts/close-abort-stability.trx")) {
+            Write-Host "close-abort-stability.trx present"
+          }
+          else {
+            Write-Host "close-abort-stability.trx missing"
+          }
+
+      - name: upload race-checks shell log + TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-checks-shell-evidence
+          if-no-files-found: warn
+          path: |
+            artifacts/close-abort-stability.trx
+            artifacts/race-checks-shell-logs/**
