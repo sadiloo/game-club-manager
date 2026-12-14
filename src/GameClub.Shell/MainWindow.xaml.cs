@@ -310,6 +310,48 @@ public partial class MainWindow : Window
 
     internal Task PresentOfflineForTestsAsync(string state) => PresentOfflinePageAsync(state);
 
+    /// <summary>
+    /// Test-only: mark closed without disposing WebView2 so NavigationStarting can still fire.
+    /// Used to behaviourally kill OnPanelNavigationStarting cancel-guard mutants (P3/P4/P6/P7).
+    /// </summary>
+    internal void MarkClosedForTests()
+    {
+        _closed = true;
+        CancelLoopbackPanelNavTimeoutTimer("tests-mark-closed");
+        CancelHealthyPanelProbeTimer("tests-mark-closed");
+    }
+
+    /// <summary>
+    /// Test-only: CoreWebView2.Navigate that still raises OnPanelNavigationStarting after
+    /// <see cref="MarkClosedForTests"/> (product nav entry points abort on <c>_closed</c> earlier).
+    /// </summary>
+    internal bool TryForceCoreWebView2NavigateForTests(string uri)
+    {
+        var core = PanelWebView.CoreWebView2;
+        if (core is null)
+        {
+            return false;
+        }
+
+        core.Navigate(uri);
+        return true;
+    }
+
+    internal string PanelSourceForTests
+    {
+        get
+        {
+            try
+            {
+                return PanelWebView?.Source?.ToString() ?? "";
+            }
+            catch (InvalidOperationException)
+            {
+                return "";
+            }
+        }
+    }
+
     internal void NavigateToStringWithOfflineDataPermissionForTests(string html)
     {
         _allowOfflineDataNav = true;

@@ -288,24 +288,24 @@ public sealed class ShellPollerCloseRaceTests
 
                 Assert.True(
                     postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
-                    "post-close cancelled navigation counter must stay 0 after close during ensure-webview race "
+                    "CLOSE_ABORT_NEEDLE_COUNTER_ZERO post-close cancelled navigation counter must stay 0 after close during ensure-webview race "
                     + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
                 Assert.True(
                     navDelta == 0 && !navigatePanelAfterClose && !presentOfflineAfterClose,
-                    "no NavigatePanel or PresentOffline call happens after close "
+                    "CLOSE_ABORT_NEEDLE_NO_NAV no NavigatePanel or PresentOffline call happens after close "
                     + $"(navDelta={navDelta} navigatePanel={navigatePanelAfterClose} presentOffline={presentOfflineAfterClose})");
                 Assert.True(
                     pendingDelta <= 0,
-                    "no pending navigation is recorded after close "
+                    "CLOSE_ABORT_NEEDLE_NO_PENDING no pending navigation is recorded after close "
                     + $"(pendingBefore={pendingBeforeClose} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
                 Assert.False(
                     window.LoopbackPanelNavTimeoutArmedForTests,
-                    "no loopback timer is armed after close");
+                    "CLOSE_ABORT_NEEDLE_NO_LOOPBACK no loopback timer is armed after close");
                 if (assertWireCountUnchanged)
                 {
                     Assert.True(
                         window.PanelWebViewWireCountForTests == wireBeforeClose,
-                        "post-EnsureCore _closed abort must prevent WirePanel after close "
+                        "CLOSE_ABORT_NEEDLE_P1_WIRE post-EnsureCore _closed abort must prevent WirePanel after close "
                         + $"(wireBefore={wireBeforeClose} wireAfter={window.PanelWebViewWireCountForTests})");
                 }
 
@@ -313,7 +313,7 @@ public sealed class ShellPollerCloseRaceTests
                 {
                     Assert.False(
                         window.WebViewReadyForTests,
-                        "post-placeholder _closed abort must not set _webViewReady after close");
+                        "CLOSE_ABORT_NEEDLE_P2_READY post-placeholder _closed abort must not set _webViewReady after close");
                 }
             }, TimeSpan.FromSeconds(90));
         }
@@ -321,6 +321,104 @@ public sealed class ShellPollerCloseRaceTests
         {
             clearGate();
             gate.Set();
+        }
+    }
+
+    [Fact]
+    public void shell_closed_core_navigate_is_cancelled_without_pending_or_loopback()
+    {
+        // Behavioural kill for OnPanelNavigationStarting cancel mutants (P3/P4/P6/P7):
+        // product entry points abort on _closed before CoreWebView2.Navigate, so mark closed
+        // while CoreWebView2 is still alive and force a loopback Navigate that must be Cancelled
+        // without recording pending or arming the loopback timer.
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline)
+                {
+                    if (window.PanelWebViewWireCountForTests >= 1
+                        && window.WebViewReadyForTests)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(100);
+                }
+
+                Assert.True(
+                    window.PanelWebViewWireCountForTests >= 1,
+                    "CoreWebView2 must be wired before forced post-close navigate");
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "WebView must be ready before forced post-close navigate");
+
+                var pendingBefore = window.PanelNavigationPendingCountForTests;
+                var cancelsBefore = window.PostCloseCancelledNavigationCount;
+                var navBefore = window.NavigationStartingCount;
+                var handledBefore = window.NavigationCompletedHandledCountForTests;
+
+                window.MarkClosedForTests();
+                Assert.True(
+                    window.TryForceCoreWebView2NavigateForTests(ShellPaths.PanelUrl),
+                    "forced CoreWebView2.Navigate must run so OnPanelNavigationStarting is exercised");
+
+                await WaitForNavigationStartingCountStableAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(400),
+                    timeout: TimeSpan.FromSeconds(15));
+                for (var i = 0; i < 30; i++)
+                {
+                    await Task.Delay(50);
+                    if (window.PostCloseCancelledNavigationCount > cancelsBefore
+                        || window.PanelNavigationPendingCountForTests > pendingBefore
+                        || window.LoopbackPanelNavTimeoutArmedForTests
+                        || window.NavigationStartingCount > navBefore
+                        || window.NavigationCompletedHandledCountForTests > handledBefore)
+                    {
+                        break;
+                    }
+                }
+
+                // Allow a wrongly-uncancelled navigation to commit Source away from the placeholder.
+                await Task.Delay(800);
+                var sourceAfter = window.PanelSourceForTests;
+
+                var cancelDelta = window.PostCloseCancelledNavigationCount - cancelsBefore;
+                var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBefore;
+                Assert.True(
+                    cancelDelta >= 1,
+                    "CLOSE_ABORT_NEEDLE_CANCEL_INC post-close cancelled navigation counter must increment when NavigationStarting fires after close "
+                    + $"(cancelDelta={cancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                Assert.True(
+                    pendingDelta <= 0,
+                    "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING no pending navigation is recorded after closed-core navigate "
+                    + $"(pendingBefore={pendingBefore} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
+                Assert.False(
+                    window.LoopbackPanelNavTimeoutArmedForTests,
+                    "CLOSE_ABORT_NEEDLE_CLOSED_NAV_LOOPBACK no loopback timer is armed after closed-core navigate");
+                Assert.True(
+                    window.NavigationCompletedHandledCountForTests == handledBefore,
+                    "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED closed-core navigate must Cancel so NavigationCompleted is not handled as a panel nav "
+                    + $"(handledBefore={handledBefore} handledAfter={window.NavigationCompletedHandledCountForTests})");
+                Assert.True(
+                    sourceAfter.IndexOf("/operator/", StringComparison.OrdinalIgnoreCase) < 0,
+                    "CLOSE_ABORT_NEEDLE_P7_CANCEL closed-core navigate must set Cancel=true "
+                    + $"(panel Source must not become /operator/; source={sourceAfter})");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
         }
     }
 
@@ -376,8 +474,12 @@ public sealed class ShellPollerCloseRaceTests
                 var logDeltaOkProbe = logAfterOkProbe.Length >= logBeforeClose.Length
                     ? logAfterOkProbe.Substring(logBeforeClose.Length)
                     : logAfterOkProbe;
-                Assert.DoesNotContain("navigate-panel-async-enter", logDeltaOkProbe, StringComparison.Ordinal);
-                Assert.DoesNotContain("panel-navigate caller=NavigatePanel", logDeltaOkProbe, StringComparison.Ordinal);
+                Assert.True(
+                    !logDeltaOkProbe.Contains("navigate-panel-async-enter", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER navigate-panel-async-enter must not log after close");
+                Assert.True(
+                    !logDeltaOkProbe.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV panel-navigate caller=NavigatePanel must not log after close");
 
                 var logBeforeFailProbe = ReadShellLogTail();
                 FakeShellSeams.Http.OperatorPageOk = false;
@@ -390,9 +492,13 @@ public sealed class ShellPollerCloseRaceTests
                     : logAfterFailProbe;
                 // TryProbeThenNavigatePanelAsync must abort on _closed before EnterRunningPanelLoadFailingMode
                 // (which would log panel-nav-retry fail + present-offline-skip via PresentOffline).
-                Assert.DoesNotContain("action=probe outcome=fail", logDeltaFailProbe, StringComparison.Ordinal);
-                Assert.DoesNotContain("present-offline-skip", logDeltaFailProbe, StringComparison.Ordinal);
-                Assert.DoesNotContain("present-offline-enter", logDeltaFailProbe, StringComparison.Ordinal);
+                Assert.True(
+                    !logDeltaFailProbe.Contains("action=probe outcome=fail", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_TRYPROBE_FAIL action=probe outcome=fail must not log after close");
+                Assert.True(
+                    !logDeltaFailProbe.Contains("present-offline-skip", StringComparison.Ordinal)
+                    && !logDeltaFailProbe.Contains("present-offline-enter", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_TRYPROBE_OFFLINE present-offline must not run after closed fail probe");
 
                 var logBeforeOffline = ReadShellLogTail();
                 await window.ShowOfflineForTestsAsync(new ServerStateSnapshot
@@ -413,14 +519,18 @@ public sealed class ShellPollerCloseRaceTests
 
                 Assert.True(
                     postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
-                    "post-close cancelled navigation counter must stay 0 after post-close API calls "
+                    "CLOSE_ABORT_NEEDLE_API_COUNTER_ZERO post-close cancelled navigation counter must stay 0 after post-close API calls "
                     + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
-                Assert.DoesNotContain("show-offline-enter", logDeltaOffline, StringComparison.Ordinal);
-                Assert.DoesNotContain("show-offline-throttle-skip", logDeltaOffline, StringComparison.Ordinal);
-                Assert.DoesNotContain("show-offline-deferred", logDeltaOffline, StringComparison.Ordinal);
-                Assert.DoesNotContain("panel-navigate caller=PresentOffline", logDeltaOffline, StringComparison.Ordinal);
-                Assert.DoesNotContain("present-offline-enter", logDeltaOffline, StringComparison.Ordinal);
-                Assert.DoesNotContain("present-offline-navigated", logDeltaOffline, StringComparison.Ordinal);
+                Assert.True(
+                    !logDeltaOffline.Contains("show-offline-enter", StringComparison.Ordinal)
+                    && !logDeltaOffline.Contains("show-offline-throttle-skip", StringComparison.Ordinal)
+                    && !logDeltaOffline.Contains("show-offline-deferred", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_SHOW_OFFLINE show-offline-* must not log after close");
+                Assert.True(
+                    !logDeltaOffline.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal)
+                    && !logDeltaOffline.Contains("present-offline-enter", StringComparison.Ordinal)
+                    && !logDeltaOffline.Contains("present-offline-navigated", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE present-offline must not run after close");
                 Assert.True(
                     navDelta == 0,
                     "no NavigationStarting after post-close API calls " + $"(navDelta={navDelta})");
