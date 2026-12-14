@@ -57,7 +57,8 @@ public partial class MainWindow : Window
     private int _panelWebViewWireCount;
     private int _navigationCompletedHandledCount;
     private TaskCompletionSource<bool>? _loadingPlaceholderCompletion;
-    private int _postCloseCancelledNavigationCount;
+    // Initialized so cancel-guard mutants (P3) that remove the only ++ still compile under CS0649.
+    private int _postCloseCancelledNavigationCount = 0;
 
     public int NavigationStartingCount => _navigationStartingCount;
 
