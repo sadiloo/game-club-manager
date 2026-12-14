@@ -681,6 +681,23 @@ try {
         -NeedleIds @("FROM_PROBE_NAV") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
+    # Double-mutant: FromProbe `_closed` + Running VisualState early-return in NavigatePanelFromProbe.
+    # One-line proof: NavigatePanelFromProbe-_closed alone is masked by
+    # `if (_poller?.Current.VisualState != Running) return;` (deeper guard) so TryStartLoopback never
+    # logs panel-navigate; removing both forces FROM_PROBE_NAV. Pair must be KILLED.
+    $mFromPair = [regex]::Replace(
+        $orig,
+        '(?s)(private void NavigatePanelFromProbe\(int probeGeneration\)\s*\{.*?IsProbeNavigateStillValid\(probeGeneration\).*?\}\s*)if \(_closed \|\| !_webViewReady\)\s*\{\s*return;\s*\}',
+        "`$1if (!_webViewReady)`n        {`n            return;`n        }")
+    $mFromPair = [regex]::Replace(
+        $mFromPair,
+        '(?s)if \(_poller\?\.Current\.VisualState != ShellServerVisualState\.Running\)\s*\{\s*return;\s*\}',
+        '/* r21 double-mutant: Running VisualState deeper guard removed */')
+    Invoke-MutantKill -MutantId "NavigatePanelFromProbe+RunningGate-_closed" -MutatedSource $mFromPair `
+        -Filter $postCloseApiFilter `
+        -NeedleIds @("FROM_PROBE_NAV") `
+        -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
+
     Write-Host "=== FINAL GREEN ==="
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
@@ -698,7 +715,8 @@ try {
         "L1", "L2", "L3", "L4", "L5"
     )
     $requiredPresent = $requiredKilled + @(
-        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed"
+        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed",
+        "NavigatePanelFromProbe+RunningGate-_closed"
     )
     $fail = $false
     $byId = @{}
@@ -719,10 +737,21 @@ try {
             $fail = $true
         }
     }
-    # Survivors among optional guards: allow only with note (job still green if required killed).
+    # Double-mutant pair must be KILLED (surviving pair blocks).
+    $pairId = "NavigatePanelFromProbe+RunningGate-_closed"
+    if ($byId.ContainsKey($pairId) -and $byId[$pairId].Result -ne "KILLED") {
+        Write-Host "::error::MUTANT_FAIL id=$pairId check=double-mutant-pair detail=result=$($byId[$pairId].Result) want KILLED"
+        $fail = $true
+    }
+    # Survivors among optional single guards: allow only with one-line proof + follow-up.
     foreach ($opt in @("TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed")) {
         if ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "SURVIVED") {
-            Write-Host "SURVIVOR_NOTE id=$opt deeper-guard follow-up required"
+            if ($opt -eq "NavigatePanelFromProbe-_closed") {
+                Write-Host "SURVIVOR_PROOF id=NavigatePanelFromProbe-_closed deeper-guard=NavigatePanelFromProbe.RunningVisualStateGate: alone masked by if (_poller?.Current.VisualState != Running) return; pair NavigatePanelFromProbe+RunningGate-_closed must be KILLED (follow-up specs/007-shell-blank-diag-hook/follow-ups.md r21-FromProbe)"
+            }
+            else {
+                Write-Host "SURVIVOR_NOTE id=$opt deeper-guard follow-up required"
+            }
         }
     }
     if ($fail) {

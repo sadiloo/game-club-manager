@@ -616,6 +616,8 @@ public sealed class ShellPollerCloseRaceTests
                 // ordering is observed before EnsureWebView continues past the placeholder.
                 var firstNav = new TaskCompletionSource<(string Uri, bool ReadyAtStart)>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
+                var loadingSourceActive = new TaskCompletionSource<string>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
 
                 ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
                 {
@@ -629,6 +631,16 @@ public sealed class ShellPollerCloseRaceTests
                     core.NavigationStarting += (_, args) =>
                     {
                         firstNav.TrySetResult((args.Uri ?? "", window.WebViewReadyForTests));
+                    };
+                    // L4 needs Source (not just Navigate-issue URI) to be the loading data: page —
+                    // CurrentPanelUriForTrace prefers Source, which can still be about:blank at NavStarting.
+                    core.SourceChanged += (_, __) =>
+                    {
+                        var src = window.PanelSourceForTests;
+                        if (ShellPanelLoadingHtml.IsLoadingDataUri(src))
+                        {
+                            loadingSourceActive.TrySetResult(src);
+                        }
                     };
                 };
 
@@ -669,9 +681,24 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.False(
                     window.OfflineShownForTests,
                     "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING loading placeholder completion must not set offline-shown");
+
+                // Wait until the loading data: page is the active Source (test-owned SourceChanged).
+                var loadingSrc = await AwaitCompletedOrTimeoutAsync(
+                    loadingSourceActive.Task,
+                    TimeSpan.FromSeconds(45),
+                    "L4_LOADING_SOURCE_ACTIVE",
+                    "Panel Source did not become the loading data: URI while parked in placeholder seam "
+                    + $"(source={window.PanelSourceForTests})");
+                Assert.True(
+                    ShellPanelLoadingHtml.IsLoadingDataUri(loadingSrc),
+                    "CLOSE_ABORT_PRECONDITION_L4_LOADING_SOURCE loading Source must be active before offline check "
+                    + $"(source={loadingSrc})");
+
+                // Drive the same offline-page predicate PresentOffline uses while loading is active.
                 Assert.False(
                     window.IsOfflineDataPageActiveForTests,
-                    "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE IsOfflineDataPageActive must exclude loading URI");
+                    "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE IsOfflineDataPageActive must exclude loading URI "
+                    + $"(source={window.PanelSourceForTests})");
 
                 releasePlaceholder.Set();
 
@@ -700,6 +727,9 @@ public sealed class ShellPollerCloseRaceTests
     public void shell_poller_running_branch_does_not_navigate_before_webview_ready()
     {
         // Kills L5: removing `&& _webViewReady` lets Running poller navigate before ready.
+        // Force at least one poller tick while parked (test-owned OnPollerTickTrace), then assert.
+        var enteredPlaceholder = new ManualResetEventSlim(false);
+        var releasePlaceholder = new ManualResetEventSlim(false);
         try
         {
             _fixture.RunAsync(async () =>
@@ -724,12 +754,10 @@ public sealed class ShellPollerCloseRaceTests
                 };
 
                 // Park after Wire+placeholder start but before ready: hold AfterShowInitialLoadingPlaceholderAsync.
-                var enteredPlaceholder = new ManualResetEventSlim(false);
-                var releasePlaceholder = new ManualResetEventSlim(false);
                 ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
                 {
                     enteredPlaceholder.Set();
-                    return Task.Run(() => releasePlaceholder.Wait(TimeSpan.FromSeconds(30)));
+                    return Task.Run(() => releasePlaceholder.Wait(TimeSpan.FromSeconds(45)));
                 };
 
                 window.Show();
@@ -748,13 +776,38 @@ public sealed class ShellPollerCloseRaceTests
                     window.WebViewReadyForTests,
                     "CLOSE_ABORT_PRECONDITION_NOT_READY ready must stay false while parked after placeholder");
 
-                // Let poller tick while not ready.
-                for (var i = 0; i < 20; i++)
+                // Arm AFTER park so the next tick is while !_webViewReady (not a pre-park tick).
+                var tickWhileNotReady = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                ShellSeams.OnPollerTickTrace = _ =>
+                {
+                    if (!window.WebViewReadyForTests)
+                    {
+                        tickWhileNotReady.TrySetResult(true);
+                    }
+                };
+
+                await AwaitCompletedOrTimeoutAsync(
+                    tickWhileNotReady.Task,
+                    TimeSpan.FromSeconds(45),
+                    "L5_POLLER_TICK_WHILE_NOT_READY",
+                    "no poller tick observed while _webViewReady was still false");
+
+                // Drain dispatcher so OnPollerSnapshotChanged (Dispatcher.Invoke from Tick) has run.
+                for (var i = 0; i < 10; i++)
                 {
                     await window.Dispatcher.InvokeAsync(
                         () => { },
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
+
+                Assert.True(
+                    window.PollerVisualStateForTests == ShellServerVisualState.Running,
+                    "CLOSE_ABORT_PRECONDITION_L5_RUNNING_TICK poller must report Running after the forced tick "
+                    + $"(visual={window.PollerVisualStateForTests})");
+                Assert.False(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_L5_STILL_NOT_READY ready must stay false through the Running tick");
 
                 Assert.True(
                     Volatile.Read(ref operatorNavBeforeReady) == 0,
@@ -763,7 +816,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 releasePlaceholder.Set();
 
-                var readyDeadline = DateTime.UtcNow.AddSeconds(30);
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
                 while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
                 {
                     await window.Dispatcher.InvokeAsync(
@@ -774,10 +827,12 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.True(
                     window.WebViewReadyForTests,
                     "CLOSE_ABORT_PRECONDITION_READY ready after releasing placeholder seam");
-            }, TimeSpan.FromSeconds(90));
+            }, TimeSpan.FromSeconds(120));
         }
         finally
         {
+            releasePlaceholder.Set();
+            ShellSeams.OnPollerTickTrace = null;
             ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
             FakeShellSeams.RestoreProduction();
         }

@@ -63,3 +63,9 @@ See red-green-log.md stage3-r6 advisory 1 table (lines from HEAD `tests/GameClub
 
 - Legacy d4fbe202 loose rules that kill non-pip-install lines stay unreintroduced by ruling: `sudo apt-get install -y python3-pip`, `pip3 list | grep install`, `echo install; pip3 list`, `sudo apt install pip3`, `pip3 --version; echo install` (`;` ends the match under the option-token rule).
 - Gate-known survivors (also on d4fbe202): backtick command substitution, `echo a\ #b; pip3 install` (escaped space before `#`), quoted `"pip3" install` command word.
+
+---
+
+## r21-FromProbe — NavigatePanelFromProbe deeper-guard survivor (additions only)
+
+`NavigatePanelFromProbe-_closed` may SURVIVE alone: deeper guard is the Running VisualState early-return in `NavigatePanelFromProbe` (`if (_poller?.Current.VisualState != ShellServerVisualState.Running) return;`). Double-mutant `NavigatePanelFromProbe+RunningGate-_closed` (FromProbe `_closed` removed + Running gate removed) must be KILLED on `CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV`. Follow-up: consider a dedicated post-close FromProbe path that does not depend on poller Current after OnClosed disposes the subscription.
