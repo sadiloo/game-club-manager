@@ -10,10 +10,10 @@
     "superuser": "postgres"
   },
   "webview2": {
-    "label": "Evergreen Standalone Installer x64",
-    "url": "https://go.microsoft.com/fwlink/?linkid=2124701",
-    "sha256": "45769d66809a9652050f8a91ab5329881b65cc4123fe7c733841deefbef91bf6",
-    "documentedSizeBytes": 294302984
+    "label": "Standalone Installer x64 (pinned Microsoft CDN)",
+    "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/43207df9-e138-4c66-b6d4-73b5f82d6702/MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+    "sha256": "00e9d4b9a1fc262393234092f4aa5ec565479caed2801d2df01634a7429674eb",
+    "documentedSizeBytes": 295406344
   },
   "innosetup": {
     "requiredVersion": "6.7.1"
