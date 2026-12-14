@@ -6,7 +6,9 @@ param(
     #   MissingNeedle — expect red with check=needle-once and printed output
     #   BrokenBuild   — expect red with check=mutated-build and printed output
     [ValidateSet("", "MissingNeedle", "BrokenBuild")]
-    [string] $SelfTest = ""
+    [string] $SelfTest = "",
+    # Linux / local gate: run Assert-NeedlePreflight only (no WebView2 mutant execution).
+    [switch] $PreflightOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -490,12 +492,17 @@ try {
         "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY",
         "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP",
         "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED",
-        "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL"
+        "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL",
+        "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN"
     )
     $testSources = @(
         (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
     )
     Assert-NeedlePreflight -Needles $plannedNeedles -SearchRoots $testSources
+    if ($PreflightOnly) {
+        Write-Host "PREFLIGHT_ONLY exit (skipping mutant execution)"
+        return
+    }
 
     Write-Host "=== BASELINE GREEN (close-during-ensure) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-close-race" -Filter $closeRaceFilter)
@@ -728,7 +735,7 @@ try {
         'if \(e\.IsSuccess && e\.NavigationId == _trackedCompletedNavigation\.ActiveNavigationId\)',
         'if (e.IsSuccess)')
     Invoke-MutantKill -MutantId "N2" -MutatedSource $n2 -Filter $staleFailFilter `
-        -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
+        -NeedleIds @("OFFLINE_STALE_NOT_SHOWN") `
         -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
 
     # N3: alreadyShown guard removed (IsOfflineDataPageActive clause).
@@ -769,7 +776,7 @@ try {
         '_trackedCompletedNavigation\.BeginNavigation\(args\.NavigationId\);',
         '_trackedCompletedNavigation.AdvanceActiveNavigationKeepingCompleted(args.NavigationId);')
     Invoke-MutantKill -MutantId "N6" -MutatedSource $n6 -Filter $staleFailFilter `
-        -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
+        -NeedleIds @("OFFLINE_STALE_NOT_SHOWN") `
         -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
 
     Write-Host "=== FINAL GREEN ==="

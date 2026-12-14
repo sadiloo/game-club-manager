@@ -852,10 +852,10 @@ public sealed class ShellPollerCloseRaceTests
 
                 await window.PresentOfflineForTestsAsync("stopped");
 
-                // Wait for product tracked state (set in OnNavigationCompleted after Observed hook).
+                // Wait on tracked completed-success URI — not IsOfflineDataPageActiveForTests (N4 mutates that).
                 var trackedDeadline = DateTime.UtcNow.AddSeconds(45);
                 while (DateTime.UtcNow < trackedDeadline
-                       && !window.IsOfflineDataPageActiveForTests)
+                       && !IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests))
                 {
                     await window.Dispatcher.InvokeAsync(
                         () => { },
@@ -863,7 +863,7 @@ public sealed class ShellPollerCloseRaceTests
                 }
 
                 Assert.True(
-                    window.IsOfflineDataPageActiveForTests,
+                    IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests),
                     "CLOSE_ABORT_PRECONDITION_OFFLINE_TRACKED offline completed-success must be tracked "
                     + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
                 Assert.True(
@@ -884,7 +884,7 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.True(
                     !logDelta.Contains("present-offline-enter", StringComparison.Ordinal)
                     && !logDelta.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal),
-                    "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP second PresentOffline must not Navigate again "
+                    "CLOSE_ABORT_OBS_OFFLINE_ALREADY_SHOWN_NO_NAV second PresentOffline must not Navigate again "
                     + $"(delta={logDelta})");
             }, TimeSpan.FromSeconds(90));
         }
@@ -923,9 +923,10 @@ public sealed class ShellPollerCloseRaceTests
                     "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before restore test");
 
                 await window.PresentOfflineForTestsAsync("panel-unavailable");
+                // Wait on tracked URI — not IsOfflineDataPageActiveForTests (N4 mutates that predicate).
                 var trackedDeadline = DateTime.UtcNow.AddSeconds(45);
                 while (DateTime.UtcNow < trackedDeadline
-                       && !window.IsOfflineDataPageActiveForTests)
+                       && !IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests))
                 {
                     await window.Dispatcher.InvokeAsync(
                         () => { },
@@ -933,7 +934,8 @@ public sealed class ShellPollerCloseRaceTests
                 }
 
                 Assert.True(
-                    window.IsOfflineDataPageActiveForTests && window.OfflineShownForTests,
+                    IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests)
+                    && window.OfflineShownForTests,
                     "CLOSE_ABORT_PRECONDITION_OFFLINE_TRACKED offline must be tracked before restore "
                     + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
 
@@ -1008,7 +1010,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 Assert.True(
                     deltaNav.Contains("panel-navigate caller=RestoreRunningPanelOffline", StringComparison.Ordinal),
-                    "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED restore must Navigate when tracked data: is not shown "
+                    "CLOSE_ABORT_OBS_RESTORE_OFFLINE_MUST_NAV restore must Navigate when tracked data: is not shown "
                     + $"(delta={deltaNav})");
             }, TimeSpan.FromSeconds(90));
         }
@@ -1022,8 +1024,8 @@ public sealed class ShellPollerCloseRaceTests
     public void shell_failed_or_stale_completion_does_not_count_as_offline_shown()
     {
         // T4 / N1 / N2 / N6:
-        // Phase A — cancel offline once (IsSuccess=false) must not mark shown (N1).
-        // Phase B — supersede in-flight offline so completion is stale (N2/N6).
+        // Phase A — cancel offline once (IsSuccess=false) must not mark shown (N1 / OFFLINE_NOT_SHOWN_ON_FAIL).
+        // Phase B — supersede in-flight offline so completion is stale (N2/N6 / OFFLINE_STALE_NOT_SHOWN).
         try
         {
             _fixture.RunAsync(async () =>
@@ -1134,9 +1136,28 @@ public sealed class ShellPollerCloseRaceTests
                     "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL failed completion must not count as offline shown "
                     + $"(tracked={window.TrackedCompletedSuccessUriForTests} ok={failed.Ok})");
 
-                // --- Phase B: stale id after supersede (N2 / N6) ---
-                phase = 1;
+                // --- Phase B: N6 needs a real offline completed-success before invalidate;
+                // N2 needs a superseded in-flight offline completion (stale id). Same needle.
+                // Use a different offline state so alreadyShown cannot skip under N6.
+                phase = 0; // no cancel / no supersede while establishing success
                 await window.PresentOfflineForTestsAsync("stopped");
+                var establishedDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < establishedDeadline
+                       && !IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests))
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    IsNonLoadingOfflineDataUri(window.TrackedCompletedSuccessUriForTests),
+                    "CLOSE_ABORT_PRECONDITION_OFFLINE_ESTABLISHED offline completed-success must be tracked before stale race "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
+
+                phase = 1;
+                // Different state => alreadyShown guard cannot skip (state mismatch).
+                await window.PresentOfflineForTestsAsync("panel-unavailable");
 
                 var offlineId = await AwaitCompletedOrTimeoutAsync(
                     offlineStarting.Task,
@@ -1168,9 +1189,12 @@ public sealed class ShellPollerCloseRaceTests
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
 
+                // Product: Invalidate+BeginNavigation cleared established offline; stale id ignored.
+                // N6: Invalidate removed + Advance keeps established offline data: → RED.
+                // N2: stale IsSuccess completion accepted without id match → RED.
                 Assert.False(
                     window.IsOfflineDataPageActiveForTests,
-                    "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL stale completion must not count as offline shown "
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN stale completion must not count as offline shown "
                     + $"(tracked={window.TrackedCompletedSuccessUriForTests} ok={completed.Ok})");
 
                 var logBefore = ReadShellLogTail();
@@ -1183,7 +1207,7 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.True(
                     logDelta.Contains("present-offline-enter", StringComparison.Ordinal)
                     && !logDelta.Contains("alreadyShown=true", StringComparison.Ordinal),
-                    "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL PresentOffline must Navigate when not shown "
+                    "CLOSE_ABORT_OBS_OFFLINE_PRESENT_WHEN_NOT_SHOWN PresentOffline must Navigate when not shown "
                     + $"(delta={logDelta})");
             }, TimeSpan.FromSeconds(120));
         }
@@ -1191,6 +1215,21 @@ public sealed class ShellPollerCloseRaceTests
         {
             FakeShellSeams.RestoreProduction();
         }
+    }
+
+    /// <summary>
+    /// Tracked completed-success offline data: URI (not loading). Used by T2/T3 waits/preconditions
+    /// so N1–N6 mutants that change <c>IsOfflineDataPageActive</c> cannot abort reachability.
+    /// </summary>
+    private static bool IsNonLoadingOfflineDataUri(string? uri)
+    {
+        if (uri is null || uri.Length == 0)
+        {
+            return false;
+        }
+
+        return uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase)
+            && !ShellPanelLoadingHtml.IsLoadingDataUri(uri);
     }
 
     private static async Task AwaitCompletedOrTimeoutAsync(Task task, TimeSpan timeout, string timeoutId, string detail)

@@ -91,7 +91,7 @@ public sealed class PanelTrackedCompletedNavigationTests
 
         Assert.False(
             IsOfflineDataPageActive(tracked),
-            "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL stale completion must not count as shown");
+            "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN stale completion must not count as shown");
     }
 
     [Fact]
@@ -104,11 +104,15 @@ public sealed class PanelTrackedCompletedNavigationTests
 
         Assert.False(
             IsOfflineDataPageActive(tracked),
-            "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL new Navigate must invalidate completed-success");
+            "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN new Navigate must invalidate completed-success");
     }
 
+    /// <summary>
+    /// NON-EVIDENCE (R23-e): source-text / regex check only. Does not count toward behavioural
+    /// WPF RED for N4/N5 or any mutant. Kept as a cheap lint; kill credit is WPF T2/T3/T4 only.
+    /// </summary>
     [Fact]
-    public void mainwindow_offline_predicates_must_not_read_wpf_source()
+    public void non_evidence_mainwindow_offline_predicates_source_text_check()
     {
         var path = FindMainWindowPath();
         var src = File.ReadAllText(path);
