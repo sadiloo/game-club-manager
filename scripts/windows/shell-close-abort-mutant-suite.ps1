@@ -215,7 +215,7 @@ try {
 ')
     Apply-OrThrow $mTry "TryProbe-_closed"
     Assert-Red (Invoke-CloseAbortTest -Label "drop-TryProbe-closed" -Filter $postCloseApiFilter) `
-        "present-offline-skip|present-offline-enter|panel-nav-retry"
+        "present-offline-skip|present-offline-enter|action=probe outcome=fail"
     Restore-Main
 
     Write-Host "=== MUTANT drop ShowOfflineAsync _closed ==="

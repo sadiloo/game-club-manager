@@ -354,7 +354,8 @@ public sealed class ShellPollerCloseRaceTests
                 ShellEnvironment.ForceExit = false;
 
                 await window.NavigatePanelAsync();
-                FakeShellSeams.Http.Answers = true;
+                // FakeHttpSeam probes key off OperatorPageOk (not Answers).
+                FakeShellSeams.Http.OperatorPageOk = true;
                 window.TriggerProbeThenNavigatePanelForTests();
                 await Task.Delay(800);
 
@@ -366,7 +367,7 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.DoesNotContain("panel-navigate caller=NavigatePanel", logDeltaOkProbe, StringComparison.Ordinal);
 
                 var logBeforeFailProbe = ReadShellLogTail();
-                FakeShellSeams.Http.Answers = false;
+                FakeShellSeams.Http.OperatorPageOk = false;
                 window.TriggerProbeThenNavigatePanelForTests();
                 await Task.Delay(800);
 
@@ -374,9 +375,11 @@ public sealed class ShellPollerCloseRaceTests
                 var logDeltaFailProbe = logAfterFailProbe.Length >= logBeforeFailProbe.Length
                     ? logAfterFailProbe.Substring(logBeforeFailProbe.Length)
                     : logAfterFailProbe;
+                // TryProbeThenNavigatePanelAsync must abort on _closed before EnterRunningPanelLoadFailingMode
+                // (which would log panel-nav-retry fail + present-offline-skip via PresentOffline).
+                Assert.DoesNotContain("action=probe outcome=fail", logDeltaFailProbe, StringComparison.Ordinal);
                 Assert.DoesNotContain("present-offline-skip", logDeltaFailProbe, StringComparison.Ordinal);
                 Assert.DoesNotContain("present-offline-enter", logDeltaFailProbe, StringComparison.Ordinal);
-                Assert.DoesNotContain("panel-nav-retry", logDeltaFailProbe, StringComparison.Ordinal);
 
                 var logBeforeOffline = ReadShellLogTail();
                 await window.ShowOfflineForTestsAsync(new ServerStateSnapshot
