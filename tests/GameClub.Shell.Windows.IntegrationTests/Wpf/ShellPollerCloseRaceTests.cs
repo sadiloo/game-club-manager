@@ -364,6 +364,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 var pendingBefore = window.PanelNavigationPendingCountForTests;
                 var cancelsBefore = window.PostCloseCancelledNavigationCount;
+                var cancelTrueBefore = window.PostCloseNavigationStartingCancelTrueCount;
                 var navBefore = window.NavigationStartingCount;
                 var handledBefore = window.NavigationCompletedHandledCountForTests;
 
@@ -380,6 +381,7 @@ public sealed class ShellPollerCloseRaceTests
                 {
                     await Task.Delay(50);
                     if (window.PostCloseCancelledNavigationCount > cancelsBefore
+                        || window.PostCloseNavigationStartingCancelTrueCount > cancelTrueBefore
                         || window.PanelNavigationPendingCountForTests > pendingBefore
                         || window.LoopbackPanelNavTimeoutArmedForTests
                         || window.NavigationStartingCount > navBefore
@@ -394,6 +396,7 @@ public sealed class ShellPollerCloseRaceTests
                 var sourceAfter = window.PanelSourceForTests;
 
                 var cancelDelta = window.PostCloseCancelledNavigationCount - cancelsBefore;
+                var cancelTrueDelta = window.PostCloseNavigationStartingCancelTrueCount - cancelTrueBefore;
                 var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBefore;
                 Assert.True(
                     cancelDelta >= 1,
@@ -410,10 +413,16 @@ public sealed class ShellPollerCloseRaceTests
                     window.NavigationCompletedHandledCountForTests == handledBefore,
                     "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED closed-core navigate must Cancel so NavigationCompleted is not handled as a panel nav "
                     + $"(handledBefore={handledBefore} handledAfter={window.NavigationCompletedHandledCountForTests})");
+                // Cancel observable independent of Source (kills P7 Cancel=false even if Source was already panel).
+                Assert.True(
+                    cancelTrueDelta >= 1 && window.PostCloseNavigationStartingCancelTrueCount >= 1,
+                    "CLOSE_ABORT_NEEDLE_P7_CANCEL post-close NavigationStarting must record args.Cancel==true "
+                    + $"(cancelTrueDelta={cancelTrueDelta} absolute={window.PostCloseNavigationStartingCancelTrueCount})");
+                // Strict Source: in-flight /operator/ must not commit after close (product Stop on MarkClosed).
                 Assert.True(
                     sourceAfter.IndexOf("/operator/", StringComparison.OrdinalIgnoreCase) < 0,
-                    "CLOSE_ABORT_NEEDLE_P7_CANCEL closed-core navigate must set Cancel=true "
-                    + $"(panel Source must not become /operator/; source={sourceAfter})");
+                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become /operator/ after closed-core navigate "
+                    + $"(source={sourceAfter})");
             }, TimeSpan.FromSeconds(90));
         }
         finally
@@ -517,10 +526,7 @@ public sealed class ShellPollerCloseRaceTests
                 var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBeforeClose;
                 var postCloseCancelDelta = window.PostCloseCancelledNavigationCount - postCloseCancelsBefore;
 
-                Assert.True(
-                    postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
-                    "CLOSE_ABORT_NEEDLE_API_COUNTER_ZERO post-close cancelled navigation counter must stay 0 after post-close API calls "
-                    + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                // PRESENT_OFFLINE before API_COUNTER_ZERO so P5 (PresentOffline _closed removed) kills on its own needle first.
                 Assert.True(
                     !logDeltaOffline.Contains("show-offline-enter", StringComparison.Ordinal)
                     && !logDeltaOffline.Contains("show-offline-throttle-skip", StringComparison.Ordinal)
@@ -531,6 +537,10 @@ public sealed class ShellPollerCloseRaceTests
                     && !logDeltaOffline.Contains("present-offline-enter", StringComparison.Ordinal)
                     && !logDeltaOffline.Contains("present-offline-navigated", StringComparison.Ordinal),
                     "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE present-offline must not run after close");
+                Assert.True(
+                    postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
+                    "CLOSE_ABORT_NEEDLE_API_COUNTER_ZERO post-close cancelled navigation counter must stay 0 after post-close API calls "
+                    + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
                 Assert.True(
                     navDelta == 0,
                     "no NavigationStarting after post-close API calls " + $"(navDelta={navDelta})");

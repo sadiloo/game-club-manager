@@ -30,9 +30,46 @@ public sealed class ShellEnsureWebViewClosedAbortTests
         Assert.True(
             Regex.IsMatch(
                 body,
-                @"if\s*\(\s*_closed\s*\)\s*\{\s*_postCloseCancelledNavigationCount\+\+\s*;\s*args\.Cancel\s*=\s*true\s*;\s*return\s*;",
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*_postCloseCancelledNavigationCount\+\+\s*;\s*args\.Cancel\s*=\s*true\s*;",
                 RegexOptions.Singleline),
-            "OnPanelNavigationStarting _closed branch must increment PostCloseCancelledNavigationCount, set Cancel=true, and return before nav count/pending/timer");
+            "OnPanelNavigationStarting _closed branch must increment PostCloseCancelledNavigationCount and set Cancel=true");
+        Assert.True(
+            Regex.IsMatch(
+                body,
+                @"args\.Cancel\s*=\s*true\s*;(?:\s*//[^\n]*)?\s*if\s*\(\s*args\.Cancel\s*\)\s*\{\s*_postCloseNavigationStartingCancelTrueCount\+\+\s*;",
+                RegexOptions.Singleline),
+            "OnPanelNavigationStarting must record Cancel==true via PostCloseNavigationStartingCancelTrueCount (P7 observable)");
+        Assert.True(
+            Regex.IsMatch(
+                body,
+                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*return\s*;",
+                RegexOptions.Singleline),
+            "OnPanelNavigationStarting _closed branch must return before nav count/pending/timer");
+    }
+
+    [Fact]
+    public void mark_closed_and_on_closed_must_stop_in_flight_panel_navigation()
+    {
+        // r16: 670bde3 CI proved /operator/ NavigationCompleted after tests-mark-closed committed Source.
+        var src = ReadMainWindowSource();
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "internal void MarkClosedForTests("),
+                @"StopInFlightPanelNavigation\s*\(\s*""tests-mark-closed""\s*\)",
+                RegexOptions.Singleline),
+            "MarkClosedForTests must Stop in-flight CoreWebView2 navigations so Source cannot commit after close");
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "protected override void OnClosed("),
+                @"StopInFlightPanelNavigation\s*\(\s*""window-closed""\s*\)",
+                RegexOptions.Singleline),
+            "OnClosed must Stop in-flight CoreWebView2 navigations");
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "private void StopInFlightPanelNavigation("),
+                @"CoreWebView2[\s\S]{0,120}?\.Stop\s*\(\s*\)",
+                RegexOptions.Singleline),
+            "StopInFlightPanelNavigation must call CoreWebView2.Stop()");
     }
 
     [Fact]

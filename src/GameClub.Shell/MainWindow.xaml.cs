@@ -59,10 +59,14 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _loadingPlaceholderCompletion;
     // Initialized so cancel-guard mutants (P3) that remove the only ++ still compile under CS0649.
     private int _postCloseCancelledNavigationCount = 0;
+    // Counts post-close NavigationStarting where args.Cancel ended true (P7 Cancel=false stays 0).
+    private int _postCloseNavigationStartingCancelTrueCount = 0;
 
     public int NavigationStartingCount => _navigationStartingCount;
 
     internal int PostCloseCancelledNavigationCount => _postCloseCancelledNavigationCount;
+
+    internal int PostCloseNavigationStartingCancelTrueCount => _postCloseNavigationStartingCancelTrueCount;
 
     internal bool WebViewReadyForTests => _webViewReady;
 
@@ -318,8 +322,29 @@ public partial class MainWindow : Window
     internal void MarkClosedForTests()
     {
         _closed = true;
+        // Abort in-flight CoreWebView2 navigations so a pre-close /operator/ cannot commit Source after close
+        // (670bde3 CI: nav-starting id=N before tests-mark-closed, nav-completed-closed IsSuccess=True after).
+        StopInFlightPanelNavigation("tests-mark-closed");
         CancelLoopbackPanelNavTimeoutTimer("tests-mark-closed");
         CancelHealthyPanelProbeTimer("tests-mark-closed");
+    }
+
+    private void StopInFlightPanelNavigation(string reason)
+    {
+        try
+        {
+            var core = PanelWebView?.CoreWebView2;
+            if (core is null)
+            {
+                return;
+            }
+
+            core.Stop();
+            LogOfflineTrace("panel-nav-stop-on-close", $"reason={reason}");
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     /// <summary>
@@ -396,6 +421,12 @@ public partial class MainWindow : Window
         {
             _postCloseCancelledNavigationCount++;
             args.Cancel = true;
+            // Test-visible Cancel observable independent of Source (kills P7 when Cancel=false).
+            if (args.Cancel)
+            {
+                _postCloseNavigationStartingCancelTrueCount++;
+            }
+
             return;
         }
 
@@ -2031,6 +2062,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        StopInFlightPanelNavigation("window-closed");
         CancelLoopbackPanelNavTimeoutTimer("window-closed");
         CancelHealthyPanelProbeTimer("window-closed");
         _allowOfflineDataNav = false;

@@ -163,6 +163,14 @@ function Assert-NeedleOnce {
     }
 }
 
+function Get-AssertionIdFromNeedle {
+    param([string] $NeedleRegex)
+    if ($NeedleRegex -match 'CLOSE_ABORT_NEEDLE_([A-Z0-9_]+)') {
+        return $Matches[1]
+    }
+    return $NeedleRegex
+}
+
 function Assert-Red {
     param(
         $Result,
@@ -184,12 +192,14 @@ function Assert-Red {
             -Output $Result.output
     }
     Assert-NeedleOnce -MutantId $id -Output $Result.output -NeedleRegex $NeedleRegex
-    Write-Host "KILLED $id by $KilledByTest needle=$NeedleRegex exit=$($Result.exit)"
+    $assertionId = Get-AssertionIdFromNeedle -NeedleRegex $NeedleRegex
+    Write-Host "KILLED $id by $KilledByTest assertion=$assertionId needle=$NeedleRegex exit=$($Result.exit)"
     $script:KillTable.Add([pscustomobject]@{
-            Mutant   = $id
-            Result   = "KILLED"
-            Test     = $KilledByTest
-            Needle   = $NeedleRegex
+            Mutant       = $id
+            Result       = "KILLED"
+            Test         = $KilledByTest
+            AssertionId  = $assertionId
+            Needle       = $NeedleRegex
         }) | Out-Null
 }
 
@@ -244,12 +254,44 @@ function Invoke-MutantKill {
 function Write-KillTable {
     Write-Host ""
     Write-Host "===== MUTANT KILLED/SURVIVED TABLE ====="
-    Write-Host ("{0,-36} {1,-10} {2}" -f "Mutant", "Result", "KillingTest")
-    Write-Host ("{0,-36} {1,-10} {2}" -f ("-" * 36), ("-" * 10), ("-" * 40))
+    Write-Host ("{0,-36} {1,-10} {2,-52} {3}" -f "Mutant", "Result", "KillingTest", "AssertionId")
+    Write-Host ("{0,-36} {1,-10} {2,-52} {3}" -f ("-" * 36), ("-" * 10), ("-" * 52), ("-" * 24))
     foreach ($row in $script:KillTable) {
-        Write-Host ("{0,-36} {1,-10} {2}" -f $row.Mutant, $row.Result, $row.Test)
+        $aid = if ($row.PSObject.Properties.Name -contains "AssertionId") { $row.AssertionId } else { "" }
+        Write-Host ("{0,-36} {1,-10} {2,-52} {3}" -f $row.Mutant, $row.Result, $row.Test, $aid)
     }
     Write-Host "===== END MUTANT TABLE ====="
+}
+
+function Assert-NeedlePreflight {
+    param(
+        [string[]] $Needles,
+        [string[]] $SearchRoots
+    )
+    Write-Host "=== NEEDLE PREFLIGHT (all mutants) ==="
+    $corpus = ""
+    foreach ($root in $SearchRoots) {
+        if (Test-Path -LiteralPath $root) {
+            $corpus += [System.IO.File]::ReadAllText($root)
+            $corpus += "`n"
+        }
+    }
+    $bad = New-Object System.Collections.Generic.List[string]
+    foreach ($needle in $Needles) {
+        $matches = [regex]::Matches($corpus, [regex]::Escape($needle))
+        if ($matches.Count -ne 1) {
+            $bad.Add("needle='$needle' matchCount=$($matches.Count) (want exactly 1 in test sources)")
+            Write-Host "NEEDLE_PREFLIGHT_FAIL $needle matchCount=$($matches.Count)"
+        }
+        else {
+            Write-Host "NEEDLE_PREFLIGHT_OK $needle matchCount=$($matches.Count)"
+        }
+    }
+    if ($bad.Count -gt 0) {
+        Fail-MutantCheck -MutantId "preflight" -Check "needle-preflight" `
+            -Detail ("bad needles: " + ($bad -join "; "))
+    }
+    Write-Host "NEEDLE PREFLIGHT PASS count=$($Needles.Count)"
 }
 
 function Invoke-SelfTest-MissingNeedle {
@@ -310,6 +352,25 @@ try {
         throw "SELFTEST BrokenBuild should have failed the job"
     }
 
+    $plannedNeedles = @(
+        "CLOSE_ABORT_NEEDLE_P1_WIRE",
+        "CLOSE_ABORT_NEEDLE_P2_READY",
+        "CLOSE_ABORT_NEEDLE_CANCEL_INC",
+        "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING",
+        "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE",
+        "CLOSE_ABORT_NEEDLE_P7_CANCEL",
+        "CLOSE_ABORT_NEEDLE_NO_NAV",
+        "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED",
+        "CLOSE_ABORT_NEEDLE_TRYPROBE_FAIL",
+        "CLOSE_ABORT_NEEDLE_SHOW_OFFLINE",
+        "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER",
+        "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV"
+    )
+    $testSources = @(
+        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
+    )
+    Assert-NeedlePreflight -Needles $plannedNeedles -SearchRoots $testSources
+
     Write-Host "=== BASELINE GREEN (close-during-ensure) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-close-race" -Filter $closeRaceFilter)
 
@@ -340,10 +401,10 @@ try {
         -NeedleRegex "CLOSE_ABORT_NEEDLE_P2_READY" `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
-    # P3: remove the cancel guard in OnPanelNavigationStarting (no outer-guard compounds).
+    # P3: remove the cancel guard in OnPanelNavigationStarting (including Cancel-true counter).
     $p3 = [regex]::Replace(
         $orig,
-        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*return;\s*\}',
+        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*return;\s*\}',
         "private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)`n    {`n")
     Invoke-MutantKill -MutantId "P3" -MutatedSource $p3 -Filter $closedCoreNavFilter `
         -NeedleRegex "CLOSE_ABORT_NEEDLE_CANCEL_INC" `
@@ -352,7 +413,7 @@ try {
     # P4: keep Cancel=true but drop the return → pending after closed navigate.
     $p4 = [regex]::Replace(
         $orig,
-        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*)return;',
+        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*)return;',
         '$1')
     Invoke-MutantKill -MutantId "P4" -MutatedSource $p4 -Filter $closedCoreNavFilter `
         -NeedleRegex "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING" `
