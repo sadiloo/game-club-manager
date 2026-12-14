@@ -36,7 +36,14 @@ public sealed class ShellInitialPlaceholderReadyOrderTests
         Assert.Contains("if (_closed || !_webViewReady)", fromProbe, StringComparison.Ordinal);
 
         var startLoopback = SliceMethod(src, "private bool TryStartLoopbackPanelNavigation(");
-        Assert.Contains("if (_closed || !_webViewReady)", startLoopback, StringComparison.Ordinal);
+        // Ready is enforced at loopback entry; _closed is owned by callers and re-checked
+        // after LogPanelNavigate so call-site closed guards stay load-bearing for mutants.
+        Assert.Contains("if (!_webViewReady)", startLoopback, StringComparison.Ordinal);
+        Assert.Contains("if (_closed)", startLoopback, StringComparison.Ordinal);
+        Assert.True(
+            startLoopback.IndexOf("LogPanelNavigate", StringComparison.Ordinal)
+            < startLoopback.LastIndexOf("if (_closed)", StringComparison.Ordinal),
+            "TryStartLoopbackPanelNavigation must re-check _closed after LogPanelNavigate before Navigate");
     }
 
     private static string ReadEnsureWebViewCoreAsyncBody()

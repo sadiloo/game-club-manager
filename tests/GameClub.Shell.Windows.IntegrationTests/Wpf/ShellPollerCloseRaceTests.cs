@@ -204,6 +204,7 @@ public sealed class ShellPollerCloseRaceTests
                     quietPeriod: TimeSpan.FromMilliseconds(400),
                     timeout: TimeSpan.FromSeconds(20));
                 var navBeforeClose = window.NavigationStartingCount;
+                var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
                 var logBeforeClose = ReadShellLogTail();
                 var postCloseCancelsBefore = window.PostCloseCancelledNavigationCount;
 
@@ -222,33 +223,159 @@ public sealed class ShellPollerCloseRaceTests
                 {
                     await Task.Delay(100);
                     if (window.PostCloseCancelledNavigationCount != postCloseCancelsBefore
-                        || window.NavigationStartingCount != navBeforeClose)
+                        || window.NavigationStartingCount != navBeforeClose
+                        || window.PanelNavigationPendingCountForTests > pendingBeforeClose
+                        || window.LoopbackPanelNavTimeoutArmedForTests)
                     {
                         break;
                     }
                 }
 
                 var logAfterClose = ReadShellLogTail();
+                var logDelta = logAfterClose.Length >= logBeforeClose.Length
+                    ? logAfterClose.Substring(logBeforeClose.Length)
+                    : logAfterClose;
                 var navDelta = window.NavigationStartingCount - navBeforeClose;
+                var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBeforeClose;
                 var postCloseCancelDelta = window.PostCloseCancelledNavigationCount - postCloseCancelsBefore;
-                var panelNavigateAfterClose = logAfterClose
-                    .Replace(logBeforeClose, "")
-                    .Contains("panel-navigate", StringComparison.Ordinal);
+                var navigatePanelAfterClose = logDelta.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal);
+                var presentOfflineAfterClose = logDelta.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal)
+                    || logDelta.Contains("present-offline-navigated", StringComparison.Ordinal)
+                    || logDelta.Contains("present-offline-enter", StringComparison.Ordinal);
 
                 Assert.True(
-                    navDelta == 0 && !panelNavigateAfterClose,
-                    "no navigation reaches the panel after close "
-                    + $"(navDelta={navDelta} panelNavigateAfterClose={panelNavigateAfterClose})");
-                Assert.True(
-                    postCloseCancelDelta == 0,
+                    postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
                     "post-close cancelled navigation counter must stay 0 after close during ensure-webview race "
                     + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                Assert.True(
+                    navDelta == 0 && !navigatePanelAfterClose && !presentOfflineAfterClose,
+                    "no NavigatePanel or PresentOffline call happens after close "
+                    + $"(navDelta={navDelta} navigatePanel={navigatePanelAfterClose} presentOffline={presentOfflineAfterClose})");
+                Assert.True(
+                    pendingDelta <= 0,
+                    "no pending navigation is recorded after close "
+                    + $"(pendingBefore={pendingBeforeClose} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
+                Assert.False(
+                    window.LoopbackPanelNavTimeoutArmedForTests,
+                    "no loopback timer is armed after close");
             }, TimeSpan.FromSeconds(60));
         }
         finally
         {
             ShellSeams.BeforeBuildSnapshot = null;
             buildGate.Set();
+        }
+    }
+
+    [Fact]
+    public void shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback()
+    {
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                await WaitForNavigationStartingCountStableAsync(
+                    window,
+                    quietPeriod: TimeSpan.FromMilliseconds(500),
+                    timeout: TimeSpan.FromSeconds(45));
+
+                // Wait until the loading placeholder path has committed ready (poller may still be quiet).
+                var readyDeadline = DateTime.UtcNow.AddSeconds(30);
+                while (DateTime.UtcNow < readyDeadline)
+                {
+                    if (window.PollerVisualStateForTests == ShellServerVisualState.Running
+                        && window.NavigationStartingCount >= 1)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(100);
+                }
+
+                var navBeforeClose = window.NavigationStartingCount;
+                var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
+                var logBeforeClose = ReadShellLogTail();
+                var postCloseCancelsBefore = window.PostCloseCancelledNavigationCount;
+
+                ShellEnvironment.ForceExit = true;
+                window.Close();
+                ShellEnvironment.ForceExit = false;
+
+                await window.NavigatePanelAsync();
+                FakeShellSeams.Http.Answers = true;
+                window.TriggerProbeThenNavigatePanelForTests();
+                await Task.Delay(800);
+
+                var logAfterOkProbe = ReadShellLogTail();
+                var logDeltaOkProbe = logAfterOkProbe.Length >= logBeforeClose.Length
+                    ? logAfterOkProbe.Substring(logBeforeClose.Length)
+                    : logAfterOkProbe;
+                Assert.DoesNotContain("navigate-panel-async-enter", logDeltaOkProbe, StringComparison.Ordinal);
+                Assert.DoesNotContain("panel-navigate caller=NavigatePanel", logDeltaOkProbe, StringComparison.Ordinal);
+
+                var logBeforeFailProbe = ReadShellLogTail();
+                FakeShellSeams.Http.Answers = false;
+                window.TriggerProbeThenNavigatePanelForTests();
+                await Task.Delay(800);
+
+                var logAfterFailProbe = ReadShellLogTail();
+                var logDeltaFailProbe = logAfterFailProbe.Length >= logBeforeFailProbe.Length
+                    ? logAfterFailProbe.Substring(logBeforeFailProbe.Length)
+                    : logAfterFailProbe;
+                Assert.DoesNotContain("present-offline-skip", logDeltaFailProbe, StringComparison.Ordinal);
+                Assert.DoesNotContain("present-offline-enter", logDeltaFailProbe, StringComparison.Ordinal);
+                Assert.DoesNotContain("panel-nav-retry", logDeltaFailProbe, StringComparison.Ordinal);
+
+                var logBeforeOffline = ReadShellLogTail();
+                await window.ShowOfflineForTestsAsync(new ServerStateSnapshot
+                {
+                    VisualState = ShellServerVisualState.Stopped,
+                    OperatorAnswers = false,
+                });
+                await window.PresentOfflineForTestsAsync("stopped");
+                await Task.Delay(300);
+
+                var logAfterClose = ReadShellLogTail();
+                var logDeltaOffline = logAfterClose.Length >= logBeforeOffline.Length
+                    ? logAfterClose.Substring(logBeforeOffline.Length)
+                    : logAfterClose;
+                var navDelta = window.NavigationStartingCount - navBeforeClose;
+                var pendingDelta = window.PanelNavigationPendingCountForTests - pendingBeforeClose;
+                var postCloseCancelDelta = window.PostCloseCancelledNavigationCount - postCloseCancelsBefore;
+
+                Assert.True(
+                    postCloseCancelDelta == 0 && window.PostCloseCancelledNavigationCount == 0,
+                    "post-close cancelled navigation counter must stay 0 after post-close API calls "
+                    + $"(actualDelta={postCloseCancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                Assert.DoesNotContain("show-offline-enter", logDeltaOffline, StringComparison.Ordinal);
+                Assert.DoesNotContain("show-offline-throttle-skip", logDeltaOffline, StringComparison.Ordinal);
+                Assert.DoesNotContain("show-offline-deferred", logDeltaOffline, StringComparison.Ordinal);
+                Assert.DoesNotContain("panel-navigate caller=PresentOffline", logDeltaOffline, StringComparison.Ordinal);
+                Assert.DoesNotContain("present-offline-enter", logDeltaOffline, StringComparison.Ordinal);
+                Assert.DoesNotContain("present-offline-navigated", logDeltaOffline, StringComparison.Ordinal);
+                Assert.True(
+                    navDelta == 0,
+                    "no NavigationStarting after post-close API calls " + $"(navDelta={navDelta})");
+                Assert.True(
+                    pendingDelta <= 0,
+                    "no pending navigation is recorded after post-close API calls "
+                    + $"(pendingBefore={pendingBeforeClose} pendingAfter={window.PanelNavigationPendingCountForTests} delta={pendingDelta})");
+                Assert.False(
+                    window.LoopbackPanelNavTimeoutArmedForTests,
+                    "no loopback timer is armed after post-close API calls");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
         }
     }
 

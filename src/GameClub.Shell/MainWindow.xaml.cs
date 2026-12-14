@@ -69,6 +69,8 @@ public partial class MainWindow : Window
 
     internal int PanelNavigationPendingCountForTests => _panelNavigationPending.PendingCount;
 
+    internal bool LoopbackPanelNavTimeoutArmedForTests => _loopbackPanelNavTimeoutTimer?.IsArmed == true;
+
     public double CurrentZoomFactor => PanelWebView?.ZoomFactor ?? 1.0;
 
     public MainWindow()
@@ -291,6 +293,10 @@ public partial class MainWindow : Window
     {
         _ = TryProbeThenNavigatePanelAsync();
     }
+
+    internal Task ShowOfflineForTestsAsync(ServerStateSnapshot snap) => ShowOfflineAsync(snap);
+
+    internal Task PresentOfflineForTestsAsync(string state) => PresentOfflinePageAsync(state);
 
     internal void NavigateToStringWithOfflineDataPermissionForTests(string html)
     {
@@ -912,7 +918,14 @@ public partial class MainWindow : Window
             var (ok, statusCode) = await Task.Run(ProbePanelHttp);
             if (ok)
             {
+                // NavigatePanelFromProbe owns the post-close nav abort when probe succeeded.
                 NavigatePanelFromProbe(generationAtProbeStart);
+                return;
+            }
+
+            // Close can land during ProbePanelHttp; do not enter failing/offline after close.
+            if (_closed)
+            {
                 return;
             }
 
@@ -1529,7 +1542,10 @@ public partial class MainWindow : Window
 
     private bool TryStartLoopbackPanelNavigation(string caller, Uri uri)
     {
-        if (_closed || !_webViewReady)
+        // Callers (NavigatePanelFromProbe / recover paths) own the _closed check so each
+        // call-site guard stays load-bearing for post-close behavioural mutants. Ready is
+        // still enforced here; _closed is re-checked after logging, before Navigate.
+        if (!_webViewReady)
         {
             return false;
         }
@@ -1777,6 +1793,9 @@ public partial class MainWindow : Window
             return Task.CompletedTask;
         }
 
+        // Observable enter marker so post-close behavioural mutants can kill this guard alone
+        // (TryProbeThenNavigatePanelAsync has its own after-await _closed).
+        LogOfflineTrace("navigate-panel-async-enter", "post-ready");
         return TryProbeThenNavigatePanelAsync();
     }
 
@@ -1800,6 +1819,11 @@ public partial class MainWindow : Window
 
     private async Task ShowOfflineAsync(ServerStateSnapshot snap)
     {
+        if (_closed)
+        {
+            return;
+        }
+
         var state = snap.VisualState switch
         {
             ShellServerVisualState.Starting => "starting",

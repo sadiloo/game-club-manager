@@ -12,7 +12,8 @@ Set-Location $RepoRoot
 
 $mainPath = Join-Path $RepoRoot "src/GameClub.Shell/MainWindow.xaml.cs"
 $testProj = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj"
-$filter = "FullyQualifiedName~shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
+$closeRaceFilter = "FullyQualifiedName~shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
+$postCloseApiFilter = "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 $orig = [System.IO.File]::ReadAllText($mainPath)
 
 function Restore-Main {
@@ -20,7 +21,10 @@ function Restore-Main {
 }
 
 function Invoke-CloseAbortTest {
-    param([string] $Label)
+    param(
+        [string] $Label,
+        [string] $Filter
+    )
     & dotnet build (Join-Path $RepoRoot "src/GameClub.Shell/GameClub.Shell.csproj") -c Release -f net48 --nologo | Out-Null
     if ($LASTEXITCODE -ne 0) {
         return [ordered]@{ ok = $false; label = $Label; reason = "shell build failed"; exit = $LASTEXITCODE; output = "" }
@@ -30,7 +34,7 @@ function Invoke-CloseAbortTest {
         return [ordered]@{ ok = $false; label = $Label; reason = "test project build failed"; exit = $LASTEXITCODE; output = "" }
     }
 
-    $raw = & dotnet test $testProj -c Release -f net48 --no-build --nologo --filter $filter 2>&1 | ForEach-Object { $_.ToString() }
+    $raw = & dotnet test $testProj -c Release -f net48 --no-build --nologo --filter $Filter 2>&1 | ForEach-Object { $_.ToString() }
     $exit = $LASTEXITCODE
     $joined = ($raw -join "`n")
     return [ordered]@{
@@ -51,9 +55,9 @@ function Assert-Red {
         Write-Host $Result.output
         throw "EXPECTED RED assertion for $($Result.label) missing needle='$NeedleRegex'"
     }
-    Write-Host "RED $($Result.label) exit=$($Result.exit)"
+    Write-Host "RED $($Result.label) exit=$($Result.exit) killer=$NeedleRegex"
     ($Result.output -split "`n") | Where-Object {
-        $_ -match 'Error Message:|post-close|no navigation|Failed!'
+        $_ -match 'Error Message:|post-close|NavigatePanel|PresentOffline|loopback|pending|Failed!|navigate-panel-async|present-offline|show-offline'
     } | ForEach-Object { Write-Host $_ }
 }
 
@@ -66,62 +70,186 @@ function Assert-Green {
     Write-Host "GREEN $($Result.label)"
 }
 
-try {
-    Write-Host "=== BASELINE GREEN ==="
-    $green = Invoke-CloseAbortTest -Label "baseline"
-    Assert-Green $green
+function Apply-OrThrow {
+    param([string] $Mutated, [string] $Name)
+    if ($Mutated -eq $orig) {
+        throw "$Name mutant did not apply"
+    }
+    [System.IO.File]::WriteAllText($mainPath, $Mutated)
+}
 
-    # P4: keep args.Cancel=true but drop the early return in OnPanelNavigationStarting.
-    # Also drop the post-placeholder _closed return so a real post-close Navigate occurs;
-    # P4's distinctive failure is NavigationStartingCount advancing despite Cancel=true.
+try {
+    Write-Host "=== BASELINE GREEN (close-during-ensure) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-close-race" -Filter $closeRaceFilter)
+
+    Write-Host "=== BASELINE GREEN (post-close API) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-post-close-api" -Filter $postCloseApiFilter)
+
+    # P1: remove the _closed guard after await EnsureCoreWebView2Async.
+    Write-Host "=== P1 MUTANT (drop _closed after EnsureCoreWebView2Async) ==="
+    $p1 = [regex]::Replace(
+        $orig,
+        '(?s)(await PanelWebView\.EnsureCoreWebView2Async\(_webViewEnvironment\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $p1 "P1"
+    Assert-Red (Invoke-CloseAbortTest -Label "P1" -Filter $closeRaceFilter) `
+        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
+    Restore-Main
+
+    # P2: remove the guard after await ShowInitialLoadingPlaceholderAsync.
+    Write-Host "=== P2 MUTANT (drop _closed after placeholder) ==="
+    $p2 = [regex]::Replace(
+        $orig,
+        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $p2 "P2"
+    Assert-Red (Invoke-CloseAbortTest -Label "P2" -Filter $closeRaceFilter) `
+        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
+    Restore-Main
+
+    # P3: remove the cancel guard in OnPanelNavigationStarting.
+    # Drop placeholder return so a real post-close NavigationStarting reaches the handler.
+    Write-Host "=== P3 MUTANT (remove OnPanelNavigationStarting cancel guard) ==="
+    $p3 = [regex]::Replace(
+        $orig,
+        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*return;\s*\}',
+        'private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
+    {
+')
+    $p3 = [regex]::Replace(
+        $p3,
+        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $p3 "P3"
+    Assert-Red (Invoke-CloseAbortTest -Label "P3" -Filter $closeRaceFilter) `
+        "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline|post-close cancelled"
+    Restore-Main
+
+    # P4: keep Cancel=true but drop the return.
     Write-Host "=== P4 MUTANT (Cancel without return) ==="
     $p4 = $orig -replace '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*)return;', '$1'
     $p4 = [regex]::Replace(
         $p4,
         '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
-    if ($p4 -eq $orig) { throw "P4 mutant did not apply" }
-    [System.IO.File]::WriteAllText($mainPath, $p4)
-    $p4Result = Invoke-CloseAbortTest -Label "P4-cancel-without-return"
-    Assert-Red $p4Result "no navigation reaches the panel after close"
+    Apply-OrThrow $p4 "P4"
+    Assert-Red (Invoke-CloseAbortTest -Label "P4" -Filter $closeRaceFilter) `
+        "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline"
     Restore-Main
 
-    Write-Host "=== MUTANT drop _closed after EnsureCoreWebView2Async ==="
-    $m1 = [regex]::Replace(
-        $orig,
-        '(?s)(await PanelWebView\.EnsureCoreWebView2Async\(_webViewEnvironment\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
-        '$1')
-    if ($m1 -eq $orig) { throw "EnsureCoreWebView2Async closed-guard mutant did not apply" }
-    [System.IO.File]::WriteAllText($mainPath, $m1)
-    $m1Result = Invoke-CloseAbortTest -Label "drop-closed-after-EnsureCoreWebView2Async"
-    Assert-Red $m1Result "post-close cancelled navigation counter|no navigation reaches the panel after close"
-    Restore-Main
-
-    Write-Host "=== MUTANT drop _closed after ShowInitialLoadingPlaceholderAsync ==="
-    $m2 = [regex]::Replace(
-        $orig,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
-        '$1')
-    if ($m2 -eq $orig) { throw "placeholder closed-guard mutant did not apply" }
-    [System.IO.File]::WriteAllText($mainPath, $m2)
-    $m2Result = Invoke-CloseAbortTest -Label "drop-closed-after-placeholder"
-    Assert-Red $m2Result "post-close cancelled navigation counter|no navigation reaches the panel after close"
-    Restore-Main
-
-    Write-Host "=== MUTANT drop PresentOfflinePageAsync _closed early return ==="
-    $m3 = [regex]::Replace(
+    # P5: remove the _closed guard in PresentOfflinePageAsync.
+    Write-Host "=== P5 MUTANT (drop PresentOfflinePageAsync _closed) ==="
+    $p5 = [regex]::Replace(
         $orig,
         '(?s)(private Task PresentOfflinePageAsync\(string state\)\s*\{\s*)if \(_closed\)\s*\{\s*LogOfflineTrace\("present-offline-skip", \$"closed=true offlineState=\{state\}"\);\s*return Task\.CompletedTask;\s*\}',
         '$1')
-    if ($m3 -eq $orig) { throw "PresentOfflinePageAsync closed-guard mutant did not apply" }
-    [System.IO.File]::WriteAllText($mainPath, $m3)
-    $m3Result = Invoke-CloseAbortTest -Label "drop-present-offline-closed-guard"
-    Assert-Red $m3Result "post-close cancelled navigation counter|no navigation reaches the panel after close"
+    Apply-OrThrow $p5 "P5"
+    Assert-Red (Invoke-CloseAbortTest -Label "P5" -Filter $postCloseApiFilter) `
+        "present-offline|panel-navigate caller=PresentOffline|PostCloseCancelled|NavigationStarting"
+    Restore-Main
+
+    # P6: invert the guard to !_closed.
+    Write-Host "=== P6 MUTANT (invert OnPanelNavigationStarting guard to !_closed) ==="
+    $p6 = [regex]::Replace(
+        $orig,
+        '(?s)(private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*)if \(_closed\)',
+        '$1if (!_closed)')
+    $p6 = [regex]::Replace(
+        $p6,
+        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $p6 "P6"
+    Assert-Red (Invoke-CloseAbortTest -Label "P6" -Filter $closeRaceFilter) `
+        "post-close cancelled navigation counter|no pending navigation|no loopback|no NavigatePanel"
+    Restore-Main
+
+    # P7: set Cancel=false.
+    Write-Host "=== P7 MUTANT (Cancel=false) ==="
+    $p7 = [regex]::Replace(
+        $orig,
+        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*)args\.Cancel = true;',
+        '$1args.Cancel = false;')
+    $p7 = [regex]::Replace(
+        $p7,
+        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $p7 "P7"
+    Assert-Red (Invoke-CloseAbortTest -Label "P7" -Filter $closeRaceFilter) `
+        "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline|post-close cancelled"
+    Restore-Main
+
+    # P8: delete _closed = true in OnClosed.
+    Write-Host "=== P8 MUTANT (drop _closed = true in OnClosed) ==="
+    $p8 = [regex]::Replace(
+        $orig,
+        '(?s)(protected override void OnClosed\(EventArgs e\)\s*\{\s*)_closed = true;\s*',
+        '$1')
+    Apply-OrThrow $p8 "P8"
+    Assert-Red (Invoke-CloseAbortTest -Label "P8" -Filter $closeRaceFilter) `
+        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no pending|no loopback"
+    Restore-Main
+
+    # P9: set _webViewReady before the return (inside closed branch after placeholder).
+    Write-Host "=== P9 MUTANT (_webViewReady before closed return after placeholder) ==="
+    $p9 = [regex]::Replace(
+        $orig,
+        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*if \(_closed\)\s*\{\s*)return;',
+        '$1_webViewReady = true; return;')
+    Apply-OrThrow $p9 "P9"
+    Assert-Red (Invoke-CloseAbortTest -Label "P9" -Filter $closeRaceFilter) `
+        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no pending|no loopback"
+    Restore-Main
+
+    # Method guards — each single removal must RED the post-close API behavioural test.
+    Write-Host "=== MUTANT drop TryProbeThenNavigatePanelAsync _closed ==="
+    $mTry = [regex]::Replace(
+        $orig,
+        '(?s)(NavigatePanelFromProbe\(generationAtProbeStart\);\s*return;\s*\}\s*// Close can land during ProbePanelHttp; do not enter failing/offline after close\.\s*if \(_closed\)\s*\{\s*return;\s*\})',
+        'NavigatePanelFromProbe(generationAtProbeStart);
+                return;
+            }
+')
+    Apply-OrThrow $mTry "TryProbe-_closed"
+    Assert-Red (Invoke-CloseAbortTest -Label "drop-TryProbe-closed" -Filter $postCloseApiFilter) `
+        "present-offline-skip|present-offline-enter|panel-nav-retry"
+    Restore-Main
+
+    Write-Host "=== MUTANT drop ShowOfflineAsync _closed ==="
+    $mShow = [regex]::Replace(
+        $orig,
+        '(?s)(private async Task ShowOfflineAsync\(ServerStateSnapshot snap\)\s*\{\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Apply-OrThrow $mShow "ShowOffline-_closed"
+    Assert-Red (Invoke-CloseAbortTest -Label "drop-ShowOffline-closed" -Filter $postCloseApiFilter) `
+        "show-offline-enter|show-offline-throttle-skip|present-offline|panel-navigate caller=PresentOffline"
+    Restore-Main
+
+    Write-Host "=== MUTANT drop NavigatePanelAsync _closed ==="
+    $mNav = [regex]::Replace(
+        $orig,
+        '(?s)(public Task NavigatePanelAsync\(\)\s*\{\s*)if \(_closed\)\s*\{\s*return Task\.CompletedTask;\s*\}',
+        '$1')
+    Apply-OrThrow $mNav "NavigatePanelAsync-_closed"
+    Assert-Red (Invoke-CloseAbortTest -Label "drop-NavigatePanelAsync-closed" -Filter $postCloseApiFilter) `
+        "navigate-panel-async-enter"
+    Restore-Main
+
+    Write-Host "=== MUTANT drop NavigatePanelFromProbe _closed ==="
+    $mFrom = [regex]::Replace(
+        $orig,
+        '(?s)(private void NavigatePanelFromProbe\(int probeGeneration\)\s*\{.*?IsProbeNavigateStillValid\(probeGeneration\).*?\}\s*)if \(_closed \|\| !_webViewReady\)\s*\{\s*return;\s*\}',
+        '$1if (!_webViewReady)
+        {
+            return;
+        }')
+    Apply-OrThrow $mFrom "NavigatePanelFromProbe-_closed"
+    Assert-Red (Invoke-CloseAbortTest -Label "drop-NavigatePanelFromProbe-closed" -Filter $postCloseApiFilter) `
+        "panel-navigate caller=NavigatePanel"
     Restore-Main
 
     Write-Host "=== FINAL GREEN ==="
-    $final = Invoke-CloseAbortTest -Label "final"
-    Assert-Green $final
+    Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-post-close-api" -Filter $postCloseApiFilter)
 
     Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE PASS"
     exit 0

@@ -24,15 +24,45 @@ public sealed class ShellEnsureWebViewClosedAbortTests
     }
 
     [Fact]
-    public void navigation_starting_must_cancel_when_window_is_closed()
+    public void navigation_starting_must_cancel_count_and_return_when_window_is_closed()
     {
         var body = SliceMethod(ReadMainWindowSource(), "private void OnPanelNavigationStarting(");
         Assert.True(
             Regex.IsMatch(
                 body,
-                @"if\s*\(\s*_closed\s*\)\s*\{[^}]*args\.Cancel\s*=\s*true",
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*_postCloseCancelledNavigationCount\+\+\s*;\s*args\.Cancel\s*=\s*true\s*;\s*return\s*;",
                 RegexOptions.Singleline),
-            "OnPanelNavigationStarting must set args.Cancel = true when _closed so post-close navigations are dropped");
+            "OnPanelNavigationStarting _closed branch must increment PostCloseCancelledNavigationCount, set Cancel=true, and return before nav count/pending/timer");
+    }
+
+    [Fact]
+    public void post_close_call_sites_must_guard_on_closed()
+    {
+        var src = ReadMainWindowSource();
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "private async Task TryProbeThenNavigatePanelAsync("),
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*return\s*;",
+                RegexOptions.Singleline),
+            "TryProbeThenNavigatePanelAsync must return early when _closed after probe await");
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "private async Task ShowOfflineAsync("),
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*return\s*;",
+                RegexOptions.Singleline),
+            "ShowOfflineAsync must return early when _closed");
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "public Task NavigatePanelAsync("),
+                @"if\s*\(\s*_closed\s*\)\s*\{\s*return\s+Task\.CompletedTask\s*;",
+                RegexOptions.Singleline),
+            "NavigatePanelAsync must return early when _closed");
+        Assert.True(
+            Regex.IsMatch(
+                SliceMethod(src, "private void NavigatePanelFromProbe("),
+                @"if\s*\(\s*_closed\s*\|\|\s*!_webViewReady\s*\)",
+                RegexOptions.Singleline),
+            "NavigatePanelFromProbe must guard on _closed");
     }
 
     [Fact]
