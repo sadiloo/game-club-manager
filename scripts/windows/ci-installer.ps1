@@ -144,6 +144,7 @@ $staticTests = @(
     "BackupRestoreConfig.Tests.ps1",
     "PersianIslKeys.Tests.ps1",
     "IsccVersionGate.Tests.ps1",
+    "WebView2Pin.Tests.ps1",
     "IssAppVersionStatic.Tests.ps1",
     "KioskInstallStatic.Tests.ps1",
     "BackupDailyTehran.Tests.ps1",

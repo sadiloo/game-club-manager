@@ -15,6 +15,12 @@
 # At the end the ledger must list every leg exactly once.
 $ErrorActionPreference = "Stop"
 
+# windows-2022 installer acceptance step is timeout-minutes: 50. Leave 60s so a hung
+# wait throws with diagnostics before Actions kills the step.
+if ($null -eq $global:InstallerAcceptanceDeadlineUtc) {
+    $global:InstallerAcceptanceDeadlineUtc = [DateTime]::UtcNow.AddSeconds((50 * 60) - 60)
+}
+
 . (Join-Path $PSScriptRoot "AcceptanceNativeExitAudit.ps1")
 $script:AcceptanceLedger = [System.Collections.Generic.List[string]]::new()
 # R10f item 7: skip wording that fails a leg. "Skipped: 0" in a VSTest summary is not a skip (a skipped test is).
