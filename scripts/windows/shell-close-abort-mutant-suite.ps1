@@ -461,6 +461,9 @@ try {
 
     $firstNavFilter = "FullyQualifiedName~shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
     $l5Filter = "FullyQualifiedName~shell_poller_running_branch_does_not_navigate_before_webview_ready"
+    $alreadyShownFilter = "FullyQualifiedName~shell_offline_already_shown_skips_second_present"
+    $restoreTrackedFilter = "FullyQualifiedName~shell_restore_running_panel_offline_uses_tracked_nav"
+    $staleFailFilter = "FullyQualifiedName~shell_failed_or_stale_completion_does_not_count_as_offline_shown"
 
     $plannedNeedles = @(
         "CLOSE_ABORT_NEEDLE_P1_WIRE",
@@ -484,7 +487,10 @@ try {
         "CLOSE_ABORT_NEEDLE_L_FIRST_LOADING",
         "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING",
         "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE",
-        "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY"
+        "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY",
+        "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP",
+        "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED",
+        "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL"
     )
     $testSources = @(
         (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
@@ -511,6 +517,15 @@ try {
 
     Write-Host "=== BASELINE GREEN (L5 no operator before ready) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-l5" -Filter $l5Filter)
+
+    Write-Host "=== BASELINE GREEN (alreadyShown skip) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-already-shown" -Filter $alreadyShownFilter)
+
+    Write-Host "=== BASELINE GREEN (restore tracked) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-restore-tracked" -Filter $restoreTrackedFilter)
+
+    Write-Host "=== BASELINE GREEN (stale/fail not shown) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-stale-fail" -Filter $staleFailFilter)
 
     # P1: remove the _closed guard after await EnsureCoreWebView2Async (and its seam).
     $p1 = [regex]::Replace(
@@ -630,10 +645,10 @@ try {
         -NeedleIds @("L3_OFFLINE_NOT_FROM_LOADING") `
         -KilledByTest "shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
 
-    # L4: remove loading exclusion in IsOfflineDataPageActive.
+    # L4: remove loading exclusion in IsOfflineDataPageActive (tracked URI).
     $l4 = [regex]::Replace(
         $orig,
-        '(?s)(private bool IsOfflineDataPageActive\(\)\s*\{\s*var uri = CurrentPanelUriForTrace\(\);\s*)if \(ShellPanelLoadingHtml\.IsLoadingDataUri\(uri\)\)\s*\{\s*return false;\s*\}',
+        '(?s)(private bool IsOfflineDataPageActive\(\)\s*\{[\s\S]*?var uri = _trackedCompletedNavigation\.CompletedSuccessUri \?\? "";\s*)if \(ShellPanelLoadingHtml\.IsLoadingDataUri\(uri\)\)\s*\{\s*return false;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "L4" -MutatedSource $l4 -Filter $firstNavFilter `
         -NeedleIds @("L4_LOADING_NOT_OFFLINE") `
@@ -698,6 +713,65 @@ try {
         -NeedleIds @("FROM_PROBE_NAV") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
+    # N1: tracked state set regardless of IsSuccess.
+    $n1 = [regex]::Replace(
+        $orig,
+        'if \(e\.IsSuccess && e\.NavigationId == _trackedCompletedNavigation\.ActiveNavigationId\)',
+        'if (e.NavigationId == _trackedCompletedNavigation.ActiveNavigationId)')
+    Invoke-MutantKill -MutantId "N1" -MutatedSource $n1 -Filter $staleFailFilter `
+        -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
+        -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
+
+    # N2: stale-id completion accepted.
+    $n2 = [regex]::Replace(
+        $orig,
+        'if \(e\.IsSuccess && e\.NavigationId == _trackedCompletedNavigation\.ActiveNavigationId\)',
+        'if (e.IsSuccess)')
+    Invoke-MutantKill -MutantId "N2" -MutatedSource $n2 -Filter $staleFailFilter `
+        -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
+        -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
+
+    # N3: alreadyShown guard removed (IsOfflineDataPageActive clause).
+    $n3 = [regex]::Replace(
+        $orig,
+        '(?s)if \(_offlineShown\s*&&\s*string\.Equals\(_currentOfflineState, state, StringComparison\.Ordinal\)\s*&&\s*IsOfflineDataPageActive\(\)\)\s*\{\s*LogOfflineTrace\("present-offline-skip", \$"offlineState=\{state\} alreadyShown=true"\);\s*return Task\.CompletedTask;\s*\}',
+        '/* N3: alreadyShown guard removed */')
+    Invoke-MutantKill -MutantId "N3" -MutatedSource $n3 -Filter $alreadyShownFilter `
+        -NeedleIds @("OFFLINE_ALREADY_SHOWN_SKIP") `
+        -KilledByTest "shell_offline_already_shown_skips_second_present"
+
+    # N4: IsOfflineDataPageActive reverted to WPF Source.
+    $n4 = [regex]::Replace(
+        $orig,
+        '(?s)private bool IsOfflineDataPageActive\(\)\s*\{[\s\S]*?var uri = _trackedCompletedNavigation\.CompletedSuccessUri \?\? "";\s*if \(ShellPanelLoadingHtml\.IsLoadingDataUri\(uri\)\)\s*\{\s*return false;\s*\}\s*return uri\.StartsWith\("data:text/html", StringComparison\.OrdinalIgnoreCase\);\s*\}',
+        "private bool IsOfflineDataPageActive()`n    {`n        var uri = CurrentPanelUriForTrace();`n        if (ShellPanelLoadingHtml.IsLoadingDataUri(uri))`n        {`n            return false;`n        }`n`n        return uri.StartsWith(`"data:text/html`", StringComparison.OrdinalIgnoreCase);`n    }")
+    # N4 breaks alreadyShown (Source stays about:blank) — kill on T2, not L4 vacuous false.
+    Invoke-MutantKill -MutantId "N4" -MutatedSource $n4 -Filter $alreadyShownFilter `
+        -NeedleIds @("OFFLINE_ALREADY_SHOWN_SKIP") `
+        -KilledByTest "shell_offline_already_shown_skips_second_present"
+
+    # N5: RestoreRunningPanelOfflineView :1213 reverted to WPF Source.
+    $n5 = [regex]::Replace(
+        $orig,
+        '(?s)// Use tracked completed-success URI — WPF Source stays about:blank for data: navigations\.\s*var uri = _trackedCompletedNavigation\.CompletedSuccessUri \?\? "";',
+        'var uri = CurrentPanelUriForTrace();')
+    Invoke-MutantKill -MutantId "N5" -MutatedSource $n5 -Filter $restoreTrackedFilter `
+        -NeedleIds @("RESTORE_OFFLINE_TRACKED") `
+        -KilledByTest "shell_restore_running_panel_offline_uses_tracked_nav"
+
+    # N6: state not invalidated on new navigation (keep completed-success across Starting/Navigate).
+    $n6 = [regex]::Replace(
+        $orig,
+        '(?s)_navigateIssuedWhileClosed\.Enqueue\(_closed\);\s*// New Navigate invalidates prior completed-success \(data: never raises SourceChanged\)\.\s*_trackedCompletedNavigation\.InvalidateOnNavigateIssued\(\);',
+        '_navigateIssuedWhileClosed.Enqueue(_closed);')
+    $n6 = [regex]::Replace(
+        $n6,
+        '_trackedCompletedNavigation\.BeginNavigation\(args\.NavigationId\);',
+        '_trackedCompletedNavigation.AdvanceActiveNavigationKeepingCompleted(args.NavigationId);')
+    Invoke-MutantKill -MutantId "N6" -MutatedSource $n6 -Filter $staleFailFilter `
+        -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
+        -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
+
     Write-Host "=== FINAL GREEN ==="
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
@@ -706,13 +780,17 @@ try {
     Assert-Green (Invoke-CloseAbortTest -Label "final-held-nav-completed" -Filter $heldNavCompletedFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-first-loading-nav" -Filter $firstNavFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-l5" -Filter $l5Filter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-already-shown" -Filter $alreadyShownFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-restore-tracked" -Filter $restoreTrackedFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-stale-fail" -Filter $staleFailFilter)
 
     Write-KillTable
 
     $requiredKilled = @(
         "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
         "OnNavCompleted-_closed",
-        "L1", "L2", "L3", "L4", "L5"
+        "L1", "L2", "L3", "L4", "L5",
+        "N1", "N2", "N3", "N4", "N5", "N6"
     )
     $requiredPresent = $requiredKilled + @(
         "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed",

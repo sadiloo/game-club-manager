@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
 using GameClub.Shell;
 using GameClub.Shell.Shell;
 using GameClub.Shell.Windows.IntegrationTests.Seams;
@@ -616,8 +617,6 @@ public sealed class ShellPollerCloseRaceTests
                 // ordering is observed before EnsureWebView continues past the placeholder.
                 var firstNav = new TaskCompletionSource<(string Uri, bool ReadyAtStart)>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
-                var loadingSourceActive = new TaskCompletionSource<string>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
 
                 ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
                 {
@@ -631,16 +630,6 @@ public sealed class ShellPollerCloseRaceTests
                     core.NavigationStarting += (_, args) =>
                     {
                         firstNav.TrySetResult((args.Uri ?? "", window.WebViewReadyForTests));
-                    };
-                    // L4 needs Source (not just Navigate-issue URI) to be the loading data: page —
-                    // CurrentPanelUriForTrace prefers Source, which can still be about:blank at NavStarting.
-                    core.SourceChanged += (_, __) =>
-                    {
-                        var src = window.PanelSourceForTests;
-                        if (ShellPanelLoadingHtml.IsLoadingDataUri(src))
-                        {
-                            loadingSourceActive.TrySetResult(src);
-                        }
                     };
                 };
 
@@ -682,23 +671,18 @@ public sealed class ShellPollerCloseRaceTests
                     window.OfflineShownForTests,
                     "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING loading placeholder completion must not set offline-shown");
 
-                // Wait until the loading data: page is the active Source (test-owned SourceChanged).
-                var loadingSrc = await AwaitCompletedOrTimeoutAsync(
-                    loadingSourceActive.Task,
-                    TimeSpan.FromSeconds(45),
-                    "L4_LOADING_SOURCE_ACTIVE",
-                    "Panel Source did not become the loading data: URI while parked in placeholder seam "
-                    + $"(source={window.PanelSourceForTests})");
+                // r22: AfterShow park runs after loading NavigationCompleted — tracked last-nav is
+                // the loading URI. Do NOT wait on WPF Source/SourceChanged (data: never raises it).
                 Assert.True(
-                    ShellPanelLoadingHtml.IsLoadingDataUri(loadingSrc),
-                    "CLOSE_ABORT_PRECONDITION_L4_LOADING_SOURCE loading Source must be active before offline check "
-                    + $"(source={loadingSrc})");
+                    ShellPanelLoadingHtml.IsLoadingDataUri(window.TrackedCompletedSuccessUriForTests),
+                    "CLOSE_ABORT_PRECONDITION_L4_LOADING_TRACKED tracked completed-success must be loading URI "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests} source={window.PanelSourceForTests})");
 
-                // Drive the same offline-page predicate PresentOffline uses while loading is active.
+                // Drive the same offline-page predicate PresentOffline uses while loading is tracked.
                 Assert.False(
                     window.IsOfflineDataPageActiveForTests,
                     "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE IsOfflineDataPageActive must exclude loading URI "
-                    + $"(source={window.PanelSourceForTests})");
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests} source={window.PanelSourceForTests})");
 
                 releasePlaceholder.Set();
 
@@ -834,6 +818,377 @@ public sealed class ShellPollerCloseRaceTests
             releasePlaceholder.Set();
             ShellSeams.OnPollerTickTrace = null;
             ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    [Fact]
+    public void shell_offline_already_shown_skips_second_present()
+    {
+        // T2 / N3: completed-success offline tracked → second PresentOffline alreadyShown skip, no second Navigate.
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Stopped;
+                FakeShellSeams.Http.Answers = false;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before PresentOffline");
+
+                await window.PresentOfflineForTestsAsync("stopped");
+
+                // Wait for product tracked state (set in OnNavigationCompleted after Observed hook).
+                var trackedDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < trackedDeadline
+                       && !window.IsOfflineDataPageActiveForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.IsOfflineDataPageActiveForTests,
+                    "CLOSE_ABORT_PRECONDITION_OFFLINE_TRACKED offline completed-success must be tracked "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
+                Assert.True(
+                    window.OfflineShownForTests,
+                    "CLOSE_ABORT_PRECONDITION_OFFLINE_SHOWN _offlineShown must be true after offline success");
+
+                var logBefore = ReadShellLogTail();
+                await window.PresentOfflineForTestsAsync("stopped");
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
+
+                Assert.True(
+                    logDelta.Contains("alreadyShown=true", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP second PresentOffline must skip with alreadyShown=true "
+                    + $"(delta={logDelta})");
+                Assert.True(
+                    !logDelta.Contains("present-offline-enter", StringComparison.Ordinal)
+                    && !logDelta.Contains("panel-navigate caller=PresentOffline", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP second PresentOffline must not Navigate again "
+                    + $"(delta={logDelta})");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    [Fact]
+    public void shell_restore_running_panel_offline_uses_tracked_nav()
+    {
+        // T3 / N5: RestoreRunningPanelOfflineView skips when tracked data: is shown; navigates when not.
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Stopped;
+                FakeShellSeams.Http.Answers = false;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before restore test");
+
+                await window.PresentOfflineForTestsAsync("panel-unavailable");
+                var trackedDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < trackedDeadline
+                       && !window.IsOfflineDataPageActiveForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.IsOfflineDataPageActiveForTests && window.OfflineShownForTests,
+                    "CLOSE_ABORT_PRECONDITION_OFFLINE_TRACKED offline must be tracked before restore "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
+
+                window.SetRunningPanelLoadFailingForTests(true);
+
+                var logBeforeSkip = ReadShellLogTail();
+                window.RestoreRunningPanelOfflineViewForTests();
+                var logAfterSkip = ReadShellLogTail();
+                var deltaSkip = logAfterSkip.Length >= logBeforeSkip.Length
+                    ? logAfterSkip.Substring(logBeforeSkip.Length)
+                    : logAfterSkip;
+
+                Assert.True(
+                    !deltaSkip.Contains("panel-navigate caller=RestoreRunningPanelOffline", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED restore must not Navigate when tracked data: is shown "
+                    + $"(delta={deltaSkip} tracked={window.TrackedCompletedSuccessUriForTests} source={window.PanelSourceForTests})");
+
+                // Invalidate tracked (new Navigate) so restore must re-present offline html.
+                Assert.True(
+                    window.TryForceCoreWebView2NavigateForTests("http://127.0.0.1:9/operator/"),
+                    "CLOSE_ABORT_PRECONDITION_RESTORE_INVALIDATE force Navigate must issue to clear tracked");
+
+                var startingAfter = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var core = window.PanelCoreWebView2ForTests
+                    ?? throw new Xunit.Sdk.XunitException("CLOSE_ABORT_PRECONDITION_CORE CoreWebView2 required");
+                void OnStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
+                {
+                    startingAfter.TrySetResult(true);
+                }
+
+                core.NavigationStarting += OnStarting;
+                try
+                {
+                    // If Starting already fired for the force Navigate, tracked is cleared.
+                    if (!string.IsNullOrEmpty(window.TrackedCompletedSuccessUriForTests))
+                    {
+                        await AwaitCompletedOrTimeoutAsync(
+                            startingAfter.Task,
+                            TimeSpan.FromSeconds(15),
+                            "RESTORE_INVALIDATE_STARTING",
+                            "forced Navigate did not raise NavigationStarting to invalidate tracked");
+                    }
+                }
+                finally
+                {
+                    core.NavigationStarting -= OnStarting;
+                }
+
+                // Drain so BeginNavigation has cleared tracked.
+                for (var i = 0; i < 5; i++)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    string.IsNullOrEmpty(window.TrackedCompletedSuccessUriForTests)
+                    || !window.TrackedCompletedSuccessUriForTests!.StartsWith("data:", StringComparison.OrdinalIgnoreCase),
+                    "CLOSE_ABORT_PRECONDITION_RESTORE_TRACKED_CLEARED tracked data: must be cleared before re-restore "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests})");
+
+                // Offline still "shown" flag but tracked is not data: — restore must Navigate.
+                window.SetRunningPanelLoadFailingForTests(true);
+                var logBeforeNav = ReadShellLogTail();
+                window.RestoreRunningPanelOfflineViewForTests();
+                var logAfterNav = ReadShellLogTail();
+                var deltaNav = logAfterNav.Length >= logBeforeNav.Length
+                    ? logAfterNav.Substring(logBeforeNav.Length)
+                    : logAfterNav;
+
+                Assert.True(
+                    deltaNav.Contains("panel-navigate caller=RestoreRunningPanelOffline", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED restore must Navigate when tracked data: is not shown "
+                    + $"(delta={deltaNav})");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    [Fact]
+    public void shell_failed_or_stale_completion_does_not_count_as_offline_shown()
+    {
+        // T4 / N1 / N2 / N6:
+        // Phase A — cancel offline once (IsSuccess=false) must not mark shown (N1).
+        // Phase B — supersede in-flight offline so completion is stale (N2/N6).
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = false;
+
+                var cancelFirstOffline = 1;
+                var failedOfflineCompleted = new TaskCompletionSource<(ulong Id, bool Ok)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var offlineStarting = new TaskCompletionSource<ulong>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var offlineCompleted = new TaskCompletionSource<(ulong Id, bool Ok)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var supersedeStarting = new TaskCompletionSource<ulong>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var phase = 0; // 0=fail-cancel, 1=stale-supersede
+                MainWindow? windowRef = null;
+
+                var window = new MainWindow();
+                windowRef = window;
+                window.AfterWirePanelWebViewForTests = core =>
+                {
+                    core.NavigationStarting += (_, args) =>
+                    {
+                        var uri = args.Uri ?? "";
+                        if (uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase)
+                            && !ShellPanelLoadingHtml.IsLoadingDataUri(uri))
+                        {
+                            if (phase == 0 && Interlocked.Exchange(ref cancelFirstOffline, 0) == 1)
+                            {
+                                args.Cancel = true;
+                                return;
+                            }
+
+                            if (phase == 1)
+                            {
+                                offlineStarting.TrySetResult(args.NavigationId);
+                                windowRef!.Dispatcher.BeginInvoke(
+                                    new Action(() =>
+                                    {
+                                        windowRef.TryForceCoreWebView2NavigateForTests(
+                                            "http://127.0.0.1:9/operator/");
+                                    }),
+                                    System.Windows.Threading.DispatcherPriority.Send);
+                            }
+                        }
+                        else if (phase == 1
+                                 && uri.IndexOf("/operator", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            supersedeStarting.TrySetResult(args.NavigationId);
+                        }
+                    };
+                };
+
+                window.NavigationCompletedObservedForTests = (id, ok, _, _) =>
+                {
+                    if (phase == 0 && !ok)
+                    {
+                        failedOfflineCompleted.TrySetResult((id, ok));
+                    }
+
+                    if (phase == 1
+                        && offlineStarting.Task.Status == TaskStatus.RanToCompletion
+                        && offlineStarting.Task.Result == id)
+                    {
+                        offlineCompleted.TrySetResult((id, ok));
+                    }
+                };
+
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before fail/stale test");
+
+                // --- Phase A: failed offline completion must not mark shown (N1) ---
+                phase = 0;
+                await window.PresentOfflineForTestsAsync("stopped");
+                var failed = await AwaitCompletedOrTimeoutAsync(
+                    failedOfflineCompleted.Task,
+                    TimeSpan.FromSeconds(45),
+                    "OFFLINE_FAILED_COMPLETED",
+                    "cancelled offline NavigationCompleted (IsSuccess=false) was not observed");
+
+                for (var i = 0; i < 5; i++)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.False(
+                    failed.Ok,
+                    "CLOSE_ABORT_PRECONDITION_FAIL_OK cancelled offline completion must report IsSuccess=false");
+                Assert.False(
+                    window.IsOfflineDataPageActiveForTests,
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL failed completion must not count as offline shown "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests} ok={failed.Ok})");
+
+                // --- Phase B: stale id after supersede (N2 / N6) ---
+                phase = 1;
+                await window.PresentOfflineForTestsAsync("stopped");
+
+                var offlineId = await AwaitCompletedOrTimeoutAsync(
+                    offlineStarting.Task,
+                    TimeSpan.FromSeconds(45),
+                    "OFFLINE_STARTING",
+                    "offline NavigationStarting was not observed");
+
+                await AwaitCompletedOrTimeoutAsync(
+                    supersedeStarting.Task,
+                    TimeSpan.FromSeconds(30),
+                    "SUPERSEDE_STARTING",
+                    "superseding /operator/ NavigationStarting was not observed");
+
+                var completed = await AwaitCompletedOrTimeoutAsync(
+                    offlineCompleted.Task,
+                    TimeSpan.FromSeconds(45),
+                    "OFFLINE_COMPLETED_STALE",
+                    "offline NavigationCompleted (stale vs supersede) was not observed");
+
+                Assert.True(
+                    completed.Id == offlineId,
+                    "CLOSE_ABORT_PRECONDITION_STALE_ID offline completion id must match Starting id "
+                    + $"(start={offlineId} completed={completed.Id})");
+
+                for (var i = 0; i < 5; i++)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.False(
+                    window.IsOfflineDataPageActiveForTests,
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL stale completion must not count as offline shown "
+                    + $"(tracked={window.TrackedCompletedSuccessUriForTests} ok={completed.Ok})");
+
+                var logBefore = ReadShellLogTail();
+                await window.PresentOfflineForTestsAsync("stopped");
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
+
+                Assert.True(
+                    logDelta.Contains("present-offline-enter", StringComparison.Ordinal)
+                    && !logDelta.Contains("alreadyShown=true", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL PresentOffline must Navigate when not shown "
+                    + $"(delta={logDelta})");
+            }, TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
             FakeShellSeams.RestoreProduction();
         }
     }

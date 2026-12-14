@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private int _pendingBrowserRecreate;
     private readonly HashSet<ulong> _blockedNavigationIds = new();
     private readonly PanelNavigationPendingRegistry _panelNavigationPending = new();
+    private readonly PanelTrackedCompletedNavigation _trackedCompletedNavigation = new();
     private readonly HashSet<ulong> _loopbackPanelNavigationTimedOutIds = new();
     private bool _probeOkPanelNavTimeoutCycleConsumed;
     private LoopbackPanelNavTimeoutTimer? _loopbackPanelNavTimeoutTimer;
@@ -99,6 +100,9 @@ public partial class MainWindow : Window
     internal bool OfflineShownForTests => _offlineShown;
 
     internal bool IsOfflineDataPageActiveForTests => IsOfflineDataPageActive();
+
+    /// <summary>Test-only: last completed-success panel URI tracked by the shell (not WPF Source).</summary>
+    internal string? TrackedCompletedSuccessUriForTests => _trackedCompletedNavigation.CompletedSuccessUri;
 
     internal int PanelWebViewWireCountForTests => _panelWebViewWireCount;
 
@@ -354,6 +358,12 @@ public partial class MainWindow : Window
 
     internal Task PresentOfflineForTestsAsync(string state) => PresentOfflinePageAsync(state);
 
+    /// <summary>Test-only: arm load-failing so <see cref="RestoreRunningPanelOfflineView"/> may run.</summary>
+    internal void SetRunningPanelLoadFailingForTests(bool value) => _runningPanelLoadFailing = value;
+
+    /// <summary>Test-only: invoke restore path that must read tracked last-nav, not WPF Source.</summary>
+    internal void RestoreRunningPanelOfflineViewForTests() => RestoreRunningPanelOfflineView();
+
     /// <summary>
     /// Test-only: mark closed without disposing WebView2 so NavigationStarting can still fire.
     /// Used to behaviourally kill OnPanelNavigationStarting cancel-guard mutants (P3/P4/P6/P7).
@@ -455,6 +465,8 @@ public partial class MainWindow : Window
         // Record issue-time _closed for the next NavigationStarting (paired by FIFO).
         // Observable only — never consulted by product control flow.
         _navigateIssuedWhileClosed.Enqueue(_closed);
+        // New Navigate invalidates prior completed-success (data: never raises SourceChanged).
+        _trackedCompletedNavigation.InvalidateOnNavigateIssued();
     }
 
     private bool TakeIssuedWhileClosedForNavigationId(ulong navigationId)
@@ -492,6 +504,7 @@ public partial class MainWindow : Window
 
         _lastNavigationUri = args.Uri;
         LogOfflineTrace("nav-starting", $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)}");
+        _trackedCompletedNavigation.BeginNavigation(args.NavigationId);
         _panelNavigationPending.RecordNavigationStarting(args.NavigationId, args.Uri, DateTime.UtcNow);
         _navigationStartingCount++;
         if (_allowOfflineDataNav
@@ -614,8 +627,30 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Tracked last-nav: only this navigation's IsSuccess + active id (not WPF Source).
+        // Failed or superseded (stale id) must not mark a page shown. Not recorded for blocked ids.
+        if (e.IsSuccess && e.NavigationId == _trackedCompletedNavigation.ActiveNavigationId)
+        {
+            _trackedCompletedNavigation.SetCompletedSuccess(e.NavigationId, startUri);
+        }
+
         if (startUri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase))
         {
+            // Logging only: CoreWebView2.Source for data: (often stays about:blank; no SourceChanged).
+            var coreSource = "";
+            try
+            {
+                coreSource = PanelWebView?.CoreWebView2?.Source ?? "";
+            }
+            catch
+            {
+                coreSource = "";
+            }
+
+            LogOfflineTrace(
+                "nav-completed-data-core-source",
+                $"id={e.NavigationId} IsSuccess={e.IsSuccess} coreSource={FormatUriForLog(coreSource)}");
+
             _allowOfflineDataNav = false;
             if (ShellPanelLoadingHtml.IsLoadingDataUri(startUri))
             {
@@ -1209,7 +1244,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var uri = CurrentPanelUriForTrace();
+        // Use tracked completed-success URI — WPF Source stays about:blank for data: navigations.
+        var uri = _trackedCompletedNavigation.CompletedSuccessUri ?? "";
         if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -1855,7 +1891,8 @@ public partial class MainWindow : Window
 
     private bool IsOfflineDataPageActive()
     {
-        var uri = CurrentPanelUriForTrace();
+        // Tracked last completed-success URI (not WPF Source — data: never raises SourceChanged).
+        var uri = _trackedCompletedNavigation.CompletedSuccessUri ?? "";
         if (ShellPanelLoadingHtml.IsLoadingDataUri(uri))
         {
             return false;
