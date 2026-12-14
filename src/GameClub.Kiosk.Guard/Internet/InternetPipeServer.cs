@@ -80,6 +80,27 @@ internal sealed class InternetPipeServer
         _firewall.Apply(_config, _on);
     }
 
+    private void RunOffDriftPassLocked()
+    {
+        var budgetMs = InternetGuardReconcilePolicy.ResolveApplyMergedBudgetMs();
+        InternetFirewallDriftPassResult? passResult = null;
+        InternetDriftWatchdogDispatch.TryRunOffDriftPass(
+            _on,
+            _config.ServerIps.Length > 0,
+            () =>
+            {
+                var reconcile = InternetFirewallDriftRepair.RunOffDriftPass(_config, budgetMs);
+                passResult = reconcile.Pass;
+            });
+        if (passResult is not null
+            && InternetFirewallDriftFallbackPolicy.RequiresFullReassert(passResult))
+        {
+            GuardWatchdogLog.Append(
+                "drift_pass_fallback_full_reassert outcome=" + passResult.Outcome);
+            ReassertPersistedLocked();
+        }
+    }
+
     private void RunWithFirewallGate(string role, Action work)
     {
         var waitSw = Stopwatch.StartNew();
@@ -670,21 +691,16 @@ internal sealed class InternetPipeServer
                     break;
                 }
 
-                if (!_on)
-                {
-                    if (!ct.IsCancellationRequested)
-                    {
-                        RunWithFirewallGate("drift", ReassertPersistedLocked);
-                    }
-                }
+                RunWithFirewallGate("drift", RunOffDriftPassLocked);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
-            catch
+            catch (Exception ex)
             {
-                /* watchdog stopping */
+                GuardWatchdogLog.Append(
+                    "drift_loop_exception type=" + ex.GetType().FullName);
             }
         }
     }
