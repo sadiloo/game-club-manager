@@ -1,12 +1,22 @@
-# SHELL-BLANK r18: 20-iteration stability loop for all five close-abort integration tests (net48)
+# SHELL-BLANK: 20-iteration stability loop for all five close-abort integration tests (net48)
 # plus closed-abort unit guards on net10.0 (passed == 7 each iteration).
 # Any failed iteration fails the job (no retry / || true / continue-on-error).
 param(
     [string] $RepoRoot = "",
-    [int] $Iterations = 20
+    [int] $Iterations = 20,
+    # Smoke the shared parse path with a VSTest summary fixture (no builds/tests).
+    [string] $ParseSummaryText = ""
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "shell-close-abort-stability-parse.ps1")
+
+if (-not [string]::IsNullOrWhiteSpace($ParseSummaryText)) {
+    $smoke = Get-CloseAbortStabilitySummaryCounts -Text $ParseSummaryText
+    Write-Host ("STABILITY_PARSE_SMOKE_OK passed={0} failed={1} kind={2}" -f $smoke.Passed, $smoke.Failed, $smoke.Kind)
+    exit 0
+}
+
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
     $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 }
@@ -52,27 +62,16 @@ for ($i = 1; $i -le $Iterations; $i++) {
         2>&1 | ForEach-Object { $_.ToString() }
     $text = $out -join [Environment]::NewLine
     $exit = $LASTEXITCODE
-    $failedCount = -1
-    $passedCount = -1
-    if ($text -match 'Passed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)' -or
-        $text -match 'Failed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)') {
-        $failedCount = [int]$Matches[1]
-        $passedCount = [int]$Matches[2]
+    try {
+        $counts = Get-CloseAbortStabilitySummaryCounts -Text $text
     }
-    elseif ($text -match '(?ms)Total tests:\s*\d+\s*.*?Passed:\s*(\d+)\s*.*?Failed:\s*(\d+)') {
-        # net48 VSTest multi-line summary (Passed before Failed).
-        $passedCount = [int]$Matches[1]
-        $failedCount = [int]$Matches[2]
-    }
-    elseif ($text -match '(?ms)Total tests:\s*\d+\s*.*?Failed:\s*(\d+)\s*.*?Passed:\s*(\d+)') {
-        $failedCount = [int]$Matches[1]
-        $passedCount = [int]$Matches[2]
-    }
-    else {
+    catch {
         Write-Host $text
-        throw "STABILITY_FAIL integration iter=$i could not parse summary"
+        throw "STABILITY_FAIL integration iter=$i could not parse summary: $($_.Exception.Message)"
     }
-    Write-Host "STABILITY_ITER label=integration tfm=net48 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount"
+    $failedCount = [int]$counts.Failed
+    $passedCount = [int]$counts.Passed
+    Write-Host "STABILITY_ITER label=integration tfm=net48 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount kind=$($counts.Kind)"
     $passedNames = [regex]::Matches($text, '(?m)^\s*Passed\s+(\S*shell_(?:close_during_ensure|close_after_loading|post_close_api|closed_core_navigate|held_operator)\S*)') |
         ForEach-Object { $_.Groups[1].Value }
     foreach ($n in $passedNames) { Write-Host "STABILITY_PASS label=integration tfm=net48 i=$i test=$n" }
@@ -89,26 +88,16 @@ for ($i = 1; $i -le $Iterations; $i++) {
         --logger "console;verbosity=detailed" 2>&1 | ForEach-Object { $_.ToString() }
     $text = $out -join [Environment]::NewLine
     $exit = $LASTEXITCODE
-    $failedCount = -1
-    $passedCount = -1
-    if ($text -match 'Passed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)' -or
-        $text -match 'Failed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)') {
-        $failedCount = [int]$Matches[1]
-        $passedCount = [int]$Matches[2]
+    try {
+        $counts = Get-CloseAbortStabilitySummaryCounts -Text $text
     }
-    elseif ($text -match '(?ms)Total tests:\s*\d+\s*.*?Passed:\s*(\d+)\s*.*?Failed:\s*(\d+)') {
-        $passedCount = [int]$Matches[1]
-        $failedCount = [int]$Matches[2]
-    }
-    elseif ($text -match '(?ms)Total tests:\s*\d+\s*.*?Failed:\s*(\d+)\s*.*?Passed:\s*(\d+)') {
-        $failedCount = [int]$Matches[1]
-        $passedCount = [int]$Matches[2]
-    }
-    else {
+    catch {
         Write-Host $text
-        throw "STABILITY_FAIL unit iter=$i could not parse summary"
+        throw "STABILITY_FAIL unit iter=$i could not parse summary: $($_.Exception.Message)"
     }
-    Write-Host "STABILITY_ITER label=unit tfm=net10.0 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount"
+    $failedCount = [int]$counts.Failed
+    $passedCount = [int]$counts.Passed
+    Write-Host "STABILITY_ITER label=unit tfm=net10.0 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount kind=$($counts.Kind)"
     if ($exit -ne 0 -or $failedCount -ne 0 -or $passedCount -ne $expectedUnitPassed) {
         Write-Host $text
         throw "STABILITY_FAIL unit iter=$i exit=$exit passed=$passedCount failed=$failedCount wantPassed=$expectedUnitPassed"

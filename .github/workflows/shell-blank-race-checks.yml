@@ -8,6 +8,8 @@ on:
       - "scripts/windows/shell-blank-race*.ps1"
       - "scripts/windows/shell-close-abort-mutant-suite.ps1"
       - "scripts/windows/shell-close-abort-stability-loop.ps1"
+      - "scripts/windows/shell-close-abort-stability-parse.ps1"
+      - "scripts/windows/shell-close-abort-stability-parse-selftest.ps1"
       - "scripts/windows/shell-blank-race-pyyaml-requirements.txt"
       - "scripts/windows/ci-shell.ps1"
       - "scripts/windows/ci-shell-integration-filter.ps1"
@@ -100,6 +102,10 @@ jobs:
       - name: archive INFRA vs assert+archive NOTE proof
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-ci-archive-proof.ps1
+
+      - name: close-abort stability summary parse selftest
+        shell: pwsh
+        run: ./scripts/windows/shell-close-abort-stability-parse-selftest.ps1
 
       - name: close-abort stability loop (20x five integration net48 + unit net10)
         shell: pwsh
