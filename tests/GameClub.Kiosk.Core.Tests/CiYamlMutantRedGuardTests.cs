@@ -22,27 +22,80 @@ public sealed class CiYamlMutantRedGuardTests
 
     [Fact]
     public void ci_yaml_guard_run_process_times_out_kills_tree_and_includes_timeout_command_stderr()
+        => RunTimeoutKillAsserts(
+            stderrMarker: "guard_timeout_stderr_marker",
+            pidWriteDelaySeconds: 0);
+
+    /// <summary>
+    /// Permanent regression: pid write delayed &gt; old kill window. Harness must wait for the
+    /// ready pid file before starting the timeout clock (CI 49195413239 kill-before-write).
+    /// </summary>
+    [Fact]
+    public void ci_yaml_guard_run_process_times_out_after_delayed_pid_write_still_records_and_kills_pids()
+        => RunTimeoutKillAsserts(
+            stderrMarker: "guard_timeout_delayed_pid_stderr_marker",
+            pidWriteDelaySeconds: 15);
+
+    private void RunTimeoutKillAsserts(string stderrMarker, int pidWriteDelaySeconds)
     {
-        var (scriptPath, pidFile) = WriteHangingScriptWithStderr("guard_timeout_stderr_marker");
+        var (scriptPath, pidFile) = WriteHangingScriptWithStderr(stderrMarker, pidWriteDelaySeconds);
         try
         {
             var psi = BuildScriptStartInfo(scriptPath);
             // Windows: 10s window (بن 2026-12-13) for cold runner start-up — not a sync device.
-            // Linux: keep 500ms.
+            // Linux: keep 500ms. Timeout clock starts only AFTER the pid/ready file exists.
             var timeout = OperatingSystem.IsWindows()
                 ? TimeSpan.FromSeconds(10)
                 : TimeSpan.FromMilliseconds(500);
-            var ex = Assert.Throws<TimeoutException>(() => CiYamlMutantRedGuard.RunProcess(psi, timeout));
+            var readyTimeout = TimeSpan.FromSeconds(60);
+            var ex = Assert.Throws<TimeoutException>(
+                () => CiYamlMutantRedGuard.RunProcess(psi, timeout, pidFile, readyTimeout));
             Assert.Contains(
                 OperatingSystem.IsWindows() ? "10000ms" : "500ms",
                 ex.Message,
                 StringComparison.Ordinal);
             Assert.Contains(scriptPath, ex.Message, StringComparison.Ordinal);
-            Assert.Contains("guard_timeout_stderr_marker", ex.Message, StringComparison.Ordinal);
+            Assert.Contains(stderrMarker, ex.Message, StringComparison.Ordinal);
 
             var pids = ReadRecordedPids(pidFile);
             Assert.NotEmpty(pids);
             AssertAllPidsExited(pids, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(50));
+        }
+        finally
+        {
+            KillRecordedPidsBestEffort(pidFile);
+            DeleteFileBestEffort(scriptPath);
+            DeleteFileBestEffort(pidFile);
+            DeleteFileBestEffort(pidFile + ".tmp");
+        }
+    }
+
+    /// <summary>
+    /// Evidence: without a readiness wait, a 15s delay before the pid write lets the timeout
+    /// tree-kill fire first → Assert.NotEmpty(pids) would fail (CI 49195413239 root cause).
+    /// </summary>
+    [Fact]
+    public void evidence_without_ready_wait_delayed_pid_write_yields_empty_pids_after_timeout_kill()
+    {
+        var (scriptPath, pidFile) = WriteHangingScriptWithStderr(
+            "guard_timeout_evidence_no_ready_stderr",
+            pidWriteDelaySeconds: 15);
+        try
+        {
+            var psi = BuildScriptStartInfo(scriptPath);
+            var timeout = OperatingSystem.IsWindows()
+                ? TimeSpan.FromSeconds(10)
+                : TimeSpan.FromMilliseconds(500);
+            // Intentionally omit readyFile: timeout clock starts at process start (old behaviour).
+            var ex = Assert.Throws<TimeoutException>(() => CiYamlMutantRedGuard.RunProcess(psi, timeout));
+            Assert.Contains(scriptPath, ex.Message, StringComparison.Ordinal);
+            Assert.Contains("guard_timeout_evidence_no_ready_stderr", ex.Message, StringComparison.Ordinal);
+
+            var pids = ReadRecordedPidsImmediate(pidFile);
+            Assert.True(
+                pids.Length == 0,
+                "K1R22_EVIDENCE expected empty pids when kill precedes delayed write; got ["
+                + string.Join(',', pids) + "]");
         }
         finally
         {
@@ -149,44 +202,72 @@ public sealed class CiYamlMutantRedGuardTests
 
     /// <summary>Pure builder for the Windows hang script (marker first from cmd.exe).</summary>
     internal static string BuildWindowsHangScriptText(string stderrMarker, string pidFile)
+        => BuildWindowsHangScriptText(stderrMarker, pidFile, pidWriteDelaySeconds: 0);
+
+    /// <summary>
+    /// Windows hang script: stderr marker first, start long-lived child, optionally delay, then
+    /// atomic pid publish (temp + rename) BEFORE Wait-Process blocks.
+    /// </summary>
+    internal static string BuildWindowsHangScriptText(
+        string stderrMarker,
+        string pidFile,
+        int pidWriteDelaySeconds)
     {
-        // Marker is the FIRST statement (cmd echo), before any powershell launch.
-        // PID file: start ping synchronously via powershell -PassThru after the marker;
-        // ping's PID does not depend on a nested Start-Sleep powershell startup race for the marker.
+        var delay = pidWriteDelaySeconds > 0
+            ? "Start-Sleep -Seconds " + pidWriteDelaySeconds + "; "
+            : "";
         return
             "@echo off\r\n" +
             "echo " + stderrMarker + " 1>&2\r\n" +
             "powershell -NoProfile -Command \"" +
             "$c = Start-Process -FilePath 'ping' -ArgumentList '-n','31','127.0.0.1' -PassThru -WindowStyle Hidden; " +
-            "Set-Content -Path '" + pidFile + ".tmp' -Value @($c.Id); " +
+            delay +
+            "Set-Content -Path '" + pidFile + ".tmp' -Value @($PID, $c.Id); " +
             "Move-Item -Force '" + pidFile + ".tmp' '" + pidFile + "'; " +
             "Wait-Process -Id $c.Id\"\r\n";
     }
 
     /// <summary>Pure builder for the Linux hang script (marker first).</summary>
     internal static string BuildLinuxHangScriptText(string stderrMarker, string pidFile)
-        => "#!/bin/sh\n" +
-           $"printf '%s\\n' '{stderrMarker}' >&2\n" +
-           "sleep 30 &\n" +
-           "child_pid=$!\n" +
-           $"printf '%s\\n%s\\n' \"$$\" \"$child_pid\" > \"{pidFile}.tmp\"\n" +
-           $"mv \"{pidFile}.tmp\" \"{pidFile}\"\n" +
-           "wait \"$child_pid\"\n";
+        => BuildLinuxHangScriptText(stderrMarker, pidFile, pidWriteDelaySeconds: 0);
 
-    private static (string ScriptPath, string PidFile) WriteHangingScriptWithStderr(string stderrMarker)
+    internal static string BuildLinuxHangScriptText(
+        string stderrMarker,
+        string pidFile,
+        int pidWriteDelaySeconds)
+    {
+        var delay = pidWriteDelaySeconds > 0 ? $"sleep {pidWriteDelaySeconds}\n" : "";
+        return
+            "#!/bin/sh\n" +
+            $"printf '%s\\n' '{stderrMarker}' >&2\n" +
+            "sleep 30 &\n" +
+            "child_pid=$!\n" +
+            delay +
+            $"printf '%s\\n%s\\n' \"$$\" \"$child_pid\" > \"{pidFile}.tmp\"\n" +
+            $"mv \"{pidFile}.tmp\" \"{pidFile}\"\n" +
+            "wait \"$child_pid\"\n";
+    }
+
+    private static (string ScriptPath, string PidFile) WriteHangingScriptWithStderr(
+        string stderrMarker,
+        int pidWriteDelaySeconds = 0)
     {
         var id = Guid.NewGuid().ToString("N");
         var pidFile = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-pids-{id}.txt");
         if (OperatingSystem.IsWindows())
         {
             var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-hang-{id}.cmd");
-            File.WriteAllText(path, BuildWindowsHangScriptText(stderrMarker, pidFile));
+            File.WriteAllText(
+                path,
+                BuildWindowsHangScriptText(stderrMarker, pidFile, pidWriteDelaySeconds));
             return (path, pidFile);
         }
         else
         {
             var path = Path.Combine(Path.GetTempPath(), $"gcm-ciguard-hang-{id}.sh");
-            File.WriteAllText(path, BuildLinuxHangScriptText(stderrMarker, pidFile));
+            File.WriteAllText(
+                path,
+                BuildLinuxHangScriptText(stderrMarker, pidFile, pidWriteDelaySeconds));
             var chmod = Process.Start(new ProcessStartInfo("chmod", $"+x \"{path}\"")
             {
                 RedirectStandardOutput = true,
@@ -208,12 +289,12 @@ public sealed class CiYamlMutantRedGuardTests
 
     private static int[] ReadRecordedPids(string pidFile)
     {
-        var sw = Stopwatch.StartNew();
-        while (sw.Elapsed < TimeSpan.FromSeconds(2) && !File.Exists(pidFile))
-        {
-            Thread.Sleep(25);
-        }
+        // After a ready-gated RunProcess, the pid file must already exist; do not sleep-wait.
+        return ReadRecordedPidsImmediate(pidFile);
+    }
 
+    private static int[] ReadRecordedPidsImmediate(string pidFile)
+    {
         if (!File.Exists(pidFile))
         {
             return Array.Empty<int>();

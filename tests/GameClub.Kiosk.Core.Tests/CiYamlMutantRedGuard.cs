@@ -68,6 +68,18 @@ internal static class CiYamlMutantRedGuard
     }
 
     internal static string RunProcess(ProcessStartInfo psi, TimeSpan timeout)
+        => RunProcess(psi, timeout, readyFile: null, readyTimeout: TimeSpan.Zero);
+
+    /// <summary>
+    /// When <paramref name="readyFile"/> is set, the timeout clock and tree-kill start only after
+    /// that file exists and contains at least one PID. Readiness is polled via
+    /// <see cref="Process.WaitForExit(int)"/> (not Sleep/Delay as synchronisation).
+    /// </summary>
+    internal static string RunProcess(
+        ProcessStartInfo psi,
+        TimeSpan timeout,
+        string? readyFile,
+        TimeSpan readyTimeout)
     {
         psi.RedirectStandardOutput = true;
         psi.RedirectStandardError = true;
@@ -80,6 +92,11 @@ internal static class CiYamlMutantRedGuard
             ?? throw new InvalidOperationException($"process start failed: {commandDescription}");
         var stdoutTask = Task.Run(() => proc.StandardOutput.ReadToEnd());
         var stderrTask = Task.Run(() => proc.StandardError.ReadToEnd());
+
+        if (readyFile is not null)
+        {
+            WaitUntilReadyFileHasPids(proc, readyFile, readyTimeout, commandDescription, stderrTask);
+        }
 
         var timeoutMs = (int)Math.Clamp(timeout.TotalMilliseconds, 1, int.MaxValue);
         if (!proc.WaitForExit(timeoutMs))
@@ -118,6 +135,64 @@ internal static class CiYamlMutantRedGuard
         }
 
         return stdout;
+    }
+
+    private static void WaitUntilReadyFileHasPids(
+        Process proc,
+        string readyFile,
+        TimeSpan readyTimeout,
+        string commandDescription,
+        Task<string> stderrTask)
+    {
+        var readyMs = (int)Math.Clamp(readyTimeout.TotalMilliseconds, 1, int.MaxValue);
+        var deadline = Environment.TickCount64 + readyMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (ReadyFileHasPid(readyFile))
+            {
+                return;
+            }
+
+            if (proc.WaitForExit(50))
+            {
+                Task.WhenAll(stderrTask).Wait(5_000);
+                var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
+                throw new InvalidOperationException(
+                    $"Process exited before ready file contained PIDs ({readyFile}). " +
+                    $"command: {commandDescription}. stderr: {stderr}");
+            }
+        }
+
+        try
+        {
+            proc.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // best effort
+        }
+
+        throw new InvalidOperationException(
+            $"Ready file never contained PIDs within {readyMs}ms: {readyFile}. command: {commandDescription}");
+    }
+
+    private static bool ReadyFileHasPid(string readyFile)
+    {
+        if (!File.Exists(readyFile))
+        {
+            return false;
+        }
+
+        try
+        {
+            return File.ReadAllLines(readyFile)
+                .Select(line => int.TryParse(line.Trim(), out var pid) ? pid : 0)
+                .Any(pid => pid > 0);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private static List<string> ParseListTestsLines(string stdout)
