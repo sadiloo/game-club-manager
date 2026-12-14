@@ -70,6 +70,10 @@ public partial class MainWindow : Window
 
     internal bool WebViewReadyForTests => _webViewReady;
 
+    internal bool OfflineShownForTests => _offlineShown;
+
+    internal bool IsOfflineDataPageActiveForTests => IsOfflineDataPageActive();
+
     internal int PanelWebViewWireCountForTests => _panelWebViewWireCount;
 
     internal int NavigationCompletedHandledCountForTests => _navigationCompletedHandledCount;
@@ -81,8 +85,14 @@ public partial class MainWindow : Window
     /// <summary>Test-only: fires for every NavigationCompleted (including after close), before product handling.</summary>
     internal Action<ulong, bool, CoreWebView2WebErrorStatus, int>? NavigationCompletedObservedForTests { get; set; }
 
-    /// <summary>Test-only: fires when post-close OnPanelNavigationStarting cancel path runs (no sleep waits).</summary>
-    internal Action? PostCloseNavigationStartingObservedForTests { get; set; }
+    /// <summary>
+    /// Test-only: invoked at the end of <see cref="WirePanelWebView"/> so tests can subscribe their own
+    /// CoreWebView2.NavigationStarting handlers after the product handler (observe Cancel/URI without
+    /// waiting on product cancel-path hooks that mutants delete).
+    /// </summary>
+    internal Action<CoreWebView2>? AfterWirePanelWebViewForTests { get; set; }
+
+    internal CoreWebView2? PanelCoreWebView2ForTests => PanelWebView?.CoreWebView2;
 
     public double CurrentZoomFactor => PanelWebView?.ZoomFactor ?? 1.0;
 
@@ -312,10 +322,7 @@ public partial class MainWindow : Window
         _ = TryRunningPanelProbeCoreAsync();
     }
 
-    internal void TriggerProbeThenNavigatePanelForTests()
-    {
-        _ = TryProbeThenNavigatePanelAsync();
-    }
+    internal Task TriggerProbeThenNavigatePanelForTestsAsync() => TryProbeThenNavigatePanelAsync();
 
     internal Task ShowOfflineForTestsAsync(ServerStateSnapshot snap) => ShowOfflineAsync(snap);
 
@@ -405,6 +412,7 @@ public partial class MainWindow : Window
         core.ProcessFailed += OnWebViewProcessFailed;
         core.SourceChanged += OnPanelSourceChangedForTrace;
         _panelWebViewWireCount++;
+        AfterWirePanelWebViewForTests?.Invoke(core);
     }
 
     private void OnPanelSourceChangedForTrace(object? sender, CoreWebView2SourceChangedEventArgs e)
@@ -427,7 +435,6 @@ public partial class MainWindow : Window
                 _postCloseNavigationStartingCancelTrueCount++;
             }
 
-            PostCloseNavigationStartingObservedForTests?.Invoke();
             return;
         }
 

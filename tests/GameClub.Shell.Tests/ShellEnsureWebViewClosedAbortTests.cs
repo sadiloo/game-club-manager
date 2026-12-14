@@ -42,7 +42,7 @@ public sealed class ShellEnsureWebViewClosedAbortTests
         Assert.True(
             Regex.IsMatch(
                 body,
-                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\)\s*;\s*return\s*;",
+                @"_postCloseNavigationStartingCancelTrueCount\+\+\s*;\s*\}\s*return\s*;",
                 RegexOptions.Singleline),
             "OnPanelNavigationStarting _closed branch must return before nav count/pending/timer");
     }

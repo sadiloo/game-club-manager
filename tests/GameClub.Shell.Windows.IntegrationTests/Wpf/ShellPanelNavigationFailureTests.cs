@@ -511,11 +511,13 @@ public sealed class ShellPanelNavigationFailureTests
                         stub.ShellProbeHandlerEnteredForTests = probeEntered;
                         var probeRequestsBefore = stub.ProbeRequestCount;
                         stub.HoldNextShellProbeResponse();
-                        window.TriggerProbeThenNavigatePanelForTests();
+                        var probeTask = window.TriggerProbeThenNavigatePanelForTestsAsync();
                         await AwaitTaskOrTimeoutAsync(
                             probeEntered.Task,
                             TimeSpan.FromSeconds(20),
                             "/shell-probe request did not start while held across deadline");
+                        // Keep probeTask referenced so the in-flight probe is not GC-forgotten.
+                        _ = probeTask;
                         Assert.True(
                             stub.ProbeRequestCount > probeRequestsBefore,
                             "/shell-probe request did not start while held across deadline");

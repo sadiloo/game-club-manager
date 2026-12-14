@@ -1,6 +1,5 @@
-# SHELL-BLANK r17: 20-iteration stability loop for P7 closed-core + held OnNavCompleted tests.
-# IntegrationTests project TFM is net48 (same as ci-shell.ps1 / close-abort mutant suite).
-# Also runs Shell.Tests closed-abort source guards 20x on net10.0 (Linux/Windows unit TFM).
+# SHELL-BLANK r18: 20-iteration stability loop for all five close-abort integration tests (net48)
+# plus closed-abort unit guards on net10.0 (passed == 7 each iteration).
 # Any failed iteration fails the job (no retry / || true / continue-on-error).
 param(
     [string] $RepoRoot = "",
@@ -16,99 +15,73 @@ Set-Location $RepoRoot
 $integrationProj = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj"
 $unitProj = Join-Path $RepoRoot "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
 $integrationFilter = @(
+    "FullyQualifiedName~shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter",
+    "FullyQualifiedName~shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel",
+    "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback",
     "FullyQualifiedName~shell_closed_core_navigate_is_cancelled_without_pending_or_loopback",
     "FullyQualifiedName~shell_held_operator_navigation_completed_after_close_is_noop"
 ) -join "|"
 $unitFilter = "FullyQualifiedName~ShellEnsureWebViewClosedAbortTests"
-
-$failures = New-Object System.Collections.Generic.List[string]
-
-function Invoke-StabilityIterations {
-    param(
-        [string] $Label,
-        [string] $Project,
-        [string] $Tfm,
-        [string] $Filter,
-        [int] $ExpectedPassedMin,
-        [string] $NameRegex
-    )
-
-    Write-Host "=== BUILD label=$Label tfm=$Tfm ==="
-    & dotnet build $Project -c Release -f $Tfm --nologo -p:EnableWindowsTargeting=true
-    if ($LASTEXITCODE -ne 0) {
-        throw "stability-loop build failed label=$Label tfm=$Tfm"
-    }
-
-    for ($i = 1; $i -le $Iterations; $i++) {
-        Write-Host "=== STABILITY label=$Label iter=$i/$Iterations tfm=$Tfm ==="
-        $out = & dotnet test $Project -c Release -f $Tfm --no-build --nologo `
-            --filter $Filter `
-            --logger "console;verbosity=detailed" 2>&1 | ForEach-Object { $_.ToString() }
-        $text = $out -join [Environment]::NewLine
-        $exit = $LASTEXITCODE
-
-        $passedNames = [regex]::Matches($text, "(?m)^\s*Passed\s+(\S*$NameRegex\S*)") |
-            ForEach-Object { $_.Groups[1].Value }
-        $failedNames = [regex]::Matches($text, "(?m)^\s*Failed\s+(\S*$NameRegex\S*)") |
-            ForEach-Object { $_.Groups[1].Value }
-
-        if ($passedNames.Count -eq 0 -and $failedNames.Count -eq 0) {
-            if ($text -match 'Passed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)') {
-                $failedCount = [int]$Matches[1]
-                $passedCount = [int]$Matches[2]
-                Write-Host "STABILITY_ITER label=$Label tfm=$Tfm i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount (summary)"
-                if ($exit -ne 0 -or $failedCount -ne 0 -or $passedCount -lt $ExpectedPassedMin) {
-                    $failures.Add("label=$Label tfm=$Tfm iter=$i exit=$exit passed=$passedCount failed=$failedCount")
-                    Write-Host $text
-                    throw "STABILITY_FAIL label=$Label tfm=$Tfm iter=$i exit=$exit passed=$passedCount failed=$failedCount"
-                }
-                continue
-            }
-
-            Write-Host $text
-            throw "STABILITY_FAIL label=$Label tfm=$Tfm iter=$i could not parse test names or summary"
-        }
-
-        foreach ($n in $passedNames) {
-            Write-Host "STABILITY_PASS label=$Label tfm=$Tfm i=$i test=$n"
-        }
-        foreach ($n in $failedNames) {
-            Write-Host "STABILITY_FAIL label=$Label tfm=$Tfm i=$i test=$n"
-            $failures.Add("label=$Label tfm=$Tfm iter=$i test=$n")
-        }
-
-        if ($exit -ne 0 -or $failedNames.Count -gt 0 -or $passedNames.Count -lt $ExpectedPassedMin) {
-            Write-Host $text
-            throw ("STABILITY_FAIL label=$Label tfm=$Tfm iter=$i exit=$exit passed=[" + ($passedNames -join ',') + "] failed=[" + ($failedNames -join ',') + "]")
-        }
-    }
-}
+$expectedIntegrationPassed = 5
+$expectedUnitPassed = 7
 
 Write-Host "=== SHELL-CLOSE-ABORT STABILITY LOOP iterations=$Iterations ==="
 Write-Host "integration filter=$integrationFilter"
-Write-Host "unit filter=$unitFilter"
+Write-Host "unit filter=$unitFilter expectedUnitPassed=$expectedUnitPassed"
 
-# Behavioural P7 + held OnNavCompleted (WebView2) — IntegrationTests TFM is net48 only.
-Invoke-StabilityIterations `
-    -Label "p7-held-integration" `
-    -Project $integrationProj `
-    -Tfm "net48" `
-    -Filter $integrationFilter `
-    -ExpectedPassedMin 2 `
-    -NameRegex "shell_(?:closed_core_navigate_is_cancelled_without_pending_or_loopback|held_operator_navigation_completed_after_close_is_noop)"
+Write-Host "=== BUILD net48 integration ==="
+& dotnet build $integrationProj -c Release -f net48 --nologo -p:EnableWindowsTargeting=true
+if ($LASTEXITCODE -ne 0) { throw "stability-loop build failed net48 integration" }
 
-# net10 half: closed-abort source guards (incl. Stop-absent + OnNavCompleted-_closed text) on Shell.Tests.
-Invoke-StabilityIterations `
-    -Label "closed-abort-unit" `
-    -Project $unitProj `
-    -Tfm "net10.0" `
-    -Filter $unitFilter `
-    -ExpectedPassedMin 1 `
-    -NameRegex "ShellEnsureWebViewClosedAbortTests"
+Write-Host "=== BUILD net10.0 unit ==="
+& dotnet build $unitProj -c Release -f net10.0 --nologo
+if ($LASTEXITCODE -ne 0) { throw "stability-loop build failed net10.0 unit" }
 
-if ($failures.Count -gt 0) {
-    throw ("STABILITY_FAIL count=" + $failures.Count + " " + ($failures -join '; '))
+for ($i = 1; $i -le $Iterations; $i++) {
+    Write-Host "=== STABILITY integration iter=$i/$Iterations tfm=net48 ==="
+    $out = & dotnet test $integrationProj -c Release -f net48 --no-build --nologo `
+        --filter $integrationFilter `
+        --logger "console;verbosity=detailed" 2>&1 | ForEach-Object { $_.ToString() }
+    $text = $out -join [Environment]::NewLine
+    $exit = $LASTEXITCODE
+    if ($text -notmatch 'Passed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)' -and
+        $text -notmatch 'Failed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)') {
+        Write-Host $text
+        throw "STABILITY_FAIL integration iter=$i could not parse summary"
+    }
+    $failedCount = [int]$Matches[1]
+    $passedCount = [int]$Matches[2]
+    Write-Host "STABILITY_ITER label=integration tfm=net48 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount"
+    $passedNames = [regex]::Matches($text, '(?m)^\s*Passed\s+(\S*shell_(?:close_during_ensure|close_after_loading|post_close_api|closed_core_navigate|held_operator)\S*)') |
+        ForEach-Object { $_.Groups[1].Value }
+    foreach ($n in $passedNames) { Write-Host "STABILITY_PASS label=integration tfm=net48 i=$i test=$n" }
+    if ($exit -ne 0 -or $failedCount -ne 0 -or $passedCount -lt $expectedIntegrationPassed) {
+        Write-Host $text
+        throw "STABILITY_FAIL integration iter=$i exit=$exit passed=$passedCount failed=$failedCount wantPassed>=$expectedIntegrationPassed"
+    }
 }
 
-Write-Host "SHELL-CLOSE-ABORT STABILITY LOOP PASS iterations=$Iterations frameworks=net48(integration),net10.0(unit)"
+for ($i = 1; $i -le $Iterations; $i++) {
+    Write-Host "=== STABILITY unit iter=$i/$Iterations tfm=net10.0 ==="
+    $out = & dotnet test $unitProj -c Release -f net10.0 --no-build --nologo `
+        --filter $unitFilter `
+        --logger "console;verbosity=detailed" 2>&1 | ForEach-Object { $_.ToString() }
+    $text = $out -join [Environment]::NewLine
+    $exit = $LASTEXITCODE
+    if ($text -notmatch 'Passed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)' -and
+        $text -notmatch 'Failed!\s+- Failed:\s+(\d+),\s+Passed:\s+(\d+)') {
+        Write-Host $text
+        throw "STABILITY_FAIL unit iter=$i could not parse summary"
+    }
+    $failedCount = [int]$Matches[1]
+    $passedCount = [int]$Matches[2]
+    Write-Host "STABILITY_ITER label=unit tfm=net10.0 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount"
+    if ($exit -ne 0 -or $failedCount -ne 0 -or $passedCount -ne $expectedUnitPassed) {
+        Write-Host $text
+        throw "STABILITY_FAIL unit iter=$i exit=$exit passed=$passedCount failed=$failedCount wantPassed=$expectedUnitPassed"
+    }
+    Write-Host "STABILITY_PASS label=unit tfm=net10.0 i=$i passedCount=$passedCount"
+}
+
+Write-Host "SHELL-CLOSE-ABORT STABILITY LOOP PASS iterations=$Iterations frameworks=net48(integration x5),net10.0(unit x7)"
 exit 0

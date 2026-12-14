@@ -74,7 +74,7 @@ jobs:
   shell_blank_race_windows_archive_proof:
     name: shell blank race archive proof (windows)
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,7 +101,7 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/shell-blank-race-ci-archive-proof.ps1
 
-      - name: close-abort P7 + held-nav stability loop (20x net48 integration + net10 unit)
+      - name: close-abort stability loop (20x five integration net48 + unit net10)
         shell: pwsh
         run: ./scripts/windows/shell-close-abort-stability-loop.ps1 -Iterations 20
 

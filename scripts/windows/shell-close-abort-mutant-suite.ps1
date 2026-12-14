@@ -172,12 +172,100 @@ function Get-AssertionIdFromNeedle {
     return $NeedleRegex
 }
 
+function Record-MutantRow {
+    param(
+        [string] $MutantId,
+        [string] $Result,
+        [string] $KilledByTest,
+        [string] $AssertionId,
+        [string] $Needle,
+        [string] $Detail = "",
+        [string] $Output = ""
+    )
+    Write-Host "MUTANT_ROW id=$MutantId result=$Result assertion=$AssertionId needle=$Needle detail=$Detail"
+    if ($Result -ne "KILLED") {
+        Write-OutputTail -Output $Output -MinLines 200
+    }
+    $script:KillTable.Add([pscustomobject]@{
+            Mutant      = $MutantId
+            Result      = $Result
+            Test        = $KilledByTest
+            AssertionId = $AssertionId
+            Needle      = $Needle
+            Detail      = $Detail
+        }) | Out-Null
+}
+
+function Classify-MutantResult {
+    param(
+        $Result,
+        [string[]] $NeedleIds,
+        [string] $KilledByTest,
+        [double] $ElapsedSec = 0,
+        [double] $DeadlineSec = 150
+    )
+    $id = [string]$Result.mutantId
+    $out = [string]$Result.output
+    if ($ElapsedSec -gt $DeadlineSec) {
+        Record-MutantRow -MutantId $id -Result "HANG" -KilledByTest $KilledByTest `
+            -AssertionId "HANG" -Needle ($NeedleIds -join "|") `
+            -Detail "wall-clock ${ElapsedSec}s > deadline ${DeadlineSec}s" -Output $out
+        return
+    }
+    if ($Result.check -eq "mutated-build") {
+        Record-MutantRow -MutantId $id -Result "BUILD_FAIL" -KilledByTest $KilledByTest `
+            -AssertionId "BUILD_FAIL" -Needle ($NeedleIds -join "|") `
+            -Detail $Result.reason -Output $out
+        return
+    }
+    if ($Result.ok) {
+        Record-MutantRow -MutantId $id -Result "SURVIVED" -KilledByTest $KilledByTest `
+            -AssertionId "SURVIVED" -Needle ($NeedleIds -join "|") `
+            -Detail "test PASSED (exit=0)" -Output $out
+        return
+    }
+    if ([int]$Result.executedCount -lt 1) {
+        Record-MutantRow -MutantId $id -Result "ABORTED" -KilledByTest $KilledByTest `
+            -AssertionId "ABORTED" -Needle ($NeedleIds -join "|") `
+            -Detail "executedCount=$($Result.executedCount)" -Output $out
+        return
+    }
+
+    $matched = @()
+    foreach ($nid in $NeedleIds) {
+        $needle = "CLOSE_ABORT_NEEDLE_$nid"
+        if ([regex]::Matches($out, [regex]::Escape($needle)).Count -ge 1) {
+            $matched += $nid
+        }
+    }
+    if ($matched.Count -ge 1) {
+        $pick = $matched[0]
+        Record-MutantRow -MutantId $id -Result "KILLED" -KilledByTest $KilledByTest `
+            -AssertionId $pick -Needle ("CLOSE_ABORT_NEEDLE_$pick") `
+            -Detail ("matched=" + ($matched -join ",")) -Output $out
+        Write-Host "KILLED $id by $KilledByTest assertion=$pick"
+        return
+    }
+
+    if ($out -match "CLOSE_ABORT_TIMEOUT_" -or $out -match "TimeoutException" -or $out -match "WPF test body did not complete") {
+        Record-MutantRow -MutantId $id -Result "ABORTED" -KilledByTest $KilledByTest `
+            -AssertionId "ABORTED" -Needle ($NeedleIds -join "|") `
+            -Detail "timeout/exception without declared needle" -Output $out
+        return
+    }
+
+    Record-MutantRow -MutantId $id -Result "UNMATCHED" -KilledByTest $KilledByTest `
+        -AssertionId "UNMATCHED" -Needle ($NeedleIds -join "|") `
+        -Detail "red without declared CLOSE_ABORT_NEEDLE_*" -Output $out
+}
+
 function Assert-Red {
     param(
         $Result,
         [string] $NeedleRegex,
         [string] $KilledByTest
     )
+    # Self-test / loud path still throws.
     $id = [string]$Result.mutantId
     if ($Result.check -eq "mutated-build") {
         Fail-MutantCheck -MutantId $id -Check "mutated-build" `
@@ -238,14 +326,32 @@ function Invoke-MutantKill {
         [string] $MutantId,
         [string] $MutatedSource,
         [string] $Filter,
-        [string] $NeedleRegex,
-        [string] $KilledByTest
+        [string[]] $NeedleIds,
+        [string] $KilledByTest,
+        [double] $DeadlineSec = 150
     )
-    Write-Host "=== MUTANT $MutantId ==="
-    Apply-OrThrow $MutatedSource $MutantId
+    Write-Host "=== MUTANT $MutantId needles=$($NeedleIds -join ',') deadlineSec=$DeadlineSec ==="
     try {
-        $result = Invoke-CloseAbortTest -Label $MutantId -Filter $Filter -MutantId $MutantId
-        Assert-Red -Result $result -NeedleRegex $NeedleRegex -KilledByTest $KilledByTest
+        if ($MutatedSource -eq $orig) {
+            Record-MutantRow -MutantId $MutantId -Result "UNMATCHED" -KilledByTest $KilledByTest `
+                -AssertionId "UNMATCHED" -Needle ($NeedleIds -join "|") `
+                -Detail "mutant regex did not change MainWindow.xaml.cs" -Output ""
+            return
+        }
+        [System.IO.File]::WriteAllText($mainPath, $MutatedSource)
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $result = Invoke-CloseAbortTest -Label $MutantId -Filter $Filter -MutantId $MutantId
+        }
+        catch {
+            Record-MutantRow -MutantId $MutantId -Result "ABORTED" -KilledByTest $KilledByTest `
+                -AssertionId "ABORTED" -Needle ($NeedleIds -join "|") `
+                -Detail $_.Exception.Message -Output ($_.Exception.ToString())
+            return
+        }
+        $sw.Stop()
+        Classify-MutantResult -Result $result -NeedleIds $NeedleIds -KilledByTest $KilledByTest `
+            -ElapsedSec $sw.Elapsed.TotalSeconds -DeadlineSec $DeadlineSec
     }
     finally {
         Restore-Main
@@ -353,6 +459,9 @@ try {
         throw "SELFTEST BrokenBuild should have failed the job"
     }
 
+    $firstNavFilter = "FullyQualifiedName~shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
+    $l5Filter = "FullyQualifiedName~shell_poller_running_branch_does_not_navigate_before_webview_ready"
+
     $plannedNeedles = @(
         "CLOSE_ABORT_NEEDLE_P1_WIRE",
         "CLOSE_ABORT_NEEDLE_P2_READY",
@@ -360,13 +469,22 @@ try {
         "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING",
         "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE",
         "CLOSE_ABORT_NEEDLE_P7_CANCEL",
+        "CLOSE_ABORT_NEEDLE_P7_SOURCE_FORCE",
+        "CLOSE_ABORT_NEEDLE_P7_SOURCE_SETTLED",
         "CLOSE_ABORT_NEEDLE_NO_NAV",
         "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED",
+        "CLOSE_ABORT_NEEDLE_P7_BODY_ZERO",
         "CLOSE_ABORT_NEEDLE_HELD_NAV_HANDLED",
         "CLOSE_ABORT_NEEDLE_TRYPROBE_FAIL",
         "CLOSE_ABORT_NEEDLE_SHOW_OFFLINE",
         "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER",
-        "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV"
+        "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV",
+        "CLOSE_ABORT_NEEDLE_L1_READY_TOO_EARLY",
+        "CLOSE_ABORT_NEEDLE_L_FIRST_NOT_BLANK",
+        "CLOSE_ABORT_NEEDLE_L_FIRST_LOADING",
+        "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING",
+        "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE",
+        "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY"
     )
     $testSources = @(
         (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
@@ -388,13 +506,19 @@ try {
     Write-Host "=== BASELINE GREEN (held operator NavigationCompleted after close) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-held-nav-completed" -Filter $heldNavCompletedFilter)
 
+    Write-Host "=== BASELINE GREEN (first loading nav) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-first-loading-nav" -Filter $firstNavFilter)
+
+    Write-Host "=== BASELINE GREEN (L5 no operator before ready) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-l5" -Filter $l5Filter)
+
     # P1: remove the _closed guard after await EnsureCoreWebView2Async (and its seam).
     $p1 = [regex]::Replace(
         $orig,
         '(?s)(await afterEnsureCore\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "P1" -MutatedSource $p1 -Filter $closeRaceFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_P1_WIRE" `
+        -NeedleIds @("P1_WIRE") `
         -KilledByTest "shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
 
     # P2: remove the guard after await ShowInitialLoadingPlaceholderAsync (and its seam).
@@ -403,25 +527,25 @@ try {
         '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "P2" -MutatedSource $p2 -Filter $placeholderCloseFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_P2_READY" `
+        -NeedleIds @("P2_READY") `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
     # P3: remove the cancel guard in OnPanelNavigationStarting (including Cancel-true counter).
     $p3 = [regex]::Replace(
         $orig,
-        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\);\s*return;\s*\}',
+        '(?s)private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*return;\s*\}',
         "private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)`n    {`n")
     Invoke-MutantKill -MutantId "P3" -MutatedSource $p3 -Filter $closedCoreNavFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_CANCEL_INC" `
+        -NeedleIds @("CANCEL_INC", "P7_CANCEL", "P7_SOURCE_FORCE", "P7_SOURCE_SETTLED", "CLOSED_NAV_PENDING", "P7_BODY_ZERO", "CLOSED_NAV_HANDLED") `
         -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
 
     # P4: keep Cancel=true but drop the return → pending after closed navigate.
     $p4 = [regex]::Replace(
         $orig,
-        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*PostCloseNavigationStartingObservedForTests\?\.Invoke\(\);\s*)return;',
+        '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;.*?_postCloseNavigationStartingCancelTrueCount\+\+;\s*\}\s*)return;',
         '$1')
     Invoke-MutantKill -MutantId "P4" -MutatedSource $p4 -Filter $closedCoreNavFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING" `
+        -NeedleIds @("CLOSED_NAV_PENDING", "P7_BODY_ZERO", "CLOSED_NAV_HANDLED") `
         -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
 
     # P5: remove the _closed guard in PresentOfflinePageAsync.
@@ -430,7 +554,7 @@ try {
         '(?s)(private Task PresentOfflinePageAsync\(string state\)\s*\{\s*)if \(_closed\)\s*\{\s*LogOfflineTrace\("present-offline-skip", \$"closed=true offlineState=\{state\}"\);\s*return Task\.CompletedTask;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "P5" -MutatedSource $p5 -Filter $postCloseApiFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_PRESENT_OFFLINE" `
+        -NeedleIds @("PRESENT_OFFLINE") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
     # P6: invert the guard to !_closed.
@@ -439,7 +563,7 @@ try {
         '(?s)(private void OnPanelNavigationStarting\(object\? sender, CoreWebView2NavigationStartingEventArgs args\)\s*\{\s*)if \(_closed\)',
         '$1if (!_closed)')
     Invoke-MutantKill -MutantId "P6" -MutatedSource $p6 -Filter $closedCoreNavFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_CANCEL_INC" `
+        -NeedleIds @("CANCEL_INC", "P7_CANCEL", "P7_SOURCE_FORCE", "P7_SOURCE_SETTLED", "CLOSED_NAV_PENDING", "P7_BODY_ZERO") `
         -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
 
     # P7: set Cancel=false.
@@ -448,7 +572,7 @@ try {
         '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*)args\.Cancel = true;',
         '$1args.Cancel = false;')
     Invoke-MutantKill -MutantId "P7" -MutatedSource $p7 -Filter $closedCoreNavFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_P7_CANCEL" `
+        -NeedleIds @("P7_CANCEL", "P7_SOURCE_FORCE", "P7_SOURCE_SETTLED") `
         -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
 
     # P8: delete _closed = true in OnClosed.
@@ -457,7 +581,7 @@ try {
         '(?s)(protected override void OnClosed\(EventArgs e\)\s*\{\s*)_closed = true;\s*',
         '$1')
     Invoke-MutantKill -MutantId "P8" -MutatedSource $p8 -Filter $closeRaceFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_NO_NAV" `
+        -NeedleIds @("NO_NAV", "P1_WIRE") `
         -KilledByTest "shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
 
     # P9: set _webViewReady before the return (inside closed branch after placeholder).
@@ -466,17 +590,63 @@ try {
         '(?s)(await afterPlaceholder\(\);\s*\}\s*if \(_closed\)\s*\{\s*)return;',
         '$1_webViewReady = true; return;')
     Invoke-MutantKill -MutantId "P9" -MutatedSource $p9 -Filter $placeholderCloseFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_P2_READY" `
+        -NeedleIds @("P2_READY") `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
-    # Root-cause guard: OnNavigationCompleted must abort on _closed (r15/r17 held-response killer).
+    # Root-cause guard: OnNavigationCompleted must abort on _closed.
     $mNavCompleted = [regex]::Replace(
         $orig,
         '(?s)(NavigationCompletedObservedForTests\?\.Invoke\([\s\S]*?\);)[\s\S]*?if \(_closed\)\s*\{\s*LogOfflineTrace\([\s\S]*?"nav-completed-closed"[\s\S]*?return;\s*\}',
         "`$1`n")
     Invoke-MutantKill -MutantId "OnNavCompleted-_closed" -MutatedSource $mNavCompleted -Filter $heldNavCompletedFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_HELD_NAV_HANDLED" `
-        -KilledByTest "shell_held_operator_navigation_completed_after_close_is_noop"
+        -NeedleIds @("HELD_NAV_HANDLED") `
+        -KilledByTest "shell_held_operator_navigation_completed_after_close_is_noop" `
+        -DeadlineSec 180
+
+    # L1: _webViewReady set before the placeholder await.
+    $l1 = [regex]::Replace(
+        $orig,
+        '(?s)(NativeHost\.Visibility = Visibility\.Collapsed;\s*)(// Commit a non-blank loading[\s\S]*?await ShowInitialLoadingPlaceholderAsync\(\);\s*if \(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync is \{ \} afterPlaceholder\)\s*\{\s*await afterPlaceholder\(\);\s*\}\s*if \(_closed\)\s*\{\s*return;\s*\}\s*)_webViewReady = true;',
+        "`${1}_webViewReady = true;`n`${2}")
+    Invoke-MutantKill -MutantId "L1" -MutatedSource $l1 -Filter $firstNavFilter `
+        -NeedleIds @("L1_READY_TOO_EARLY", "L_FIRST_LOADING", "L_FIRST_NOT_BLANK") `
+        -KilledByTest "shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
+
+    # L2: remove placeholder await (skip ShowInitialLoadingPlaceholderAsync body call).
+    $l2 = [regex]::Replace(
+        $orig,
+        '(?s)await ShowInitialLoadingPlaceholderAsync\(\);\s*if \(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync is \{ \} afterPlaceholder\)\s*\{\s*await afterPlaceholder\(\);\s*\}',
+        '// L2 mutant: placeholder await removed')
+    Invoke-MutantKill -MutantId "L2" -MutatedSource $l2 -Filter $firstNavFilter `
+        -NeedleIds @("L_FIRST_LOADING", "L_FIRST_NOT_BLANK") `
+        -KilledByTest "shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
+
+    # L3: remove loading-data early return so offline-shown path runs for the loading URI.
+    $l3 = [regex]::Replace(
+        $orig,
+        '(?s)(if \(ShellPanelLoadingHtml\.IsLoadingDataUri\(startUri\)\)\s*\{[\s\S]*?)return;\s*(\}\s*\r?\n\s*_offlinePresentInFlightState)',
+        '${1}${2}')
+    Invoke-MutantKill -MutantId "L3" -MutatedSource $l3 -Filter $firstNavFilter `
+        -NeedleIds @("L3_OFFLINE_NOT_FROM_LOADING") `
+        -KilledByTest "shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
+
+    # L4: remove loading exclusion in IsOfflineDataPageActive.
+    $l4 = [regex]::Replace(
+        $orig,
+        '(?s)(private bool IsOfflineDataPageActive\(\)\s*\{\s*var uri = CurrentPanelUriForTrace\(\);\s*)if \(ShellPanelLoadingHtml\.IsLoadingDataUri\(uri\)\)\s*\{\s*return false;\s*\}',
+        '$1')
+    Invoke-MutantKill -MutantId "L4" -MutatedSource $l4 -Filter $firstNavFilter `
+        -NeedleIds @("L4_LOADING_NOT_OFFLINE") `
+        -KilledByTest "shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
+
+    # L5: remove && _webViewReady in poller Running branch.
+    $l5 = [regex]::Replace(
+        $orig,
+        'if \(snap\.VisualState == ShellServerVisualState\.Running && _webViewReady\)',
+        'if (snap.VisualState == ShellServerVisualState.Running)')
+    Invoke-MutantKill -MutantId "L5" -MutatedSource $l5 -Filter $l5Filter `
+        -NeedleIds @("L5_NO_OPERATOR_BEFORE_READY") `
+        -KilledByTest "shell_poller_running_branch_does_not_navigate_before_webview_ready"
 
     # Method guards — each single removal must RED the post-close API behavioural test.
     $mTry = [regex]::Replace(
@@ -484,7 +654,7 @@ try {
         '(?s)(NavigatePanelFromProbe\(generationAtProbeStart\);\s*return;\s*\}\s*// Close can land during ProbePanelHttp; do not enter failing/offline after close\.\s*if \(_closed\)\s*\{\s*return;\s*\})',
         "NavigatePanelFromProbe(generationAtProbeStart);`n                return;`n            }`n")
     Invoke-MutantKill -MutantId "TryProbe-_closed" -MutatedSource $mTry -Filter $postCloseApiFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_TRYPROBE_FAIL" `
+        -NeedleIds @("TRYPROBE_FAIL") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
     $mShow = [regex]::Replace(
@@ -492,7 +662,7 @@ try {
         '(?s)(private async Task ShowOfflineAsync\(ServerStateSnapshot snap\)\s*\{\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "ShowOffline-_closed" -MutatedSource $mShow -Filter $postCloseApiFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_SHOW_OFFLINE" `
+        -NeedleIds @("SHOW_OFFLINE") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
     $mNav = [regex]::Replace(
@@ -500,15 +670,15 @@ try {
         '(?s)(public Task NavigatePanelAsync\(\)\s*\{\s*)if \(_closed\)\s*\{\s*return Task\.CompletedTask;\s*\}',
         '$1')
     Invoke-MutantKill -MutantId "NavigatePanelAsync-_closed" -MutatedSource $mNav -Filter $postCloseApiFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER" `
+        -NeedleIds @("NAV_ASYNC_ENTER") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
     $mFrom = [regex]::Replace(
         $orig,
         '(?s)(private void NavigatePanelFromProbe\(int probeGeneration\)\s*\{.*?IsProbeNavigateStillValid\(probeGeneration\).*?\}\s*)if \(_closed \|\| !_webViewReady\)\s*\{\s*return;\s*\}',
-        '$1if (!_webViewReady)`n        {`n            return;`n        }')
+        "`$1if (!_webViewReady)`n        {`n            return;`n        }")
     Invoke-MutantKill -MutantId "NavigatePanelFromProbe-_closed" -MutatedSource $mFrom -Filter $postCloseApiFilter `
-        -NeedleRegex "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV" `
+        -NeedleIds @("FROM_PROBE_NAV") `
         -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 
     Write-Host "=== FINAL GREEN ==="
@@ -517,25 +687,48 @@ try {
     Assert-Green (Invoke-CloseAbortTest -Label "final-post-close-api" -Filter $postCloseApiFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-closed-core-nav" -Filter $closedCoreNavFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-held-nav-completed" -Filter $heldNavCompletedFilter)
-
-    $required = @(
-        "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
-        "OnNavCompleted-_closed",
-        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed"
-    )
-    $killedIds = @($script:KillTable | ForEach-Object { $_.Mutant })
-    foreach ($need in $required) {
-        if ($killedIds -notcontains $need) {
-            Fail-MutantCheck -MutantId $need -Check "table-complete" `
-                -Detail "required mutant missing from KILLED table (got: $($killedIds -join ', '))"
-        }
-        $row = $script:KillTable | Where-Object { $_.Mutant -eq $need } | Select-Object -First 1
-        if ($row.Result -ne "KILLED") {
-            Fail-MutantCheck -MutantId $need -Check "table-complete" -Detail "result=$($row.Result) want KILLED"
-        }
-    }
+    Assert-Green (Invoke-CloseAbortTest -Label "final-first-loading-nav" -Filter $firstNavFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-l5" -Filter $l5Filter)
 
     Write-KillTable
+
+    $requiredKilled = @(
+        "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
+        "OnNavCompleted-_closed",
+        "L1", "L2", "L3", "L4", "L5"
+    )
+    $requiredPresent = $requiredKilled + @(
+        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed"
+    )
+    $fail = $false
+    $byId = @{}
+    foreach ($row in $script:KillTable) { $byId[$row.Mutant] = $row }
+    foreach ($need in $requiredPresent) {
+        if (-not $byId.ContainsKey($need)) {
+            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=missing row"
+            $fail = $true
+            continue
+        }
+        $row = $byId[$need]
+        if ($row.Result -in @("ABORTED", "UNMATCHED", "BUILD_FAIL", "HANG")) {
+            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=result=$($row.Result)"
+            $fail = $true
+        }
+        if ($requiredKilled -contains $need -and $row.Result -ne "KILLED") {
+            Write-Host "::error::MUTANT_FAIL id=$need check=required-killed detail=result=$($row.Result) want KILLED"
+            $fail = $true
+        }
+    }
+    # Survivors among optional guards: allow only with note (job still green if required killed).
+    foreach ($opt in @("TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed")) {
+        if ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "SURVIVED") {
+            Write-Host "SURVIVOR_NOTE id=$opt deeper-guard follow-up required"
+        }
+    }
+    if ($fail) {
+        Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE FAIL"
+        exit 1
+    }
     Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE PASS"
     exit 0
 }

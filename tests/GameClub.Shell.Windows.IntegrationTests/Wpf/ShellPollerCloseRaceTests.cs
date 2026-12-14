@@ -232,7 +232,12 @@ public sealed class ShellPollerCloseRaceTests
                 // the STA dispatcher stays free to run Close while EnsureWebView is parked.
                 installGate(entered, gate);
 
+                var postCloseActivity = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
                 var window = new MainWindow();
+                // Test-owned: observe WirePanel after the ensure seam resumes (P1/P8 activity).
+                window.AfterWirePanelWebViewForTests = _ => postCloseActivity.TrySetResult(true);
+
                 window.Show();
                 window.Hide();
 
@@ -240,7 +245,8 @@ public sealed class ShellPollerCloseRaceTests
                 {
                     if (!entered.Wait(TimeSpan.FromSeconds(45)))
                     {
-                        throw new System.TimeoutException(timeoutMessage);
+                        throw new Xunit.Sdk.XunitException(
+                            $"CLOSE_ABORT_TIMEOUT_ENSURE_SEAM {timeoutMessage}");
                     }
                 });
 
@@ -256,22 +262,14 @@ public sealed class ShellPollerCloseRaceTests
 
                 gate.Set();
 
-                await WaitForNavigationStartingCountStableAsync(
-                    window,
-                    quietPeriod: TimeSpan.FromMilliseconds(800),
-                    timeout: TimeSpan.FromSeconds(15));
-                for (var i = 0; i < 20; i++)
+                // Bounded optional wait for post-close wire/ready activity (no 15s quiet hang under P8).
+                _ = await TryAwaitSignalAsync(postCloseActivity.Task, TimeSpan.FromSeconds(5));
+                if (assertWebViewReadyStaysFalse)
                 {
-                    await Task.Delay(100);
-                    if (window.PostCloseCancelledNavigationCount != postCloseCancelsBefore
-                        || window.NavigationStartingCount != navBeforeClose
-                        || window.PanelNavigationPendingCountForTests > pendingBeforeClose
-                        || window.LoopbackPanelNavTimeoutArmedForTests
-                        || (assertWireCountUnchanged
-                            && window.PanelWebViewWireCountForTests != wireBeforeClose)
-                        || (assertWebViewReadyStaysFalse && window.WebViewReadyForTests))
+                    var readyDeadline = DateTime.UtcNow.AddSeconds(5);
+                    while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
                     {
-                        break;
+                        await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     }
                 }
 
@@ -336,8 +334,8 @@ public sealed class ShellPollerCloseRaceTests
     public void shell_closed_core_navigate_is_cancelled_without_pending_or_loopback()
     {
         // Behavioural kill for OnPanelNavigationStarting cancel mutants (P3/P4/P6/P7):
-        // force a sentinel CoreWebView2.Navigate after MarkClosed; Cancel must be true and Source
-        // must never become the sentinel (independent of whether a pre-close /operator/ was in flight).
+        // force a sentinel CoreWebView2.Navigate after MarkClosed. Cancel/URI observed via a
+        // test-owned NavigationStarting handler registered after WirePanelWebView (not product hooks).
         try
         {
             _fixture.RunAsync(async () =>
@@ -351,23 +349,23 @@ public sealed class ShellPollerCloseRaceTests
                 window.Hide();
 
                 var readyDeadline = DateTime.UtcNow.AddSeconds(45);
-                while (DateTime.UtcNow < readyDeadline)
+                while (DateTime.UtcNow < readyDeadline
+                       && (window.PanelWebViewWireCountForTests < 1 || !window.WebViewReadyForTests))
                 {
-                    if (window.PanelWebViewWireCountForTests >= 1
-                        && window.WebViewReadyForTests)
-                    {
-                        break;
-                    }
-
-                    await Task.Delay(100);
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
 
                 Assert.True(
                     window.PanelWebViewWireCountForTests >= 1,
-                    "CoreWebView2 must be wired before forced post-close navigate");
+                    "CLOSE_ABORT_PRECONDITION_WIRE CoreWebView2 must be wired before forced post-close navigate");
                 Assert.True(
                     window.WebViewReadyForTests,
-                    "WebView must be ready before forced post-close navigate");
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before forced post-close navigate");
+
+                var core = window.PanelCoreWebView2ForTests;
+                Assert.True(core is not null, "CLOSE_ABORT_PRECONDITION_CORE Panel CoreWebView2 required");
 
                 var pendingBefore = window.PanelNavigationPendingCountForTests;
                 var cancelsBefore = window.PostCloseCancelledNavigationCount;
@@ -376,8 +374,20 @@ public sealed class ShellPollerCloseRaceTests
                 var handledBefore = window.NavigationCompletedHandledCountForTests;
                 var logBefore = ReadShellLogTail();
 
-                // Wait for NavigationCompleted signals after close (pre-close in-flight + sentinel).
-                // Never sleep for settle — NavigationCompletedObservedForTests is the only wait.
+                var markClosed = false;
+                var postCloseNavStarting = new TaskCompletionSource<(string Uri, bool Cancel)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                // Subscribe AFTER product WirePanel handler so Cancel reflects product mutations.
+                core!.NavigationStarting += (_, args) =>
+                {
+                    if (!markClosed)
+                    {
+                        return;
+                    }
+
+                    postCloseNavStarting.TrySetResult((args.Uri ?? "", args.Cancel));
+                };
+
                 var completionsNeeded = pendingBefore + 1;
                 var completionsSeen = 0;
                 var settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -389,34 +399,34 @@ public sealed class ShellPollerCloseRaceTests
                     }
                 };
 
-                var cancelObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                window.PostCloseNavigationStartingObservedForTests = () => cancelObserved.TrySetResult(true);
-
+                markClosed = true;
                 window.MarkClosedForTests();
                 Assert.True(
                     window.TryForceCoreWebView2NavigateForTests(ClosedCoreNavigateSentinelUrl),
                     "forced CoreWebView2.Navigate must run so OnPanelNavigationStarting is exercised");
 
-                await AwaitCompletedOrTimeoutAsync(
-                    cancelObserved.Task,
+                var starting = await AwaitCompletedOrTimeoutAsync(
+                    postCloseNavStarting.Task,
                     TimeSpan.FromSeconds(15),
-                    "post-close NavigationStarting cancel was not observed");
+                    "POST_CLOSE_NAV_STARTING",
+                    $"post-close NavigationStarting was not observed (cancels={window.PostCloseCancelledNavigationCount} source={window.PanelSourceForTests})");
 
                 var sourceAfterForced = window.PanelSourceForTests;
                 Assert.True(
                     sourceAfterForced.IndexOf("shell-blank-r17-p7-sentinel", StringComparison.OrdinalIgnoreCase) < 0,
-                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become the post-close sentinel after forced Navigate "
-                    + $"(source={sourceAfterForced})");
+                    "CLOSE_ABORT_NEEDLE_P7_SOURCE_FORCE panel Source must not become the post-close sentinel after forced Navigate "
+                    + $"(source={sourceAfterForced} startingUri={starting.Uri} cancel={starting.Cancel})");
 
                 await AwaitCompletedOrTimeoutAsync(
                     settled.Task,
                     TimeSpan.FromSeconds(30),
-                    "expected NavigationCompleted for pre-close pending and/or cancelled sentinel after MarkClosed");
+                    "POST_CLOSE_NAV_COMPLETED",
+                    $"expected NavigationCompleted after MarkClosed (pendingBefore={pendingBefore} seen={completionsSeen} source={window.PanelSourceForTests})");
 
                 var sourceAfterSettled = window.PanelSourceForTests;
                 Assert.True(
                     sourceAfterSettled.IndexOf("shell-blank-r17-p7-sentinel", StringComparison.OrdinalIgnoreCase) < 0,
-                    "CLOSE_ABORT_NEEDLE_P7_SOURCE panel Source must not become the post-close sentinel after pre-close nav settled "
+                    "CLOSE_ABORT_NEEDLE_P7_SOURCE_SETTLED panel Source must not become the post-close sentinel after pre-close nav settled "
                     + $"(source={sourceAfterSettled})");
 
                 var cancelDelta = window.PostCloseCancelledNavigationCount - cancelsBefore;
@@ -427,10 +437,19 @@ public sealed class ShellPollerCloseRaceTests
                 var logDelta = logAfter.Length >= logBefore.Length
                     ? logAfter.Substring(logBefore.Length)
                     : logAfter;
+
+                // P7 declared needle set includes P7_CANCEL and P7_SOURCE (SOURCE asserted above).
+                Assert.True(
+                    starting.Cancel
+                    && cancelTrueDelta >= 1
+                    && window.PostCloseNavigationStartingCancelTrueCount >= 1,
+                    "CLOSE_ABORT_NEEDLE_P7_CANCEL post-close NavigationStarting must record args.Cancel==true "
+                    + $"(starting.Cancel={starting.Cancel} cancelTrueDelta={cancelTrueDelta} absolute={window.PostCloseNavigationStartingCancelTrueCount})");
                 Assert.True(
                     cancelDelta >= 1,
                     "CLOSE_ABORT_NEEDLE_CANCEL_INC post-close cancelled navigation counter must increment when NavigationStarting fires after close "
                     + $"(cancelDelta={cancelDelta} absolute={window.PostCloseCancelledNavigationCount})");
+                // P4 may fail CLOSED_NAV_PENDING and/or BODY_ZERO / HANDLED — all declared for P4.
                 Assert.True(
                     pendingDelta <= 0,
                     "CLOSE_ABORT_NEEDLE_CLOSED_NAV_PENDING no pending navigation is recorded after closed-core navigate "
@@ -442,10 +461,6 @@ public sealed class ShellPollerCloseRaceTests
                     window.NavigationCompletedHandledCountForTests == handledBefore,
                     "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED closed-core navigate must Cancel so NavigationCompleted is not handled as a panel nav "
                     + $"(handledBefore={handledBefore} handledAfter={window.NavigationCompletedHandledCountForTests})");
-                Assert.True(
-                    cancelTrueDelta >= 1 && window.PostCloseNavigationStartingCancelTrueCount >= 1,
-                    "CLOSE_ABORT_NEEDLE_P7_CANCEL post-close NavigationStarting must record args.Cancel==true "
-                    + $"(cancelTrueDelta={cancelTrueDelta} absolute={window.PostCloseNavigationStartingCancelTrueCount})");
                 Assert.True(
                     navBodyDelta == 0,
                     "CLOSE_ABORT_NEEDLE_P7_BODY_ZERO post-close navigations must not reach the open NavigationStarting body "
@@ -497,22 +512,23 @@ public sealed class ShellPollerCloseRaceTests
                 window.Hide();
 
                 var readyDeadline = DateTime.UtcNow.AddSeconds(45);
-                while (DateTime.UtcNow < readyDeadline)
+                while (DateTime.UtcNow < readyDeadline
+                       && (window.PanelWebViewWireCountForTests < 1 || !window.WebViewReadyForTests))
                 {
-                    if (window.PanelWebViewWireCountForTests >= 1 && window.WebViewReadyForTests)
-                    {
-                        break;
-                    }
-
-                    await Task.Delay(100);
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
 
-                Assert.True(window.WebViewReadyForTests, "WebView must be ready before held operator nav");
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before held operator nav");
 
                 // Ensure a panel navigate is in flight and held at the stub.
                 await AwaitCompletedOrTimeoutAsync(
                     operatorEntered.Task,
                     TimeSpan.FromSeconds(45),
+                    "HELD_OPERATOR_ENTERED",
                     "held /operator/ handler did not start before close");
 
                 Assert.True(
@@ -537,6 +553,7 @@ public sealed class ShellPollerCloseRaceTests
                 var completed = await AwaitCompletedOrTimeoutAsync(
                     completedAfterClose.Task,
                     TimeSpan.FromSeconds(30),
+                    "HELD_NAV_COMPLETED",
                     "held /operator/ NavigationCompleted did not arrive after MarkClosed");
 
                 var logAfter = ReadShellLogTail();
@@ -580,26 +597,219 @@ public sealed class ShellPollerCloseRaceTests
         }
     }
 
-    private static async Task AwaitCompletedOrTimeoutAsync(Task task, TimeSpan timeout, string timeoutMessage)
+    [Fact]
+    public void shell_first_panel_navigation_is_loading_placeholder_not_about_blank()
+    {
+        // Kills L1–L4 (+ never about:blank). Observes NavigationStarting via AfterWirePanelWebViewForTests.
+        // Parks AfterShowInitialLoadingPlaceholderAsync so L3/L4 assert while Source is still the loading URI.
+        var enteredPlaceholder = new ManualResetEventSlim(false);
+        var releasePlaceholder = new ManualResetEventSlim(false);
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+
+                // Capture URI + ready flag inside NavigationStarting (not after await) so L1
+                // ordering is observed before EnsureWebView continues past the placeholder.
+                var firstNav = new TaskCompletionSource<(string Uri, bool ReadyAtStart)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
+                {
+                    enteredPlaceholder.Set();
+                    return Task.Run(() => releasePlaceholder.Wait(TimeSpan.FromSeconds(45)));
+                };
+
+                var window = new MainWindow();
+                window.AfterWirePanelWebViewForTests = core =>
+                {
+                    core.NavigationStarting += (_, args) =>
+                    {
+                        firstNav.TrySetResult((args.Uri ?? "", window.WebViewReadyForTests));
+                    };
+                };
+
+                window.Show();
+                window.Hide();
+
+                var first = await AwaitCompletedOrTimeoutAsync(
+                    firstNav.Task,
+                    TimeSpan.FromSeconds(45),
+                    "FIRST_NAV_STARTING",
+                    "first NavigationStarting was not observed after WirePanel");
+                var firstUri = first.Uri;
+
+                // URI first so L2 (no placeholder) kills on L_FIRST_* before the L1 ready ordering assert.
+                Assert.True(
+                    firstUri.IndexOf("about:blank", StringComparison.OrdinalIgnoreCase) < 0,
+                    "CLOSE_ABORT_NEEDLE_L_FIRST_NOT_BLANK first panel NavigationStarting must not be about:blank "
+                    + $"(uri={firstUri})");
+                Assert.True(
+                    ShellPanelLoadingHtml.IsLoadingDataUri(firstUri),
+                    "CLOSE_ABORT_NEEDLE_L_FIRST_LOADING first panel NavigationStarting must be the loading placeholder "
+                    + $"(uri={firstUri})");
+                // L1 sets _webViewReady before the placeholder await; loading NavigationStarting must see ready=false.
+                Assert.False(
+                    first.ReadyAtStart,
+                    "CLOSE_ABORT_NEEDLE_L1_READY_TOO_EARLY _webViewReady must stay false until after the loading placeholder "
+                    + $"(uri={firstUri} readyAtStart={first.ReadyAtStart})");
+
+                await Task.Run(() =>
+                {
+                    if (!enteredPlaceholder.Wait(TimeSpan.FromSeconds(45)))
+                    {
+                        throw new Xunit.Sdk.XunitException(
+                            "CLOSE_ABORT_TIMEOUT_FIRST_NAV_PLACEHOLDER_SEAM placeholder completion seam was not entered");
+                    }
+                });
+
+                Assert.False(
+                    window.OfflineShownForTests,
+                    "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING loading placeholder completion must not set offline-shown");
+                Assert.False(
+                    window.IsOfflineDataPageActiveForTests,
+                    "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE IsOfflineDataPageActive must exclude loading URI");
+
+                releasePlaceholder.Set();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must become ready after loading placeholder");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            releasePlaceholder.Set();
+            ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    [Fact]
+    public void shell_poller_running_branch_does_not_navigate_before_webview_ready()
+    {
+        // Kills L5: removing `&& _webViewReady` lets Running poller navigate before ready.
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+
+                var operatorNavBeforeReady = 0;
+                var window = new MainWindow();
+                window.AfterWirePanelWebViewForTests = core =>
+                {
+                    core.NavigationStarting += (_, args) =>
+                    {
+                        var uri = args.Uri ?? "";
+                        if (!window.WebViewReadyForTests
+                            && uri.IndexOf("/operator", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            Interlocked.Increment(ref operatorNavBeforeReady);
+                        }
+                    };
+                };
+
+                // Park after Wire+placeholder start but before ready: hold AfterShowInitialLoadingPlaceholderAsync.
+                var enteredPlaceholder = new ManualResetEventSlim(false);
+                var releasePlaceholder = new ManualResetEventSlim(false);
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
+                {
+                    enteredPlaceholder.Set();
+                    return Task.Run(() => releasePlaceholder.Wait(TimeSpan.FromSeconds(30)));
+                };
+
+                window.Show();
+                window.Hide();
+
+                await Task.Run(() =>
+                {
+                    if (!enteredPlaceholder.Wait(TimeSpan.FromSeconds(45)))
+                    {
+                        throw new Xunit.Sdk.XunitException(
+                            "CLOSE_ABORT_TIMEOUT_L5_PLACEHOLDER_SEAM placeholder completion seam was not entered");
+                    }
+                });
+
+                Assert.False(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_NOT_READY ready must stay false while parked after placeholder");
+
+                // Let poller tick while not ready.
+                for (var i = 0; i < 20; i++)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    Volatile.Read(ref operatorNavBeforeReady) == 0,
+                    "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY Running poller must not Navigate /operator/ before _webViewReady "
+                    + $"(count={operatorNavBeforeReady})");
+
+                releasePlaceholder.Set();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(30);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY ready after releasing placeholder seam");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    private static async Task AwaitCompletedOrTimeoutAsync(Task task, TimeSpan timeout, string timeoutId, string detail)
     {
         var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
         if (finished != task)
         {
-            throw new System.TimeoutException(timeoutMessage);
+            throw new Xunit.Sdk.XunitException($"CLOSE_ABORT_TIMEOUT_{timeoutId} {detail}");
         }
 
         await task.ConfigureAwait(false);
     }
 
-    private static async Task<T> AwaitCompletedOrTimeoutAsync<T>(Task<T> task, TimeSpan timeout, string timeoutMessage)
+    private static async Task<T> AwaitCompletedOrTimeoutAsync<T>(Task<T> task, TimeSpan timeout, string timeoutId, string detail)
     {
         var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
         if (finished != task)
         {
-            throw new System.TimeoutException(timeoutMessage);
+            throw new Xunit.Sdk.XunitException($"CLOSE_ABORT_TIMEOUT_{timeoutId} {detail}");
         }
 
         return await task.ConfigureAwait(false);
+    }
+
+    /// <summary>Bounded optional wait: returns true if <paramref name="signal"/> completed, false if bound elapsed (no throw).</summary>
+    private static async Task<bool> TryAwaitSignalAsync(Task signal, TimeSpan bound)
+    {
+        var finished = await Task.WhenAny(signal, Task.Delay(bound)).ConfigureAwait(false);
+        return ReferenceEquals(finished, signal) && signal.IsCompleted;
     }
 
     [Fact]
@@ -624,16 +834,23 @@ public sealed class ShellPollerCloseRaceTests
 
                 // Wait until the loading placeholder path has committed ready (poller may still be quiet).
                 var readyDeadline = DateTime.UtcNow.AddSeconds(30);
-                while (DateTime.UtcNow < readyDeadline)
+                while (DateTime.UtcNow < readyDeadline
+                       && !(window.PollerVisualStateForTests == ShellServerVisualState.Running
+                            && window.NavigationStartingCount >= 1
+                            && window.WebViewReadyForTests))
                 {
-                    if (window.PollerVisualStateForTests == ShellServerVisualState.Running
-                        && window.NavigationStartingCount >= 1)
-                    {
-                        break;
-                    }
-
-                    await Task.Delay(100);
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before post-close API calls");
+                Assert.True(
+                    window.PollerVisualStateForTests == ShellServerVisualState.Running
+                    && window.NavigationStartingCount >= 1,
+                    "CLOSE_ABORT_PRECONDITION_RUNNING_NAV poller Running with at least one NavigationStarting before close");
 
                 var navBeforeClose = window.NavigationStartingCount;
                 var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
@@ -647,8 +864,7 @@ public sealed class ShellPollerCloseRaceTests
                 await window.NavigatePanelAsync();
                 // FakeHttpSeam probes key off OperatorPageOk (not Answers).
                 FakeShellSeams.Http.OperatorPageOk = true;
-                window.TriggerProbeThenNavigatePanelForTests();
-                await Task.Delay(800);
+                await window.TriggerProbeThenNavigatePanelForTestsAsync();
 
                 var logAfterOkProbe = ReadShellLogTail();
                 var logDeltaOkProbe = logAfterOkProbe.Length >= logBeforeClose.Length
@@ -663,8 +879,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 var logBeforeFailProbe = ReadShellLogTail();
                 FakeShellSeams.Http.OperatorPageOk = false;
-                window.TriggerProbeThenNavigatePanelForTests();
-                await Task.Delay(800);
+                await window.TriggerProbeThenNavigatePanelForTestsAsync();
 
                 var logAfterFailProbe = ReadShellLogTail();
                 var logDeltaFailProbe = logAfterFailProbe.Length >= logBeforeFailProbe.Length
@@ -687,7 +902,6 @@ public sealed class ShellPollerCloseRaceTests
                     OperatorAnswers = false,
                 });
                 await window.PresentOfflineForTestsAsync("stopped");
-                await Task.Delay(300);
 
                 var logAfterClose = ReadShellLogTail();
                 var logDeltaOffline = logAfterClose.Length >= logBeforeOffline.Length
@@ -755,8 +969,8 @@ public sealed class ShellPollerCloseRaceTests
             }
         }
 
-        throw new System.TimeoutException(
-            $"NavigationStartingCount did not stay stable for {quietPeriod.TotalMilliseconds:F0}ms "
+        throw new Xunit.Sdk.XunitException(
+            $"CLOSE_ABORT_TIMEOUT_NAV_STARTING_STABLE NavigationStartingCount did not stay stable for {quietPeriod.TotalMilliseconds:F0}ms "
             + $"(last={last}) within {timeout.TotalSeconds:F0}s");
     }
 
