@@ -84,6 +84,29 @@ public sealed class InternetPowerShellRunnerLaunchTests
     }
 
     [Fact]
+    public void e1_wrap_script_contains_console_output_encoding_statement()
+    {
+        var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding("Write-Output 1");
+        Assert.Contains(ConsoleOutputEncodingStatement, wrapped, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void e2_wrap_script_output_encoding_is_utf8_without_bom()
+    {
+        var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding("Write-Output 1");
+        Assert.Contains("UTF8Encoding]::new($false)", wrapped, StringComparison.Ordinal);
+        Assert.DoesNotContain("UTF8Encoding]::new($true)", wrapped, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void e3_wrap_script_output_encoding_is_utf8_not_ascii()
+    {
+        var wrapped = InternetPowerShellEncodedCommandBudget.WrapScriptForEncoding("Write-Output 1");
+        Assert.Contains("UTF8Encoding", wrapped, StringComparison.Ordinal);
+        Assert.DoesNotContain("ASCIIEncoding", wrapped, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void e4_wrap_script_output_encoding_is_first_statement()
     {
         var body = "Write-Output 1";
@@ -101,6 +124,8 @@ public sealed class InternetPowerShellRunnerLaunchTests
     [Fact]
     public void r3_read_to_end_utf8_decodes_persian_across_one_byte_reads()
     {
+        // Kills R1 (ASCII), R2 (Latin-1), R3 (per-chunk GetString), R4 (original StreamReader),
+        // R5 (truncated read): Persian multibyte must round-trip in full via BaseStream UTF-8.
         var marker = "سلام";
         var bytes = Encoding.UTF8.GetBytes(marker);
         Assert.True(bytes.Length > marker.Length, "Persian must be multibyte UTF-8");
@@ -108,15 +133,23 @@ public sealed class InternetPowerShellRunnerLaunchTests
         using var decoy = new StreamReader(stream, Encoding.ASCII, detectEncodingFromByteOrderMarks: false, bufferSize: 1, leaveOpen: true);
         var decoded = InternetPowerShellLaunch.ReadToEndUtf8(decoy);
         Assert.Equal(marker, decoded);
+        Assert.Equal(marker.Length, decoded.Length);
     }
 
     [Fact]
     public void create_start_info_requests_utf8_stdout_and_stderr()
     {
+        // Kills S1/S2 (unset), S3 (BOM), S4 (ASCII).
         var psi = InternetPowerShellLaunch.CreateStartInfo("pwsh", "Write-Output 1");
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        Assert.NotNull(psi.StandardOutputEncoding);
+        Assert.NotNull(psi.StandardErrorEncoding);
         Assert.Equal(utf8, psi.StandardOutputEncoding);
         Assert.Equal(utf8, psi.StandardErrorEncoding);
+        Assert.Empty(psi.StandardOutputEncoding.GetPreamble());
+        Assert.Empty(psi.StandardErrorEncoding.GetPreamble());
+        Assert.NotEqual(Encoding.ASCII, psi.StandardOutputEncoding);
+        Assert.NotEqual(Encoding.ASCII, psi.StandardErrorEncoding);
     }
 
     [Fact]
