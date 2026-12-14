@@ -172,7 +172,9 @@ public sealed class ShellPollerCloseRaceTests
     public void shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter()
     {
         // Close while parked immediately after EnsureCoreWebView2Async so the post-await
-        // _closed abort (and deeper guards) are load-bearing for P1 / NavigationStarting mutants.
+        // _closed abort is load-bearing for P1. WirePanel runs only after that abort, so
+        // PanelWebViewWireCount must stay 0 (ShowInitialLoadingPlaceholderAsync also bails
+        // on _closed, so counter/nav alone cannot kill P1).
         RunCloseDuringEnsureAwaitRace(
             installGate: (entered, gate) =>
             {
@@ -183,7 +185,8 @@ public sealed class ShellPollerCloseRaceTests
                 };
             },
             clearGate: () => ShellSeams.AfterEnsureCoreWebView2Async = null,
-            timeoutMessage: "Timed out waiting for EnsureCoreWebView2Async completion seam.");
+            timeoutMessage: "Timed out waiting for EnsureCoreWebView2Async completion seam.",
+            assertWireCountUnchanged: true);
     }
 
     [Fact]
@@ -199,13 +202,15 @@ public sealed class ShellPollerCloseRaceTests
                 };
             },
             clearGate: () => ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null,
-            timeoutMessage: "Timed out waiting for ShowInitialLoadingPlaceholderAsync completion seam.");
+            timeoutMessage: "Timed out waiting for ShowInitialLoadingPlaceholderAsync completion seam.",
+            assertWireCountUnchanged: false);
     }
 
     private void RunCloseDuringEnsureAwaitRace(
         Action<ManualResetEventSlim, ManualResetEventSlim> installGate,
         Action clearGate,
-        string timeoutMessage)
+        string timeoutMessage,
+        bool assertWireCountUnchanged)
     {
         var gate = new ManualResetEventSlim(false);
         var entered = new ManualResetEventSlim(false);
@@ -235,6 +240,7 @@ public sealed class ShellPollerCloseRaceTests
 
                 var navBeforeClose = window.NavigationStartingCount;
                 var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
+                var wireBeforeClose = window.PanelWebViewWireCountForTests;
                 var logBeforeClose = ReadShellLogTail();
                 var postCloseCancelsBefore = window.PostCloseCancelledNavigationCount;
 
@@ -254,7 +260,9 @@ public sealed class ShellPollerCloseRaceTests
                     if (window.PostCloseCancelledNavigationCount != postCloseCancelsBefore
                         || window.NavigationStartingCount != navBeforeClose
                         || window.PanelNavigationPendingCountForTests > pendingBeforeClose
-                        || window.LoopbackPanelNavTimeoutArmedForTests)
+                        || window.LoopbackPanelNavTimeoutArmedForTests
+                        || (assertWireCountUnchanged
+                            && window.PanelWebViewWireCountForTests != wireBeforeClose))
                     {
                         break;
                     }
@@ -287,6 +295,13 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.False(
                     window.LoopbackPanelNavTimeoutArmedForTests,
                     "no loopback timer is armed after close");
+                if (assertWireCountUnchanged)
+                {
+                    Assert.True(
+                        window.PanelWebViewWireCountForTests == wireBeforeClose,
+                        "post-EnsureCore _closed abort must prevent WirePanel after close "
+                        + $"(wireBefore={wireBeforeClose} wireAfter={window.PanelWebViewWireCountForTests})");
+                }
             }, TimeSpan.FromSeconds(90));
         }
         finally

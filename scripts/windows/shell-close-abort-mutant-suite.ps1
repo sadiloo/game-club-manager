@@ -97,7 +97,7 @@ try {
         '$1')
     Apply-OrThrow $p1 "P1"
     Assert-Red (Invoke-CloseAbortTest -Label "P1" -Filter $closeRaceFilter) `
-        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
+        "post-EnsureCore _closed abort must prevent WirePanel|wireBefore=|PanelWebViewWireCount"
     Restore-Main
 
     # P2: remove the guard after await ShowInitialLoadingPlaceholderAsync (and its seam).
@@ -190,7 +190,7 @@ try {
         '$1')
     Apply-OrThrow $p8 "P8"
     Assert-Red (Invoke-CloseAbortTest -Label "P8" -Filter $closeRaceFilter) `
-        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no pending|no loopback"
+        "post-EnsureCore _closed abort must prevent WirePanel|wireBefore=|post-close cancelled|no NavigatePanel|no pending|no loopback"
     Restore-Main
 
     # P9: set _webViewReady before the return (inside closed branch after placeholder).
