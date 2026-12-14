@@ -108,7 +108,7 @@ try {
         '$1')
     Apply-OrThrow $p2 "P2"
     Assert-Red (Invoke-CloseAbortTest -Label "P2" -Filter $placeholderCloseFilter) `
-        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
+        "post-placeholder _closed abort must not set _webViewReady|_webViewReady after close|WebViewReady"
     Restore-Main
 
     # P3: remove the cancel guard in OnPanelNavigationStarting.
@@ -201,7 +201,7 @@ try {
         '$1_webViewReady = true; return;')
     Apply-OrThrow $p9 "P9"
     Assert-Red (Invoke-CloseAbortTest -Label "P9" -Filter $placeholderCloseFilter) `
-        "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no pending|no loopback"
+        "post-placeholder _closed abort must not set _webViewReady|_webViewReady after close|WebViewReady"
     Restore-Main
 
     # Method guards — each single removal must RED the post-close API behavioural test.

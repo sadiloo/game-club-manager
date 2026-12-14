@@ -63,6 +63,8 @@ public partial class MainWindow : Window
 
     internal int PostCloseCancelledNavigationCount => _postCloseCancelledNavigationCount;
 
+    internal bool WebViewReadyForTests => _webViewReady;
+
     internal int PanelWebViewWireCountForTests => _panelWebViewWireCount;
 
     internal int NavigationCompletedHandledCountForTests => _navigationCompletedHandledCount;

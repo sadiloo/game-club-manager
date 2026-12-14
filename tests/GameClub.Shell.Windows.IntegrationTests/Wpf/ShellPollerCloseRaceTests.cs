@@ -186,12 +186,15 @@ public sealed class ShellPollerCloseRaceTests
             },
             clearGate: () => ShellSeams.AfterEnsureCoreWebView2Async = null,
             timeoutMessage: "Timed out waiting for EnsureCoreWebView2Async completion seam.",
-            assertWireCountUnchanged: true);
+            assertWireCountUnchanged: true,
+            assertWebViewReadyStaysFalse: false);
     }
 
     [Fact]
     public void shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel()
     {
+        // P2/P9: deeper nav guards still abort panel-navigate after close, so the load-bearing
+        // signal for the post-placeholder _closed abort is that _webViewReady must stay false.
         RunCloseDuringEnsureAwaitRace(
             installGate: (entered, gate) =>
             {
@@ -203,14 +206,16 @@ public sealed class ShellPollerCloseRaceTests
             },
             clearGate: () => ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null,
             timeoutMessage: "Timed out waiting for ShowInitialLoadingPlaceholderAsync completion seam.",
-            assertWireCountUnchanged: false);
+            assertWireCountUnchanged: false,
+            assertWebViewReadyStaysFalse: true);
     }
 
     private void RunCloseDuringEnsureAwaitRace(
         Action<ManualResetEventSlim, ManualResetEventSlim> installGate,
         Action clearGate,
         string timeoutMessage,
-        bool assertWireCountUnchanged)
+        bool assertWireCountUnchanged,
+        bool assertWebViewReadyStaysFalse)
     {
         var gate = new ManualResetEventSlim(false);
         var entered = new ManualResetEventSlim(false);
@@ -262,7 +267,8 @@ public sealed class ShellPollerCloseRaceTests
                         || window.PanelNavigationPendingCountForTests > pendingBeforeClose
                         || window.LoopbackPanelNavTimeoutArmedForTests
                         || (assertWireCountUnchanged
-                            && window.PanelWebViewWireCountForTests != wireBeforeClose))
+                            && window.PanelWebViewWireCountForTests != wireBeforeClose)
+                        || (assertWebViewReadyStaysFalse && window.WebViewReadyForTests))
                     {
                         break;
                     }
@@ -301,6 +307,13 @@ public sealed class ShellPollerCloseRaceTests
                         window.PanelWebViewWireCountForTests == wireBeforeClose,
                         "post-EnsureCore _closed abort must prevent WirePanel after close "
                         + $"(wireBefore={wireBeforeClose} wireAfter={window.PanelWebViewWireCountForTests})");
+                }
+
+                if (assertWebViewReadyStaysFalse)
+                {
+                    Assert.False(
+                        window.WebViewReadyForTests,
+                        "post-placeholder _closed abort must not set _webViewReady after close");
                 }
             }, TimeSpan.FromSeconds(90));
         }
