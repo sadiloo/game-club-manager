@@ -93,7 +93,7 @@ try {
     Write-Host "=== P1 MUTANT (drop _closed after EnsureCoreWebView2Async) ==="
     $p1 = [regex]::Replace(
         $orig,
-        '(?s)(ShellSeams\.AfterEnsureCoreWebView2Async\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterEnsureCore\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p1 "P1"
     Assert-Red (Invoke-CloseAbortTest -Label "P1" -Filter $closeRaceFilter) `
@@ -104,7 +104,7 @@ try {
     Write-Host "=== P2 MUTANT (drop _closed after placeholder) ==="
     $p2 = [regex]::Replace(
         $orig,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p2 "P2"
     Assert-Red (Invoke-CloseAbortTest -Label "P2" -Filter $placeholderCloseFilter) `
@@ -122,7 +122,7 @@ try {
 ')
     $p3 = [regex]::Replace(
         $p3,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p3 "P3"
     Assert-Red (Invoke-CloseAbortTest -Label "P3" -Filter $placeholderCloseFilter) `
@@ -134,7 +134,7 @@ try {
     $p4 = $orig -replace '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*)return;', '$1'
     $p4 = [regex]::Replace(
         $p4,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p4 "P4"
     Assert-Red (Invoke-CloseAbortTest -Label "P4" -Filter $placeholderCloseFilter) `
@@ -160,7 +160,7 @@ try {
         '$1if (!_closed)')
     $p6 = [regex]::Replace(
         $p6,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p6 "P6"
     Assert-Red (Invoke-CloseAbortTest -Label "P6" -Filter $placeholderCloseFilter) `
@@ -175,7 +175,7 @@ try {
         '$1args.Cancel = false;')
     $p7 = [regex]::Replace(
         $p7,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p7 "P7"
     Assert-Red (Invoke-CloseAbortTest -Label "P7" -Filter $placeholderCloseFilter) `
@@ -197,7 +197,7 @@ try {
     Write-Host "=== P9 MUTANT (_webViewReady before closed return after placeholder) ==="
     $p9 = [regex]::Replace(
         $orig,
-        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*if \(_closed\)\s*\{\s*)return;',
+        '(?s)(await afterPlaceholder\(\);\s*\}\s*if \(_closed\)\s*\{\s*)return;',
         '$1_webViewReady = true; return;')
     Apply-OrThrow $p9 "P9"
     Assert-Red (Invoke-CloseAbortTest -Label "P9" -Filter $placeholderCloseFilter) `

@@ -179,7 +179,7 @@ public sealed class ShellPollerCloseRaceTests
                 ShellSeams.AfterEnsureCoreWebView2Async = () =>
                 {
                     entered.Set();
-                    gate.Wait(TimeSpan.FromSeconds(30));
+                    return Task.Run(() => gate.Wait(TimeSpan.FromSeconds(30)));
                 };
             },
             clearGate: () => ShellSeams.AfterEnsureCoreWebView2Async = null,
@@ -195,7 +195,7 @@ public sealed class ShellPollerCloseRaceTests
                 ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
                 {
                     entered.Set();
-                    gate.Wait(TimeSpan.FromSeconds(30));
+                    return Task.Run(() => gate.Wait(TimeSpan.FromSeconds(30)));
                 };
             },
             clearGate: () => ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null,
@@ -217,6 +217,8 @@ public sealed class ShellPollerCloseRaceTests
                 FakeShellSeams.Install();
                 FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
                 FakeShellSeams.Http.Answers = true;
+                // installGate registers an async seam that Wait()s on a thread-pool thread so
+                // the STA dispatcher stays free to run Close while EnsureWebView is parked.
                 installGate(entered, gate);
 
                 var window = new MainWindow();
