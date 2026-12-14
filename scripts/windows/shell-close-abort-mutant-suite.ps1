@@ -13,6 +13,7 @@ Set-Location $RepoRoot
 $mainPath = Join-Path $RepoRoot "src/GameClub.Shell/MainWindow.xaml.cs"
 $testProj = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj"
 $closeRaceFilter = "FullyQualifiedName~shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
+$placeholderCloseFilter = "FullyQualifiedName~shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 $postCloseApiFilter = "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
 $orig = [System.IO.File]::ReadAllText($mainPath)
 
@@ -82,28 +83,31 @@ try {
     Write-Host "=== BASELINE GREEN (close-during-ensure) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-close-race" -Filter $closeRaceFilter)
 
+    Write-Host "=== BASELINE GREEN (close-after-placeholder) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-placeholder-close" -Filter $placeholderCloseFilter)
+
     Write-Host "=== BASELINE GREEN (post-close API) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-post-close-api" -Filter $postCloseApiFilter)
 
-    # P1: remove the _closed guard after await EnsureCoreWebView2Async.
+    # P1: remove the _closed guard after await EnsureCoreWebView2Async (and its seam).
     Write-Host "=== P1 MUTANT (drop _closed after EnsureCoreWebView2Async) ==="
     $p1 = [regex]::Replace(
         $orig,
-        '(?s)(await PanelWebView\.EnsureCoreWebView2Async\(_webViewEnvironment\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterEnsureCoreWebView2Async\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p1 "P1"
     Assert-Red (Invoke-CloseAbortTest -Label "P1" -Filter $closeRaceFilter) `
         "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
     Restore-Main
 
-    # P2: remove the guard after await ShowInitialLoadingPlaceholderAsync.
+    # P2: remove the guard after await ShowInitialLoadingPlaceholderAsync (and its seam).
     Write-Host "=== P2 MUTANT (drop _closed after placeholder) ==="
     $p2 = [regex]::Replace(
         $orig,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p2 "P2"
-    Assert-Red (Invoke-CloseAbortTest -Label "P2" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P2" -Filter $placeholderCloseFilter) `
         "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no navigation reaches the panel"
     Restore-Main
 
@@ -118,10 +122,10 @@ try {
 ')
     $p3 = [regex]::Replace(
         $p3,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p3 "P3"
-    Assert-Red (Invoke-CloseAbortTest -Label "P3" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P3" -Filter $placeholderCloseFilter) `
         "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline|post-close cancelled"
     Restore-Main
 
@@ -130,10 +134,10 @@ try {
     $p4 = $orig -replace '(?s)(if \(_closed\)\s*\{\s*_postCloseCancelledNavigationCount\+\+;\s*args\.Cancel = true;\s*)return;', '$1'
     $p4 = [regex]::Replace(
         $p4,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p4 "P4"
-    Assert-Red (Invoke-CloseAbortTest -Label "P4" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P4" -Filter $placeholderCloseFilter) `
         "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline"
     Restore-Main
 
@@ -156,10 +160,10 @@ try {
         '$1if (!_closed)')
     $p6 = [regex]::Replace(
         $p6,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p6 "P6"
-    Assert-Red (Invoke-CloseAbortTest -Label "P6" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P6" -Filter $placeholderCloseFilter) `
         "post-close cancelled navigation counter|no pending navigation|no loopback|no NavigatePanel"
     Restore-Main
 
@@ -171,10 +175,10 @@ try {
         '$1args.Cancel = false;')
     $p7 = [regex]::Replace(
         $p7,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*)if \(_closed\)\s*\{\s*return;\s*\}',
         '$1')
     Apply-OrThrow $p7 "P7"
-    Assert-Red (Invoke-CloseAbortTest -Label "P7" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P7" -Filter $placeholderCloseFilter) `
         "no pending navigation is recorded|no loopback timer is armed|no NavigatePanel or PresentOffline|post-close cancelled"
     Restore-Main
 
@@ -193,10 +197,10 @@ try {
     Write-Host "=== P9 MUTANT (_webViewReady before closed return after placeholder) ==="
     $p9 = [regex]::Replace(
         $orig,
-        '(?s)(await ShowInitialLoadingPlaceholderAsync\(\);\s*if \(_closed\)\s*\{\s*)return;',
+        '(?s)(ShellSeams\.AfterShowInitialLoadingPlaceholderAsync\?\.Invoke\(\);\s*if \(_closed\)\s*\{\s*)return;',
         '$1_webViewReady = true; return;')
     Apply-OrThrow $p9 "P9"
-    Assert-Red (Invoke-CloseAbortTest -Label "P9" -Filter $closeRaceFilter) `
+    Assert-Red (Invoke-CloseAbortTest -Label "P9" -Filter $placeholderCloseFilter) `
         "post-close cancelled navigation counter|no NavigatePanel or PresentOffline|no pending|no loopback"
     Restore-Main
 
@@ -249,6 +253,7 @@ try {
 
     Write-Host "=== FINAL GREEN ==="
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-post-close-api" -Filter $postCloseApiFilter)
 
     Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE PASS"

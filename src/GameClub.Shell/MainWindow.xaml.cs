@@ -192,6 +192,7 @@ public partial class MainWindow : Window
             _webViewEnvironment.BrowserProcessExited -= OnEnvironmentBrowserProcessExited;
             _webViewEnvironment.BrowserProcessExited += OnEnvironmentBrowserProcessExited;
             await PanelWebView.EnsureCoreWebView2Async(_webViewEnvironment);
+            ShellSeams.AfterEnsureCoreWebView2Async?.Invoke();
             if (_closed)
             {
                 return;
@@ -212,6 +213,7 @@ public partial class MainWindow : Window
             // Keep _webViewReady false until this wait finishes (or its 15s timeout fires);
             // otherwise a poller tick can Navigate(/operator/) while the placeholder is in flight.
             await ShowInitialLoadingPlaceholderAsync();
+            ShellSeams.AfterShowInitialLoadingPlaceholderAsync?.Invoke();
             if (_closed)
             {
                 return;

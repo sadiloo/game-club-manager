@@ -284,6 +284,13 @@ public static class ShellSeams
     public static Func<ShellMessageBoxRequest, DialogResult>? MessageBoxHandler { get; set; }
     public static ShellMessageBoxRequest? LastMessageBoxRequest { get; set; }
     public static Action? BeforeBuildSnapshot { get; set; }
+
+    /// <summary>Test seam: runs immediately after EnsureCoreWebView2Async returns, before the _closed abort.</summary>
+    public static Action? AfterEnsureCoreWebView2Async { get; set; }
+
+    /// <summary>Test seam: runs immediately after ShowInitialLoadingPlaceholderAsync returns, before the _closed abort.</summary>
+    public static Action? AfterShowInitialLoadingPlaceholderAsync { get; set; }
+
     public static Action? OnTickEntered { get; set; }
     public static Action? OnTickSkippedReentrant { get; set; }
 

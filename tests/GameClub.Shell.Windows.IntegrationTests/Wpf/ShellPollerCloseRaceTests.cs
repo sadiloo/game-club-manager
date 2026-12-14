@@ -171,8 +171,44 @@ public sealed class ShellPollerCloseRaceTests
     [Fact]
     public void shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter()
     {
-        var buildGate = new ManualResetEventSlim(false);
-        var buildEntered = new ManualResetEventSlim(false);
+        // Close while parked immediately after EnsureCoreWebView2Async so the post-await
+        // _closed abort (and deeper guards) are load-bearing for P1 / NavigationStarting mutants.
+        RunCloseDuringEnsureAwaitRace(
+            installGate: (entered, gate) =>
+            {
+                ShellSeams.AfterEnsureCoreWebView2Async = () =>
+                {
+                    entered.Set();
+                    gate.Wait(TimeSpan.FromSeconds(30));
+                };
+            },
+            clearGate: () => ShellSeams.AfterEnsureCoreWebView2Async = null,
+            timeoutMessage: "Timed out waiting for EnsureCoreWebView2Async completion seam.");
+    }
+
+    [Fact]
+    public void shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel()
+    {
+        RunCloseDuringEnsureAwaitRace(
+            installGate: (entered, gate) =>
+            {
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
+                {
+                    entered.Set();
+                    gate.Wait(TimeSpan.FromSeconds(30));
+                };
+            },
+            clearGate: () => ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null,
+            timeoutMessage: "Timed out waiting for ShowInitialLoadingPlaceholderAsync completion seam.");
+    }
+
+    private void RunCloseDuringEnsureAwaitRace(
+        Action<ManualResetEventSlim, ManualResetEventSlim> installGate,
+        Action clearGate,
+        string timeoutMessage)
+    {
+        var gate = new ManualResetEventSlim(false);
+        var entered = new ManualResetEventSlim(false);
 
         try
         {
@@ -181,11 +217,7 @@ public sealed class ShellPollerCloseRaceTests
                 FakeShellSeams.Install();
                 FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
                 FakeShellSeams.Http.Answers = true;
-                ShellSeams.BeforeBuildSnapshot = () =>
-                {
-                    buildEntered.Set();
-                    buildGate.Wait(TimeSpan.FromSeconds(30));
-                };
+                installGate(entered, gate);
 
                 var window = new MainWindow();
                 window.Show();
@@ -193,16 +225,12 @@ public sealed class ShellPollerCloseRaceTests
 
                 await Task.Run(() =>
                 {
-                    if (!buildEntered.Wait(TimeSpan.FromSeconds(30)))
+                    if (!entered.Wait(TimeSpan.FromSeconds(45)))
                     {
-                        throw new System.TimeoutException("Timed out waiting for poller tick to enter BuildSnapshot.");
+                        throw new System.TimeoutException(timeoutMessage);
                     }
                 });
 
-                await WaitForNavigationStartingCountStableAsync(
-                    window,
-                    quietPeriod: TimeSpan.FromMilliseconds(400),
-                    timeout: TimeSpan.FromSeconds(20));
                 var navBeforeClose = window.NavigationStartingCount;
                 var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
                 var logBeforeClose = ReadShellLogTail();
@@ -212,9 +240,8 @@ public sealed class ShellPollerCloseRaceTests
                 window.Close();
                 ShellEnvironment.ForceExit = false;
 
-                buildGate.Set();
+                gate.Set();
 
-                // Observe post-close window without using Delay as a sync barrier: poll until quiet.
                 await WaitForNavigationStartingCountStableAsync(
                     window,
                     quietPeriod: TimeSpan.FromMilliseconds(800),
@@ -258,12 +285,12 @@ public sealed class ShellPollerCloseRaceTests
                 Assert.False(
                     window.LoopbackPanelNavTimeoutArmedForTests,
                     "no loopback timer is armed after close");
-            }, TimeSpan.FromSeconds(60));
+            }, TimeSpan.FromSeconds(90));
         }
         finally
         {
-            ShellSeams.BeforeBuildSnapshot = null;
-            buildGate.Set();
+            clearGate();
+            gate.Set();
         }
     }
 
