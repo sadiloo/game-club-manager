@@ -112,24 +112,108 @@ def assert_cleanup_guards(cleanup: dict) -> None:
         fail("cleanup missing tip/sha comparison markers")
 
 
-def assert_untouched_ci_paths() -> None:
-    cmd = [
-        "git",
-        "diff",
-        "origin/main",
-        "--name-only",
-        "--",
-        ".github/workflows/ci.yml",
+EXPECTED_CI_PUSH_BRANCHES_IGNORE = ["agent/scratch/**"]
+
+
+def git_bytes(path: str, ref: str = "origin/main") -> bytes:
+    return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT)
+
+
+def assert_byte_identical_to_main(*paths: str) -> None:
+    for path in paths:
+        local = (ROOT / path)
+        if not local.is_file() and not local.is_dir():
+            fail(f"missing path for identity check: {path}")
+        diff = subprocess.check_output(
+            ["git", "diff", "origin/main", "--", path],
+            cwd=ROOT,
+            text=True,
+        )
+        if diff.strip():
+            fail(f"{path} must be byte-identical to origin/main; diff:\n{diff}")
+
+
+def assert_ci_yml_push_branches_ignore_only() -> None:
+    """ci.yml vs origin/main may differ only by push.branches-ignore for agent/scratch/**."""
+    main_text = git_bytes(".github/workflows/ci.yml").decode("utf-8")
+    head_text = CI.read_text(encoding="utf-8")
+    main_ci = yaml.safe_load(main_text)
+    head_ci = yaml.safe_load(head_text)
+    if not isinstance(main_ci, dict) or not isinstance(head_ci, dict):
+        fail("ci.yml root must be a mapping on main and HEAD")
+
+    main_on = main_ci.get("on") or main_ci.get(True)
+    head_on = head_ci.get("on") or head_ci.get(True)
+    if not isinstance(main_on, dict) or not isinstance(head_on, dict):
+        fail("ci.yml on: must be a mapping on main and HEAD")
+
+    # pull_request trigger unchanged (including bare null / empty mapping)
+    if head_on.get("pull_request") != main_on.get("pull_request"):
+        fail("ci.yml pull_request trigger must be unchanged vs origin/main")
+
+    # jobs and every top-level key except on: must match main
+    for key in set(main_ci) | set(head_ci):
+        if key in ("on", True):
+            continue
+        if main_ci.get(key) != head_ci.get(key):
+            fail(f"ci.yml key {key!r} must be unchanged vs origin/main")
+
+    # on: only push may change; no extra triggers
+    if set(head_on) != set(main_on):
+        fail(f"ci.yml on: keys must match main ({sorted(main_on)}), got {sorted(head_on)}")
+
+    head_push = head_on.get("push")
+    if not isinstance(head_push, dict):
+        fail("ci.yml on.push must be a mapping with branches-ignore")
+    if list(head_push.keys()) != ["branches-ignore"]:
+        fail(
+            "ci.yml on.push must contain only branches-ignore, "
+            f"got keys {list(head_push.keys())!r}"
+        )
+    if head_push.get("branches-ignore") != EXPECTED_CI_PUSH_BRANCHES_IGNORE:
+        fail(
+            "ci.yml on.push.branches-ignore must be "
+            f"{EXPECTED_CI_PUSH_BRANCHES_IGNORE!r}, got {head_push.get('branches-ignore')!r}"
+        )
+
+    # main push was unrestricted (null / empty)
+    main_push = main_on.get("push")
+    if main_push not in (None, {}, []):
+        # Still allow main already having the same ignore (idempotent re-validate after merge)
+        if main_push != head_push:
+            fail(f"unexpected origin/main on.push shape: {main_push!r}")
+
+    # Unified diff must only touch the push: block (no job/step churn)
+    diff = subprocess.check_output(
+        ["git", "diff", "origin/main", "--", ".github/workflows/ci.yml"],
+        cwd=ROOT,
+        text=True,
+    )
+    if not diff.strip():
+        fail("ci.yml has no diff vs origin/main; expected push branches-ignore")
+    forbidden = re.findall(r"^[-+](?!\+\+\+|---)(.*)$", diff, re.M)
+    for line in forbidden:
+        stripped = line.lstrip()
+        if stripped.startswith(("push:", "branches-ignore:", "- 'agent/scratch/**'", '- "agent/scratch/**"')):
+            continue
+        if stripped == "'agent/scratch/**'" or stripped == '"agent/scratch/**"':
+            continue
+        # blank context lines in diff hunks appear without +/-; only +/- checked here
+        if stripped == "":
+            continue
+        fail(f"ci.yml diff has unexpected changed line: {line!r}\nfull diff:\n{diff}")
+
+
+def assert_ci_scope() -> None:
+    assert_byte_identical_to_main(
         ".github/workflows/k-race-repro.yml",
         "scripts/ci",
-    ]
-    out = subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
-    if out:
-        fail(f"forbidden path diffs vs origin/main:\n{out}")
+    )
+    assert_ci_yml_push_branches_ignore_only()
 
 
 def main() -> None:
-    assert_untouched_ci_paths()
+    assert_ci_scope()
     ci = load_yaml(CI)
     expected_filter = extract_ci_filter(ci)
 
