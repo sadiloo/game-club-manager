@@ -468,6 +468,19 @@ public partial class MainWindow : Window
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        // Close (or MarkClosedForTests) can leave CoreWebView2 alive long enough for an in-flight
+        // or superseded panel NavigationCompleted to arrive. Abort before TryTake/handled++/offline
+        // so post-close completions are not treated as panel nav (CLOSED_NAV_HANDLED) and do not
+        // call PresentOffline (TRYPROBE_OFFLINE). Leave pending uncleared so a dropped cancel-return
+        // (P4) still leaves pending visible to the closed-core navigate test.
+        if (_closed)
+        {
+            LogOfflineTrace(
+                "nav-completed-closed",
+                $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus} http={e.HttpStatusCode}");
+            return;
+        }
+
         if (!_panelNavigationPending.TryTakeNavigationCompleted(e.NavigationId, out var startUri))
         {
             var timedOut = _loopbackPanelNavigationTimedOutIds.Contains(e.NavigationId);

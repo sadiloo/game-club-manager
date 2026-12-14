@@ -403,6 +403,15 @@ try {
         -NeedleRegex "CLOSE_ABORT_NEEDLE_P2_READY" `
         -KilledByTest "shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 
+    # Root-cause guard: OnNavigationCompleted must abort on _closed (r15 a/b).
+    $mNavCompleted = [regex]::Replace(
+        $orig,
+        '(?s)(private void OnNavigationCompleted\(object\? sender, CoreWebView2NavigationCompletedEventArgs e\)\s*\{).*?if \(_closed\)\s*\{\s*LogOfflineTrace\(\s*"nav-completed-closed",\s*\$"id=\{e\.NavigationId\} IsSuccess=\{e\.IsSuccess\} webError=\{e\.WebErrorStatus\} http=\{e\.HttpStatusCode\}"\);\s*return;\s*\}',
+        '$1')
+    Invoke-MutantKill -MutantId "OnNavCompleted-_closed" -MutatedSource $mNavCompleted -Filter $closedCoreNavFilter `
+        -NeedleRegex "CLOSE_ABORT_NEEDLE_CLOSED_NAV_HANDLED" `
+        -KilledByTest "shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
+
     # Method guards — each single removal must RED the post-close API behavioural test.
     $mTry = [regex]::Replace(
         $orig,
@@ -444,6 +453,7 @@ try {
 
     $required = @(
         "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
+        "OnNavCompleted-_closed",
         "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed"
     )
     $killedIds = @($script:KillTable | ForEach-Object { $_.Mutant })

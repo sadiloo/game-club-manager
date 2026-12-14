@@ -77,6 +77,25 @@ public sealed class ShellEnsureWebViewClosedAbortTests
             "PresentOfflinePageAsync must return early when _closed to avoid post-close offline data navigation");
     }
 
+    [Fact]
+    public void navigation_completed_must_return_early_when_window_is_closed()
+    {
+        // r15: in-flight / superseded NavigationCompleted after MarkClosed/OnClosed must not
+        // increment handled count or call PresentOffline (CLOSED_NAV_HANDLED / TRYPROBE_OFFLINE).
+        var body = SliceMethod(ReadMainWindowSource(), "private void OnNavigationCompleted(");
+        Assert.True(
+            Regex.IsMatch(
+                body,
+                @"if\s*\(\s*_closed\s*\)\s*\{[\s\S]{0,240}?return\s*;",
+                RegexOptions.Singleline),
+            "OnNavigationCompleted must return early when _closed before TryTake/handled++/PresentOffline");
+        var closedIdx = body.IndexOf("if (_closed)", StringComparison.Ordinal);
+        var tryTakeIdx = body.IndexOf("TryTakeNavigationCompleted", StringComparison.Ordinal);
+        Assert.True(
+            closedIdx >= 0 && tryTakeIdx > closedIdx,
+            "OnNavigationCompleted _closed abort must precede TryTakeNavigationCompleted");
+    }
+
     private static bool HasClosedReturnAfterAwait(string body, string awaitNeedle)
     {
         var awaitIndex = body.IndexOf(awaitNeedle, StringComparison.Ordinal);
