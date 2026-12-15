@@ -207,7 +207,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
     /// <summary>Drops DBs for factories that tests constructed but never disposed (allow-list cleanup).</summary>
     internal static void DisposeLeakedFactoriesForSuiteTeardown()
     {
-        foreach (var factory in LiveFactories.Values)
+        // Snapshot: Dispose removes from LiveFactories mid-enumeration.
+        foreach (var factory in LiveFactories.Values.ToArray())
         {
             try
             {
@@ -219,6 +220,37 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
                     "test-db: leaked factory dispose failed: " + ex.GetType().Name + ": " + ex.Message);
             }
         }
+    }
+
+    /// <summary>True when a live (not yet disposed) factory still owns this minted database name.</summary>
+    internal static bool IsDatabaseOwnedByLiveFactory(string databaseName)
+    {
+        if (string.IsNullOrEmpty(databaseName))
+        {
+            return false;
+        }
+
+        foreach (var factory in LiveFactories.Values)
+        {
+            if (string.IsNullOrEmpty(factory.ConnectionString))
+            {
+                continue;
+            }
+
+            try
+            {
+                var owned = new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString).Database;
+                if (string.Equals(owned, databaseName, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        return false;
     }
 
     private static void SeedDatabase(IHost host)

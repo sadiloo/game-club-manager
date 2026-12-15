@@ -79,6 +79,12 @@ internal class GameClubPrefixedTestDatabase : IDisposable
 
         foreach (var name in LiveMintedNames.Keys)
         {
+            // Live factories still own their minted DB — DisposeLeakedFactories must dispose them first.
+            if (GameClubWebApplicationFactory.IsDatabaseOwnedByLiveFactory(name))
+            {
+                continue;
+            }
+
             try
             {
                 EnsureAllowedTestDatabaseName(name);
@@ -99,7 +105,10 @@ internal class GameClubPrefixedTestDatabase : IDisposable
             }
             finally
             {
-                LiveMintedNames.TryRemove(name, out _);
+                if (!GameClubWebApplicationFactory.IsDatabaseOwnedByLiveFactory(name))
+                {
+                    LiveMintedNames.TryRemove(name, out _);
+                }
             }
         }
     }
@@ -111,6 +120,7 @@ internal class GameClubPrefixedTestDatabase : IDisposable
             return;
         }
 
+        var dropped = false;
         try
         {
             EnsureAllowedTestDatabaseName(_databaseName);
@@ -126,23 +136,20 @@ internal class GameClubPrefixedTestDatabase : IDisposable
                 $"""DROP DATABASE IF EXISTS "{_databaseName}" WITH (FORCE)""",
                 conn);
             drop.ExecuteNonQuery();
+            dropped = true;
         }
         catch (Exception ex)
         {
+            // Catch policy unchanged (FU-1): log only; keep tracking so assembly teardown can retry.
             Console.Error.WriteLine(
                 $"test-db: failed to drop database \"{_databaseName}\": {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
-            if (_trackedLive && _databaseName is not null)
+            if (dropped && _trackedLive && _databaseName is not null)
             {
                 LiveMintedNames.TryRemove(_databaseName, out _);
                 _trackedLive = false;
-                if (LiveMintedNames.IsEmpty)
-                {
-                    // Emit leftover line while testhost stdout is still live (ProcessExit is unreliable under vstest).
-                    RunSuiteLeftoverCheck(Console.Out);
-                }
             }
         }
     }
@@ -335,10 +342,10 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         WriteLeftoverLine(line, output);
         if (failLoud && leftovers.Count > 0)
         {
-            // Dispose/ProcessExit: Exit because xunit captures Console under default verbosity.
-            Console.Error.WriteLine(
-                "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers));
-            Environment.Exit(1);
+            // FailFast (not Environment.Exit): Exit under vstest can hang the testhost (G2 30m timeout).
+            var message = "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers);
+            Console.Error.WriteLine(message);
+            Environment.FailFast(message);
         }
     }
 
@@ -346,9 +353,39 @@ internal class GameClubPrefixedTestDatabase : IDisposable
     {
         output.WriteLine(line);
         Console.Error.WriteLine(line);
-        var markerPath = Path.Combine(AppContext.BaseDirectory, "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
-        File.WriteAllText(markerPath, line + Environment.NewLine);
-        File.AppendAllText("/tmp/LEFTOVER_GAMECLUB_TEST_DATABASES.txt", line + Environment.NewLine);
+        TryWriteLeftoverMarker(Path.Combine(AppContext.BaseDirectory, "LEFTOVER_GAMECLUB_TEST_DATABASES.txt"), line, overwrite: true);
+        TryWriteLeftoverMarker(
+            Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt"),
+            line,
+            overwrite: false);
+    }
+
+    private static void TryWriteLeftoverMarker(string path, string line, bool overwrite)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                return;
+            }
+
+            if (overwrite)
+            {
+                File.WriteAllText(path, line + Environment.NewLine);
+            }
+            else
+            {
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
+        }
+        catch (IOException)
+        {
+            // Installer/published layouts may tear down BaseDirectory during collection cleanup.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 }
 
@@ -356,6 +393,50 @@ internal static class TestDatabaseGuard
 {
     public static void EnsureDeletableDatabaseName(string? databaseName)
         => GameClubPrefixedTestDatabase.EnsureAllowedTestDatabaseName(databaseName);
+}
+
+/// <summary>
+/// Guaranteed suite teardown (not zzz collection order): ModuleInitializer + ALC Unloading + ProcessExit.
+/// Disposes leaked factories, drops tracked DBs, then fail-loud leftover check.
+/// </summary>
+internal sealed class GameClubTestDatabaseAssemblyTeardown : IDisposable
+{
+    private static readonly GameClubTestDatabaseAssemblyTeardown Instance = CreateAndRegister();
+    private int _disposed;
+
+    private GameClubTestDatabaseAssemblyTeardown()
+    {
+    }
+
+    [ModuleInitializer]
+    internal static void Touch() => _ = Instance;
+
+    private static GameClubTestDatabaseAssemblyTeardown CreateAndRegister()
+    {
+        var teardown = new GameClubTestDatabaseAssemblyTeardown();
+        System.Runtime.Loader.AssemblyLoadContext.Default.Unloading += _ => teardown.Dispose();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => teardown.Dispose();
+        return teardown;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        RunSuiteTeardown();
+    }
+
+    internal static void RunSuiteTeardown(bool? failLoudOverride = null)
+    {
+        // Undisposed factories (e.g. PcSpecialBandHarnessTests locals) leak otherwise.
+        GameClubWebApplicationFactory.DisposeLeakedFactoriesForSuiteTeardown();
+        NpgsqlConnection.ClearAllPools();
+        GameClubPrefixedTestDatabase.DropTrackedMintedDatabasesForSuiteTeardown();
+        GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride);
+    }
 }
 
 internal static class GameClubTestDatabaseLeftoverSuiteHook
@@ -372,12 +453,7 @@ internal static class GameClubTestDatabaseLeftoverSuiteHook
             return;
         }
 
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            // Undisposed factories (pre-existing tests outside allow-list) leak otherwise.
-            GameClubWebApplicationFactory.DisposeLeakedFactoriesForSuiteTeardown();
-            GameClubPrefixedTestDatabase.DropTrackedMintedDatabasesForSuiteTeardown();
-            GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out);
-        };
+        // Force assembly teardown registration (ALC Unloading + ProcessExit).
+        GameClubTestDatabaseAssemblyTeardown.Touch();
     }
 }

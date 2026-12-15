@@ -38,6 +38,20 @@ Guards live in `GameClubPrefixedTestDatabase.cs`:
 - PackageRemoval*: **59/59** (`FullyQualifiedName~PackageRemoval`)
 - `src/**` diff vs `origin/main`: empty; `ci.yml` numstat `4 4` (exactly the four port remaps)
 
+## Fix round (NO-GO 49591650723)
+
+Root cause: [fix-round-root-cause.md](./fix-round-root-cause.md).
+
+| Change | Evidence |
+| --- | --- |
+| Assembly teardown (ALC Unloading + ProcessExit), not zzz order | `GameClubTestDatabaseAssemblyTeardown` |
+| DisposeLeaked snapshot `.ToArray()`; DropTracked skips live-owned DBs | HM-A3 KILLED |
+| No leftover check / `Environment.Exit` in per-DB Dispose | G2 hang root |
+| `FailFast` instead of `Exit` on suite leftover | G2 hang root |
+| Marker write via `Path.GetTempPath()` + tolerate missing BaseDirectory | installer B-6 DirectoryNotFound |
+| ci.yml orphan-writers `Port=55432` + Database from env | criterion (c) |
+| Server.Tests after fix | **960/960**, leftover DBs on PG **0** (`/tmp/server-tests-fix2.log`) |
+
 ## Notes
 
 - `ServerApplication` overwrites `ConnectionStrings:Default` with `GAMECLUB_TEST_DATABASE` when set (`src` out of allow-list). Factory sets env to the minted connection string after mint so host and factory share one DB.

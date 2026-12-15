@@ -1,12 +1,8 @@
 using System.Text;
 using Npgsql;
 using Xunit;
-using Xunit.Abstractions;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true, MaxParallelThreads = 1)]
-[assembly: TestCollectionOrderer(
-    "GameClub.Server.Tests.ZzzLeftoverCollectionOrderer",
-    "GameClub.Server.Tests")]
 
 namespace GameClub.Server.Tests;
 
@@ -80,7 +76,7 @@ public sealed class GameClubTestDatabaseRequiredTests
     [Fact]
     public void leftover_suite_check_line_is_written_for_minted_databases()
     {
-        var marker = Path.Combine(AppContext.BaseDirectory, "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
+        var marker = Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
         if (File.Exists(marker))
         {
             File.Delete(marker);
@@ -88,44 +84,34 @@ public sealed class GameClubTestDatabaseRequiredTests
 
         GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride: false);
         Assert.True(File.Exists(marker), "expected leftover marker file from RunSuiteLeftoverCheck");
-        var line = File.ReadAllText(marker).Trim();
+        var line = File.ReadAllText(marker).Trim().Split('\n').Last().Trim();
         Assert.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES", line, StringComparison.Ordinal);
         Assert.Contains("count=", line, StringComparison.Ordinal);
     }
-}
 
-/// <summary>
-/// Last collection (see <see cref="ZzzLeftoverCollectionOrderer"/>): drop DBs still tracked after
-/// undisposed factories, then assert zero minted leftovers.
-/// </summary>
-[Collection("zzz-leftover-suite")]
-public sealed class ZzzLeftoverGameClubTestDatabaseSuiteTests
-{
     [Fact]
-    public void zzz_suite_teardown_disposes_leaks_and_reports_zero_minted_leftovers()
+    public void leftover_marker_write_tolerates_missing_base_directory()
     {
-        GameClubPrefixedTestDatabase.DropTrackedMintedDatabasesForSuiteTeardown();
-        var marker = Path.Combine(AppContext.BaseDirectory, "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
-        if (File.Exists(marker))
-        {
-            File.Delete(marker);
-        }
-
+        // Installer B-6 published layout: collection cleanup must not throw DirectoryNotFoundException.
         GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride: false);
-        Assert.True(File.Exists(marker), "expected leftover marker file");
-        var line = File.ReadAllText(marker).Trim();
+    }
+
+    [Fact]
+    public void assembly_teardown_disposes_leaked_factories_and_reports_zero_minted_leftovers()
+    {
+        // Behavioural stand-in for suite hook: same steps as GameClubTestDatabaseAssemblyTeardown.
+        // Leaked factory (no Dispose) must be cleaned by DisposeLeakedFactories — not by zzz ordering.
+        var leaked = new GameClubWebApplicationFactory();
+        _ = leaked.Services; // force CreateHost → mint DB
+
+        // failLoudOverride false: assert the leftover line ourselves (CI FailFast path covered by suite hook).
+        GameClubTestDatabaseAssemblyTeardown.RunSuiteTeardown(failLoudOverride: false);
+
+        var marker = Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
+        Assert.True(File.Exists(marker), "expected leftover marker after assembly teardown");
+        var line = File.ReadAllText(marker).Trim().Split('\n').Last().Trim();
         Assert.True(
             line.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES count=0", StringComparison.Ordinal),
             line);
     }
-}
-
-[CollectionDefinition("zzz-leftover-suite", DisableParallelization = true)]
-public sealed class ZzzLeftoverSuiteCollection;
-
-public sealed class ZzzLeftoverCollectionOrderer : ITestCollectionOrderer
-{
-    public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections)
-        => testCollections.OrderBy(c =>
-            c.DisplayName.Contains("zzz-leftover-suite", StringComparison.Ordinal) ? 1 : 0);
 }

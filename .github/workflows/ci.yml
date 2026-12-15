@@ -139,8 +139,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          rows=$(psql -h localhost -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'gameclub_test' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
-          echo "non_idle_pg_writers=$rows"
+          set -euo pipefail
+          db=$(echo "$GAMECLUB_TEST_DATABASE" | tr ';' '\n' | sed -n 's/^Database=//p' | head -1)
+          test -n "$db"
+          rows=$(psql -h localhost -p 55432 -U postgres -d "$db" -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '${db}' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
+          echo "non_idle_pg_writers=$rows db=$db port=55432"
           test "$rows" = "0"
 
   windows:
