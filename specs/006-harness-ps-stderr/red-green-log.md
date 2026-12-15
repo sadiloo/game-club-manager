@@ -97,3 +97,13 @@ Windows results: **pending CI** (no GO push yet).
 ### Expected GREEN behaviour (static; pending CI)
 
 T010–T021 pass on GREEN identity. Mutants per `mutants.md`.
+
+## r1 (2026-12-15) — T013/T014 `-File` path quoting
+
+| Commit SHA | Branch | Phase | Test | Expected | Actual | GitHub run id |
+|------------|--------|-------|------|----------|--------|---------------|
+| `07a7618` | `cursor/harness-ps-stderr` | RED (CI) | T013 | Contains lateMarker | Failed 0.386 s — `Not found: "GCM006_LATE_…"`; body `GCM006_T013_BODY`; stderr: `-File ''…''` path format not supported | 49102071267 (artifact 16673370248) |
+| `07a7618` | `cursor/harness-ps-stderr` | RED (CI) | T014 | timedOutEx not null | Failed 0.579 s — `Assert.NotNull() Failure`; body `GCM006_T014_N1_BODY`; same `-File` path error | 49102071267 / 49102066947 |
+| *(this tip)* | `cursor/harness-ps-stderr` | GREEN (TEST fix) | T013/T014 | Pass after Windows `-File "path"` quoting | **pending scratch/CI** | — |
+
+**R1 label**: TEST defect — expected grandchild runs `.ps1` and holds/writes stderr; actual PowerShell never started the script (`path's format is not supported`); harness correctly drained EOF and reported real exit; wrong lines were T013/T014 `$psi.Arguments = ... -File ''{gcPath}''`.

@@ -52,3 +52,7 @@ Whole harness file blob `a20a250e6c02455ed0abba7c5fecc047700760d8` is frozen for
 ## N-1 — T016 fixture path can vacuous-match `"taskkill"` (logged)
 
 T016 builds a missing exe path under temp whose filename contains the substring `taskkill` (`gcm006-missing-taskkill-… .exe`). On .NET Core, a start-failure detail that embeds the full path can satisfy `Assert.Contains("taskkill", detail)` via the path alone. net48 Windows CI is the verifying surface for the real `TryTaskKillTree` start-failure message; left as follow-up (no assert change in this lean fix).
+
+## r1 (2026-12-15) — T013/T014 `-File` quoting (TEST defect, fixed)
+
+Windows CI PR run 49102071267 / push 49102066947 on `07a7618`: T013/T014 RED. Console showed `Processing -File ''C:\Users\runneradmin\AppData\Local\Temp\gcm006-….ps1'' failed: The given path's format is not supported.` Root cause: T013/T014 set `ProcessStartInfo.Arguments` with PowerShell-style `''path''` single quotes; CreateProcess passes those quotes into the `-File` path → grandchild never runs → stderr EOF is immediate (T014 `timedOutEx` null; T013 missing `GCM006_LATE_*`). Fix: Windows double-quote `-File \"\"path\"\"` in both scripts. Harness drain unchanged (blob `a20a250e`).

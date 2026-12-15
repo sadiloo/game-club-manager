@@ -197,7 +197,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
                 + "$psi = New-Object System.Diagnostics.ProcessStartInfo; "
                 + "$psi.FileName = 'powershell.exe'; "
-                + $"$psi.Arguments = '-NoProfile -NonInteractive -File ''{gcPath}'''; "
+                // CreateProcess argv: use Windows double-quotes around -File path (not PS ''…'').
+                + $"$psi.Arguments = \"-NoProfile -NonInteractive -File \"\"{gcPath}\"\"\"; "
                 + "$psi.UseShellExecute = $false; "
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
@@ -314,7 +315,8 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
                 + "$psi = New-Object System.Diagnostics.ProcessStartInfo; "
                 + "$psi.FileName = 'powershell.exe'; "
-                + $"$psi.Arguments = '-NoProfile -NonInteractive -File ''{gcPath}'''; "
+                // CreateProcess argv: use Windows double-quotes around -File path (not PS ''…'').
+                + $"$psi.Arguments = \"-NoProfile -NonInteractive -File \"\"{gcPath}\"\"\"; "
                 + "$psi.UseShellExecute = $false; "
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
