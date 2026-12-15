@@ -1,0 +1,148 @@
+name: shell-blank-race-checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/shell-blank-race.yml"
+      - ".github/workflows/shell-blank-race-checks.yml"
+      - "scripts/windows/shell-blank-race*.ps1"
+      - "scripts/windows/shell-close-abort-mutant-suite.ps1"
+      - "scripts/windows/shell-close-abort-stability-loop.ps1"
+      - "scripts/windows/shell-close-abort-stability-parse.ps1"
+      - "scripts/windows/shell-close-abort-stability-parse-selftest.ps1"
+      - "scripts/windows/shell-blank-race-pyyaml-requirements.txt"
+      - "scripts/windows/ci-shell.ps1"
+      - "scripts/windows/ci-shell-integration-filter.ps1"
+      - "tests/fixtures/shell-blank-race/**"
+      - "tests/GameClub.Shell.Tests/ShellBlankRace*.cs"
+      - "tests/GameClub.Shell.Tests/ShellBlankRaceCiProbeAssemblyInfo.cs"
+      - "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
+      - "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
+      - "src/GameClub.Shell/MainWindow.xaml.cs"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs"
+
+jobs:
+  shell_blank_race_static_checks:
+    name: shell blank race scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: restore Shell.Tests for harness probes
+        run: dotnet restore tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --nologo
+
+      - name: trx parser selftest
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-trx-selftest.ps1
+
+      - name: install pinned PyYAML for probe-policy guard
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv-shell-blank-pyyaml
+          .venv-shell-blank-pyyaml/bin/python -m pip install --upgrade pip
+          .venv-shell-blank-pyyaml/bin/python -m pip install --require-hashes -r scripts/windows/shell-blank-race-pyyaml-requirements.txt
+          echo "$PWD/.venv-shell-blank-pyyaml/bin" >> "$GITHUB_PATH"
+
+      - name: shell blank race contract tests
+        shell: pwsh
+        env:
+          GITHUB_ACTIONS: true
+        run: ./scripts/windows/shell-blank-race-contract-tests.ps1
+
+      - name: shell blank race workflow guard
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-workflow-guard.ps1
+
+      - name: shell blank race pr paths guard
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-pr-paths-guard.ps1
+
+      - name: shell blank race final newline check
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-final-newline-check.ps1
+
+      - name: ShellBlankRace dotnet reporter tests
+        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo
+
+  shell_blank_race_windows_archive_proof:
+    name: shell blank race archive proof (windows)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: restore Shell.Tests for metadata probe
+        run: dotnet restore tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --nologo
+
+      - name: build net48 integration for metadata probe
+        run: dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 -p:EnableWindowsTargeting=true --nologo
+
+      - name: ci-shell metadata probe (windows)
+        run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --nologo --filter FullyQualifiedName~ci_shell_integration_filter_metadata_probe
+
+      - name: ci-shell list-tests guard
+        shell: pwsh
+        run: ./scripts/windows/ci-shell.ps1 -ListTestsOnly
+
+      - name: archive INFRA vs assert+archive NOTE proof
+        shell: pwsh
+        run: ./scripts/windows/shell-blank-race-ci-archive-proof.ps1
+
+      - name: close-abort stability summary parse selftest
+        shell: pwsh
+        run: ./scripts/windows/shell-close-abort-stability-parse-selftest.ps1
+
+      - name: close-abort stability loop (20x five integration net48 + unit net10)
+        shell: pwsh
+        run: ./scripts/windows/shell-close-abort-stability-loop.ps1 -Iterations 20
+
+      - name: close-abort behavioural mutant suite
+        shell: pwsh
+        run: ./scripts/windows/shell-close-abort-mutant-suite.ps1
+
+      - name: harvest shell logs for race-checks evidence
+        if: always()
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE "artifacts/race-checks-shell-logs"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $src = Join-Path $env:LOCALAPPDATA "Checkpoint\Shell\logs"
+          if (Test-Path -LiteralPath $src) {
+            Copy-Item -Path (Join-Path $src "*") -Destination $dest -Force -ErrorAction SilentlyContinue
+            Write-Host "harvested shell logs from $src -> $dest"
+            Get-ChildItem -LiteralPath $dest -File | ForEach-Object { Write-Host ("  " + $_.Name + " bytes=" + $_.Length) }
+          }
+          else {
+            Write-Host "shell logs source missing: $src (upload may be empty)"
+          }
+          if (Test-Path (Join-Path $env:GITHUB_WORKSPACE "artifacts/close-abort-stability.trx")) {
+            Write-Host "close-abort-stability.trx present"
+          }
+          else {
+            Write-Host "close-abort-stability.trx missing"
+          }
+
+      - name: upload race-checks shell log + TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-checks-shell-evidence
+          if-no-files-found: warn
+          path: |
+            artifacts/close-abort-stability.trx
+            artifacts/race-checks-shell-logs/**

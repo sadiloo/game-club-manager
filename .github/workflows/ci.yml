@@ -76,7 +76,8 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
+          # Keep both: ShellBlankRaceCiMetadataProbe (shell-blank) and MutantRed (S51-k1 from main).
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
           rc=${PIPESTATUS[0]}
           shell_line=$(grep -E 'GameClub\.Shell\.Tests\.dll' /tmp/linux-net10-test.log | grep -E 'Failed:|Passed!' | tail -1 || true)
           if [ -n "$shell_line" ]; then
