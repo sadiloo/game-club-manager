@@ -23,6 +23,18 @@ public sealed class WindowsIntegrationRunPowerShellTests
     /// <summary>PowerShell expression: OS start of $c (Start-Process -PassThru) as FILETIME UTC long.</summary>
     private static string PsPassThruStartExpr() => "$c.StartTime.ToFileTimeUtc()";
 
+    /// <summary>
+    /// PowerShell: block until the test writes the SOURCE ACK file (or 60s fail-closed).
+    /// READY/ACK is the deterministic C-IDENT signal: parent/child must not exit before
+    /// <see cref="AssertSourceThenAck"/> finishes — OpenProcess/GetProcessById after exit is a race.
+    /// </summary>
+    private static string PsWaitForSourceAck(string ackPathEscaped) =>
+        "$__gcm006AckDeadline = (Get-Date).AddSeconds(60); "
+        + $"while (-not (Test-Path -LiteralPath '{ackPathEscaped}')) {{ "
+        + "if ((Get-Date) -gt $__gcm006AckDeadline) { throw 'GCM006_N6_SOURCE: ACK wait timed out' }; "
+        + "Start-Sleep -Milliseconds 50 "
+        + "}";
+
     [Fact(Timeout = 60_000)]
     public async Task run_non_zero_exit_includes_stdout_stderr_markers_and_exit_1()
     {
@@ -168,6 +180,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
         var lateGuid = Guid.NewGuid().ToString("N");
         var lateMarker = "GCM006_LATE_" + lateGuid;
         var handshakeFile = Path.Combine(Path.GetTempPath(), "gcm006-hs-" + Guid.NewGuid().ToString("N") + ".txt");
+        var parentAckFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-parent-ack-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-child-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentStartFile = Path.Combine(Path.GetTempPath(), "gcm006-t013-parent-start-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -190,8 +203,10 @@ public sealed class WindowsIntegrationRunPowerShellTests
             var childPath = childPidFile.Replace("'", "''");
             var parentStartPath = parentStartFile.Replace("'", "''");
             var childStartPath = childStartFile.Replace("'", "''");
+            var parentAckPath = parentAckFile.Replace("'", "''");
             var gcPath = grandchildPs1.Replace("'", "''");
             // UseShellExecute=false without redirection → inherits redirected stderr handle (B1).
+            // Parent holds until SOURCE ACK — exit-before-GetProcessById was the NO-GO race.
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
                 + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
@@ -203,43 +218,19 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
                 + $"Set-Content -LiteralPath '{childStartPath}' -Value ({PsChildStartExpr()}); "
+                + PsWaitForSourceAck(parentAckPath) + "; "
                 + "exit 1";
 
             var runTask = Task.Run(() => WindowsIntegrationRunPowerShell.Run(script));
 
-            // Script writes parentPidFile then parentStartFile; wait for both non-empty.
-            var parentReadyDeadline = DateTime.UtcNow.AddSeconds(20);
-            while (DateTime.UtcNow < parentReadyDeadline)
-            {
-                var pidReady = false;
-                var startReady = false;
-                try
-                {
-                    pidReady = File.Exists(parentPidFile) && File.ReadAllText(parentPidFile).Trim().Length > 0;
-                    startReady = File.Exists(parentStartFile) && File.ReadAllText(parentStartFile).Trim().Length > 0;
-                }
-                catch (IOException)
-                {
-                }
-
-                if (pidReady && startReady)
-                {
-                    break;
-                }
-
-                await Task.Delay(20);
-            }
-
-            Assert.True(File.Exists(parentPidFile), "GCM006_T013: parent PID file was not written.");
-            Assert.True(File.Exists(parentStartFile), "GCM006_T013: parent start file was not written.");
+            await WaitUntilPidAndStartFilesAsync(parentPidFile, parentStartFile, "GCM006_T013: parent");
             var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
             var parentRecorded = WindowsProcessIdentity.ReadRecordedStart(parentStartFile);
-            AssertSourceMatchesOs(parentPid, parentStartFile, "T013 parent");
+            AssertSourceThenAck(parentPid, parentStartFile, "T013 parent", parentAckFile);
 
-            var childSourceCheck = AssertSourceWhenAliveAsync(
-                parentPidFile, parentStartFile, "T013 parent",
-                childPidFile, childStartFile, "T013 child",
-                TimeSpan.FromSeconds(15));
+            await WaitUntilPidAndStartFilesAsync(childPidFile, childStartFile, "GCM006_T013: child");
+            var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
+            AssertSourceMatchesOs(childPid, childStartFile, "T013 child");
 
             var parentGoneDeadline = DateTime.UtcNow.AddSeconds(20);
             while (DateTime.UtcNow < parentGoneDeadline && WindowsProcessIdentity.IsSameProcess(parentPid, parentRecorded))
@@ -253,10 +244,17 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await runTask);
             Assert.Contains(lateMarker, ex.Message);
-            await childSourceCheck;
         }
         finally
         {
+            try
+            {
+                File.WriteAllText(parentAckFile, "ack");
+            }
+            catch
+            {
+            }
+
             try
             {
                 File.WriteAllText(handshakeFile, "go");
@@ -271,6 +269,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             TryDeleteFile(childPidFile);
             TryDeleteFile(parentStartFile);
             TryDeleteFile(childStartFile);
+            TryDeleteFile(parentAckFile);
             TryDeleteFile(handshakeFile);
             TryDeleteFile(grandchildPs1);
         }
@@ -287,6 +286,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
 
         const int harnessTimeoutMs = 8_000;
         var handshakeFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-hs-" + Guid.NewGuid().ToString("N") + ".txt");
+        var parentAckFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-parent-ack-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentPidFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-parent-" + Guid.NewGuid().ToString("N") + ".txt");
         var childPidFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-child-" + Guid.NewGuid().ToString("N") + ".txt");
         var parentStartFile = Path.Combine(Path.GetTempPath(), "gcm006-n1-parent-start-" + Guid.NewGuid().ToString("N") + ".txt");
@@ -309,7 +309,9 @@ public sealed class WindowsIntegrationRunPowerShellTests
             var childPath = childPidFile.Replace("'", "''");
             var parentStartPath = parentStartFile.Replace("'", "''");
             var childStartPath = childStartFile.Replace("'", "''");
+            var parentAckPath = parentAckFile.Replace("'", "''");
             var gcPath = grandchildPs1.Replace("'", "''");
+            // READY/ACK replaces the 300ms sleep that raced GetProcessById after parent exit.
             var script =
                 $"Set-Content -LiteralPath '{parentPath}' -Value $PID; "
                 + $"Set-Content -LiteralPath '{parentStartPath}' -Value ({PsParentStartExpr()}); "
@@ -321,20 +323,24 @@ public sealed class WindowsIntegrationRunPowerShellTests
                 + "$child = [System.Diagnostics.Process]::Start($psi); "
                 + $"Set-Content -LiteralPath '{childPath}' -Value $child.Id; "
                 + $"Set-Content -LiteralPath '{childStartPath}' -Value ({PsChildStartExpr()}); "
-                + "Start-Sleep -Milliseconds 300; "
+                + PsWaitForSourceAck(parentAckPath) + "; "
                 + "exit 0";
 
-            // Parent exits after a short hold so SOURCE can observe OS start equality (child holds stderr).
-            var sourceCheck = AssertSourceWhenAliveAsync(
-                parentPidFile, parentStartFile, "T014 parent",
-                childPidFile, childStartFile, "T014 child",
-                TimeSpan.FromSeconds(8));
-
             var sw = Stopwatch.StartNew();
+            var runTask = Task.Run(() => WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs));
+
+            await WaitUntilPidAndStartFilesAsync(parentPidFile, parentStartFile, "GCM006_T014: parent");
+            await WaitUntilPidAndStartFilesAsync(childPidFile, childStartFile, "GCM006_T014: child");
+            var parentPid = int.Parse(File.ReadAllText(parentPidFile).Trim());
+            var childPid = int.Parse(File.ReadAllText(childPidFile).Trim());
+            AssertSourceMatchesOs(childPid, childStartFile, "T014 child");
+            // Parent ACK last: child SOURCE first while parent still held; then release parent for EOF drain.
+            AssertSourceThenAck(parentPid, parentStartFile, "T014 parent", parentAckFile);
+
             InvalidOperationException timedOutEx = null;
             try
             {
-                await Task.Run(() => WindowsIntegrationRunPowerShell.Run(script, timeoutMs: harnessTimeoutMs));
+                await runTask;
             }
             catch (InvalidOperationException ex)
             {
@@ -342,7 +348,6 @@ public sealed class WindowsIntegrationRunPowerShellTests
             }
 
             sw.Stop();
-            await sourceCheck;
             // Base (unbounded WaitForExit) blocks until grandchild self-exit (~45s) → fails this bound.
             // GREEN EOF-deadline throws "timed out" near harnessTimeoutMs.
             Assert.True(
@@ -353,6 +358,14 @@ public sealed class WindowsIntegrationRunPowerShellTests
         }
         finally
         {
+            try
+            {
+                File.WriteAllText(parentAckFile, "ack");
+            }
+            catch
+            {
+            }
+
             try
             {
                 File.WriteAllText(handshakeFile, "go");
@@ -367,6 +380,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             TryDeleteFile(childPidFile);
             TryDeleteFile(parentStartFile);
             TryDeleteFile(childStartFile);
+            TryDeleteFile(parentAckFile);
             TryDeleteFile(handshakeFile);
             TryDeleteFile(grandchildPs1);
         }
@@ -711,6 +725,44 @@ public sealed class WindowsIntegrationRunPowerShellTests
         Assert.True(
             recorded.HasValue && os.HasValue && recorded.Value == os.Value,
             $"GCM006_N6_SOURCE: {label} recorded start {recorded} must equal OS start {os} for pid {pid}.");
+    }
+
+    /// <summary>
+    /// C-IDENT against a process that is still waiting for <paramref name="ackFile"/>.
+    /// ACK is written only after equality succeeds — early ACK is the mutant that must RED.
+    /// </summary>
+    private static void AssertSourceThenAck(int pid, string startFile, string label, string ackFile)
+    {
+        AssertSourceMatchesOs(pid, startFile, label);
+        File.WriteAllText(ackFile, "ack");
+    }
+
+    private static async Task WaitUntilPidAndStartFilesAsync(string pidFile, string startFile, string label)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            var pidReady = false;
+            var startReady = false;
+            try
+            {
+                pidReady = File.Exists(pidFile) && File.ReadAllText(pidFile).Trim().Length > 0;
+                startReady = File.Exists(startFile) && File.ReadAllText(startFile).Trim().Length > 0;
+            }
+            catch (IOException)
+            {
+            }
+
+            if (pidReady && startReady)
+            {
+                return;
+            }
+
+            await Task.Delay(20);
+        }
+
+        Assert.True(File.Exists(pidFile), $"{label} PID file was not written.");
+        Assert.True(File.Exists(startFile), $"{label} start file was not written.");
     }
 
     private static async Task AssertSourceWhenAliveAsync(
