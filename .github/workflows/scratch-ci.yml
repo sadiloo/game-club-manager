@@ -1,0 +1,132 @@
+name: scratch-ci
+
+on:
+  push:
+    branches:
+      - 'agent/scratch/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scratch-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: windows-2022 fast
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: record start
+        shell: bash
+        run: echo "SCRATCH_FAST_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: guarded preflight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suite = 'scripts/windows/shell-close-abort-mutant-suite.ps1'
+          if (Test-Path -LiteralPath $suite) {
+            Write-Host "SCRATCH_PREFLIGHT running $suite -PreflightOnly"
+            & ./scripts/windows/shell-close-abort-mutant-suite.ps1 -PreflightOnly
+            if ($LASTEXITCODE -ne 0) {
+              throw "SCRATCH_PREFLIGHT failed exit=$LASTEXITCODE"
+            }
+          } else {
+            Write-Host '::notice::SCRATCH_PREFLIGHT_NA suite script not on this branch'
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'SCRATCH_PREFLIGHT_NA suite script not on this branch'
+          }
+
+      - name: build solution Release (all TFMs)
+        run: dotnet build GameClub.slnx -c Release --nologo
+
+      - name: assert net48 and net10.0 outputs for Billing.Tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'tests/GameClub.Billing.Tests/bin/Release'
+          foreach ($tfm in @('net48', 'net10.0')) {
+            $dir = Join-Path $base $tfm
+            if (-not (Test-Path -LiteralPath $dir)) {
+              throw "missing output dir for GameClub.Billing.Tests: $dir"
+            }
+            Write-Host "SCRATCH_OUTPUT_OK $dir"
+          }
+
+      - name: test every target framework except server and windows kiosk integration
+        run: dotnet test GameClub.slnx -c Release --no-build --nologo --filter "FullyQualifiedName!~GameClub.Server.Tests&FullyQualifiedName!~GameClub.Kiosk.Windows.IntegrationTests&FullyQualifiedName!~GameClub.Shell.Windows.IntegrationTests&Category!=MutantRed" --results-directory artifacts/scratch-ci --logger "trx;LogFileName=scratch-ci.trx" --blame-hang-timeout 5m
+
+      - name: upload scratch-ci trx
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scratch-ci-trx-${{ github.run_id }}
+          path: artifacts/scratch-ci/**
+          if-no-files-found: warn
+
+      - name: job summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          end=$(date +%s)
+          start="${SCRATCH_FAST_START_EPOCH:-$end}"
+          elapsed=$((end - start))
+          result="${{ job.status }}"
+          {
+            echo "## scratch-ci fast"
+            echo "- sha: \`${{ github.sha }}\`"
+            echo "- ref: \`${{ github.ref }}\`"
+            echo "- result: \`${result}\`"
+            echo "- elapsed_seconds: \`${elapsed}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SCRATCH_FAST_ELAPSED_SECONDS=${elapsed}"
+          echo "SCRATCH_FAST_RESULT=${result}"
+
+  cleanup:
+    name: delete scratch branch
+    needs: fast
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: delete agent/scratch branch when tip matches this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF}"
+          sha="${GITHUB_SHA}"
+          echo "SCRATCH_CLEANUP ref=${ref} sha=${sha}"
+
+          if [[ ! "${ref}" =~ ^refs/heads/agent/scratch/[A-Za-z0-9._/-]+$ ]]; then
+            echo "SCRATCH_CLEANUP_SKIP ref does not match agent/scratch/ guard: ${ref}"
+            echo "SCRATCH_CLEANUP_SKIP ref_guard" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          branch="${ref#refs/heads/}"
+          tip="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" --jq .object.sha)"
+          echo "SCRATCH_CLEANUP tip=${tip}"
+
+          if [[ "${tip}" != "${sha}" ]]; then
+            echo "SCRATCH_CLEANUP_SKIP tip!=sha (newer push survives) tip=${tip} sha=${sha}"
+            echo "SCRATCH_CLEANUP_SKIP tip_mismatch" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
+          echo "SCRATCH_BRANCH_DELETED ${branch}"
+          echo "SCRATCH_BRANCH_DELETED ${branch}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,14 @@
+---
+description: Scratch Windows CI — push agent/scratch/* before GO; paste run proof
+alwaysApply: true
+---
+
+# Scratch CI (fast Windows)
+
+- You MAY push **before GO** only to `agent/scratch/<name>` branches, and only to
+  trigger `scratch-ci`. Those branches are never merged and never opened as PRs.
+- Pushes to `cursor/*` still need بن's GO.
+- Before requesting GO, paste: scratch run URL, run id, conclusion, job timings
+  (~10 min), the `SCRATCH_BRANCH_DELETED` log line, and
+  `git ls-remote --heads origin 'agent/scratch/*'` showing the branch is gone.
+  Without that evidence there is no GO request.
