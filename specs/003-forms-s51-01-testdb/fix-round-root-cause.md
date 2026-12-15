@@ -34,7 +34,15 @@ Passed ... live_server_two_outages_bill_matches_main_g2_oracle
 
 ## (c) Orphan-writers step
 
-`ci.yml` post-test step still uses `psql ... -d gameclub_test` with default port 5432 (service is 55432).
+NO-GO (fbf7687): `psql` used default port 5432 and `-d gameclub_test` while the service listens on 55432 → connection refused.
+
+Scratch fix run 49617812988: port remapped to 55432, but `-d "$db"` used env `Database=gameclub_test_<run>_linux`, which is never `CREATE`d (factories mint `gameclub_test_<12hex>`). Result:
+
+```
+psql: error: ... port 55432 failed: FATAL:  database "gameclub_test_49617812988_1_linux" does not exist
+```
+
+Correct: connect to existing `POSTGRES_DB=gameclub_test` on 55432; filter `datname` from env.
 
 ## (d) Installer B-6 `DirectoryNotFoundException`
 

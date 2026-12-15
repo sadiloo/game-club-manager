@@ -42,6 +42,13 @@ Guards live in `GameClubPrefixedTestDatabase.cs`:
 
 Root cause: [fix-round-root-cause.md](./fix-round-root-cause.md).
 
+## Scratch fix RED — 2026-12-15 run 49617812988
+
+- Branch `agent/scratch/forms-s51-01-fix-20261215184035` @ b717721 = XFIX bfc6c17 + one scratch commit.
+- ubuntu: Server.Tests success; G2 success (~12m, no 30m hang); orphan FATAL env DB missing; mutants skipped.
+- windows B-6: scratch called nonexistent `./scripts/windows/install-ci-postgres.ps1` (ci.yml uses inline `choco install postgresql16`).
+- STOP: no second scratch push. Orphan connect fixed locally to `-d gameclub_test` + env datname filter; Windows scratch must copy choco verbatim.
+
 | Change | Evidence |
 | --- | --- |
 | Assembly teardown (ALC Unloading + ProcessExit), not zzz order | `GameClubTestDatabaseAssemblyTeardown` |
