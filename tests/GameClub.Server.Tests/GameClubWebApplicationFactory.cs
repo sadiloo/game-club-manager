@@ -23,8 +23,18 @@ namespace GameClub.Server.Tests;
 
 public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 {
+    private static int _nextFactoryId;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, GameClubWebApplicationFactory> LiveFactories = new();
+
+    private readonly int _factoryId = System.Threading.Interlocked.Increment(ref _nextFactoryId);
     private readonly GameClubPrefixedTestDatabase _ownedDatabase = new();
     private bool _hostStorageInitialized;
+    private bool _removedFromLive;
+
+    public GameClubWebApplicationFactory()
+    {
+        LiveFactories[_factoryId] = this;
+    }
 
     public TestMutableClock Clock { get; } = new(DateTimeOffset.UtcNow);
 
@@ -97,6 +107,11 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         {
             ConnectionString = GameClubPrefixedTestDatabase.ResolveDedicatedConnectionStringOrCreate(_ownedDatabase);
         }
+
+        GameClubPrefixedTestDatabase.EnsureConnectionAllowed(ConnectionString);
+        // ServerApplication prefers GAMECLUB_TEST_DATABASE over ConnectionStrings:Default (src unchanged).
+        // Point the env at the minted DB so the host and factory use the same database.
+        Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", ConnectionString);
         Environment.SetEnvironmentVariable("GAMECLUB_API_KEY", "dev-key");
         Environment.SetEnvironmentVariable("DeadPc__SweepIntervalSeconds", "1");
 
@@ -177,10 +192,33 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
     {
         if (disposing)
         {
+            if (!_removedFromLive)
+            {
+                LiveFactories.TryRemove(_factoryId, out _);
+                _removedFromLive = true;
+            }
+
             _ownedDatabase.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>Drops DBs for factories that tests constructed but never disposed (allow-list cleanup).</summary>
+    internal static void DisposeLeakedFactoriesForSuiteTeardown()
+    {
+        foreach (var factory in LiveFactories.Values)
+        {
+            try
+            {
+                factory.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(
+                    "test-db: leaked factory dispose failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
     }
 
     private static void SeedDatabase(IHost host)
