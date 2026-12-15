@@ -2,9 +2,9 @@
 
 **Feature dir**: `specs/003-forms-s51-01-testdb`  
 **Spec**: `spec.md` (draft until LOCK-1)  
-**Round**: specify → **clarify STOP** (agent does **not** answer below)
+**Round**: clarify **LOCKED** — answers recorded in `spec.md` § Clarifications (**ruling: بن 2026-12-15 16:03**). Q3 and Q5 are technical (بن), not business.
 
-Coordinator / owners: pick **one option letter per question** (or short "Other: …"). Answers are copied verbatim into `spec.md` § Clarifications. Tag shows who decides.
+Historical options below kept for audit. Do not re-answer.
 
 ---
 

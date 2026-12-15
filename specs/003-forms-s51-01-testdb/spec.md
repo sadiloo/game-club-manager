@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-15
 
-**Status**: Draft — clarify STOP (await answers + LOCK-1 with صادق's OK)
+**Status**: Clarify locked (بن 2026-12-15 16:03); plan+tasks written; await `APPROVED: implement specs/003-forms-s51-01-testdb`
 
 **Input**: KERNEL-SK v1 Checkpoint v3 full — Forms S51-01 test-DB isolation, r1
 
@@ -12,7 +12,7 @@
 
 **Base commit**: `d7eb79f09bed277b25a9de4880e0e99151064cca` (`origin/main`, verified `git ls-remote`)
 
-**Criteria source**: WS1-S51-01-TESTDB.md (review-notes/criteria-2026-12-15), sha256 `901a68c816ea351a6fc2a63ed453c1ad23a5334c6a2d9c3b2d712e934680de0b` — **DRAFT until LOCK-1 with صادق's OK**
+**Criteria source**: WS1-S51-01-TESTDB.md (review-notes/criteria-2026-12-15), sha256 `901a68c816ea351a6fc2a63ed453c1ad23a5334c6a2d9c3b2d712e934680de0b` — clarify answers locked **ruling: بن 2026-12-15 16:03**; nothing added after lock
 
 ---
 
@@ -64,17 +64,17 @@ Host=localhost;Port=5432;Database=gameclub_test_${{ github.run_id }}_${{ github.
 
 ---
 
-## Scope allow-list (بن rulings; supersede DONE D3 file list)
+## Scope allow-list (= DONE D3, rewritten clarify Q3→C)
 
 | Allowed | Notes |
 | --- | --- |
-| `tests/GameClub.Server.Tests/GameClubPrefixedTestDatabase.cs` | Guards G1–G3 live here |
+| `tests/GameClub.Server.Tests/GameClubPrefixedTestDatabase.cs` | Guards G1–G3 + leftover helpers live here |
 | `tests/GameClub.Server.Tests/GameClubWebApplicationFactory.cs` | Call sites; isolation path |
-| `tests/GameClub.Server.Tests/GameClubTestDatabaseRequiredTests.cs` | **New** — G1–G3 RED behavioural tests |
-| `.github/workflows/ci.yml` | **Exactly 4 lines** in ubuntu net10 job only (see criterion 2) |
+| `tests/GameClub.Server.Tests/GameClubTestDatabaseRequiredTests.cs` (and any sibling new test file(s) under Server.Tests for this topic) | **New** — G1–G3 + leftover behavioural tests |
+| `.github/workflows/ci.yml` | **Exactly 4** ubuntu postgres lines (criterion 2); nothing else |
 | `specs/003-forms-s51-01-testdb/**` | Feature dir |
 
-`src/**` diff MUST be empty.
+`src/**` diff MUST be empty. No shell/WPF. No other CI changes.
 
 ### ci.yml exact diff (criterion 2)
 
@@ -108,13 +108,13 @@ Scope allow-list: GameClubWebApplicationFactory, GameClubPrefixedTestDatabase.cs
 
 ---
 
-## DONE LIST (صادق approved; D3 file list widened by بن)
+## DONE LIST (صادق approved; D3 rewritten per clarify Q3 → C, ruling: بن 2026-12-15 16:03)
 
 | ID | Text |
 | --- | --- |
 | D1 | Every Server test uses its own `gameclub_test_*` DB on port 55432 and drops it. |
 | D2 | `GAMECLUB_TEST_DATABASE` is required and fails loud, with no 5432 fallback, covered by a new DB-required test. |
-| D3 | Only GameClubWebApplicationFactory and the new test file change: no src, shell/WPF or CI yaml. **Widened by بن:** also `GameClubPrefixedTestDatabase.cs` + exact 4-line `ci.yml` (see allow-list). |
+| D3 | Allowed paths only: `GameClubWebApplicationFactory`, `GameClubPrefixedTestDatabase.cs`, the new test file(s), and exactly the 4 ubuntu postgres lines in `ci.yml`. No `src`, shell/WPF, or other CI changes. |
 | D4 | Review's criteria come before specify; business questions go to صادق. |
 | D5 | CI green on the exact SHA, with review and QA GO. |
 
@@ -131,6 +131,8 @@ Scope allow-list: GameClubWebApplicationFactory, GameClubPrefixedTestDatabase.cs
 | FR-CI | Ubuntu net10 Postgres published on 55432; env Port=55432; pin-client `psql` uses `-p 55432` |
 | FR-TDD | New behavioural tests in `GameClubTestDatabaseRequiredTests.cs`; red-first; guard-deleted RED re-runs |
 | FR-DDD | Guards are pure functions of the env/connection-string value; testable without mutating process env |
+| FR-LEFT | Suite lists leftover `gameclub_test_*` after run (`ci.yml` stays at 4 port lines). Fail loud in CI/Release; list-only locally (clarify Q1→C, Q2→C) |
+| FR-G1DOC | At G1 throw: comment stating required env shape; docs FOLLOW-UP (clarify Q5→B) |
 
 ### T17 note
 
@@ -150,13 +152,25 @@ Assert the **effective** port from the connection string / builder, not a hard-c
 
 ## Clarifications
 
-*(empty — awaiting `clarify-questions.md` answers)*
+**ruling: بن 2026-12-15 16:03** (technical rulings by بن / coordinator; Q3 and Q5 are technical, not business). Verbatim answers:
+
+1) C: the suite prints the leftovers, and ci.yml stays at the 4 port lines.
+
+2) C: fail loud in CI/Release, list only locally. Leftovers from a crashed local debug run shouldn't block dev work, while in CI a leftover means a dispose bug.
+
+3) C: rewrite D3 to name the allowed paths: the factory, GameClubPrefixedTestDatabase.cs, the new test file(s), and exactly the 4 ubuntu postgres lines in ci.yml. No src, shell/WPF or other CI changes.
+
+4) C: follow-up.
+
+5) B: a comment at the throw stating the required env shape, plus a docs follow-up.
+
+See also [follow-ups.md](./follow-ups.md) (FU-1 Dispose catch; FU-2 docs).
 
 ---
 
-## Assumptions (non-decisions; may become FOLLOW-UPS)
+## Assumptions (locked; later items → FOLLOW-UPS)
 
 - Existing `TestDatabaseGuardTests` / `ServerCheckpointDatabaseGuardTests` remain unchanged and green.
-- `ShellServerConfigurationTests` fallback string mentioning `gameclub_test_ci` is out of allow-list → not touched this round.
+- `ShellServerConfigurationTests` fallback string mentioning `gameclub_test_ci` is out of allow-list → not touched this round (FU-3).
 - Windows CI jobs already use Port=55432; this topic only changes ubuntu net10's four lines.
-- Criteria lock after clarify with صادق's OK; nothing added after lock; later items are FOLLOW-UPS.
+- Nothing added to GO criteria after this clarify lock; later items are FOLLOW-UPS only.
