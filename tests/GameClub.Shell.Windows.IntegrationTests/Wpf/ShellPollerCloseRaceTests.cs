@@ -1513,9 +1513,8 @@ public sealed class ShellPollerCloseRaceTests
                 var logDeltaOkProbe = logAfterOkProbe.Length >= logBeforeClose.Length
                     ? logAfterOkProbe.Substring(logBeforeClose.Length)
                     : logAfterOkProbe;
-                Assert.True(
-                    !logDeltaOkProbe.Contains("navigate-panel-async-enter", StringComparison.Ordinal),
-                    "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER navigate-panel-async-enter must not log after close");
+                // NAV_ASYNC_ENTER kill lives in shell_post_close_navigate_panel_async_while_first_probe_held_does_not_enter
+                // (r25; pending==0 here lets deeper NavigatePanelAsync guards mask :1971).
                 Assert.True(
                     !logDeltaOkProbe.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal),
                     "CLOSE_ABORT_NEEDLE_FROM_PROBE_NAV panel-navigate caller=NavigatePanel must not log after close");
@@ -1592,6 +1591,120 @@ public sealed class ShellPollerCloseRaceTests
         }
         finally
         {
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
+    /// <summary>
+    /// r25: NavigatePanelAsync-_closed kill. r23 arrangement (no pending==0 before Close).
+    /// Hold the first Running probe via test-owned blocking HttpProbe so _panelNavigated stays
+    /// false and deeper :1981/:1991/:1996 cannot mask :1971. Close, then only NavigatePanelAsync;
+    /// assert no navigate-panel-async-enter. Positive control: PRECONDITION proves the seam armed
+    /// and reachability past deeper guards so a clean-build miss cannot be "seam never armed".
+    /// </summary>
+    [Fact]
+    public void shell_post_close_navigate_panel_async_while_first_probe_held_does_not_enter()
+    {
+        var probeGate = new ManualResetEventSlim(false);
+        HoldingCountingHttpProbeSeam? holdingProbe = null;
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+                FakeShellSeams.Http.OperatorPageOk = true;
+
+                holdingProbe = new HoldingCountingHttpProbeSeam(FakeShellSeams.Http, probeGate);
+                holdingProbe.HoldOperatorProbes = true;
+                ShellSeams.HttpProbe = holdingProbe;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline
+                       && !(window.WebViewReadyForTests
+                            && window.PollerVisualStateForTests == ShellServerVisualState.Running))
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_READY WebView must be ready before holding first probe");
+                Assert.True(
+                    window.PollerVisualStateForTests == ShellServerVisualState.Running,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_RUNNING poller Running before Close "
+                    + $"(visual={window.PollerVisualStateForTests})");
+
+                // Bounded wait on seam entry (not a sleep): first Running probe must enter HttpProbe
+                // and stay held so NavigatePanelFromProbe never sets _panelNavigated.
+                var probeHoldDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < probeHoldDeadline && holdingProbe.OperatorProbeEntries == 0)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    holdingProbe.OperatorProbeEntries >= 1,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_PROBE_HELD blocking HttpProbe must have entered "
+                    + $"(entries={holdingProbe.OperatorProbeEntries})");
+                Assert.False(
+                    ReadPanelNavigated(window),
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_PANEL_NOT_NAVIGATED _panelNavigated must stay false "
+                    + "while first probe is held (deeper :1991 must not mask :1971)");
+                Assert.False(
+                    window.OfflineShownForTests,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_NOT_OFFLINE _offlineShown must be false "
+                    + "so :1981 does not stop before :2003 under the mutant");
+
+                // No pending==0 wait (r23 arrangement): Close while first probe still held.
+                ShellEnvironment.ForceExit = true;
+                window.Close();
+                ShellEnvironment.ForceExit = false;
+
+                Assert.True(
+                    ReadMainWindowClosed(window),
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_CLOSED window must be closed before NavigatePanelAsync");
+                Assert.True(
+                    holdingProbe.OperatorProbeEntries >= 1 && !probeGate.IsSet,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_REACHABLE_1971 first probe still held after Close "
+                    + "so clean-build abort is :1971 (not :1981/:1991/:1996; seam armed) "
+                    + $"(entries={holdingProbe.OperatorProbeEntries} gateSet={probeGate.IsSet} "
+                    + $"panelNavigated={ReadPanelNavigated(window)} offline={window.OfflineShownForTests})");
+                Assert.False(
+                    ReadPanelNavigated(window),
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_STILL_NOT_NAVIGATED _panelNavigated still false "
+                    + "right before post-close NavigatePanelAsync");
+
+                holdingProbe.MarkClosed();
+                var logBefore = ReadShellLogTail();
+                await window.NavigatePanelAsync();
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
+
+                Assert.True(
+                    !logDelta.Contains("navigate-panel-async-enter", StringComparison.Ordinal),
+                    "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER navigate-panel-async-enter must not log after close "
+                    + $"(delta={logDelta})");
+                Assert.True(
+                    holdingProbe.PostCloseOperatorProbeEntries == 0,
+                    "CLOSE_ABORT_OBS_NAV_ASYNC_NO_HTTP_PROBE_AFTER_CLOSE zero HttpProbe seam entries after Close "
+                    + $"(postCloseEntries={holdingProbe.PostCloseOperatorProbeEntries})");
+            }, TimeSpan.FromSeconds(90));
+        }
+        finally
+        {
+            probeGate.Set();
             FakeShellSeams.RestoreProduction();
         }
     }
@@ -1699,6 +1812,12 @@ public sealed class ShellPollerCloseRaceTests
     private static bool ReadMainWindowClosed(MainWindow window)
     {
         var field = typeof(MainWindow).GetField("_closed", BindingFlags.Instance | BindingFlags.NonPublic);
+        return field is not null && (bool)field.GetValue(window)!;
+    }
+
+    private static bool ReadPanelNavigated(MainWindow window)
+    {
+        var field = typeof(MainWindow).GetField("_panelNavigated", BindingFlags.Instance | BindingFlags.NonPublic);
         return field is not null && (bool)field.GetValue(window)!;
     }
 
@@ -1828,6 +1947,59 @@ internal sealed class BlockingCountingHttpProbeSeam : IHttpProbeSeam
         {
             Interlocked.Increment(ref _preReadyOperatorProbeEntries);
             // Bound wait: test finally always Sets the gate; never sleep as sync.
+            _holdGate.Wait(TimeSpan.FromSeconds(45));
+        }
+
+        return _inner.TryGetOperatorOk(out statusCode, timeoutMilliseconds);
+    }
+
+    public bool TryGetPanelOk(out int statusCode, int timeoutMilliseconds) =>
+        _inner.TryGetPanelOk(out statusCode, timeoutMilliseconds);
+}
+
+/// <summary>
+/// r25 test-owned HttpProbe: optionally holds every TryGetOperatorOk on <paramref name="holdGate"/>
+/// so the first Running probe keeps _panelProbeInFlight and _panelNavigated stays false.
+/// After <see cref="MarkClosed"/>, counts further operator entries for the OBS assert.
+/// </summary>
+internal sealed class HoldingCountingHttpProbeSeam : IHttpProbeSeam
+{
+    private readonly IHttpProbeSeam _inner;
+    private readonly ManualResetEventSlim _holdGate;
+    private int _operatorProbeEntries;
+    private int _postCloseOperatorProbeEntries;
+    private volatile bool _closedMarked;
+
+    public HoldingCountingHttpProbeSeam(IHttpProbeSeam inner, ManualResetEventSlim holdGate)
+    {
+        _inner = inner;
+        _holdGate = holdGate;
+    }
+
+    public bool HoldOperatorProbes { get; set; }
+
+    public int OperatorProbeEntries => Volatile.Read(ref _operatorProbeEntries);
+
+    public int PostCloseOperatorProbeEntries => Volatile.Read(ref _postCloseOperatorProbeEntries);
+
+    public void MarkClosed() => _closedMarked = true;
+
+    public bool TryGetOperatorOk(out int statusCode) =>
+        TryGetOperatorOk(out statusCode, timeoutMilliseconds: 3000);
+
+    public bool TryGetPanelOk(out int statusCode) =>
+        TryGetPanelOk(out statusCode, timeoutMilliseconds: 3000);
+
+    public bool TryGetOperatorOk(out int statusCode, int timeoutMilliseconds)
+    {
+        Interlocked.Increment(ref _operatorProbeEntries);
+        if (_closedMarked)
+        {
+            Interlocked.Increment(ref _postCloseOperatorProbeEntries);
+        }
+
+        if (HoldOperatorProbes)
+        {
             _holdGate.Wait(TimeSpan.FromSeconds(45));
         }
 

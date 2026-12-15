@@ -23,6 +23,7 @@ $testProj = Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/G
 $closeRaceFilter = "FullyQualifiedName~shell_close_during_ensure_webview_does_not_reach_panel_or_post_close_cancel_counter"
 $placeholderCloseFilter = "FullyQualifiedName~shell_close_after_loading_placeholder_does_not_arm_ready_or_reach_panel"
 $postCloseApiFilter = "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
+$navAsyncPendingFilter = "FullyQualifiedName~shell_post_close_navigate_panel_async_while_first_probe_held_does_not_enter"
 $closedCoreNavFilter = "FullyQualifiedName~shell_closed_core_navigate_is_cancelled_without_pending_or_loopback"
 $heldNavCompletedFilter = "FullyQualifiedName~shell_held_operator_navigation_completed_after_close_is_noop"
 $orig = [System.IO.File]::ReadAllText($mainPath)
@@ -514,6 +515,9 @@ try {
     Write-Host "=== BASELINE GREEN (post-close API) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-post-close-api" -Filter $postCloseApiFilter)
 
+    Write-Host "=== BASELINE GREEN (post-close NavigatePanelAsync while first probe held) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-nav-async-pending" -Filter $navAsyncPendingFilter)
+
     Write-Host "=== BASELINE GREEN (closed-core navigate cancel) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-closed-core-nav" -Filter $closedCoreNavFilter)
 
@@ -692,9 +696,9 @@ try {
         $orig,
         '(?s)(public Task NavigatePanelAsync\(\)\s*\{\s*)if \(_closed\)\s*\{\s*return Task\.CompletedTask;\s*\}',
         '$1')
-    Invoke-MutantKill -MutantId "NavigatePanelAsync-_closed" -MutatedSource $mNav -Filter $postCloseApiFilter `
+    Invoke-MutantKill -MutantId "NavigatePanelAsync-_closed" -MutatedSource $mNav -Filter $navAsyncPendingFilter `
         -NeedleIds @("NAV_ASYNC_ENTER") `
-        -KilledByTest "shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback"
+        -KilledByTest "shell_post_close_navigate_panel_async_while_first_probe_held_does_not_enter"
 
     $mFrom = [regex]::Replace(
         $orig,
@@ -785,6 +789,7 @@ try {
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-post-close-api" -Filter $postCloseApiFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-nav-async-pending" -Filter $navAsyncPendingFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-closed-core-nav" -Filter $closedCoreNavFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-held-nav-completed" -Filter $heldNavCompletedFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-first-loading-nav" -Filter $firstNavFilter)
@@ -795,16 +800,21 @@ try {
 
     Write-KillTable
 
+    # R25 criteria item 5: requiredKilled mirrors the full required list.
     $requiredKilled = @(
         "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
         "OnNavCompleted-_closed",
         "L1", "L2", "L3", "L4", "L5",
+        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed",
+        "NavigatePanelFromProbe+RunningGate-_closed",
         "N1", "N2", "N3", "N4", "N5", "N6"
     )
-    $requiredPresent = $requiredKilled + @(
-        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed",
-        "NavigatePanelFromProbe+RunningGate-_closed"
-    )
+    # FromProbe-_closed alone is an allowed/equivalent row (r21-FromProbe): masked by Running
+    # VisualState gate; pair NavigatePanelFromProbe+RunningGate-_closed is required KILLED.
+    $allowedEquivalentSurvivors = @{
+        "NavigatePanelFromProbe-_closed" = "ALLOWED_EQUIVALENT reason=r21-FromProbe deeper-guard=RunningVisualStateGate pair=NavigatePanelFromProbe+RunningGate-_closed must be KILLED"
+    }
+    $requiredPresent = $requiredKilled + @($allowedEquivalentSurvivors.Keys)
     $fail = $false
     $byId = @{}
     foreach ($row in $script:KillTable) { $byId[$row.Mutant] = $row }
@@ -824,22 +834,24 @@ try {
             $fail = $true
         }
     }
-    # Double-mutant pair must be KILLED (surviving pair blocks).
-    $pairId = "NavigatePanelFromProbe+RunningGate-_closed"
-    if ($byId.ContainsKey($pairId) -and $byId[$pairId].Result -ne "KILLED") {
-        Write-Host "::error::MUTANT_FAIL id=$pairId check=double-mutant-pair detail=result=$($byId[$pairId].Result) want KILLED"
-        $fail = $true
-    }
-    # Survivors among optional single guards: allow only with one-line proof + follow-up.
-    foreach ($opt in @("TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed", "NavigatePanelFromProbe-_closed")) {
+    foreach ($opt in $allowedEquivalentSurvivors.Keys) {
         if ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "SURVIVED") {
-            if ($opt -eq "NavigatePanelFromProbe-_closed") {
-                Write-Host "SURVIVOR_PROOF id=NavigatePanelFromProbe-_closed deeper-guard=NavigatePanelFromProbe.RunningVisualStateGate: alone masked by if (_poller?.Current.VisualState != Running) return; pair NavigatePanelFromProbe+RunningGate-_closed must be KILLED (follow-up specs/007-shell-blank-diag-hook/follow-ups.md r21-FromProbe)"
-            }
-            else {
-                Write-Host "SURVIVOR_NOTE id=$opt deeper-guard follow-up required"
-            }
+            Write-Host ("ALLOWED_EQUIVALENT_SURVIVOR id={0} {1}" -f $opt, $allowedEquivalentSurvivors[$opt])
         }
+        elseif ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "KILLED") {
+            Write-Host "ALLOWED_EQUIVALENT_NOTE id=$opt result=KILLED (acceptable; pair still required)"
+        }
+    }
+    # Non-allowed SURVIVED rows fail the suite (table must not contradict 0 SURVIVED without a label).
+    $unexpectedSurvived = @()
+    foreach ($row in $script:KillTable) {
+        if ($row.Result -eq "SURVIVED" -and -not $allowedEquivalentSurvivors.ContainsKey($row.Mutant)) {
+            $unexpectedSurvived += $row.Mutant
+        }
+    }
+    if ($unexpectedSurvived.Count -gt 0) {
+        Write-Host ("::error::MUTANT_FAIL check=unexpected-survived detail={0}" -f ($unexpectedSurvived -join ","))
+        $fail = $true
     }
     if ($fail) {
         Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE FAIL"
