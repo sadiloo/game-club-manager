@@ -56,3 +56,12 @@ GREEN harness blob `a20a250e6c02455ed0abba7c5fecc047700760d8` · identity `569ce
 ## M11 static proof
 
 On `diag-006-r7-m11`, first timeout throw (WaitForExit false) still contains `PowerShell timed out after`; second (EOF WaitAll false) uses `PowerShell deadline exceeded after` only.
+
+## r2 harness mutants (scratch)
+
+| ID | Mutation | Expected RED test | Exact expected failure |
+|----|----------|-------------------|------------------------|
+| H1 | Skip EOF `WaitAll` (return on process exit) | T013 | Not found: `GCM006_LATE_<guid>` |
+| H2 | Unbounded `WaitAll(..., -1)` | T014 | `GCM006_N1_DRAIN_UNBOUNDED: Run elapsed …` |
+| H3 | Drop `stderr:` from non-zero exit message | T010 | Not found: `GCM006_STDERR_<guid>` |
+| H4 | Cleanup reverted to pid-file-only (no job terminate / no `KillProcessTreeFromRoot`; bare taskkill on listed pid) | T014 | `Sleeper process <pid> still running after finally cleanup` |

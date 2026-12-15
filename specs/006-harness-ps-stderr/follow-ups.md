@@ -25,9 +25,9 @@ No deterministic RED-by-assertion was found for concurrent `StringBuilder.Append
 
 If a slow runner does not finish writing both PID/start files before the 10 s harness timeout returns, T012 fails loud with "PID marker files were not written". Fixing that without widening `timeoutMs` / Fact Timeout needs a READY handshake before the long sleep or a longer harness window. Left as follow-up; fails closed (no fake green). r7 adds start-record files; same race class applies.
 
-## FU-5 — Grandchild orphans after EOF timeout (r7)
+## FU-5 — Grandchild orphans after EOF timeout (r7; fixed r2)
 
-On the EOF-timeout path the parent has already exited, so `taskkill /T /F /PID <parent>` cannot reach an orphaned grandchild that still holds the redirected pipe. Test cleanup (`KillSleepersFromPidFiles` with start-record identity) is the only reaper. Documented; not solved in harness (frozen).
+On the EOF-timeout path the parent has already exited, so `taskkill /T /F /PID <parent>` cannot reach an orphaned grandchild that still holds the redirected pipe. **r2 fix**: harness assigns the root to a kill-on-close job and on timeout calls `KillContainedTree` (TerminateJobObject + `KillProcessTreeFromRoot`); test finally uses the same tree killer (not bare pid-file taskkill). CI RED on `7c21925` T014 (`Sleeper process … still running after finally cleanup`) was the proof.
 
 ## FU-6 — ManualResetEventSlim disposed on throw (r7)
 

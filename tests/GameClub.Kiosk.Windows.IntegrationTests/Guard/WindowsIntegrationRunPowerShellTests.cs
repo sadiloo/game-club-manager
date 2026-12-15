@@ -869,17 +869,10 @@ public sealed class WindowsIntegrationRunPowerShellTests
             return;
         }
 
+        // Whole tree (descendants + root) via harness killer — not a bare pid-file taskkill.
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "taskkill.exe",
-                Arguments = $"/T /F /PID {pid}",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using var kill = Process.Start(psi);
-            kill?.WaitForExit(5_000);
+            WindowsIntegrationRunPowerShell.KillProcessTreeFromRoot(pid);
         }
         catch
         {

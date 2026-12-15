@@ -107,3 +107,12 @@ T010–T021 pass on GREEN identity. Mutants per `mutants.md`.
 | *(this tip)* | `cursor/harness-ps-stderr` | GREEN (TEST fix) | T013/T014 | Pass after Windows `-File "path"` quoting | **pending scratch/CI** | — |
 
 **R1 label**: TEST defect — expected grandchild runs `.ps1` and holds/writes stderr; actual PowerShell never started the script (`path's format is not supported`); harness correctly drained EOF and reported real exit; wrong lines were T013/T014 `$psi.Arguments = ... -File ''{gcPath}''`.
+
+## r2 (2026-12-15) — T014 whole-tree cleanup (FU-5)
+
+| Commit SHA | Branch | Phase | Test | Expected | Actual | GitHub run id |
+|------------|--------|-------|------|----------|--------|---------------|
+| `7c21925` | `cursor/harness-ps-stderr` | RED (CI) | T014 | finally cleanup clears grandchild | Failed ~8 s — `Sleeper process <pid> still running after finally cleanup (file …gcm006-n1-child-…)`; T013 Passed; FW 63/64 | 49541528285 / 49541549850 |
+| *(this tip)* | `cursor/harness-ps-stderr` | GREEN (TEST+harness) | T014 | Pass after kill-on-close job + `KillProcessTreeFromRoot` | **pending scratch/CI** | — |
+
+**R2 label**: Harness defect — EOF timeout path parent already exited; root `taskkill /T` cannot reach orphan grandchild; pid-file cleanup used a bare `taskkill` without stream redirect / descendant walk / `Process.Kill` fallback. Fix: job containment + whole-tree killer shared by harness timeout and test finally.
