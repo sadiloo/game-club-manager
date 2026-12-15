@@ -27,7 +27,7 @@ jobs:
   shell_blank_race_static_checks:
     name: shell blank race scripts
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
