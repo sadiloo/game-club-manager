@@ -140,11 +140,9 @@ jobs:
           PGPASSWORD: postgres
         run: |
           set -euo pipefail
-          db=$(echo "$GAMECLUB_TEST_DATABASE" | tr ';' '\n' | sed -n 's/^Database=//p' | head -1)
-          test -n "$db"
-          # Connect to POSTGRES_DB (gameclub_test); env Database= is a mint prefix name and is never CREATE'd.
-          rows=$(psql -h localhost -p 55432 -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '${db}' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
-          echo "non_idle_pg_writers=$rows db=$db port=55432"
+          # Count non-idle backends on minted DBs (gameclub_test_<12hex>), not the unused env Database= label.
+          rows=$(psql -h localhost -p 55432 -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname ~ '^gameclub_test_[0-9a-f]{12}$' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
+          echo "non_idle_pg_writers=$rows port=55432 pattern=^gameclub_test_[0-9a-f]{12}$"
           test "$rows" = "0"
 
   windows:
