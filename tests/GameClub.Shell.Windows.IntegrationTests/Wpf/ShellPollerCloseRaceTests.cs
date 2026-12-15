@@ -710,10 +710,13 @@ public sealed class ShellPollerCloseRaceTests
     [Fact]
     public void shell_poller_running_branch_does_not_navigate_before_webview_ready()
     {
-        // Kills L5: removing `&& _webViewReady` lets Running poller navigate before ready.
-        // Force at least one poller tick while parked (test-owned OnPollerTickTrace), then assert.
+        // Kills L5: removing `&& _webViewReady` lets Running poller start TryProbeThenNavigatePanelAsync
+        // before ready (deeper :1167/:1749 still block Navigate). Behavioural proof = no pre-ready
+        // HttpProbe seam entry and no /operator NavigationStarting while !_webViewReady.
         var enteredPlaceholder = new ManualResetEventSlim(false);
         var releasePlaceholder = new ManualResetEventSlim(false);
+        var probeGate = new ManualResetEventSlim(false);
+        BlockingCountingHttpProbeSeam? blockingProbe = null;
         try
         {
             _fixture.RunAsync(async () =>
@@ -721,9 +724,18 @@ public sealed class ShellPollerCloseRaceTests
                 FakeShellSeams.Install();
                 FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
                 FakeShellSeams.Http.Answers = true;
+                FakeShellSeams.Http.OperatorPageOk = true;
 
                 var operatorNavBeforeReady = 0;
+                MainWindow? windowRef = null;
+                blockingProbe = new BlockingCountingHttpProbeSeam(
+                    FakeShellSeams.Http,
+                    probeGate,
+                    () => windowRef is { WebViewReadyForTests: false });
+                ShellSeams.HttpProbe = blockingProbe;
+
                 var window = new MainWindow();
+                windowRef = window;
                 window.AfterWirePanelWebViewForTests = core =>
                 {
                     core.NavigationStarting += (_, args) =>
@@ -760,6 +772,9 @@ public sealed class ShellPollerCloseRaceTests
                     window.WebViewReadyForTests,
                     "CLOSE_ABORT_PRECONDITION_NOT_READY ready must stay false while parked after placeholder");
 
+                // Count+block only during the forced pre-ready tick window (not during TriggerProbe).
+                blockingProbe.CaptureAndBlockPreReadyProbes = true;
+
                 // Arm AFTER park so the next tick is while !_webViewReady (not a pre-park tick).
                 var tickWhileNotReady = new TaskCompletionSource<bool>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
@@ -778,11 +793,18 @@ public sealed class ShellPollerCloseRaceTests
                     "no poller tick observed while _webViewReady was still false");
 
                 // Drain dispatcher so OnPollerSnapshotChanged (Dispatcher.Invoke from Tick) has run.
-                for (var i = 0; i < 10; i++)
+                // Under L5, TryProbeThenNavigatePanelAsync enters HttpProbe on a threadpool thread and
+                // waits on probeGate — poll until entry, idle budget, or deadline (product stays at 0).
+                var probeEntryDeadline = DateTime.UtcNow.AddSeconds(10);
+                var idleCount = 0;
+                while (DateTime.UtcNow < probeEntryDeadline
+                       && blockingProbe.PreReadyOperatorProbeEntries == 0
+                       && idleCount < 40)
                 {
                     await window.Dispatcher.InvokeAsync(
                         () => { },
                         System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    idleCount++;
                 }
 
                 Assert.True(
@@ -793,11 +815,29 @@ public sealed class ShellPollerCloseRaceTests
                     window.WebViewReadyForTests,
                     "CLOSE_ABORT_PRECONDITION_L5_STILL_NOT_READY ready must stay false through the Running tick");
 
+                var preReadyProbeEntriesAfterTick = blockingProbe.PreReadyOperatorProbeEntries;
                 Assert.True(
-                    Volatile.Read(ref operatorNavBeforeReady) == 0,
-                    "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY Running poller must not Navigate /operator/ before _webViewReady "
-                    + $"(count={operatorNavBeforeReady})");
+                    preReadyProbeEntriesAfterTick == 0
+                    && Volatile.Read(ref operatorNavBeforeReady) == 0,
+                    "CLOSE_ABORT_NEEDLE_L5_NO_PRE_READY_ACTIVITY no pre-ready HttpProbe entry and no /operator nav "
+                    + $"while !_webViewReady (probeEntries={preReadyProbeEntriesAfterTick} operatorNav={operatorNavBeforeReady})");
 
+                // Stop capturing so TriggerProbe does not hang on the gate; L5's already-blocked tick
+                // probe keeps _panelProbeInFlight until finally releases probeGate.
+                blockingProbe.CaptureAndBlockPreReadyProbes = false;
+
+                var logBeforeTrigger = ReadShellLogTail();
+                await window.TriggerProbeThenNavigatePanelForTestsAsync();
+                var logAfterTrigger = ReadShellLogTail();
+                var triggerDelta = logAfterTrigger.Length >= logBeforeTrigger.Length
+                    ? logAfterTrigger.Substring(logBeforeTrigger.Length)
+                    : logAfterTrigger;
+                Assert.True(
+                    !triggerDelta.Contains("reason=probe-in-flight", StringComparison.Ordinal),
+                    "CLOSE_ABORT_OBS_L5_NO_PROBE_IN_FLIGHT TriggerProbe must not see probe-in-flight on baseline "
+                    + $"(delta={triggerDelta})");
+
+                probeGate.Set();
                 releasePlaceholder.Set();
 
                 var readyDeadline = DateTime.UtcNow.AddSeconds(45);
@@ -815,6 +855,7 @@ public sealed class ShellPollerCloseRaceTests
         }
         finally
         {
+            probeGate.Set();
             releasePlaceholder.Set();
             ShellSeams.OnPollerTickTrace = null;
             ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
@@ -1217,6 +1258,128 @@ public sealed class ShellPollerCloseRaceTests
         }
     }
 
+    [Fact]
+    public void shell_success_completion_after_new_navigate_issue_is_not_tracked()
+    {
+        // N2: `if (e.IsSuccess)` without Active id match — successful completion of nav A after a
+        // newer Navigate issued (Invalidate/Active=0) must not mark offline shown.
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Stopped;
+                FakeShellSeams.Http.Answers = false;
+
+                ulong offlineNavId = 0;
+                var offlineStarting = new TaskCompletionSource<ulong>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var offlineCompletedOk = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var awaitingAfterForce = 0;
+                var snapshotReady = new TaskCompletionSource<(
+                    bool OfflineActive,
+                    string? TrackedUri,
+                    int AwaitingStarting)>(TaskCreationOptions.RunContinuationsAsynchronously);
+                MainWindow? windowRef = null;
+
+                var window = new MainWindow();
+                windowRef = window;
+                window.AfterWirePanelWebViewForTests = core =>
+                {
+                    core.NavigationStarting += (_, args) =>
+                    {
+                        var uri = args.Uri ?? "";
+                        if (uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase)
+                            && !ShellPanelLoadingHtml.IsLoadingDataUri(uri))
+                        {
+                            offlineNavId = args.NavigationId;
+                            offlineStarting.TrySetResult(args.NavigationId);
+                        }
+                    };
+
+                    // Subscribed after product OnNavigationCompleted (:448) — records post-product state.
+                    core.NavigationCompleted += (_, args) =>
+                    {
+                        if (offlineNavId != 0 && args.NavigationId == offlineNavId)
+                        {
+                            snapshotReady.TrySetResult((
+                                windowRef!.IsOfflineDataPageActiveForTests,
+                                windowRef.TrackedCompletedSuccessUriForTests,
+                                windowRef.NavigateIssueAwaitingStartingCountForTests));
+                        }
+                    };
+                };
+
+                window.NavigationCompletedObservedForTests = (id, ok, _, _) =>
+                {
+                    if (offlineNavId != 0 && id == offlineNavId && ok)
+                    {
+                        // Runs before product :632 — issue superseding Navigate (Invalidate, Active=0).
+                        windowRef!.TryForceCoreWebView2NavigateForTests("http://127.0.0.1:9/operator/");
+                        Volatile.Write(
+                            ref awaitingAfterForce,
+                            windowRef.NavigateIssueAwaitingStartingCountForTests);
+                        offlineCompletedOk.TrySetResult(true);
+                    }
+                };
+
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_READY WebView must be ready before N2 stale-success test");
+
+                await window.PresentOfflineForTestsAsync("stopped");
+
+                await AwaitCompletedOrTimeoutAsync(
+                    offlineStarting.Task,
+                    TimeSpan.FromSeconds(45),
+                    "N2_OFFLINE_STARTING",
+                    "offline NavigationStarting was not observed");
+
+                var completedOk = await AwaitCompletedOrTimeoutAsync(
+                    offlineCompletedOk.Task,
+                    TimeSpan.FromSeconds(45),
+                    "N2_OFFLINE_COMPLETED_OK",
+                    "offline NavigationCompleted Observed (ok=true) was not observed");
+
+                Assert.True(
+                    completedOk,
+                    "CLOSE_ABORT_PRECONDITION_N2_COMPLETED_OK offline completion Observed must report ok=true");
+                Assert.True(
+                    Volatile.Read(ref awaitingAfterForce) >= 1,
+                    "CLOSE_ABORT_PRECONDITION_N2_AWAITING_STARTING force Navigate must leave awaitingStarting>=1 "
+                    + $"(awaiting={Volatile.Read(ref awaitingAfterForce)})");
+
+                var snapshot = await AwaitCompletedOrTimeoutAsync(
+                    snapshotReady.Task,
+                    TimeSpan.FromSeconds(45),
+                    "N2_SNAPSHOT_AFTER_PRODUCT",
+                    "post-product NavigationCompleted snapshot for offline nav A was not observed");
+
+                Assert.False(
+                    snapshot.OfflineActive,
+                    "CLOSE_ABORT_NEEDLE_N2_STALE_SUCCESS_NOT_TRACKED successful completion after new Navigate "
+                    + "issue must not count as offline shown "
+                    + $"(tracked={snapshot.TrackedUri} awaitingAtSnapshot={snapshot.AwaitingStarting})");
+            }, TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
     /// <summary>
     /// Tracked completed-success offline data: URI (not loading). Used by T2/T3 waits/preconditions
     /// so N1–N6 mutants that change <c>IsOfflineDataPageActive</c> cannot abort reachability.
@@ -1300,6 +1463,23 @@ public sealed class ShellPollerCloseRaceTests
                     window.PollerVisualStateForTests == ShellServerVisualState.Running
                     && window.NavigationStartingCount >= 1,
                     "CLOSE_ABORT_PRECONDITION_RUNNING_NAV poller Running with at least one NavigationStarting before close");
+
+                // r24: clear in-flight pending before Close so :1766-1781 deferral cannot mask
+                // FromProbe+RunningGate (pending survives Close via :585-591). PendingCount is not
+                // written by either FromProbe mutant.
+                var pendingClearDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < pendingClearDeadline
+                       && window.PanelNavigationPendingCountForTests != 0)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.PanelNavigationPendingCountForTests == 0,
+                    "CLOSE_ABORT_PRECONDITION_POST_CLOSE_NO_PENDING PanelNavigationPendingCount must be 0 before Close "
+                    + $"(pending={window.PanelNavigationPendingCountForTests})");
 
                 var pendingBeforeClose = window.PanelNavigationPendingCountForTests;
                 var logBeforeClose = ReadShellLogTail();
@@ -1608,5 +1788,53 @@ public sealed class ShellPollerCloseRaceTests
             return "";
         }
     }
+}
+
+/// <summary>
+/// Test-owned HttpProbe wrapper for L5: while CaptureAndBlockPreReadyProbes is true and the
+/// panel is not ready, counts TryGetOperatorOk entries and blocks on <paramref name="holdGate"/>
+/// so a poller-started probe keeps _panelProbeInFlight until the test releases the gate.
+/// </summary>
+internal sealed class BlockingCountingHttpProbeSeam : IHttpProbeSeam
+{
+    private readonly IHttpProbeSeam _inner;
+    private readonly ManualResetEventSlim _holdGate;
+    private readonly Func<bool> _isPreReady;
+    private int _preReadyOperatorProbeEntries;
+
+    public BlockingCountingHttpProbeSeam(
+        IHttpProbeSeam inner,
+        ManualResetEventSlim holdGate,
+        Func<bool> isPreReady)
+    {
+        _inner = inner;
+        _holdGate = holdGate;
+        _isPreReady = isPreReady;
+    }
+
+    public bool CaptureAndBlockPreReadyProbes { get; set; }
+
+    public int PreReadyOperatorProbeEntries => Volatile.Read(ref _preReadyOperatorProbeEntries);
+
+    public bool TryGetOperatorOk(out int statusCode) =>
+        TryGetOperatorOk(out statusCode, timeoutMilliseconds: 3000);
+
+    public bool TryGetPanelOk(out int statusCode) =>
+        TryGetPanelOk(out statusCode, timeoutMilliseconds: 3000);
+
+    public bool TryGetOperatorOk(out int statusCode, int timeoutMilliseconds)
+    {
+        if (CaptureAndBlockPreReadyProbes && _isPreReady())
+        {
+            Interlocked.Increment(ref _preReadyOperatorProbeEntries);
+            // Bound wait: test finally always Sets the gate; never sleep as sync.
+            _holdGate.Wait(TimeSpan.FromSeconds(45));
+        }
+
+        return _inner.TryGetOperatorOk(out statusCode, timeoutMilliseconds);
+    }
+
+    public bool TryGetPanelOk(out int statusCode, int timeoutMilliseconds) =>
+        _inner.TryGetPanelOk(out statusCode, timeoutMilliseconds);
 }
 #endif

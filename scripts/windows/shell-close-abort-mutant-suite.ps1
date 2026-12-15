@@ -489,11 +489,12 @@ try {
         "CLOSE_ABORT_NEEDLE_L_FIRST_LOADING",
         "CLOSE_ABORT_NEEDLE_L3_OFFLINE_NOT_FROM_LOADING",
         "CLOSE_ABORT_NEEDLE_L4_LOADING_NOT_OFFLINE",
-        "CLOSE_ABORT_NEEDLE_L5_NO_OPERATOR_BEFORE_READY",
+        "CLOSE_ABORT_NEEDLE_L5_NO_PRE_READY_ACTIVITY",
         "CLOSE_ABORT_NEEDLE_OFFLINE_ALREADY_SHOWN_SKIP",
         "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED",
         "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL",
-        "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN"
+        "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN",
+        "CLOSE_ABORT_NEEDLE_N2_STALE_SUCCESS_NOT_TRACKED"
     )
     $testSources = @(
         (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
@@ -667,7 +668,7 @@ try {
         'if \(snap\.VisualState == ShellServerVisualState\.Running && _webViewReady\)',
         'if (snap.VisualState == ShellServerVisualState.Running)')
     Invoke-MutantKill -MutantId "L5" -MutatedSource $l5 -Filter $l5Filter `
-        -NeedleIds @("L5_NO_OPERATOR_BEFORE_READY") `
+        -NeedleIds @("L5_NO_PRE_READY_ACTIVITY") `
         -KilledByTest "shell_poller_running_branch_does_not_navigate_before_webview_ready"
 
     # Method guards — each single removal must RED the post-close API behavioural test.
@@ -729,14 +730,15 @@ try {
         -NeedleIds @("OFFLINE_NOT_SHOWN_ON_FAIL") `
         -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
 
-    # N2: stale-id completion accepted.
+    # N2: stale-id completion accepted (success without Active match).
+    $n2Filter = "FullyQualifiedName~shell_success_completion_after_new_navigate_issue_is_not_tracked"
     $n2 = [regex]::Replace(
         $orig,
         'if \(e\.IsSuccess && e\.NavigationId == _trackedCompletedNavigation\.ActiveNavigationId\)',
         'if (e.IsSuccess)')
-    Invoke-MutantKill -MutantId "N2" -MutatedSource $n2 -Filter $staleFailFilter `
-        -NeedleIds @("OFFLINE_STALE_NOT_SHOWN") `
-        -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
+    Invoke-MutantKill -MutantId "N2" -MutatedSource $n2 -Filter $n2Filter `
+        -NeedleIds @("N2_STALE_SUCCESS_NOT_TRACKED") `
+        -KilledByTest "shell_success_completion_after_new_navigate_issue_is_not_tracked"
 
     # N3: alreadyShown guard removed (IsOfflineDataPageActive clause).
     $n3 = [regex]::Replace(
