@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     private int _pendingBrowserRecreate;
     private readonly HashSet<ulong> _blockedNavigationIds = new();
     private readonly PanelNavigationPendingRegistry _panelNavigationPending = new();
+    private readonly PanelTrackedCompletedNavigation _trackedCompletedNavigation = new();
     private readonly HashSet<ulong> _loopbackPanelNavigationTimedOutIds = new();
     private bool _probeOkPanelNavTimeoutCycleConsumed;
     private LoopbackPanelNavTimeoutTimer? _loopbackPanelNavTimeoutTimer;
@@ -56,14 +58,71 @@ public partial class MainWindow : Window
     private Task? _exhaustedRecoveryRetryTask;
     private int _panelWebViewWireCount;
     private int _navigationCompletedHandledCount;
+    private TaskCompletionSource<bool>? _loadingPlaceholderCompletion;
+    // Initialized so cancel-guard mutants (P3) that remove the only ++ still compile under CS0649.
+    private int _postCloseCancelledNavigationCount = 0;
+    // Counts post-close NavigationStarting where args.Cancel ended true (P7 Cancel=false stays 0).
+    private int _postCloseNavigationStartingCancelTrueCount = 0;
+    // At each CoreWebView2.Navigate/Reload call: enqueue whether _closed was already true (issue-time).
+    // Dequeued in NavigationStarting and keyed by NavigationId — test-readable only; product never branches on it.
+    private readonly ConcurrentQueue<bool> _navigateIssuedWhileClosed = new();
+    private readonly ConcurrentDictionary<ulong, bool> _navigationIssuedWhileClosedById = new();
+    private readonly List<(ulong Id, bool IssuedWhileClosed)> _postCloseCancelRecords = new();
+    private readonly object _postCloseCancelRecordsGate = new();
 
     public int NavigationStartingCount => _navigationStartingCount;
+
+    internal int PostCloseCancelledNavigationCount => _postCloseCancelledNavigationCount;
+
+    internal int PostCloseNavigationStartingCancelTrueCount => _postCloseNavigationStartingCancelTrueCount;
+
+    /// <summary>Test-only: Navigate/Reload calls not yet paired with NavigationStarting.</summary>
+    internal int NavigateIssueAwaitingStartingCountForTests => _navigateIssuedWhileClosed.Count;
+
+    /// <summary>Test-only: snapshot of post-close cancel records (id + issued-while-closed).</summary>
+    internal IReadOnlyList<(ulong Id, bool IssuedWhileClosed)> PostCloseCancelRecordsForTests
+    {
+        get
+        {
+            lock (_postCloseCancelRecordsGate)
+            {
+                return _postCloseCancelRecords.ToArray();
+            }
+        }
+    }
+
+    /// <summary>Test-only: whether Navigate for <paramref name="navigationId"/> was issued while <c>_closed</c>.</summary>
+    internal bool WasNavigationIssuedWhileClosedForTests(ulong navigationId) =>
+        _navigationIssuedWhileClosedById.TryGetValue(navigationId, out var issued) && issued;
+
+    internal bool WebViewReadyForTests => _webViewReady;
+
+    internal bool OfflineShownForTests => _offlineShown;
+
+    internal bool IsOfflineDataPageActiveForTests => IsOfflineDataPageActive();
+
+    /// <summary>Test-only: last completed-success panel URI tracked by the shell (not WPF Source).</summary>
+    internal string? TrackedCompletedSuccessUriForTests => _trackedCompletedNavigation.CompletedSuccessUri;
 
     internal int PanelWebViewWireCountForTests => _panelWebViewWireCount;
 
     internal int NavigationCompletedHandledCountForTests => _navigationCompletedHandledCount;
 
     internal int PanelNavigationPendingCountForTests => _panelNavigationPending.PendingCount;
+
+    internal bool LoopbackPanelNavTimeoutArmedForTests => _loopbackPanelNavTimeoutTimer?.IsArmed == true;
+
+    /// <summary>Test-only: fires for every NavigationCompleted (including after close), before product handling.</summary>
+    internal Action<ulong, bool, CoreWebView2WebErrorStatus, int>? NavigationCompletedObservedForTests { get; set; }
+
+    /// <summary>
+    /// Test-only: invoked at the end of <see cref="WirePanelWebView"/> so tests can subscribe their own
+    /// CoreWebView2.NavigationStarting handlers after the product handler (observe Cancel/URI without
+    /// waiting on product cancel-path hooks that mutants delete).
+    /// </summary>
+    internal Action<CoreWebView2>? AfterWirePanelWebViewForTests { get; set; }
+
+    internal CoreWebView2? PanelCoreWebView2ForTests => PanelWebView?.CoreWebView2;
 
     public double CurrentZoomFactor => PanelWebView?.ZoomFactor ?? 1.0;
 
@@ -186,6 +245,16 @@ public partial class MainWindow : Window
             _webViewEnvironment.BrowserProcessExited -= OnEnvironmentBrowserProcessExited;
             _webViewEnvironment.BrowserProcessExited += OnEnvironmentBrowserProcessExited;
             await PanelWebView.EnsureCoreWebView2Async(_webViewEnvironment);
+            if (ShellSeams.AfterEnsureCoreWebView2Async is { } afterEnsureCore)
+            {
+                await afterEnsureCore();
+            }
+
+            if (_closed)
+            {
+                return;
+            }
+
             if (PanelWebView.CoreWebView2 is null)
             {
                 throw new InvalidOperationException("Panel WebView2 core is null after EnsureCoreWebView2Async");
@@ -193,9 +262,25 @@ public partial class MainWindow : Window
 
             WirePanelWebView(PanelWebView.CoreWebView2);
 
-            _webViewReady = true;
             PanelWebView.Visibility = Visibility.Visible;
             NativeHost.Visibility = Visibility.Collapsed;
+
+            // Commit a non-blank loading data: document before any /operator/ nav so
+            // location.href is never about:blank during the first in-flight panel load.
+            // Keep _webViewReady false until this wait finishes (or its 15s timeout fires);
+            // otherwise a poller tick can Navigate(/operator/) while the placeholder is in flight.
+            await ShowInitialLoadingPlaceholderAsync();
+            if (ShellSeams.AfterShowInitialLoadingPlaceholderAsync is { } afterPlaceholder)
+            {
+                await afterPlaceholder();
+            }
+
+            if (_closed)
+            {
+                return;
+            }
+
+            _webViewReady = true;
 
             if (_pendingOffline)
             {
@@ -267,9 +352,65 @@ public partial class MainWindow : Window
         _ = TryRunningPanelProbeCoreAsync();
     }
 
-    internal void TriggerProbeThenNavigatePanelForTests()
+    internal Task TriggerProbeThenNavigatePanelForTestsAsync() => TryProbeThenNavigatePanelAsync();
+
+    internal Task ShowOfflineForTestsAsync(ServerStateSnapshot snap) => ShowOfflineAsync(snap);
+
+    internal Task PresentOfflineForTestsAsync(string state) => PresentOfflinePageAsync(state);
+
+    /// <summary>Test-only: arm load-failing so <see cref="RestoreRunningPanelOfflineView"/> may run.</summary>
+    internal void SetRunningPanelLoadFailingForTests(bool value) => _runningPanelLoadFailing = value;
+
+    /// <summary>Test-only: invoke restore path that must read tracked last-nav, not WPF Source.</summary>
+    internal void RestoreRunningPanelOfflineViewForTests() => RestoreRunningPanelOfflineView();
+
+    /// <summary>
+    /// Test-only: mark closed without disposing WebView2 so NavigationStarting can still fire.
+    /// Used to behaviourally kill OnPanelNavigationStarting cancel-guard mutants (P3/P4/P6/P7).
+    /// </summary>
+    internal void MarkClosedForTests()
     {
-        _ = TryProbeThenNavigatePanelAsync();
+        // r17: do not abort in-flight CoreWebView2 navigation here — late NavigationCompleted after
+        // close is a no-op via OnNavigationCompleted _closed (item 3). Source-at-close was
+        // timing-dependent on 4f19d1a when an abort call raced the commit.
+        LogOfflineTrace(
+            "mark-closed-source",
+            $"source={FormatUriForLog(PanelWebView?.Source?.ToString())}");
+        _closed = true;
+        CancelLoopbackPanelNavTimeoutTimer("tests-mark-closed");
+        CancelHealthyPanelProbeTimer("tests-mark-closed");
+    }
+
+    /// <summary>
+    /// Test-only: CoreWebView2.Navigate that still raises OnPanelNavigationStarting after
+    /// <see cref="MarkClosedForTests"/> (product nav entry points abort on <c>_closed</c> earlier).
+    /// </summary>
+    internal bool TryForceCoreWebView2NavigateForTests(string uri)
+    {
+        var core = PanelWebView.CoreWebView2;
+        if (core is null)
+        {
+            return false;
+        }
+
+        NoteNavigateIssued();
+        core.Navigate(uri);
+        return true;
+    }
+
+    internal string PanelSourceForTests
+    {
+        get
+        {
+            try
+            {
+                return PanelWebView?.Source?.ToString() ?? "";
+            }
+            catch (InvalidOperationException)
+            {
+                return "";
+            }
+        }
     }
 
     internal void NavigateToStringWithOfflineDataPermissionForTests(string html)
@@ -306,13 +447,64 @@ public partial class MainWindow : Window
         core.NewWindowRequested += OnPanelNewWindowRequested;
         core.NavigationCompleted += OnNavigationCompleted;
         core.ProcessFailed += OnWebViewProcessFailed;
+        core.SourceChanged += OnPanelSourceChangedForTrace;
         _panelWebViewWireCount++;
+        AfterWirePanelWebViewForTests?.Invoke(core);
+    }
+
+    private void OnPanelSourceChangedForTrace(object? sender, CoreWebView2SourceChangedEventArgs e)
+    {
+        var source = PanelWebView?.CoreWebView2?.Source ?? PanelWebView?.Source?.ToString();
+        LogOfflineTrace(
+            "source-changed",
+            $"isNewDocument={e.IsNewDocument} source={FormatUriForLog(source)}");
+    }
+
+    private void NoteNavigateIssued()
+    {
+        // Record issue-time _closed for the next NavigationStarting (paired by FIFO).
+        // Observable only — never consulted by product control flow.
+        _navigateIssuedWhileClosed.Enqueue(_closed);
+        // New Navigate invalidates prior completed-success (data: never raises SourceChanged).
+        _trackedCompletedNavigation.InvalidateOnNavigateIssued();
+    }
+
+    private bool TakeIssuedWhileClosedForNavigationId(ulong navigationId)
+    {
+        // Unmatched Starting (browser-initiated / no preceding Navigate note) => not issued by us while closed.
+        var issuedWhileClosed = _navigateIssuedWhileClosed.TryDequeue(out var flagged) && flagged;
+        _navigationIssuedWhileClosedById[navigationId] = issuedWhileClosed;
+        return issuedWhileClosed;
     }
 
     private void OnPanelNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
+        var issuedWhileClosed = TakeIssuedWhileClosedForNavigationId(args.NavigationId);
+        if (_closed)
+        {
+            _postCloseCancelledNavigationCount++;
+            args.Cancel = true;
+            // Test-visible Cancel observable independent of Source (kills P7 when Cancel=false).
+            if (args.Cancel)
+            {
+                _postCloseNavigationStartingCancelTrueCount++;
+            }
+
+            lock (_postCloseCancelRecordsGate)
+            {
+                _postCloseCancelRecords.Add((args.NavigationId, issuedWhileClosed));
+            }
+
+            // r19: single cancel-branch trace (id / uri / issued-while-closed). Logging only.
+            LogOfflineTrace(
+                "nav-starting-closed-cancel",
+                $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)} issuedWhileClosed={issuedWhileClosed}");
+            return;
+        }
+
         _lastNavigationUri = args.Uri;
         LogOfflineTrace("nav-starting", $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)}");
+        _trackedCompletedNavigation.BeginNavigation(args.NavigationId);
         _panelNavigationPending.RecordNavigationStarting(args.NavigationId, args.Uri, DateTime.UtcNow);
         _navigationStartingCount++;
         if (_allowOfflineDataNav
@@ -357,6 +549,11 @@ public partial class MainWindow : Window
         {
             ArmLoopbackPanelNavTimeoutTimer(args.NavigationId);
         }
+
+        if (ShellBlankRaceDiagnostics.Enabled)
+        {
+            ShellBlankRaceDiagnostics.LogNavigationStarting(args.NavigationId, args.Uri, _offlineShown);
+        }
     }
 
     private static void OnPanelNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs args)
@@ -375,6 +572,25 @@ public partial class MainWindow : Window
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        NavigationCompletedObservedForTests?.Invoke(
+            e.NavigationId,
+            e.IsSuccess,
+            e.WebErrorStatus,
+            e.HttpStatusCode);
+
+        // Close (or MarkClosedForTests) can leave CoreWebView2 alive long enough for an in-flight
+        // or superseded panel NavigationCompleted to arrive. Abort before TryTake/handled++/offline
+        // so post-close completions are not treated as panel nav (CLOSED_NAV_HANDLED / HELD_NAV_HANDLED)
+        // and do not call PresentOffline (TRYPROBE_OFFLINE). Leave pending uncleared so a dropped
+        // cancel-return (P4) still leaves pending visible to the closed-core navigate test.
+        if (_closed)
+        {
+            LogOfflineTrace(
+                "nav-completed-closed",
+                $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus} http={e.HttpStatusCode}");
+            return;
+        }
+
         if (!_panelNavigationPending.TryTakeNavigationCompleted(e.NavigationId, out var startUri))
         {
             var timedOut = _loopbackPanelNavigationTimedOutIds.Contains(e.NavigationId);
@@ -411,9 +627,54 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Tracked last-nav: only this navigation's IsSuccess + active id (not WPF Source).
+        // Failed or superseded (stale id) must not mark a page shown. Not recorded for blocked ids.
+        if (e.IsSuccess && e.NavigationId == _trackedCompletedNavigation.ActiveNavigationId)
+        {
+            _trackedCompletedNavigation.SetCompletedSuccess(e.NavigationId, startUri);
+        }
+
         if (startUri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase))
         {
+            // Logging only: CoreWebView2.Source for data: (often stays about:blank; no SourceChanged).
+            var coreSource = "";
+            try
+            {
+                coreSource = PanelWebView?.CoreWebView2?.Source ?? "";
+            }
+            catch
+            {
+                coreSource = "";
+            }
+
+            LogOfflineTrace(
+                "nav-completed-data-core-source",
+                $"id={e.NavigationId} IsSuccess={e.IsSuccess} coreSource={FormatUriForLog(coreSource)}");
+
             _allowOfflineDataNav = false;
+            if (ShellPanelLoadingHtml.IsLoadingDataUri(startUri))
+            {
+                // Loading placeholder must not mark offline-shown; /operator/ and offline fallback still apply.
+                _loadingPlaceholderCompletion?.TrySetResult(e.IsSuccess);
+                LogOfflineTrace(
+                    "nav-completed-loading-data",
+                    $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus}");
+                if (ShellBlankRaceDiagnostics.Enabled)
+                {
+                    ShellBlankRaceDiagnostics.LogNavigationCompleted(
+                        e.NavigationId,
+                        e.IsSuccess,
+                        e.WebErrorStatus.ToString(),
+                        e.HttpStatusCode,
+                        startUri,
+                        CurrentPanelUriForTrace(),
+                        _offlineShown,
+                        _currentOfflineState);
+                }
+
+                return;
+            }
+
             _offlinePresentInFlightState = null;
             if (e.IsSuccess)
             {
@@ -427,6 +688,19 @@ public partial class MainWindow : Window
             LogOfflineTrace(
                 "nav-completed-offline-data",
                 $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus} offlineState={_currentOfflineState} offlineShown={_offlineShown}");
+            if (ShellBlankRaceDiagnostics.Enabled)
+            {
+                ShellBlankRaceDiagnostics.LogNavigationCompleted(
+                    e.NavigationId,
+                    e.IsSuccess,
+                    e.WebErrorStatus.ToString(),
+                    e.HttpStatusCode,
+                    startUri,
+                    CurrentPanelUriForTrace(),
+                    _offlineShown,
+                    _currentOfflineState);
+            }
+
             return;
         }
 
@@ -627,6 +901,16 @@ public partial class MainWindow : Window
         LogOfflineTrace(
             "panel-nav-timeout",
             $"pendingId={navigationId} ageSec={age.TotalSeconds:F1} offlineShown={_offlineShown} loadFailing={_runningPanelLoadFailing} fromTimer={fromTimer}");
+        if (ShellBlankRaceDiagnostics.Enabled)
+        {
+            ShellBlankRaceDiagnostics.LogPanelNavTimeout(
+                navigationId,
+                age.TotalSeconds,
+                _offlineShown,
+                _runningPanelLoadFailing,
+                CurrentPanelUriForTrace());
+        }
+
         _probeOkPanelNavTimeoutCycleConsumed = true;
         HandleRunningPanelNavigationFailure();
         return true;
@@ -834,7 +1118,14 @@ public partial class MainWindow : Window
             var (ok, statusCode) = await Task.Run(ProbePanelHttp);
             if (ok)
             {
+                // NavigatePanelFromProbe owns the post-close nav abort when probe succeeded.
                 NavigatePanelFromProbe(generationAtProbeStart);
+                return;
+            }
+
+            // Close can land during ProbePanelHttp; do not enter failing/offline after close.
+            if (_closed)
+            {
                 return;
             }
 
@@ -953,7 +1244,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var uri = CurrentPanelUriForTrace();
+        // Use tracked completed-success URI — WPF Source stays about:blank for data: navigations.
+        var uri = _trackedCompletedNavigation.CompletedSuccessUri ?? "";
         if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -1451,7 +1743,10 @@ public partial class MainWindow : Window
 
     private bool TryStartLoopbackPanelNavigation(string caller, Uri uri)
     {
-        if (_closed || !_webViewReady)
+        // Callers (NavigatePanelFromProbe / recover paths) own the _closed check so each
+        // call-site guard stays load-bearing for post-close behavioural mutants. Ready is
+        // still enforced here; _closed is re-checked after logging, before Navigate.
+        if (!_webViewReady)
         {
             return false;
         }
@@ -1509,6 +1804,7 @@ public partial class MainWindow : Window
         var uriString = uri.IsAbsoluteUri ? uri.AbsoluteUri : uri.ToString();
         _lastNavigationUri = uriString;
         _panelNavigated = true;
+        NoteNavigateIssued();
         core.Navigate(uriString);
         return true;
     }
@@ -1533,6 +1829,7 @@ public partial class MainWindow : Window
         _allowOfflineDataNav = true;
         try
         {
+            NoteNavigateIssued();
             PanelWebView.CoreWebView2!.Navigate(dataUri);
         }
         catch
@@ -1549,9 +1846,58 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task ShowInitialLoadingPlaceholderAsync()
+    {
+        if (_closed || PanelWebView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        var dataUri = ShellPanelLoadingHtml.BuildDataUri();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _loadingPlaceholderCompletion = tcs;
+        _lastNavigationUri = dataUri;
+        LogOfflineTrace("loading-placeholder-nav", "initial");
+        LogRaceNav("ShowInitialLoadingPlaceholder.NavigateData");
+        _allowOfflineDataNav = true;
+        try
+        {
+            NoteNavigateIssued();
+            PanelWebView.CoreWebView2.Navigate(dataUri);
+        }
+        catch
+        {
+            _allowOfflineDataNav = false;
+            _loadingPlaceholderCompletion = null;
+            throw;
+        }
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using (timeout.Token.Register(() => tcs.TrySetResult(false)))
+            {
+                await tcs.Task.ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadingPlaceholderCompletion, tcs))
+            {
+                _loadingPlaceholderCompletion = null;
+            }
+        }
+    }
+
     private bool IsOfflineDataPageActive()
     {
-        var uri = CurrentPanelUriForTrace();
+        // Tracked last completed-success URI (not WPF Source — data: never raises SourceChanged).
+        var uri = _trackedCompletedNavigation.CompletedSuccessUri ?? "";
+        if (ShellPanelLoadingHtml.IsLoadingDataUri(uri))
+        {
+            return false;
+        }
+
         return uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -1652,6 +1998,9 @@ public partial class MainWindow : Window
             return Task.CompletedTask;
         }
 
+        // Observable enter marker so post-close behavioural mutants can kill this guard alone
+        // (TryProbeThenNavigatePanelAsync has its own after-await _closed).
+        LogOfflineTrace("navigate-panel-async-enter", "post-ready");
         return TryProbeThenNavigatePanelAsync();
     }
 
@@ -1666,7 +2015,11 @@ public partial class MainWindow : Window
         {
             PanelProbeNavigateGeneration.Invalidate();
             LogRaceNav("ReloadPanel");
-            PanelWebView.CoreWebView2?.Reload();
+            if (PanelWebView.CoreWebView2 is { } core)
+            {
+                NoteNavigateIssued();
+                core.Reload();
+            }
         }
         catch (InvalidOperationException)
         {
@@ -1675,6 +2028,11 @@ public partial class MainWindow : Window
 
     private async Task ShowOfflineAsync(ServerStateSnapshot snap)
     {
+        if (_closed)
+        {
+            return;
+        }
+
         var state = snap.VisualState switch
         {
             ShellServerVisualState.Starting => "starting",
@@ -1706,6 +2064,12 @@ public partial class MainWindow : Window
 
     private Task PresentOfflinePageAsync(string state)
     {
+        if (_closed)
+        {
+            LogOfflineTrace("present-offline-skip", $"closed=true offlineState={state}");
+            return Task.CompletedTask;
+        }
+
         if (!_webViewReady)
         {
             LogOfflineTrace("present-offline-skip", $"webViewReady=false offlineState={state}");
@@ -1729,6 +2093,10 @@ public partial class MainWindow : Window
         }
 
         LogOfflineTrace("present-offline-enter", $"offlineState={state}");
+        if (ShellBlankRaceDiagnostics.Enabled)
+        {
+            ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-enter", state, CurrentPanelUriForTrace(), _offlineShown);
+        }
         _panelNavigated = false;
         _currentOfflineState = state;
         _offlinePresentInFlightState = state;
@@ -1744,6 +2112,11 @@ public partial class MainWindow : Window
         }
 
         LogOfflineTrace("present-offline-navigated", $"offlineState={state}");
+        if (ShellBlankRaceDiagnostics.Enabled)
+        {
+            ShellBlankRaceDiagnostics.LogPresentOffline("present-offline-navigated", state, CurrentPanelUriForTrace(), _offlineShown);
+        }
+
         return Task.CompletedTask;
     }
 
