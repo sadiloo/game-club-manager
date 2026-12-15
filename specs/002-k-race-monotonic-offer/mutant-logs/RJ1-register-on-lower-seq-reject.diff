@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..5820fcc5 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -102,6 +102,7 @@ public sealed class InternetOfferMonotonicGate
+             var payloadSeq = SequenceOf(payload.Epoch);
+             if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
+             {
++                RegisterAdmittedEpoch(payload.Epoch);
+                 return SyntheticStale(payload);
+             }
+ 

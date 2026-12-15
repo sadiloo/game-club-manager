@@ -57,14 +57,14 @@ namespace GameClub.Server.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("KioskFreeUseIdleMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("MultiOperatorEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("ShiftsEnabled")
                         .HasColumnType("boolean");
-
-                    b.Property<int>("KioskFreeUseIdleMinutes")
-                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -762,42 +762,6 @@ namespace GameClub.Server.Data.Migrations
                     b.ToTable("kiosk_credentials", (string)null);
                 });
 
-            modelBuilder.Entity("GameClub.Server.Data.Entities.KioskFreeUseEntity", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("EndedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("EndReason")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("ActorRole")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
-
-                    b.Property<Guid>("KioskDeviceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("StartedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("StationId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StationId", "EndedAtUtc");
-
-                    b.ToTable("kiosk_free_uses", (string)null);
-                });
-
             modelBuilder.Entity("GameClub.Server.Data.Entities.KioskDeviceEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -832,6 +796,42 @@ namespace GameClub.Server.Data.Migrations
                         .HasFilter("\"IsRevoked\" = false");
 
                     b.ToTable("kiosk_devices", (string)null);
+                });
+
+            modelBuilder.Entity("GameClub.Server.Data.Entities.KioskFreeUseEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("KioskDeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StationId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StationId", "EndedAtUtc");
+
+                    b.ToTable("kiosk_free_uses", (string)null);
                 });
 
             modelBuilder.Entity("GameClub.Server.Data.Entities.KioskHeartbeatEntity", b =>
@@ -1038,6 +1038,28 @@ namespace GameClub.Server.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("operator_users", (string)null);
+                });
+
+            modelBuilder.Entity("GameClub.Server.Data.Entities.PanelLoginIpLockSettingsEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("FailureWindowMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LockMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("WrongLimit")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("panel_login_ip_lock_settings", (string)null);
                 });
 
             modelBuilder.Entity("GameClub.Server.Data.Entities.PauseIntervalEntity", b =>

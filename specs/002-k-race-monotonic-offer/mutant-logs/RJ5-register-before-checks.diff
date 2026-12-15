@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..454df8f1 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -99,6 +99,7 @@ public sealed class InternetOfferMonotonicGate
+                 return new InternetOfferAdmissionResult { Decision = InternetOfferDecision.Accept };
+             }
+ 
++            RegisterAdmittedEpoch(payload.Epoch);
+             var payloadSeq = SequenceOf(payload.Epoch);
+             if (payloadSeq > 0 && payloadSeq < _highestEpochSequence)
+             {

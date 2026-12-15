@@ -123,4 +123,115 @@ Describe "installer acceptance harness" {
     It "Start-CheckpointServerSetup must not rewrite setup exit codes (DEF-8)" {
         $script:Common | Should -Not -Match "treating as exit"
     }
+
+    It "DEV-22: reused PID with PPID match but earlier CreationDate is not a descendant" {
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:CommonPath, [ref]$tokens, [ref]$parseErrors)
+        foreach ($name in @(
+                "Convert-SetupLegProcessCreationTime",
+                "Test-SetupLegSessionSystemProcessName",
+                "Select-SetupLegDescendantPids"
+            )) {
+            $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
+            $fn.Count | Should -Be 1
+            . ([scriptblock]::Create($fn[0].Extent.Text))
+        }
+        $parentAt = [datetime]::SpecifyKind([datetime]"2026-12-13T18:00:00", "Utc")
+        $beforeParent = $parentAt.AddHours(-2)
+        $afterParent = $parentAt.AddSeconds(5)
+        $procs = @(
+            [pscustomobject]@{ ProcessId = 50; ParentProcessId = 4; CreationDate = $parentAt; Name = "CheckpointServerSetup.exe" }
+            [pscustomobject]@{ ProcessId = 4; ParentProcessId = 50; CreationDate = $beforeParent; Name = "notepad.exe" }
+            [pscustomobject]@{ ProcessId = 51; ParentProcessId = 50; CreationDate = $afterParent; Name = "msiexec.exe" }
+        )
+        $got = @(Select-SetupLegDescendantPids -RootPid 50 -Processes $procs | Sort-Object)
+        $got | Should -Be @(50, 51)
+    }
+
+    It "DEV-22: session/system processes are not treated as setup descendants" {
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:CommonPath, [ref]$tokens, [ref]$parseErrors)
+        foreach ($name in @(
+                "Convert-SetupLegProcessCreationTime",
+                "Test-SetupLegSessionSystemProcessName",
+                "Select-SetupLegDescendantPids"
+            )) {
+            $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
+            $fn.Count | Should -Be 1
+            . ([scriptblock]::Create($fn[0].Extent.Text))
+        }
+        $parentAt = [datetime]::SpecifyKind([datetime]"2026-12-13T18:00:00", "Utc")
+        $afterParent = $parentAt.AddSeconds(5)
+        $procs = @(
+            [pscustomobject]@{ ProcessId = 50; ParentProcessId = 4; CreationDate = $parentAt; Name = "CheckpointServerSetup.exe" }
+            [pscustomobject]@{ ProcessId = 60; ParentProcessId = 50; CreationDate = $afterParent; Name = "csrss.exe" }
+            [pscustomobject]@{ ProcessId = 61; ParentProcessId = 50; CreationDate = $afterParent; Name = "winlogon.exe" }
+            [pscustomobject]@{ ProcessId = 62; ParentProcessId = 50; CreationDate = $afterParent; Name = "dwm.exe" }
+            [pscustomobject]@{ ProcessId = 63; ParentProcessId = 50; CreationDate = $afterParent; Name = "fontdrvhost.exe" }
+            [pscustomobject]@{ ProcessId = 64; ParentProcessId = 50; CreationDate = $afterParent; Name = "smss.exe" }
+            [pscustomobject]@{ ProcessId = 65; ParentProcessId = 50; CreationDate = $afterParent; Name = "services.exe" }
+            [pscustomobject]@{ ProcessId = 66; ParentProcessId = 50; CreationDate = $afterParent; Name = "wininit.exe" }
+            [pscustomobject]@{ ProcessId = 67; ParentProcessId = 50; CreationDate = $afterParent; Name = "lsass.exe" }
+            [pscustomobject]@{ ProcessId = 70; ParentProcessId = 50; CreationDate = $afterParent; Name = "msiexec.exe" }
+        )
+        $got = @(Select-SetupLegDescendantPids -RootPid 50 -Processes $procs | Sort-Object)
+        $got | Should -Be @(50, 70)
+    }
+
+    It "DEV-22: CreationDate filter is applied against the immediate parent while walking" {
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:CommonPath, [ref]$tokens, [ref]$parseErrors)
+        foreach ($name in @(
+                "Convert-SetupLegProcessCreationTime",
+                "Test-SetupLegSessionSystemProcessName",
+                "Select-SetupLegDescendantPids"
+            )) {
+            $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
+            $fn.Count | Should -Be 1
+            . ([scriptblock]::Create($fn[0].Extent.Text))
+        }
+        $rootAt = [datetime]::SpecifyKind([datetime]"2026-12-13T18:00:00", "Utc")
+        $childAt = $rootAt.AddSeconds(10)
+        $staleGrand = $rootAt.AddSeconds(5)
+        $realGrand = $childAt.AddSeconds(1)
+        $procs = @(
+            [pscustomobject]@{ ProcessId = 50; ParentProcessId = 1; CreationDate = $rootAt; Name = "CheckpointServerSetup.exe" }
+            [pscustomobject]@{ ProcessId = 51; ParentProcessId = 50; CreationDate = $childAt; Name = "msiexec.exe" }
+            [pscustomobject]@{ ProcessId = 7; ParentProcessId = 51; CreationDate = $staleGrand; Name = "notepad.exe" }
+            [pscustomobject]@{ ProcessId = 52; ParentProcessId = 51; CreationDate = $realGrand; Name = "setup.tmp" }
+        )
+        $got = @(Select-SetupLegDescendantPids -RootPid 50 -Processes $procs | Sort-Object)
+        $got | Should -Be @(50, 51, 52)
+    }
+
+    It "DEV-22: alive-after-leader-exit continue still emits the 120s progress log" {
+        $start = $script:Common.IndexOf("function Start-CheckpointServerSetup")
+        $end = $script:Common.IndexOf("function Assert-InnoSetupLogNoFailedRuns")
+        $body = $script:Common.Substring($start, $end - $start)
+        $idx = $body.IndexOf('if ($leaderDone -and $aliveLeg.Count -gt 0)')
+        $idx | Should -BeGreaterThan 0
+        $cont = $body.IndexOf('continue', $idx)
+        $cont | Should -BeGreaterThan $idx
+        $slice = $body.Substring($idx, $cont - $idx)
+        $slice | Should -Match "Write-SetupLegProgressIfDue"
+        $slice | Should -Match "Start-Sleep 4 \(descendants alive after leader exit\)"
+    }
+
+    It "DEV-22: each setup wait is clamped to the remaining acceptance step budget" {
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:CommonPath, [ref]$tokens, [ref]$parseErrors)
+        $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Get-InstallerAcceptanceEffectiveTimeoutSeconds" }, $true))
+        $fn.Count | Should -Be 1
+        . ([scriptblock]::Create($fn[0].Extent.Text))
+        $now = [datetime]::SpecifyKind([datetime]"2026-12-13T18:00:00", "Utc")
+        Get-InstallerAcceptanceEffectiveTimeoutSeconds -RequestedSeconds 2700 -NowUtc $now -DeadlineUtc $null | Should -Be 2700
+        Get-InstallerAcceptanceEffectiveTimeoutSeconds -RequestedSeconds 2700 -NowUtc $now -DeadlineUtc $now.AddSeconds(90) | Should -Be 90
+        Get-InstallerAcceptanceEffectiveTimeoutSeconds -RequestedSeconds 2700 -NowUtc $now -DeadlineUtc $now.AddSeconds(-1) | Should -Be 0
+        $start = $script:Common.IndexOf("function Start-CheckpointServerSetup")
+        $end = $script:Common.IndexOf("function Assert-InnoSetupLogNoFailedRuns")
+        $body = $script:Common.Substring($start, $end - $start)
+        $body | Should -Match ([regex]::Escape('Get-InstallerAcceptanceEffectiveTimeoutSeconds -RequestedSeconds $TimeoutSeconds'))
+        $acc = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\..\scripts\windows\ci-installer-acceptance.ps1") -Raw
+        $acc | Should -Match '\$global:InstallerAcceptanceDeadlineUtc'
+    }
 }

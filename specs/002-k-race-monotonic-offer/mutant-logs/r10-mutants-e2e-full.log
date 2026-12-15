@@ -1,0 +1,149 @@
+baseline starting
+baseline: rc=0 fails=0 dur=38.0s log=baseline-green.log
+== Z3-order-ignores-epoch expected=REMOVED
+Z3-order-ignores-epoch: REMOVED anchors_absent=ok killers=0
+== Z4-order-epoch-reversed expected=REMOVED
+Z4-order-epoch-reversed: REMOVED anchors_absent=ok killers=0
+== Z5-guid-order expected=REMOVED
+Z5-guid-order: REMOVED anchors_absent=ok killers=0
+== RJ9-cross-accept-no-register expected=REMOVED
+RJ9-cross-accept-no-register: REMOVED anchors_absent=ok killers=0
+== DuplicateFinalIgnored expected=REMOVED
+DuplicateFinalIgnored: REMOVED anchors_absent=ok killers=0
+== CompareVerdict expected=REMOVED
+CompareVerdict: REMOVED anchors_absent=ok killers=0
+== prior-dedupe-offer expected=REMOVED
+prior-dedupe-offer: REMOVED anchors_absent=ok killers=0
+== RJ11-publish-reject-unconditional expected=REMOVED
+RJ11-publish-reject-unconditional: REMOVED anchors_absent=ok killers=0
+== RJ12-offer-reject-no-publish expected=REMOVED
+RJ12-offer-reject-no-publish: REMOVED anchors_absent=ok killers=0
+== RJ13-dequeue-reject-no-publish expected=REMOVED
+RJ13-dequeue-reject-no-publish: REMOVED anchors_absent=ok killers=0
+== RJ14-suppress-always expected=REMOVED
+RJ14-suppress-always: REMOVED anchors_absent=ok killers=0
+== M-f-suppress-off expected=REMOVED
+M-f-suppress-off: REMOVED anchors_absent=ok killers=0
+== M1-noprev-suppress expected=REMOVED
+M1-noprev-suppress: REMOVED anchors_absent=ok killers=0
+== M1-success-suppress expected=REMOVED
+M1-success-suppress: REMOVED anchors_absent=ok killers=0
+== M-a expected=KILLED
+M-a: KILLED expected=KILLED killers=8 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict rc=1 dur=38.1s log=M-a-red.log
+== M-b expected=KILLED
+M-b: KILLED expected=KILLED killers=8 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict rc=1 dur=38.8s log=M-b-red.log
+== M-c expected=KILLED
+M-c: KILLED expected=KILLED killers=12 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals rc=1 dur=38.4s log=M-c-red.log
+== M-d expected=KILLED
+M-d: KILLED expected=KILLED killers=2 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises rc=1 dur=38.6s log=M-d-red.log
+== M-e expected=KILLED
+M-e: KILLED expected=KILLED killers=36 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=34.2s log=M-e-red.log
+== M-g expected=KILLED
+M-g: KILLED expected=KILLED killers=21 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_G3_no_decided_dequeue_same_suppression_both_guid_orders rc=1 dur=38.4s log=M-g-red.log
+== M-h expected=KILLED
+M-h: KILLED expected=KILLED killers=3 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P6_restart_keeps_sequence_hi_lo rc=1 dur=34.6s log=M-h-red.log
+== X2 expected=KILLED
+X2: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 rc=1 dur=38.6s log=X2-red.log
+== X4-audit-hook-removed expected=KILLED
+X4-audit-hook-removed: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed rc=1 dur=38.5s log=X4-audit-hook-removed-red.log
+== X5-cross-epoch-removed expected=KILLED
+X5-cross-epoch-removed: KILLED expected=KILLED killers=9 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo rc=1 dur=34.8s log=X5-cross-epoch-removed-red.log
+== X6-runtime-purge-call-removed expected=KILLED
+X6-runtime-purge-call-removed: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_purges_stale_from_queue_at_runtime_when_watermark_rises rc=1 dur=38.2s log=X6-runtime-purge-call-removed-red.log
+== X7 expected=KILLED
+X7: KILLED expected=KILLED killers=13 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_offer_hi_lo rc=1 dur=25.1s log=X7-red.log
+== N1-finals-not-recorded expected=KILLED
+N1-finals-not-recorded: KILLED expected=KILLED killers=4 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals rc=1 dur=38.1s log=N1-finals-not-recorded-red.log
+== N2-republish-offer-off expected=KILLED
+N2-republish-offer-off: KILLED expected=KILLED killers=2 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetVerdictTests.PcInternet_genuinely_stale_version_is_reported_rejected_stale rc=1 dur=38.2s log=N2-republish-offer-off-red.log
+== N3-dequeue-final-as-stale expected=KILLED
+N3-dequeue-final-as-stale: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_highest_final_republishes_without_synthetic_hook rc=1 dur=38.4s log=N3-dequeue-final-as-stale-red.log
+== Y1-republish-any-final expected=KILLED
+Y1-republish-any-final: KILLED expected=KILLED killers=10 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p6_skips_stale_v5_after_v7 rc=1 dur=37.9s log=Y1-republish-any-final-red.log
+== Y2-highest-ignores-epoch expected=KILLED
+Y2-highest-ignores-epoch: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals rc=1 dur=38.3s log=Y2-highest-ignores-epoch-red.log
+== GY2 expected=KILLED
+GY2: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals rc=1 dur=38.0s log=GY2-red.log
+== Y3-highest-always-zero expected=KILLED
+Y3-highest-always-zero: KILLED expected=KILLED killers=4 first=GameClub.Kiosk.Core.Tests.GateProbeR4Tests.R5_gate_Y2_pin_reoffer_highest_final_in_its_epoch_after_multi_epoch_finals rc=1 dur=38.4s log=Y3-highest-always-zero-red.log
+== Y4-repub-no-newer-check expected=EQUIVALENT
+Y4-repub-no-newer-check: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.0s log=Y4-repub-no-newer-check-red.log
+== Y5-highest-is-first-match expected=KILLED
+Y5-highest-is-first-match: KILLED expected=KILLED killers=10 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p6_skips_stale_v5_after_v7 rc=1 dur=38.4s log=Y5-highest-is-first-match-red.log
+== Y6-highest-eq-watermark expected=EQUIVALENT
+Y6-highest-eq-watermark: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.5s log=Y6-highest-eq-watermark-red.log
+== Y8-republish-highest-minus expected=KILLED
+Y8-republish-highest-minus: KILLED expected=KILLED killers=7 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 rc=1 dur=39.4s log=Y8-republish-highest-minus-red.log
+== Z5-inverse-readd-containskey expected=KILLED
+Z5-inverse-readd-containskey: KILLED expected=KILLED killers=5 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P2_undecided_older_epoch_dequeue_hi_lo rc=1 dur=26.3s log=Z5-inverse-readd-containskey-red.log
+== Z8b-gate-seq-check-off-current expected=KILLED
+Z8b-gate-seq-check-off-current: KILLED expected=KILLED killers=104 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=336.1s log=Z8b-gate-seq-check-off-current-red.log
+== RJ1-register-on-lower-seq-reject expected=EQUIVALENT
+RJ1-register-on-lower-seq-reject: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.3s log=RJ1-register-on-lower-seq-reject-red.log
+== RJ2-register-on-watermark-reject expected=EQUIVALENT
+RJ2-register-on-watermark-reject: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.0s log=RJ2-register-on-watermark-reject-red.log
+== RJ3-register-on-cross-epoch-reject expected=KILLED
+RJ3-register-on-cross-epoch-reject: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo rc=1 dur=42.4s log=RJ3-register-on-cross-epoch-reject-red.log
+== RJ4-register-on-invalid-issuedat expected=KILLED
+RJ4-register-on-invalid-issuedat: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q5_invalid_unseen_dequeue_hi_lo rc=1 dur=46.1s log=RJ4-register-on-invalid-issuedat-red.log
+== RJ5-register-before-checks expected=KILLED
+RJ5-register-before-checks: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo rc=1 dur=42.9s log=RJ5-register-before-checks-red.log
+== RJ6-unseen-rejected expected=KILLED
+RJ6-unseen-rejected: KILLED expected=KILLED killers=33 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=170.0s log=RJ6-unseen-rejected-red.log
+== RJ7-recordguard-no-register expected=KILLED
+RJ7-recordguard-no-register: KILLED expected=KILLED killers=2 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_gate_cross_epoch_old_epoch_at_watermark_is_stale_when_newer_epoch_decided rc=1 dur=37.9s log=RJ7-recordguard-no-register-red.log
+== RJ8-republish-no-register expected=EQUIVALENT
+RJ8-republish-no-register: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.4s log=RJ8-republish-no-register-red.log
+== RJ10-final-accept-no-register expected=KILLED
+RJ10-final-accept-no-register: KILLED expected=KILLED killers=14 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=36.2s log=RJ10-final-accept-no-register-red.log
+== W1-notify-writes-last expected=KILLED
+W1-notify-writes-last: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.4s log=W1-notify-writes-last-red.log
+== W2-offer-reject-writes expected=KILLED
+W2-offer-reject-writes: KILLED expected=KILLED killers=49 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_offer_hi_lo rc=1 dur=38.5s log=W2-offer-reject-writes-red.log
+== W3-dequeue-reject-writes expected=KILLED
+W3-dequeue-reject-writes: KILLED expected=KILLED killers=34 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.3s log=W3-dequeue-reject-writes-red.log
+== W4-write-if-last-null expected=KILLED
+W4-write-if-last-null: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q1_first_invalid_dequeue_hi rc=1 dur=38.0s log=W4-write-if-last-null-red.log
+== W5-write-if-same-epoch-newer-version expected=KILLED
+W5-write-if-same-epoch-newer-version: KILLED expected=KILLED killers=12 first=GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.K1_z2_dequeue_hi_lo rc=1 dur=38.0s log=W5-write-if-same-epoch-newer-version-red.log
+== W6-write-if-other-epoch expected=KILLED
+W6-write-if-other-epoch: KILLED expected=KILLED killers=52 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.3s log=W6-write-if-other-epoch-red.log
+== W7-write-if-last-not-guard-decided expected=KILLED
+W7-write-if-last-not-guard-decided: KILLED expected=KILLED killers=35 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.4s log=W7-write-if-last-not-guard-decided-red.log
+== W8-write-if-same-epoch-older-version expected=KILLED
+W8-write-if-same-epoch-older-version: KILLED expected=KILLED killers=12 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P9_rejected_older_final_no_publish_hi_lo rc=1 dur=38.8s log=W8-write-if-same-epoch-older-version-red.log
+== RJ11m-publish-reject-unconditional expected=KILLED
+RJ11m-publish-reject-unconditional: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=37.9s log=RJ11m-publish-reject-unconditional-red.log
+== RJ12m-offer-reject-no-notify expected=KILLED
+RJ12m-offer-reject-no-notify: KILLED expected=KILLED killers=9 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_invalid_issued_at_fail_closed rc=1 dur=38.2s log=RJ12m-offer-reject-no-notify-red.log
+== RJ13m-dequeue-reject-no-notify expected=KILLED
+RJ13m-dequeue-reject-no-notify: KILLED expected=KILLED killers=6 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_dequeue_probe_p9_skips_stale_v1_after_v2 rc=1 dur=38.3s log=RJ13m-dequeue-reject-no-notify-red.log
+== N4m-repub-not-guard-decided expected=EQUIVALENT
+N4m-repub-not-guard-decided: EQUIVALENT expected=EQUIVALENT killers=0 first= rc=0 dur=38.1s log=N4m-repub-not-guard-decided-red.log
+== WR-invalid-reason-write expected=KILLED
+WR-invalid-reason-write: KILLED expected=KILLED killers=43 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P8_rejected_highest_final_no_publish_hi_lo rc=1 dur=38.2s log=WR-invalid-reason-write-red.log
+== WR-lowerseq-reason-write expected=KILLED
+WR-lowerseq-reason-write: KILLED expected=KILLED killers=20 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.3s log=WR-lowerseq-reason-write-red.log
+== WR-watermark-reason-write expected=KILLED
+WR-watermark-reason-write: KILLED expected=KILLED killers=10 first=GameClub.Kiosk.Core.Tests.KioskRuntimeInternetMonotonicOfferTests.PcInternet_monotonic_apply_failed_v5_not_masked_by_stale_v3_reoffer_v5_republishes_verdict rc=1 dur=38.1s log=WR-watermark-reason-write-red.log
+== WR-crossepoch-reason-write expected=KILLED
+WR-crossepoch-reason-write: KILLED expected=KILLED killers=8 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P3_rejected_unseen_epoch_does_not_brick_hi_lo rc=1 dur=37.9s log=WR-crossepoch-reason-write-red.log
+== WRD-crossepoch-dequeue-only-write expected=KILLED
+WRD-crossepoch-dequeue-only-write: KILLED expected=KILLED killers=3 first=GameClub.Kiosk.Core.Tests.KraceMonotonicRejectionProbeTests.Q4_dequeue_rejected_unseen_hi_lo rc=1 dur=37.9s log=WRD-crossepoch-dequeue-only-write-red.log
+== Z2 expected=KILLED
+Z2: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.2s log=Z2-red.log
+== GY7 expected=KILLED
+GY7: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.3s log=GY7-red.log
+== GM1-noprev expected=KILLED
+GM1-noprev: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.1s log=GM1-noprev-red.log
+== GM1-noprev-observable expected=KILLED
+GM1-noprev-observable: KILLED expected=KILLED killers=81 first=GameClub.Kiosk.Core.Tests.GateBoxR5Tests.P1_valid_old_epoch_dequeue_hi_lo rc=1 dur=38.4s log=GM1-noprev-observable-red.log
+== R2-lock-removed expected=KILLED
+R2-lock-removed: KILLED expected=KILLED killers=2 first=GameClub.Kiosk.Core.Tests.KraceR10GateRaceTests.GL2_stale_old_epoch_must_not_win_arrival_sequence_over_newer_epoch rc=1 dur=38.5s log=R2-lock-removed-red.log
+== M-R10-b-recordguard-lock-removed expected=KILLED
+M-R10-b-recordguard-lock-removed: KILLED expected=KILLED killers=1 first=GameClub.Kiosk.Core.Tests.KraceR10RecordGuardRaceTests.RecordGuardDecided_register_must_not_resequence_below_concurrent_offer rc=1 dur=38.4s log=M-R10-b-recordguard-lock-removed-red.log
+== M-R10-c-probe-moved expected=KILLED
+M-R10-c-probe-moved: KILLED expected=KILLED killers=2 first=GameClub.Kiosk.Core.Tests.KraceR10GateRaceTests.GL2_stale_old_epoch_must_not_win_arrival_sequence_over_newer_epoch rc=1 dur=39.0s log=M-R10-c-probe-moved-red.log
+== IVT-kiosk-removed expected=KILLED
+IVT-kiosk-removed: KILLED expected=KILLED killers=1 first=build-error rc=1 dur=0.0s log=IVT-kiosk-removed-red.log
+SUMMARY written specs/002-k-race-monotonic-offer/mutant-logs/r10-summary.txt exit_bad=0

@@ -27,27 +27,127 @@ function Format-SetupCommandLine {
     return "`"$Exe`" $($quoted -join ' ')"
 }
 
+function Convert-SetupLegProcessCreationTime {
+    param($Value)
+    if ($Value -is [datetime]) {
+        return [datetime]$Value
+    }
+    if ($null -eq $Value) {
+        return [datetime]::MinValue
+    }
+    $s = [string]$Value
+    if ([string]::IsNullOrWhiteSpace($s)) {
+        return [datetime]::MinValue
+    }
+    try {
+        return [System.Management.ManagementDateTimeConverter]::ToDateTime($s)
+    } catch {
+        try {
+            return [datetime]::Parse($s, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+        } catch {
+            return [datetime]::MinValue
+        }
+    }
+}
+
+function Test-SetupLegSessionSystemProcessName {
+    param([string] $Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    $file = $Name
+    $slash = $file.LastIndexOfAny(@('\', '/'))
+    if ($slash -ge 0) { $file = $file.Substring($slash + 1) }
+    $base = $file
+    $dot = $base.LastIndexOf('.')
+    if ($dot -gt 0) { $base = $base.Substring(0, $dot) }
+    switch -Regex ($base) {
+        '^(?i)(csrss|winlogon|dwm|fontdrvhost|smss|services|wininit|lsass)$' { return $true }
+        default { return $false }
+    }
+}
+
+function Select-SetupLegDescendantPids {
+    param(
+        [Parameter(Mandatory)][int] $RootPid,
+        $Processes
+    )
+    $byId = @{}
+    $children = @{}
+    foreach ($p in @($Processes)) {
+        if ($null -eq $p) { continue }
+        $id = [int]$p.ProcessId
+        $byId[$id] = $p
+        $pp = [int]$p.ParentProcessId
+        if (-not $children.ContainsKey($pp)) {
+            $children[$pp] = New-Object System.Collections.ArrayList
+        }
+        [void]$children[$pp].Add($p)
+    }
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
+    $queue = [System.Collections.Generic.Queue[int]]::new()
+    $queue.Enqueue($RootPid)
+    while ($queue.Count -gt 0) {
+        $id = $queue.Dequeue()
+        if (-not $seen.Add($id)) { continue }
+        if (-not $children.ContainsKey($id)) { continue }
+        $parentCreated = $null
+        if ($byId.ContainsKey($id)) {
+            $parentCreated = Convert-SetupLegProcessCreationTime $byId[$id].CreationDate
+        }
+        foreach ($c in $children[$id]) {
+            $cid = [int]$c.ProcessId
+            if (Test-SetupLegSessionSystemProcessName -Name ([string]$c.Name)) { continue }
+            if ($null -ne $parentCreated) {
+                $childCreated = Convert-SetupLegProcessCreationTime $c.CreationDate
+                if ($childCreated -lt $parentCreated) { continue }
+            }
+            $queue.Enqueue($cid)
+        }
+    }
+    return @($seen)
+}
+
+function Get-InstallerAcceptanceEffectiveTimeoutSeconds {
+    param(
+        [Parameter(Mandatory)][int] $RequestedSeconds,
+        [datetime] $NowUtc = [datetime]::UtcNow,
+        $DeadlineUtc = $global:InstallerAcceptanceDeadlineUtc
+    )
+    if ($null -eq $DeadlineUtc) { return $RequestedSeconds }
+    $remain = [int][Math]::Floor(([datetime]$DeadlineUtc - $NowUtc).TotalSeconds)
+    if ($remain -lt 0) { $remain = 0 }
+    if ($remain -lt $RequestedSeconds) { return $remain }
+    return $RequestedSeconds
+}
+
+function Write-SetupLegProgressIfDue {
+    param(
+        [datetime] $LastLogUtc,
+        [datetime] $DeadlineUtc,
+        [string] $LegLabel,
+        [int] $LeaderId,
+        [bool] $LeaderDone,
+        $AliveLeg
+    )
+    if ((([DateTime]::UtcNow - $LastLogUtc).TotalSeconds) -lt 120) {
+        return $LastLogUtc
+    }
+    $remain = [Math]::Max(0, [int]($DeadlineUtc - [DateTime]::UtcNow).TotalSeconds)
+    $alive = @($AliveLeg | Where-Object { $null -ne $_ })
+    $names = if ($alive.Count -gt 0) {
+        ($alive | ForEach-Object { "$($_.ProcessName):$($_.Id)" }) -join ", "
+    } else {
+        "(none)"
+    }
+    Write-Host "Start-CheckpointServerSetup: leg=$LegLabel leader=$LeaderId leaderDone=$LeaderDone remain=${remain}s aliveLeg=$names"
+    [Console]::Out.Flush()
+    return [DateTime]::UtcNow
+}
+
 function Get-SetupLegDescendantPids {
     param([int] $RootPid)
-    $job = Start-Job -ArgumentList $RootPid -ScriptBlock {
-        param($root)
-        $children = @{}
-        foreach ($p in Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) {
-            $pp = [int]$p.ParentProcessId
-            if (-not $children.ContainsKey($pp)) { $children[$pp] = [System.Collections.Generic.List[int]]::new() }
-            $children[$pp].Add([int]$p.ProcessId)
-        }
-        $seen = [System.Collections.Generic.HashSet[int]]::new()
-        $queue = [System.Collections.Generic.Queue[int]]::new()
-        $queue.Enqueue($root)
-        while ($queue.Count -gt 0) {
-            $id = $queue.Dequeue()
-            if (-not $seen.Add($id)) { continue }
-            if ($children.ContainsKey($id)) {
-                foreach ($c in $children[$id]) { $queue.Enqueue($c) }
-            }
-        }
-        return @($seen)
+    $job = Start-Job -ScriptBlock {
+        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Select-Object ProcessId, ParentProcessId, CreationDate, Name
     }
     $done = Wait-Job -Job $job -Timeout 30
     if (-not $done) {
@@ -55,9 +155,9 @@ function Get-SetupLegDescendantPids {
         Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
         throw "Get-SetupLegDescendantPids: WMI timed out after 30s (root=$RootPid)"
     }
-    $pids = @(Receive-Job -Job $job)
+    $procs = @(Receive-Job -Job $job)
     Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-    return $pids
+    return @(Select-SetupLegDescendantPids -RootPid $RootPid -Processes $procs)
 }
 
 function Get-CheckpointServerSetupProcesses {
@@ -300,6 +400,11 @@ function Start-CheckpointServerSetup {
     Write-Host "Start-CheckpointServerSetup: leg=$LegLabel cmd=$cmdLine"
     [Console]::Out.Flush()
 
+    $effectiveTimeout = Get-InstallerAcceptanceEffectiveTimeoutSeconds -RequestedSeconds $TimeoutSeconds
+    if ($effectiveTimeout -le 0) {
+        throw "Checkpoint server Inno setup has no remaining acceptance step budget (leg=$LegLabel requested=${TimeoutSeconds}s)"
+    }
+
     Assert-NoCheckpointSetupProcesses -Context "start leg $LegLabel"
 
     $legStartUtc = [DateTime]::UtcNow
@@ -312,10 +417,10 @@ function Start-CheckpointServerSetup {
         }
     }
     $leaderId = $proc.Id
-    Write-Host "Start-CheckpointServerSetup: leg=$LegLabel leader=$leaderId"
+    Write-Host "Start-CheckpointServerSetup: leg=$LegLabel leader=$leaderId timeout=${effectiveTimeout}s requested=${TimeoutSeconds}s"
     [Console]::Out.Flush()
 
-    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $deadline = [DateTime]::UtcNow.AddSeconds($effectiveTimeout)
     $lastLog = [DateTime]::MinValue
     while ([DateTime]::UtcNow -lt $deadline) {
         $legPids = @(Write-AcceptanceHarnessTrace "Get-SetupLegDescendantPids root=$leaderId" {
@@ -352,6 +457,8 @@ function Start-CheckpointServerSetup {
         }
 
         if ($leaderDone -and $aliveLeg.Count -gt 0) {
+            $lastLog = Write-SetupLegProgressIfDue -LastLogUtc $lastLog -DeadlineUtc $deadline `
+                -LegLabel $LegLabel -LeaderId $leaderId -LeaderDone $leaderDone -AliveLeg $aliveLeg
             $null = Write-AcceptanceHarnessTrace "Start-Sleep 4 (descendants alive after leader exit)" { Start-Sleep -Seconds 4 }
             continue
         }
@@ -409,17 +516,8 @@ function Start-CheckpointServerSetup {
             }
         }
 
-        if ((([DateTime]::UtcNow - $lastLog).TotalSeconds) -ge 120) {
-            $remain = [Math]::Max(0, [int]($deadline - [DateTime]::UtcNow).TotalSeconds)
-            $names = if ($aliveLeg.Count -gt 0) {
-                ($aliveLeg | ForEach-Object { "$($_.ProcessName):$($_.Id)" }) -join ", "
-            } else {
-                "(none)"
-            }
-            Write-Host "Start-CheckpointServerSetup: leg=$LegLabel leader=$leaderId leaderDone=$leaderDone remain=${remain}s aliveLeg=$names"
-            [Console]::Out.Flush()
-            $lastLog = [DateTime]::UtcNow
-        }
+        $lastLog = Write-SetupLegProgressIfDue -LastLogUtc $lastLog -DeadlineUtc $deadline `
+            -LegLabel $LegLabel -LeaderId $leaderId -LeaderDone $leaderDone -AliveLeg $aliveLeg
         $null = Write-AcceptanceHarnessTrace "Start-Sleep 4" { Start-Sleep -Seconds 4 }
     }
     Write-InnoSetupHangDiagnostics -LogPath $LogPath
@@ -429,7 +527,7 @@ function Start-CheckpointServerSetup {
     if (-not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     }
-    throw "Checkpoint server Inno setup did not finish within ${TimeoutSeconds}s (leg=$LegLabel exe=$Exe)"
+    throw "Checkpoint server Inno setup did not finish within ${effectiveTimeout}s (leg=$LegLabel exe=$Exe requested=${TimeoutSeconds}s)"
 }
 
 function Install-ServerSetup {

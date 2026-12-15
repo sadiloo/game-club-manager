@@ -1,0 +1,12 @@
+diff --git a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+index 3e5582ae..73734270 100644
+--- a/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
++++ b/src/GameClub.Kiosk.Core/Internet/InternetOfferMonotonicGate.cs
+@@ -65,7 +65,6 @@ public sealed class InternetOfferMonotonicGate
+ 
+     public void RecordGuardDecided(KioskInternetAppliedReport report, InternetCommandPayload payload)
+     {
+-        lock (_sync)
+         {
+             var epoch = report.Epoch;
+             RegisterAdmittedEpoch(epoch);
