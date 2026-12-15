@@ -150,7 +150,18 @@ public sealed class PanelLoginLockUiE2eTests(GameClubWebApplicationFactory facto
             ?? throw new InvalidOperationException("username missing");
 
         var panelCalls = new List<string>();
-        var page = await LoginAsAsync(manager, "manager", "1234");
+        // RED (unfixed): wait until client-ips GET is held, release it, THEN arm the
+        // Request listener — the GET completes with no observer (forced miss of assert :199).
+        var page = await NewPanelPageAsync(manager);
+        await PanelLoginLockRequestRaceGate.InstallHoldAsync(page);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await PanelLoginLockRequestRaceGate.WaitUntilFirstGetHeldAsync(TimeSpan.FromSeconds(15));
+        await PanelLoginLockRequestRaceGate.ReleaseHeldClientIpsGetsAsync();
+        // Do not MarkListenerArmed: keep late GETs held so a 30s poll cannot satisfy :199.
         page.Request += (_, req) =>
         {
             if (req.Url.Contains("panel-login-lock", StringComparison.Ordinal))

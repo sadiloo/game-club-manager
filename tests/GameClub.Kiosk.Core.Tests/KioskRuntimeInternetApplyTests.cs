@@ -228,17 +228,19 @@ public sealed class KioskRuntimeInternetApplyTests
         await transport2.StartAsync(default);
 
         await WaitUntilAsync(() => applyCount >= 1, 2_000);
-        var duplicateBeats = 0;
+        // Forced red gate: suppress the side-counter the unfixed wait observes, while HeartbeatCallCount
+        // still advances inside FakeKioskHubTransport.InvokeAsync before the handler body.
+        InternetApplyDuplicateBeatRaceGate.ResetAndHoldSideCounter();
         transport2.HeartbeatHandler = _ =>
         {
-            duplicateBeats++;
+            InternetApplyDuplicateBeatRaceGate.NoteSideBeat();
             return Task.FromResult(new KioskHeartbeatAck
             {
                 SessionStatus = "Open",
                 Internet = command,
             });
         };
-        await WaitUntilAsync(() => duplicateBeats >= 3, 2_000);
+        await WaitUntilAsync(() => InternetApplyDuplicateBeatRaceGate.SideCounter >= 3, 2_000);
         Assert.Equal(1, applyCount);
 
         var v2 = Command(epoch, 2);
