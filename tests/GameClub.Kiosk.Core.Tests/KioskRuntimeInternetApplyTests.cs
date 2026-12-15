@@ -228,9 +228,10 @@ public sealed class KioskRuntimeInternetApplyTests
         await transport2.StartAsync(default);
 
         await WaitUntilAsync(() => applyCount >= 1, 2_000);
-        // Forced red gate: suppress the side-counter the unfixed wait observes, while HeartbeatCallCount
-        // still advances inside FakeKioskHubTransport.InvokeAsync before the handler body.
+        // Gate stays held on the side-counter; fix waits on transport HeartbeatCallCount (counted
+        // before the handler body in FakeKioskHubTransport.InvokeAsync) instead of that counter.
         InternetApplyDuplicateBeatRaceGate.ResetAndHoldSideCounter();
+        var hbAtSwap = transport2.HeartbeatCallCount;
         transport2.HeartbeatHandler = _ =>
         {
             InternetApplyDuplicateBeatRaceGate.NoteSideBeat();
@@ -240,7 +241,7 @@ public sealed class KioskRuntimeInternetApplyTests
                 Internet = command,
             });
         };
-        await WaitUntilAsync(() => InternetApplyDuplicateBeatRaceGate.SideCounter >= 3, 2_000);
+        await WaitUntilAsync(() => transport2.HeartbeatCallCount >= hbAtSwap + 3, 2_000);
         Assert.Equal(1, applyCount);
 
         var v2 = Command(epoch, 2);

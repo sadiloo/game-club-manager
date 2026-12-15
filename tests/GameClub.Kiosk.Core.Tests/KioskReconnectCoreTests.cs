@@ -598,25 +598,21 @@ public sealed class KioskReconnectCoreTests
         };
         runtime.ConfigureForTests(transport, new RecordingQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-M-hbfail");
         var ack = new KioskHeartbeatAck { SessionStatus = "Open", Display = new KioskDisplayDto { EstimatedRemainingSeconds = 600 } };
-        // Forced red gate: failing handler is held until ReleaseFailures. Unfixed path polls a
-        // wall-clock deadline without releasing, so ConsecutiveHeartbeatFailures stays &lt; 2
-        // (same miss as CI when the Delay(80)+3s poll loses the race to heartbeat progress).
+        // Gate stays: failing handler is held until ReleaseFailures. Fix awaits a successful ack
+        // event, releases the gate, then awaits ConsecutiveHeartbeatFailures >= 2 (no Delay settle).
         var failGate = new HeartbeatFailureInFlightAckRaceGate();
         transport.HeartbeatHandler = _ => Task.FromResult(ack);
         await runtime.StartAsync(default);
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
-        await Task.Delay(80);
+        await WaitUntil(() => runtime.LastSuccessfulHeartbeatAckUtc is not null, 5_000);
+        Assert.NotNull(runtime.LastSuccessfulHeartbeatAckUtc);
         transport.HeartbeatHandler = async ct =>
         {
             await failGate.WaitUntilFailuresReleasedAsync(ct);
             throw new InvalidOperationException("hb fail");
         };
-        var deadline = DateTime.UtcNow.AddSeconds(3);
-        while (DateTime.UtcNow < deadline && runtime.ConsecutiveHeartbeatFailures < 2)
-        {
-            await Task.Delay(20);
-        }
-
+        failGate.ReleaseFailures();
+        await WaitUntil(() => runtime.ConsecutiveHeartbeatFailures >= 2, 3_000);
         Assert.True(runtime.ConsecutiveHeartbeatFailures >= 2);
         var status = KioskStationStatus.Resolve(
             "PC-M-hbfail",
