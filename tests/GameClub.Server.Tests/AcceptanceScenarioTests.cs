@@ -12,7 +12,9 @@ using Npgsql;
 namespace GameClub.Server.Tests;
 
 [CollectionDefinition("server", DisableParallelization = true)]
-public sealed class ServerCollection : ICollectionFixture<GameClubWebApplicationFactory>;
+public sealed class ServerCollection :
+    ICollectionFixture<GameClubWebApplicationFactory>,
+    ICollectionFixture<GameClubTestDatabaseLeftoverGateFixture>;
 
 [Collection("server")]
 public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factory)

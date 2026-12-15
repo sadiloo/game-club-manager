@@ -26,7 +26,7 @@ public sealed class PcSpecialBandHarnessTests(GameClubWebApplicationFactory fact
     [Fact]
     public async Task harness_pc_band_override_inert_when_enabled_flag_false()
     {
-        var local = new GameClubWebApplicationFactory
+        await using var local = new GameClubWebApplicationFactory
         {
             HarnessPcSpecialBand = new PcSpecialBandHarnessOptions
             {
@@ -93,7 +93,7 @@ public sealed class PcSpecialBandHarnessTests(GameClubWebApplicationFactory fact
     [Fact]
     public async Task harness_pc_band_override_applies_when_enabled_in_test_host()
     {
-        var local = new GameClubWebApplicationFactory
+        await using var local = new GameClubWebApplicationFactory
         {
             HarnessPcSpecialBand = new PcSpecialBandHarnessOptions
             {

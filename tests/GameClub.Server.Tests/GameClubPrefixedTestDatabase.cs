@@ -320,7 +320,10 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         return names;
     }
 
-    public static void RunSuiteLeftoverCheck(TextWriter? output = null, bool? failLoudOverride = null)
+    public static void RunSuiteLeftoverCheck(
+        TextWriter? output = null,
+        bool? failLoudOverride = null,
+        bool throwOnLeftover = false)
     {
         output ??= Console.Out;
         GameClubTestDatabaseLeftoverSuiteHook.EnsureRegistered();
@@ -342,9 +345,15 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         WriteLeftoverLine(line, output);
         if (failLoud && leftovers.Count > 0)
         {
-            // FailFast (not Environment.Exit): Exit under vstest can hang the testhost (G2 30m timeout).
             var message = "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers);
             Console.Error.WriteLine(message);
+            if (throwOnLeftover)
+            {
+                // Collection/assembly fixture Dispose: xUnit records Collection Cleanup Failure → exit ≠ 0.
+                throw new InvalidOperationException(message);
+            }
+
+            // ProcessExit backup only — FailFast prints but cannot redden vstest (results already finalized).
             Environment.FailFast(message);
         }
     }
@@ -429,13 +438,13 @@ internal sealed class GameClubTestDatabaseAssemblyTeardown : IDisposable
         RunSuiteTeardown();
     }
 
-    internal static void RunSuiteTeardown(bool? failLoudOverride = null)
+    internal static void RunSuiteTeardown(bool? failLoudOverride = null, bool throwOnLeftover = false)
     {
         // Undisposed factories (e.g. PcSpecialBandHarnessTests locals) leak otherwise.
         GameClubWebApplicationFactory.DisposeLeakedFactoriesForSuiteTeardown();
         NpgsqlConnection.ClearAllPools();
         GameClubPrefixedTestDatabase.DropTrackedMintedDatabasesForSuiteTeardown();
-        GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride);
+        GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride, throwOnLeftover);
     }
 }
 
