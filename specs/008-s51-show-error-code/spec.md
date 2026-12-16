@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-16
 
-**Status**: Specify + clarify written; **STOP** — awaiting صادق (BUSINESS) and بن (TECHNICAL) answers in `clarify-questions.md`. Do not plan/tasks/implement until the coordinator writes `APPROVED: implement specs/008-s51-show-error-code`.
+**Status**: Clarify locked (Q1–Q4). **Plan written** — do not tasks/implement until the coordinator writes `APPROVED: implement specs/008-s51-show-error-code`.
 
 **Input**: KERNEL-SK v1 Checkpoint v3 — S51 show-error-code setting: specify + clarify ONLY
 
@@ -57,7 +57,7 @@ Add one operator setting **"show error code"** (default **OFF**). When **ON**, t
 
 - **R2a TDD / R2b DDD**: setting read/write and “format message for display” logic live in a domain/service (or pure helper), **testable without the HTTP host**; controllers only delegate. Red→green per behaviour; never delete/skip/loosen tests to get green.
 - **MONEY**: never touch money/billing/lease code; `PackageRemoval*` stays 59/59.
-- **Invented UI text = defect.** Final Persian display strings for C3 ON and the settings control come from BUSINESS clarify answers (verbatim msg id + time into § Clarifications later).
+- **Invented UI text = defect.** Final Persian display strings for C3 ON and the settings control are locked in § Clarifications (Q1/Q4).
 
 ---
 
@@ -185,7 +185,7 @@ Panel error text for in-scope sites equals today’s string construction: the si
 
 ### ON (C3 + C7)
 
-Same Persian message **plus** server `code` when `code` is a non-empty string. Exact concatenation / label → BUSINESS clarify Q1 (agent does not pick). If `code` is missing, null, empty, or would render as `"undefined"`: show **message only** (C7) — never empty brackets or the literal `undefined`.
+Same Persian message **plus** server `code` when `code` is a non-empty string, formatted as `message + " (کد: " + code + ")"` (Q1). If `code` is missing, null, empty, or would render as `"undefined"`: show **message only** (C7) — never empty brackets or the literal `undefined`.
 
 ### Persistence / DDD (C6)
 
@@ -195,7 +195,7 @@ Same Persian message **plus** server `code` when `code` is a non-empty string. E
 
 ### Panel control
 
-A settings UI control appears with the chosen settings surface (default intent: `#cafeSettings`). Persian label → BUSINESS clarify Q4. Visible/editable under the same role rules as that surface.
+A settings UI control appears in `#cafeSettings` with label «نمایش کد خطا» and no helper text (Q4). Visible/editable under Manager/Owner rules.
 
 ---
 
@@ -283,8 +283,8 @@ Turning the setting ON or OFF does not change JSON error bodies; kiosk clients a
 - **FR-005**: Kiosk client MUST be unaffected (C5).
 - **FR-006**: Read/write MUST go through the existing operator settings mechanism with existing authorised-role checks; domain/service testable without HTTP host; controllers delegate only (C6 + hard rules).
 - **FR-007**: Operator panel MUST provide a UI control to view/change the setting under the same visibility/auth rules as the chosen settings surface.
-- **FR-008**: Exact C3 format/label and settings-control Persian label are **[NEEDS CLARIFICATION: BUSINESS Q1, Q4]** — not chosen by the agent.
-- **FR-009**: Persistence store (extend `BranchCafeSettings` vs new singleton) and which paint sites participate when ON are **[NEEDS CLARIFICATION: TECHNICAL Q2, Q3]**.
+- **FR-008**: C3 ON format is «<message> (کد: <code>)» (Q1); settings-control label is «نمایش کد خطا» with no helper text (Q4).
+- **FR-009**: Persistence is `BranchCafeSettings` via GET `shift/state` + PUT `shift/settings` (Q2 A); paint site is central `api()` only (Q3 A).
 
 ### Key Entities
 
@@ -320,14 +320,22 @@ Turning the setting ON or OFF does not change JSON error bodies; kiosk clients a
 
 ## Clarifications
 
-*(Empty this run. Verbatim answers from صادق / بن — with message id and time — are recorded here in a later turn. Do not answer `clarify-questions.md` in this run.)*
+### TECHNICAL (بن)
+
+- Q2 (TECHNICAL), answered by بن (agent message, 2026-12-16 23:35 Tehran): "Q2 = A (bool default false on BranchCafeSettings, exposed on GET shift/state and PUT shift/settings, checkbox in #cafeSettings, one migration, existing settings auth)."
+- Q3 (TECHNICAL), answered by بن (agent message, 2026-12-16 23:35 Tehran): "Q3 = A (only the central api() helper; free-idle fetch unchanged; kiosk excluded)."
+
+### BUSINESS (صادق)
+
+- Q1 (BUSINESS), صادق via بن, 2026-12-16 23:36 Tehran: format when ON = «<message> (کد: <code>)». Approved example: «این ایستگاه الان نمی‌تواند جلسه بگیرد. (کد: station_busy)». C7 still holds: with no code (missing or empty), show the message only.
+- Q4 (BUSINESS), صادق via بن, 2026-12-16 23:36 Tehran: control label = «نمایش کد خطا», with no helper text.
 
 ---
 
-## Assumptions (specify-time; challenged in clarify where marked)
+## Assumptions (specify-time; clarify locked)
 
-1. Reuse target for C6 is **`BranchCafeSettings` / shift settings** (Manager/Owner), pending TECHNICAL Q2 confirmation.
-2. Formatting for ON happens in the **operator panel** (client and/or a small shared display helper fed by the setting flag); **not** in `ApiMiddleware` (C4).
-3. Loading the flag for the panel can extend `GET /api/operator/shift/state` (or the GET of the store chosen in Q2) so the client does not invent a parallel unread source.
+1. Reuse target for C6 is **`BranchCafeSettings` / shift settings** (Manager/Owner) — **locked Q2 A**.
+2. Formatting for ON happens in the **operator panel** central `api()` helper only — **locked Q3 A**; **not** in `ApiMiddleware` (C4).
+3. Flag is loaded via `GET /api/operator/shift/state` and written via `PUT /api/operator/shift/settings`.
 4. `PackageRemoval*` remains 59/59; no money-service edits.
-5. Criteria LOCK-1 text in this file matches brief block 5 even though `/workspace/briefs/s51-show-code/criteria.md` was missing on disk this run.
+5. Criteria LOCK-1 text in this file matches brief block 5 even though `/workspace/briefs/s51-show-code/criteria.md` was missing on disk at specify time.
