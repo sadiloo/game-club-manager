@@ -51,9 +51,9 @@ Operator-facing errors on `/api/operator/*` become Persian via a **code → text
 - Any **money-service** file: `OperatorBillService`, `CounterPaymentRecording`, `Operator/KioskPcPrepaidService`, `SessionTransfer`, `SessionGameSupport`, `OperatorPaymentErrors` call sites (and adding/editing `OperatorPaymentErrors.cs`)
 - `OperatorAuthService` / `LoginAttemptTracker` and **login text** (stay as on main)
 - `PackageRemoval*` (must stay 59/59)
-- `wwwroot/operator/app.js` (panel already displays `message`)
+- `wwwroot/operator/app.js` except the **three** displayed sentences named in § Scope rulings before plan (panel already displays `message` elsewhere)
 - `src/GameClub.Billing/**`, lease/package math
-- Operator setting **"show error code next to message"** — pending صادق; **not** in-scope; listed under Open items / FOLLOW-UPS only
+- Operator setting **"show error code next to message"** — صادق approved at 11:10 Tehran, t1585s6272 («۱. بله، پیش‌فرض خاموش (پیشنهاد من)»), default OFF; بن ruling 12:44 Tehran (t1593s6305): **not built in S51-02** — next separate slice immediately after; do **not** widen this slice / allow-list for it
 - Changing API contracts the kiosk relies on beyond what C4 explicitly locks
 
 ### Hard rules for later implement (must remain true in this spec)
@@ -260,7 +260,7 @@ On main today, `ApiExceptionMiddleware` writes:
 
 ### Panel
 
-- Panel already paints server `message` (`wwwroot/operator/app.js:127`). Untouched.
+- Panel already paints server `message` (`wwwroot/operator/app.js:127`). Only the three display sentences in § Scope rulings before plan may change; no other `app.js` edits.
 
 ---
 
@@ -311,10 +311,10 @@ Ui/Ux §11 is **not** in the repo. Per brief: use PR #51 strings.
 
 ## Open items (not acceptance criteria)
 
-1. Operator setting to show error `code` next to `message` — pending صادق; out of scope.
-2. Ui/Ux §11 file not in tree — copy locked via PR #51 + clarify answers until the product doc is checked in.
-3. `DbUpdateException` conflict messages currently English in `ApiMiddleware.WriteConflictAsync` (`station_busy`, `already_paused`, `closed`) — not `ApiException` throws; see clarify TECHNICAL.
-4. Context-specific `forbidden` variants in PR #51 client `ERROR_MAP` (void vs ladder vs manager) — server has one code; see clarify BUSINESS.
+1. Operator setting to show error `code` next to `message` — صادق approved (11:10 Tehran, t1585s6272), default OFF; **out of S51-02** per بن 12:44 Tehran (t1593s6305); next separate slice after S51-02; do not widen this allow-list until بن rules.
+2. Ui/Ux §11 file not in tree — copy locked via PR #51 + clarify answers / approved table until the product doc is checked in.
+3. `DbUpdateException` conflict messages currently English in `ApiMiddleware.WriteConflictAsync` (`station_busy`, `already_paused`, `closed`) — clarify Q5→A: map through catalog in this slice (not a new criterion).
+4. Context-specific `forbidden` variants — clarify Q2→A: one fixed sentence «شما اجازهٔ این کار را ندارید.»; no Extras.scope.
 
 ---
 
@@ -324,7 +324,21 @@ Ui/Ux §11 is **not** in the repo. Per brief: use PR #51 strings.
 - Client-only `cpTranslateApiError` context scopes (if server keeps one string per code).
 - Non-`/api/operator` surfaces (kiosk API English messages).
 - Checking in / linking official Ui/Ux §11 as product source of truth.
-- Operator preference: show `code` beside `message`.
+- Operator setting: show `code` beside `message` (default OFF) — **next separate slice after S51-02** (بن t1593s6305); not this slice.
+
+---
+
+## Scope rulings before plan
+
+Recorded from بن (relayed with plan brief). Do **not** change LOCK-1 C1–C6.
+
+1. **Client unification** (صادق 11:15 Tehran, t1586u: one Persian message per code on server and panel). On main, `cp-layer.js` does not exist; `app.js` usually shows `j.message`. Three places replace the server text:
+   - ~L129: status 409 and code `not_pending` sets «این مورد قبلاً انجام شده است.» → approved: «این مورد قبلاً انجام شده است. صفحه را تازه کنید.»
+   - ~L3688: status 403 sets «فقط مدیر یا مالک می‌تواند این کار را انجام دهد.» → approved `forbidden`: «شما اجازهٔ این کار را ندارید.»
+   - `pllShowForbidden` ~L3859: the same 403 sentence → same approved `forbidden` text.
+   **Ruling:** in this slice, `app.js` may change **ONLY** those three displayed sentences, to the approved texts. No other `app.js` change. Leave `free_idle_forbidden` («فقط مدیر یا مالک می‌تواند این را عوض کند.») and client-only network/timeout messages unchanged. Plan-time scan found no other `app.js` site that replaces a server message for a code in the approved table (L1289 wallet prompt is client-side before call; L919 `not_pending` only refreshes; L3076 `stale_version` only refreshes). The earlier LOCK-1 “app.js untouched” sentence is superseded **only** for these three sentences by this ruling; do not edit the criteria file.
+2. **Money-coded approved texts** stay out of S51-02 implementation: `payment_invalid`, `wallet_requires_member`, `invalid_amount`, `prepaid_exists`, `below_minimum`, `invalid_minutes` (approved for consistency only).
+3. **Login text**, `OperatorAuthService`, `LoginAttemptTracker`, `PackageRemoval*`, and money-service files stay untouched.
 
 ---
 
