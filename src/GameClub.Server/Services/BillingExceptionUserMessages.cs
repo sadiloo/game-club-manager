@@ -72,7 +72,7 @@ public static class BillingExceptionUserMessages
         ["invalid_payment"] = "پرداخت نامعتبر است.",
         ["invalid_players"] = "تعداد بازیکن باید بین ۱ تا ۴ باشد.",
         ["invalid_policy"] = "تنظیم تولد درست نیست. درصد و نوع بازه را بررسی کنید.",
-        ["invalid_rate"] = "نرخ شبانه بازی باید خالی یا بیشتر از صفر باشد.",
+        ["invalid_rate"] = "عدد معتبر وارد کنید.",
         ["invalid_rounding"] = "گام گرد کردن باید بیشتر از صفر باشد.",
         ["invalid_session"] = "این جلسه برای این کار آماده نیست. صفحه را تازه کنید.",
         ["invalid_state"] = "وضعیت این جلسه برای این کار مناسب نیست. صفحه را تازه کنید.",

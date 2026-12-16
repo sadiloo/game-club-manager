@@ -155,6 +155,104 @@ Each mutant applied **alone**, killer RED, then restored. Log: `/tmp/s51-02-muta
 
 ---
 
-## Stop
+## Stop (implement)
 
 Local commit only. **No push. No T043.**
+
+---
+
+# Direct fix after implement review (parent `b564ef4`)
+
+## Preflight
+
+```
+git rev-parse HEAD
+b564ef47bccc167a242ef4ed4eb059314b25eba3
+git rev-parse origin/main
+00474351355f74093fb5a590d81fdbd1ece9543b
+```
+
+Brief sha256 `afb531e76bbe59474eccdab9f0e73280dc4315b624228ab953135404f8ed4e74` matched (3528 bytes).
+
+## Fix 1 — money-slice-later pass-through
+
+### RED
+
+```
+scripts/agent/test.sh … --filter "FullyQualifiedName~money_slice_later_api_exception_keeps_thrown_message"
+Failed!  - Failed:     6, Passed:     0
+Assert.Equal() Failure:
+Expected: "At least one positive payment line is required."
+Actual:   "جمع پرداخت غیرنقدی از مبلغ قابل پرداخت بیشتر است."
+```
+
+Evidence: `/tmp/s51-02-fix-money-red.txt`
+
+### GREEN
+
+Middleware `IsMoneySliceLater` on ApiException + BillingException paths.
+
+```
+… money_slice_later_* + S51_02_* …
+Passed!  (included in /tmp/s51-02-fix-green2.txt / full suite)
+```
+
+## Fix 2 — invalid_rate literal «عدد معتبر وارد کنید.»
+
+### RED (catalog unit)
+
+```
+sweep_code_maps_to_locked_persian(code: "invalid_rate", expected: "عدد معتبر وارد کنید.")
+Failed!  - Failed:     1, Passed:   106
+Assert.Equal() Failure: Actual old night-rate sentence
+```
+
+Evidence: `/tmp/s51-02-fix-catalog-invalid-rate-red.txt`
+
+### RED (response literals)
+
+```
+PcRates_Manager_put_empty_body / FixR1_F2_invalid_hourly_rate
+Expected: "عدد معتبر وارد کنید."
+Actual:   "نرخ شبانه بازی باید خالی یا بیشتر از صفر …"
+```
+
+Evidence: `/tmp/s51-02-fix-invalid-rate-red.txt`
+
+### GREEN
+
+Catalog `invalid_rate` set to «عدد معتبر وارد کنید.»; response tests pin that literal.
+
+## Verification (fix)
+
+```
+dotnet build … -c Release -f net10.0 → 0 Warning(s) 0 Error(s)
+scripts/agent/test.sh GameClub.Server.Tests → Passed! 1224/1224
+PackageRemoval* → Passed! 59/59
+final-newline scan → none missing
+app.js → untouched vs b564ef4
+```
+
+## Locked mutants re-kill (after fix)
+
+Log: `/tmp/s51-02-fix-mutant-kills-console.txt` + `/tmp/s51-02-fix-mc2-pass.txt`
+
+| Mutant | RED |
+| --- | --- |
+| M-CAT-FALLBACK | Failed 1/1 |
+| M-C1-MSG | Failed (billing theory / English leak) |
+| M-C1-STATUS | Failed 15/15 |
+| **M-C2-PASS** | Failed on **`code: "forbidden"`** (in-scope sweep, not money) — Expected catalog Persian, Actual `ENGLISH_SWEEP_forbidden` |
+| M-C2-CODE | Failed — Expected 400 Actual 418 |
+| M-C3-ABORT | Failed 1/1 |
+| M-C3-500 | Failed 1/1 |
+| M-C4-ERROR | Failed 1/1 |
+| M-C4-AUTH | Failed 1/1 |
+| M-Q5-CONFLICT | Failed 3/3 |
+| M-JS-NOTPENDING | Failed 1/1 |
+| M-JS-FORB-3688 | Failed 1/1 |
+| M-JS-FORB-3859 | Failed 1/1 |
+
+## Stop (fix)
+
+One local commit only. **NO PUSH. No PR.**

@@ -113,7 +113,7 @@ public sealed class S51_02_BillingExceptionUserMessagesTests
         yield return new object[] { "invalid_opening", "ماندهٔ افتتاحیه درست نیست. مبلغ، ساعت بازی و سطح را بررسی کنید." };
         yield return new object[] { "invalid_option", "برای حالت آفلاین باید تعداد بازیکن مشخص شود." };
         yield return new object[] { "invalid_players", "تعداد بازیکن باید بین ۱ تا ۴ باشد." };
-        yield return new object[] { "invalid_rate", "نرخ شبانه بازی باید خالی یا بیشتر از صفر باشد." };
+        yield return new object[] { "invalid_rate", "عدد معتبر وارد کنید." };
         yield return new object[] { "invalid_rounding", "گام گرد کردن باید بیشتر از صفر باشد." };
         yield return new object[] { "invalid_session", "این جلسه برای این کار آماده نیست. صفحه را تازه کنید." };
         yield return new object[] { "invalid_state", "وضعیت این جلسه برای این کار مناسب نیست. صفحه را تازه کنید." };

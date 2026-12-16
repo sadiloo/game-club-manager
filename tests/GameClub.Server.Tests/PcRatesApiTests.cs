@@ -146,11 +146,9 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
             new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        // S51-02 Q4: one catalog text per code (invalid_rate).
+        // S51-02: invalid_rate catalog literal (صادق 16:59 Tehran).
         Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
-        Assert.Equal(
-            GameClub.Server.Services.BillingExceptionUserMessages.ForCode("invalid_rate"),
-            body.GetProperty("message").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
     }
 
     [Fact]

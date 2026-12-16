@@ -162,6 +162,101 @@ public sealed class S51_02_ApiExceptionMiddlewareTests
         Assert.DoesNotContain("Session is closed", root.GetProperty("message").GetString()!, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Money-slice-later codes must keep thrown message (not catalog, not approved-later text).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MoneySliceLaterCases))]
+    public async Task money_slice_later_api_exception_keeps_thrown_message(
+        string code,
+        int status,
+        string thrownMessage,
+        string oldCatalogSentence,
+        string approvedLaterSentence)
+    {
+        var middleware = CreateMiddleware(
+            _ => throw new ApiException(status, code, thrownMessage),
+            new TestLogCollector());
+        var ctx = OperatorContext("/api/operator/sessions/demo/bill");
+        await middleware.InvokeAsync(ctx);
+
+        Assert.Equal(status, ctx.Response.StatusCode);
+        var root = await ReadJsonAsync(ctx);
+        Assert.Equal(code, root.GetProperty("code").GetString());
+        Assert.Equal(code, root.GetProperty("error").GetString());
+        Assert.Equal(thrownMessage, root.GetProperty("message").GetString());
+        Assert.NotEqual(oldCatalogSentence, root.GetProperty("message").GetString());
+        Assert.NotEqual(approvedLaterSentence, root.GetProperty("message").GetString());
+        Assert.NotEqual(Fallback, root.GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [MemberData(nameof(MoneySliceLaterCases))]
+    public async Task money_slice_later_billing_exception_keeps_thrown_message(
+        string code,
+        int status,
+        string thrownMessage,
+        string oldCatalogSentence,
+        string approvedLaterSentence)
+    {
+        _ = status; // BillingException path is always 400
+        var middleware = CreateMiddleware(
+            _ => throw new BillingException(code, thrownMessage),
+            new TestLogCollector());
+        var ctx = OperatorContext("/api/operator/sessions/demo/bill");
+        await middleware.InvokeAsync(ctx);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, ctx.Response.StatusCode);
+        var root = await ReadJsonAsync(ctx);
+        Assert.Equal(code, root.GetProperty("code").GetString());
+        Assert.Equal(code, root.GetProperty("error").GetString());
+        Assert.Equal(thrownMessage, root.GetProperty("message").GetString());
+        Assert.NotEqual(oldCatalogSentence, root.GetProperty("message").GetString());
+        Assert.NotEqual(approvedLaterSentence, root.GetProperty("message").GetString());
+        Assert.NotEqual(Fallback, root.GetProperty("message").GetString());
+    }
+
+    public static IEnumerable<object[]> MoneySliceLaterCases()
+    {
+        // code, status, thrown (main today), old catalog (PR #51), approved later (Ui/Ux table)
+        yield return new object[]
+        {
+            "payment_invalid", 400, "At least one positive payment line is required.",
+            "جمع پرداخت غیرنقدی از مبلغ قابل پرداخت بیشتر است.",
+            "مبلغ‌های پرداخت درست نیست. مبلغ‌ها و روش پرداخت را بررسی کنید.",
+        };
+        yield return new object[]
+        {
+            "wallet_requires_member", 400, "Wallet payment requires a linked member.",
+            "پرداخت کیف پول به عضو پیوسته نیاز دارد.",
+            "برای پرداخت با کیف پول، اول عضو را انتخاب کنید.",
+        };
+        yield return new object[]
+        {
+            "invalid_amount", 400, "Prepaid amount must be positive.",
+            "مبلغ رزرو باید مثبت باشد.",
+            "مبلغ باید بیشتر از صفر باشد.",
+        };
+        yield return new object[]
+        {
+            "prepaid_exists", 409, "Session already has prepaid booking.",
+            "برای این جلسه رزرو ثبت شده است.",
+            "این جلسه از قبل رزرو دارد.",
+        };
+        yield return new object[]
+        {
+            "below_minimum", 400, "Amount is below the tariff minimum play time.",
+            "مبلغ کمتر از حداقل زمان بازی تعرفه است.",
+            "این مبلغ از حداقل زمان بازی تعرفه کمتر است.",
+        };
+        yield return new object[]
+        {
+            "invalid_minutes", 400, "Prepaid minutes must be positive.",
+            "دقیقهٔ رزرو باید مثبت باشد.",
+            "دقیقه باید بیشتر از صفر باشد.",
+        };
+    }
+
     [Theory]
     [MemberData(nameof(SweepCodes))]
     public async Task operator_api_exception_uses_catalog_keeps_status_and_code(string code, int status, string english)

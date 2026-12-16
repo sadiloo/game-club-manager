@@ -80,7 +80,9 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
                 ex.Code,
                 context.Request.Method,
                 context.Request.Path);
-            var userMessage = BillingExceptionUserMessages.ForCode(ex.Code);
+            var userMessage = IsMoneySliceLater(ex.Code)
+                ? ex.Message
+                : BillingExceptionUserMessages.ForCode(ex.Code);
             await WriteJsonErrorAsync(context, StatusCodes.Status400BadRequest, ex.Code, userMessage, null);
         }
         catch (DbUpdateException ex) when (PostgresErrors.IsActiveSessionUniqueViolation(ex))
@@ -142,11 +144,27 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
     {
         if (IsOperatorApi(path) && !IsOperatorAuth(path))
         {
+            if (IsMoneySliceLater(code))
+            {
+                return thrownMessage;
+            }
+
             return BillingExceptionUserMessages.ForCode(code);
         }
 
         return thrownMessage;
     }
+
+    /// <summary>
+    /// Money-slice-later codes keep thrown message this slice (not catalog / not approved-later copy).
+    /// </summary>
+    private static bool IsMoneySliceLater(string code)
+        => code is "payment_invalid"
+            or "wallet_requires_member"
+            or "invalid_amount"
+            or "prepaid_exists"
+            or "below_minimum"
+            or "invalid_minutes";
 
     private static bool IsOperatorApi(PathString path)
         => path.StartsWithSegments("/api/operator", StringComparison.OrdinalIgnoreCase);
