@@ -127,7 +127,7 @@ async function api(path, options = {}) {
       msg = j.message || j.code || text;
     } catch (_) {}
     if (res.status === 409 && code === "not_pending") {
-      msg = "این مورد قبلاً انجام شده است.";
+      msg = "این مورد قبلاً انجام شده است. صفحه را تازه کنید.";
     }
     if (!skipErrorPaint) {
       showError(msg);
@@ -3685,7 +3685,7 @@ async function pllSaveSettings() {
       }
     } else if (e && e.status === 403) {
       if (formErr) {
-        formErr.textContent = "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.";
+        formErr.textContent = "شما اجازهٔ این کار را ندارید.";
         formErr.classList.remove("hidden");
       }
     } else if (formErr) {
@@ -3856,7 +3856,7 @@ function pllShowForbidden() {
   content.textContent = "";
   const p = document.createElement("p");
   p.setAttribute("role", "alert");
-  p.textContent = "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.";
+  p.textContent = "شما اجازهٔ این کار را ندارید.";
   content.appendChild(p);
   document.getElementById("pllRefreshBtn")?.remove();
 }

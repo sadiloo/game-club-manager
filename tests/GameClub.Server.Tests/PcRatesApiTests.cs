@@ -17,7 +17,7 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
         var res = await op.GetAsync("/api/operator/pc-rates");
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ‌های PC", body.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal("شما اجازهٔ این کار را ندارید.", body.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -146,7 +146,11 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
             new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("عدد معتبر", body.GetProperty("message").GetString(), StringComparison.Ordinal);
+        // S51-02 Q4: one catalog text per code (invalid_rate).
+        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
+        Assert.Equal(
+            GameClub.Server.Services.BillingExceptionUserMessages.ForCode("invalid_rate"),
+            body.GetProperty("message").GetString());
     }
 
     [Fact]

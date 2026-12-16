@@ -125,6 +125,6 @@ public sealed class PcInternetAddendumTests(GameClubWebApplicationFactory factor
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("forbidden", body.GetProperty("code").GetString());
-        Assert.Contains("نرخ‌های PC", body.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal("شما اجازهٔ این کار را ندارید.", body.GetProperty("message").GetString());
     }
 }

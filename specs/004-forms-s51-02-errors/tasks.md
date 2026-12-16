@@ -39,7 +39,7 @@
 
 ## Phase 0: Ledger
 
-- [ ] **T000** Create `specs/004-forms-s51-02-errors/red-green-log.md` (R2a ledger; link each RED/GREEN + locked-mutant kill run).
+- [x] **T000** Create `specs/004-forms-s51-02-errors/red-green-log.md` (R2a ledger; link each RED/GREEN + locked-mutant kill run).
 
 ---
 
@@ -47,13 +47,13 @@
 
 ### RED
 
-- [ ] **T001** **RED** Add catalog unit tests (new file under `tests/GameClub.Server.Tests/`, no HTTP host): unknown code → «کار انجام نشد. دوباره تلاش کنید.» (kills **M-CAT-FALLBACK**).
-- [ ] **T002** **RED** One test per `BillingErrors` code: `ForCode` returns the locked Persian (C1 / PR #51 + approved table where overlapping).
-- [ ] **T003** **RED** Sweep-code catalog Contains/equals for in-scope sweep list codes (exclude six money-slice-later codes from C2 claims); approved-table texts where named; `forbidden` → «شما اجازهٔ این کار را ندارید.»; `already_paused` → PR #51 seed «جلسه از قبل متوقف شده است.»; `station_busy` / `closed` from approved table.
+- [x] **T001** **RED** Add catalog unit tests (new file under `tests/GameClub.Server.Tests/`, no HTTP host): unknown code → «کار انجام نشد. دوباره تلاش کنید.» (kills **M-CAT-FALLBACK**).
+- [x] **T002** **RED** One test per `BillingErrors` code: `ForCode` returns the locked Persian (C1 / PR #51 + approved table where overlapping).
+- [x] **T003** **RED** Sweep-code catalog Contains/equals for in-scope sweep list codes (exclude six money-slice-later codes from C2 claims); approved-table texts where named; `forbidden` → «شما اجازهٔ این کار را ندارید.»; `already_paused` → PR #51 seed «جلسه از قبل متوقف شده است.»; `station_busy` / `closed` from approved table.
 
 ### GREEN
 
-- [ ] **T004** **GREEN** Add `src/GameClub.Server/Services/BillingExceptionUserMessages.cs` — single type/file, `ForCode`, fallback; seed per plan (approved table > Persian throw sites > PR #51); no invented copy.
+- [x] **T004** **GREEN** Add `src/GameClub.Server/Services/BillingExceptionUserMessages.cs` — single type/file, `ForCode`, fallback; seed per plan (approved table > Persian throw sites > PR #51); no invented copy.
 
 **Checkpoint**: T001–T003 GREEN; apply **M-CAT-FALLBACK** alone → T001 RED.
 
@@ -63,16 +63,16 @@
 
 ### RED
 
-- [ ] **T010** **RED** Middleware/unit or host-light test: uncaught `BillingException` on `/api/operator/*` (non-auth) → **400**, `code`/`error` preserved, `message` = catalog, never `ex.Message` (**M-C1-MSG**, **M-C1-STATUS**). Prefer one representative code plus theory over all billing codes if Phase 1 already covers copy.
-- [ ] **T011** **RED** `OperationCanceledException` when `RequestAborted` → not logged at Error, not written as 500 (**M-C3-ABORT**).
-- [ ] **T012** **RED** Unhandled exception → 500 JSON `{error,code,message}` with `internal_error` and «کار انجام نشد. دوباره تلاش کنید.»; no stack/`ex.Message` leak (**M-C3-500**).
-- [ ] **T013** **RED** Operator error JSON always includes `error` key; no problem+json (**M-C4-ERROR**).
-- [ ] **T014** **RED** `/api/operator/auth` error `message` unchanged vs thrown / main behaviour (catalog not applied) (**M-C4-AUTH**).
-- [ ] **T015** **RED** `DbUpdateException` conflict paths `station_busy`, `already_paused`, `closed` → 409 with catalog Persian messages (**M-Q5-CONFLICT**).
+- [x] **T010** **RED** Middleware/unit or host-light test: uncaught `BillingException` on `/api/operator/*` (non-auth) → **400**, `code`/`error` preserved, `message` = catalog, never `ex.Message` (**M-C1-MSG**, **M-C1-STATUS**). Prefer one representative code plus theory over all billing codes if Phase 1 already covers copy.
+- [x] **T011** **RED** `OperationCanceledException` when `RequestAborted` → not logged at Error, not written as 500 (**M-C3-ABORT**).
+- [x] **T012** **RED** Unhandled exception → 500 JSON `{error,code,message}` with `internal_error` and «کار انجام نشد. دوباره تلاش کنید.»; no stack/`ex.Message` leak (**M-C3-500**).
+- [x] **T013** **RED** Operator error JSON always includes `error` key; no problem+json (**M-C4-ERROR**).
+- [x] **T014** **RED** `/api/operator/auth` error `message` unchanged vs thrown / main behaviour (catalog not applied) (**M-C4-AUTH**).
+- [x] **T015** **RED** `DbUpdateException` conflict paths `station_busy`, `already_paused`, `closed` → 409 with catalog Persian messages (**M-Q5-CONFLICT**).
 
 ### GREEN
 
-- [ ] **T016** **GREEN** Update `src/GameClub.Server/Middleware/ApiMiddleware.cs` (`ApiExceptionMiddleware`): inject logger; catch `BillingException`; map `ApiException` on operator non-auth via catalog; auth path passthrough; conflict messages from catalog; abort rethrow; catch-all 500 `internal_error`; keep `error` key.
+- [x] **T016** **GREEN** Update `src/GameClub.Server/Middleware/ApiMiddleware.cs` (`ApiExceptionMiddleware`): inject logger; catch `BillingException`; map `ApiException` on operator non-auth via catalog; auth path passthrough; conflict messages from catalog; abort rethrow; catch-all 500 `internal_error`; keep `error` key.
 
 **Checkpoint**: T010–T015 GREEN; kill M-C1-MSG, M-C1-STATUS, M-C3-ABORT, M-C3-500, M-C4-ERROR, M-C4-AUTH, M-Q5-CONFLICT alone each → matching test RED.
 
@@ -82,11 +82,11 @@
 
 ### RED
 
-- [ ] **T020** **RED** Operator non-auth `ApiException`: `message` from catalog (not `ex.Message`) for representative + theory sweep codes in-scope (**M-C2-PASS**). Status and `code`/`error` unchanged (**M-C2-CODE**). Exclude auth path and six money-slice codes from required C2 matrix.
+- [x] **T020** **RED** Operator non-auth `ApiException`: `message` from catalog (not `ex.Message`) for representative + theory sweep codes in-scope (**M-C2-PASS**). Status and `code`/`error` unchanged (**M-C2-CODE**). Exclude auth path and six money-slice codes from required C2 matrix.
 
 ### GREEN
 
-- [ ] **T021** **GREEN** Ensure middleware operator non-auth path always uses `BillingExceptionUserMessages.ForCode` for `message`; extras preserved.
+- [x] **T021** **GREEN** Ensure middleware operator non-auth path always uses `BillingExceptionUserMessages.ForCode` for `message`; extras preserved.
 
 **Checkpoint**: T020 GREEN; M-C2-PASS / M-C2-CODE alone → RED.
 
@@ -96,13 +96,13 @@
 
 ### RED
 
-- [ ] **T030** **RED** Add node/jsdom selftest under `tests/GameClub.Server.Tests/Scripts/` + xUnit wrapper using `NodeScriptRunner`: 409 `not_pending` through `api()` → operator-visible «این مورد قبلاً انجام شده است. صفحه را تازه کنید.» (**M-JS-NOTPENDING**).
-- [ ] **T031** **RED** Same runner: 403 form-error path (~L3688) → visible «شما اجازهٔ این کار را ندارید.» (**M-JS-FORB-3688**).
-- [ ] **T032** **RED** Same runner: `pllShowForbidden` (~L3859) → visible «شما اجازهٔ این کار را ندارید.» (**M-JS-FORB-3859**).
+- [x] **T030** **RED** Add node/jsdom selftest under `tests/GameClub.Server.Tests/Scripts/` + xUnit wrapper using `NodeScriptRunner`: 409 `not_pending` through `api()` → operator-visible «این مورد قبلاً انجام شده است. صفحه را تازه کنید.» (**M-JS-NOTPENDING**).
+- [x] **T031** **RED** Same runner: 403 form-error path (~L3688) → visible «شما اجازهٔ این کار را ندارید.» (**M-JS-FORB-3688**).
+- [x] **T032** **RED** Same runner: `pllShowForbidden` (~L3859) → visible «شما اجازهٔ این کار را ندارید.» (**M-JS-FORB-3859**).
 
 ### GREEN
 
-- [ ] **T033** **GREEN** Edit **only** the three sentences in `src/GameClub.Server/wwwroot/operator/app.js` to the approved texts. No other `app.js` change.
+- [x] **T033** **GREEN** Edit **only** the three sentences in `src/GameClub.Server/wwwroot/operator/app.js` to the approved texts. No other `app.js` change.
 
 **Checkpoint**: T030–T032 GREEN; each M-JS-* alone → matching jsdom test RED.
 
@@ -110,9 +110,9 @@
 
 ## Phase 5: Verification (before GO / push)
 
-- [ ] **T040** `scripts/agent/build.sh` Server; targeted tests then `scripts/agent/test.sh all` on **net10.0** (do not add net48 Server-test requirement).
-- [ ] **T041** Confirm PackageRemoval* **59/59**; diff allow-list only (C5 — no money-service files).
-- [ ] **T042** Paste locked-mutant kill evidence into `red-green-log.md`.
+- [x] **T040** `scripts/agent/build.sh` Server; targeted tests then `scripts/agent/test.sh all` on **net10.0** (do not add net48 Server-test requirement).
+- [x] **T041** Confirm PackageRemoval* **59/59**; diff allow-list only (C5 — no money-service files).
+- [x] **T042** Paste locked-mutant kill evidence into `red-green-log.md`.
 - [ ] **T043** Exact-SHA CI all **5** jobs green + review GO + QA GO (C6) — after authorized push in a later run.
 
 ---

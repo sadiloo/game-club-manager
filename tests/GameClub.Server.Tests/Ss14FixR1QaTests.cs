@@ -25,7 +25,11 @@ public sealed class Ss14FixR1QaTests(GameClubWebApplicationFactory factory)
         var bad = await mgr.PostAsJsonAsync("/api/operator/game-titles", body);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         var badBody = await bad.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ ساعتی بازی", badBody.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        // S51-02 Q4: invalid_rate has one catalog text (not the throw-site hourly variant).
+        Assert.Equal("invalid_rate", badBody.GetProperty("code").GetString());
+        Assert.Equal(
+            GameClub.Server.Services.BillingExceptionUserMessages.ForCode("invalid_rate"),
+            badBody.GetProperty("message").GetString());
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
