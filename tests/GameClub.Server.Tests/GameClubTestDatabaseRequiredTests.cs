@@ -1,0 +1,117 @@
+using System.Text;
+using Npgsql;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true, MaxParallelThreads = 1)]
+
+namespace GameClub.Server.Tests;
+
+public sealed class GameClubTestDatabaseRequiredTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void g1_unset_or_empty_gameclub_test_database_fails_loud_naming_variable(string? raw)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => GameClubPrefixedTestDatabase.EnsureGameClubTestDatabaseRequired(raw));
+        Assert.Contains("GAMECLUB_TEST_DATABASE", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Host=localhost;Port=5432;Database=gameclub_test_abcd1234ef00;Username=gameclub;Password=gameclub")]
+    [InlineData("Host=localhost;Database=gameclub_test_abcd1234ef00;Username=gameclub;Password=gameclub")]
+    public void g2_effective_port_5432_is_refused_before_connect(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Equal(5432, builder.Port);
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => GameClubPrefixedTestDatabase.EnsureAllowedTestPort(builder));
+        Assert.Contains("5432", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("gameclub_test_ci")]
+    [InlineData("postgres")]
+    public void g3_shared_or_unprefixed_database_name_is_refused(string databaseName)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => GameClubPrefixedTestDatabase.EnsureAllowedTestDatabaseName(databaseName));
+        Assert.Contains(databaseName, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void resolve_dedicated_mints_unique_12hex_not_env_database_name()
+    {
+        var envRaw = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        Assert.False(string.IsNullOrWhiteSpace(envRaw));
+        var envDb = new NpgsqlConnectionStringBuilder(envRaw!).Database;
+
+        using var database = new GameClubPrefixedTestDatabase();
+        var cs = GameClubPrefixedTestDatabase.ResolveDedicatedConnectionStringOrCreate(database);
+        var minted = new NpgsqlConnectionStringBuilder(cs).Database;
+
+        Assert.False(string.IsNullOrWhiteSpace(minted));
+        Assert.NotEqual(envDb, minted);
+        Assert.StartsWith(GameClubPrefixedTestDatabase.NamePrefix, minted, StringComparison.Ordinal);
+        Assert.Equal(GameClubPrefixedTestDatabase.NamePrefix.Length + 12, minted!.Length);
+    }
+
+    [Fact]
+    public void leftover_gameclub_test_databases_fail_loud_in_ci_or_release()
+    {
+        var leftovers = new[] { "gameclub_test_deadbeef001a", "gameclub_test_deadbeef001b" };
+        using var failOut = new StringWriter();
+        var ex = Assert.Throws<InvalidOperationException>(
+            () => GameClubPrefixedTestDatabase.ReportLeftoverDatabases(leftovers, failLoud: true, failOut));
+        Assert.Contains("gameclub_test_deadbeef001a", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("LEFTOVER_GAMECLUB_TEST_DATABASES", failOut.ToString(), StringComparison.Ordinal);
+
+        using var listOut = new StringWriter();
+        GameClubPrefixedTestDatabase.ReportLeftoverDatabases(leftovers, failLoud: false, listOut);
+        Assert.Contains("count=2", listOut.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void leftover_suite_check_line_is_written_for_minted_databases()
+    {
+        var marker = Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
+        if (File.Exists(marker))
+        {
+            File.Delete(marker);
+        }
+
+        GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride: false);
+        Assert.True(File.Exists(marker), "expected leftover marker file from RunSuiteLeftoverCheck");
+        var line = File.ReadAllText(marker).Trim().Split('\n').Last().Trim();
+        Assert.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES", line, StringComparison.Ordinal);
+        Assert.Contains("count=", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void leftover_marker_write_tolerates_missing_base_directory()
+    {
+        // Installer B-6 published layout: collection cleanup must not throw DirectoryNotFoundException.
+        GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride: false);
+    }
+
+    [Fact]
+    public void assembly_teardown_disposes_leaked_factories_and_reports_zero_minted_leftovers()
+    {
+        // Behavioural stand-in for suite hook: same steps as GameClubTestDatabaseAssemblyTeardown.
+        // Leaked factory (no Dispose) must be cleaned by DisposeLeakedFactories — not by zzz ordering.
+        var leaked = new GameClubWebApplicationFactory();
+        _ = leaked.Services; // force CreateHost → mint DB
+
+        // failLoudOverride false: assert the leftover line ourselves (CI FailFast path covered by suite hook).
+        GameClubTestDatabaseAssemblyTeardown.RunSuiteTeardown(failLoudOverride: false);
+
+        var marker = Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt");
+        Assert.True(File.Exists(marker), "expected leftover marker after assembly teardown");
+        var line = File.ReadAllText(marker).Trim().Split('\n').Last().Trim();
+        Assert.True(
+            line.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES count=0", StringComparison.Ordinal),
+            line);
+    }
+}

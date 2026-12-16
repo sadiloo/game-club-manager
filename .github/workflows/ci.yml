@@ -20,15 +20,15 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: gameclub_test
         ports:
-          - 5432:5432
+          - 55432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
-      GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
-      GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
+      GAMECLUB_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
+      GAMECLUB_TEST_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
       GAMECLUB_API_KEY: ci-test-key
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +42,7 @@ jobs:
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           for t in pg_dump pg_restore psql; do /usr/lib/postgresql/16/bin/$t --version; done
           client_major=$(/usr/lib/postgresql/16/bin/pg_dump --version | awk '{print $3}' | cut -d. -f1)
-          server_num=$(PGPASSWORD=postgres /usr/lib/postgresql/16/bin/psql -h localhost -U postgres -d gameclub_test -tAc "SHOW server_version_num")
+          server_num=$(PGPASSWORD=postgres /usr/lib/postgresql/16/bin/psql -h localhost -p 55432 -U postgres -d gameclub_test -tAc "SHOW server_version_num")
           echo "PG_CLIENT_PIN client_major=${client_major} server_version_num=${server_num}"
           test "${client_major}" = "16"
           test "$((server_num / 10000))" = "16"
@@ -140,8 +140,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          rows=$(psql -h localhost -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'gameclub_test' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
-          echo "non_idle_pg_writers=$rows"
+          set -euo pipefail
+          # Count non-idle backends on minted DBs (gameclub_test_<12hex>), not the unused env Database= label.
+          rows=$(psql -h localhost -p 55432 -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname ~ '^gameclub_test_[0-9a-f]{12}$' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
+          echo "non_idle_pg_writers=$rows port=55432 pattern=^gameclub_test_[0-9a-f]{12}$"
           test "$rows" = "0"
 
   windows:
