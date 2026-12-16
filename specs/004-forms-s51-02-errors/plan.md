@@ -68,18 +68,18 @@ Inject `ILogger<ApiExceptionMiddleware>` for C3 logging asserts.
 
 | Site (main) | From | To (approved) | Test |
 | --- | --- | --- | --- |
-| ~L129–130 (`api()` 409 `not_pending`) | «این مورد قبلاً انجام شده است.» | «این مورد قبلاً انجام شده است. صفحه را تازه کنید.» | Source Contains assert (Server.Tests wwwroot / string probe) — mutant removes “صفحه را تازه کنید” |
-| ~L3688 (PLL settings 403) | «فقط مدیر یا مالک می‌تواند این کار را انجام دهد.» | «شما اجازهٔ این کار را ندارید.» | Source Contains assert for approved forbidden; DoesNotContain old sentence at that site |
-| ~L3859 (`pllShowForbidden`) | same old 403 sentence | «شما اجازهٔ این کار را ندارید.» | Same / dedicated Contains on `pllShowForbidden` body |
+| ~L129–130 (`api()` 409 `not_pending`) | «این مورد قبلاً انجام شده است.» | «این مورد قبلاً انجام شده است. صفحه را تازه کنید.» | Behavioural node/jsdom via `NodeScriptRunner`: drive `api()` with 409 `not_pending` and assert the operator-visible error text is the approved sentence (kills M-JS-NOTPENDING). Source-text Contains alone does **not** satisfy. |
+| ~L3688 (PLL settings 403) | «فقط مدیر یا مالک می‌تواند این کار را انجام دهد.» | «شما اجازهٔ این کار را ندارید.» | Behavioural node/jsdom via `NodeScriptRunner`: trigger the 403 form-error path and assert the visible text is «شما اجازهٔ این کار را ندارید.» (kills M-JS-FORB-3688). |
+| ~L3859 (`pllShowForbidden`) | same old 403 sentence | «شما اجازهٔ این کار را ندارید.» | Behavioural node/jsdom via `NodeScriptRunner`: call/render `pllShowForbidden` and assert the operator-visible alert text is «شما اجازهٔ این کار را ندارید.» (kills M-JS-FORB-3859). |
 
 Do **not** change `free_idle_forbidden`, network/timeout strings, or other `showError` client validation.
 
 ### 4. Tests (later implement — TDD)
 
-- **Catalog unit**: one test per billing code (C1); Contains per sweep code in-scope for C2 (mutant-killable); unknown → fallback + preserved code at middleware layer.
+- **Catalog unit**: one test per billing code (C1); response/Contains per sweep code in-scope for C2 (mutant-killable); unknown → fallback + preserved code at middleware layer.
 - **Middleware unit** (no full host where possible): abort not Error-logged; unhandled → 500 `internal_error` + generic Persian; BillingException mapping; auth path leaves message untouched.
 - **Integration** as needed for C4 auth shape and operator JSON keys.
-- **app.js**: three string tests above.
+- **app.js**: three behavioural node/jsdom tests above (`NodeScriptRunner`), not source-text scans.
 - Never skip/loosen; PackageRemoval* 59/59 unchanged.
 
 ### 5. Out of this plan / FOLLOW-UP slices
@@ -94,13 +94,15 @@ Do **not** change `free_idle_forbidden`, network/timeout strings, or other `show
 specs/004-forms-s51-02-errors/
 ├── spec.md                 # clarify + scope rulings
 ├── clarify-questions.md    # historical options
-└── plan.md                 # this file
+├── plan.md                 # this file
+├── mutants.md              # LOCKED mutants (بن)
+└── tasks.md                # /speckit.tasks
 
 # Later implement (not this run):
 src/GameClub.Server/Middleware/ApiMiddleware.cs
 src/GameClub.Server/Services/BillingExceptionUserMessages.cs   # NEW
 src/GameClub.Server/wwwroot/operator/app.js                    # 3 sentences only
-tests/GameClub.Server.Tests/…                                  # catalog + middleware + app.js probes
+tests/GameClub.Server.Tests/…                                  # catalog + middleware + jsdom panel
 ```
 
 ## Constitution / gates
@@ -108,35 +110,19 @@ tests/GameClub.Server.Tests/…                                  # catalog + mid
 - R2a TDD / R2b DDD: mapper without HTTP host; middleware only maps.
 - MONEY: no money/billing/lease edits; PackageRemoval* 59/59.
 - Invented UI text = defect (approved table + PR #51 seed only).
-- Mutants: **proposed below; not locked** — بن locks after plan review.
+- Mutants: **LOCKED** by بن after plan review of `39b5f66` — see [mutants.md](./mutants.md).
 
-## Proposed mutants (app code only — NOT LOCKED)
+## Locked mutants (app code only)
 
-Propose for review; do **not** treat as locked until بن says so.
-
-| ID | Target | Alone change | Killed by |
-| --- | --- | --- | --- |
-| M-CAT-FALLBACK | Catalog | Unknown code returns English or empty instead of «کار انجام نشد. دوباره تلاش کنید.» | Catalog unknown-code unit test |
-| M-C1-MSG | Middleware BillingException | Writes `ex.Message` (or English) instead of catalog | Per-code C1 test (any billing code) |
-| M-C1-STATUS | Middleware BillingException | Uses non-400 status | C1 status assert |
-| M-C2-PASS | Middleware ApiException (operator non-auth) | Passes `ex.Message` through instead of catalog for a sweep code | C2 Contains test for that code |
-| M-C2-CODE | Middleware ApiException | Alters `code`/`error` or HTTP status while mapping | C2 status/`code` unchanged assert |
-| M-C3-ABORT | Middleware | Logs Error and/or writes 500 on `OperationCanceledException` when RequestAborted | Abort unit test |
-| M-C3-500 | Middleware catch-all | Leaks `ex.Message`/stack or non-Persian / wrong code (not `internal_error`) | Unhandled 500 test |
-| M-C4-ERROR | Middleware | Drops `error` key on operator JSON | C4 shape test |
-| M-C4-AUTH | Middleware | Remaps `/api/operator/auth` message via catalog | Auth byte-for-byte / message-unchanged test |
-| M-Q5-CONFLICT | WriteConflictAsync | Leaves English conflict `message` | Conflict catalog Contains tests (`station_busy` / `already_paused` / `closed`) |
-| M-JS-NOTPENDING | app.js ~L130 | Reverts to old sentence without «صفحه را تازه کنید.» | app.js not_pending string test |
-| M-JS-FORB-3688 | app.js ~L3688 | Restores old manager/owner 403 sentence | app.js PLL 403 string test |
-| M-JS-FORB-3859 | app.js ~L3859 | Restores old sentence in `pllShowForbidden` | app.js `pllShowForbidden` string test |
+Canonical list: [mutants.md](./mutants.md). Each killed by a behavioural or response assertion (not a source-text scan). JS mutants killed by node/jsdom via `NodeScriptRunner`.
 
 ## Verification (implement phase; not this run)
 
-1. Build Server + targeted tests, then full `scripts/agent/test.sh all` (net10.0).
+1. Build Server + targeted tests, then full `scripts/agent/test.sh all` (net10.0). Do **not** require net48 for Server tests locally; C6 still requires all 5 CI jobs on the exact SHA.
 2. Diff allow-list only; no money-service paths (C5).
 3. PackageRemoval* 59/59.
 4. Exact-SHA CI all 5 jobs + review/QA GO (C6) after push (later run with GO).
 
-## STOP
+## STOP (plan stage historical)
 
-Plan complete. Mutants proposed, **not locked**. No tasks.md. No implementation. No push.
+Plan written at `39b5f66`. Mutants now locked in `mutants.md`. Tasks in `tasks.md`. No implementation in the tasks stage.

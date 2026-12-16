@@ -311,7 +311,7 @@ Ui/Ux §11 is **not** in the repo. Per brief: use PR #51 strings.
 
 ## Open items (not acceptance criteria)
 
-1. Operator setting to show error `code` next to `message` — صادق approved (11:10 Tehran, t1585s6272), default OFF; **out of S51-02** per بن 12:44 Tehran (t1593s6305); next separate slice after S51-02; do not widen this allow-list until بن rules.
+1. Operator setting to show error `code` next to `message` — صادق approved (11:10 Tehran, t1585s6272), default OFF; **out of S51-02** per بن 12:44 Tehran (t1593s6305); next separate slice after S51-02.
 2. Ui/Ux §11 file not in tree — copy locked via PR #51 + clarify answers / approved table until the product doc is checked in.
 3. `DbUpdateException` conflict messages currently English in `ApiMiddleware.WriteConflictAsync` (`station_busy`, `already_paused`, `closed`) — clarify Q5→A: map through catalog in this slice (not a new criterion).
 4. Context-specific `forbidden` variants — clarify Q2→A: one fixed sentence «شما اجازهٔ این کار را ندارید.»; no Extras.scope.
