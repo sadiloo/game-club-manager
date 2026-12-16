@@ -330,9 +330,99 @@ Ui/Ux §11 is **not** in the repo. Per brief: use PR #51 strings.
 
 ## Clarifications
 
-*(empty — answers go here later with verbatim msg id + time; only صادق answers BUSINESS, بن TECHNICAL)*
+Recorded 2026-12-16 12:39 Tehran (بن relay). صادق said «بفرست» at 12:38 Tehran (t1592u).
+
+### BUSINESS (صادق)
+
+#### Q1. Copy source
+
+He did not pick A, B or C as written. Sequence:
+- 11:11 Tehran, t1585s6276: «۳. فهرست کدها را بفرست تا خودم یکی‌یکی انتخاب کنم»
+- 11:15 Tehran, t1586u: «تمامش رو با @Ui/Ux مشورت کن و یکی بکن سمت سرور و کلاینت یه پیام خطای فارسی باید باشه»
+- 11:22 Tehran, in the Ui/Ux chat, card t258s1100: «تأیید، ولی رقم‌ها فارسی باشن»
+
+Result: one approved Persian text per code, shared by server and panel. Digits are Persian. The approved table is /workspace/briefs/s51-02/approved-copy.md (sha256 fa3030fd4aadbabb9e4f7e8e8ba6e1933f9ce12fdf944837dc67ed7543afef52). Codes marked "(money slice, later)" are approved for consistency only and are NOT implemented in S51-02: payment_invalid, wallet_requires_member, invalid_amount, prepaid_exists, below_minimum, invalid_minutes. Codes not in that table keep the text already agreed from PR #51; do not invent wording.
+
+Approved table (lines 6–58 of approved-copy.md):
+
+| code | approved text |
+|---|---|
+| payment_invalid (money slice, later) | مبلغ‌های پرداخت درست نیست. مبلغ‌ها و روش پرداخت را بررسی کنید. |
+| wallet_requires_member (money slice, later) | برای پرداخت با کیف پول، اول عضو را انتخاب کنید. |
+| reason_required | دلیل ابطال را وارد کنید. |
+| forbidden | شما اجازهٔ این کار را ندارید. |
+| invalid_gift | هدیه نمی‌تواند منفی باشد. |
+| invalid_amount (money slice, later) | مبلغ باید بیشتر از صفر باشد. |
+| invalid_amount_gift | هدیه نمی‌تواند منفی باشد. |
+| opening_exists | ماندهٔ افتتاحیهٔ این عضو قبلاً ثبت شده است. |
+| invalid_floor | مقدار واردشده برای سقف بدهی پذیرفته نشد. مقدار را بررسی کنید. |
+| same_station | نمی‌توان جلسه را به همان ایستگاه منتقل کرد. |
+| transfer_type | جلسهٔ کنسول و کامپیوتر به هم منتقل نمی‌شوند. |
+| inactive | این ایستگاه غیرفعال است. |
+| target_unavailable | این ایستگاه جلسهٔ جدید نمی‌پذیرد. |
+| no_group | برای این ایستگاه گروهی تعیین نشده است. |
+| station_busy | این ایستگاه الان نمی‌تواند جلسه بگیرد. |
+| stale_version | جلسه جای دیگری تغییر کرده است. صفحه را تازه کنید و دوباره تلاش کنید. |
+| session_busy | جلسه در حال به‌روزرسانی است. چند لحظه بعد دوباره تلاش کنید. |
+| not_transferable | جلسه در این وضعیت قابل انتقال نیست. |
+| awaiting_payment | برای این جلسه قبلاً صورتحساب باز شده است. |
+| closed | این جلسه بسته شده است. |
+| invalid_session | این جلسه برای این کار آماده نیست. صفحه را تازه کنید. |
+| stale_bill | این مورد جای دیگری تغییر کرده است. صفحه را تازه کنید و دوباره تلاش کنید. |
+| invalid_level | سطح یا جدول سطح‌ها درست نیست. نام‌ها، ساعت‌ها و درصدها را بررسی کنید. |
+| invalid_date | تاریخ را درست وارد کنید. |
+| invalid_policy | تنظیم تولد درست نیست. درصد و نوع بازه را بررسی کنید. |
+| invalid_window_days | تعداد روزهای بازه باید دست‌کم ۱ باشد. |
+| description_required | توضیح را وارد کنید. |
+| no_change | مقدار تازه با مقدار فعلی فرقی ندارد. |
+| gift_cap_exceeded | هدیه از سقف مجاز اپراتور بیشتر است. |
+| gift_not_allowed_with_debt | مشتری بدهی دارد و این شارژ بدهی را کامل صاف نمی‌کند. شارژ را بدون هدیه دوباره ثبت کنید. |
+| invalid_money | مبلغ را درست وارد کنید. |
+| invalid_opening | ماندهٔ افتتاحیه درست نیست. مبلغ، ساعت بازی و سطح را بررسی کنید. |
+| invalid_method | روش شارژ را درست انتخاب کنید. |
+| no_open_shift | شیفتی باز نیست. اول شیفت را باز کنید. |
+| shift_closed | این شیفت بسته شده است. |
+| not_found | این مورد پیدا نشد. صفحه را تازه کنید. |
+| not_pending | این مورد قبلاً انجام شده است. صفحه را تازه کنید. |
+| gift_already_spent | هدیهٔ این شارژ خرج شده است. |
+| correction_window_closed | شیفت این شارژ بسته شده است. فقط مدیر می‌تواند اصلاحش کند. |
+| correction_exceeds_balance | این اصلاح موجودی پرداختی مشتری را منفی می‌کند، چون مشتری قبلاً خرج کرده است. اصلاح انجام نشد؛ به مدیر خبر دهید. |
+| prepaid_exists (money slice, later) | این جلسه از قبل رزرو دارد. |
+| below_minimum (money slice, later) | این مبلغ از حداقل زمان بازی تعرفه کمتر است. |
+| not_console | این کار برای این نوع ایستگاه مجاز نیست. |
+| invalid_state | وضعیت این جلسه برای این کار مناسب نیست. صفحه را تازه کنید. |
+| invalid_minutes (money slice, later) | دقیقه باید بیشتر از صفر باشد. |
+| invalid_time | زمان را درست وارد کنید. |
+| billing_error | کار انجام نشد. دوباره تلاش کنید. |
+| invalid_cap | سقف درصد درست نیست. عددی بین ۰ و ۱۰۰ وارد کنید. |
+| invalid_float | تنخواه نمی‌تواند منفی باشد. |
+| shift_open | یک شیفت از قبل باز است. |
+| shifts_disabled | شیفت در تنظیمات خاموش است. |
+
+Also record صادق's requirement from t1586u: server and panel show the same single Persian message per code. Which client files that touches is a technical scope ruling I will make before plan. app.js stays untouched until then.
+
+#### Q2. forbidden
+
+Not asked as its own card. The approved table gives forbidden one text for every case: «شما اجازهٔ این کار را ندارید.» I told صادق at 11:24 (t1590s6296) that this counts as the Q2 answer, and at 12:37 (t1591s6299) that I would send unless he objected. He replied «بفرست» at 12:38 (t1592u). Record: one fixed Persian sentence for all operator forbidden responses (option A), «شما اجازهٔ این کار را ندارید.» No Extras.scope and no call-site edits.
+
+#### Q3. Generic fallback + HTTP 500 body text
+
+11:24 Tehran, t1589s6292, option 1: «۱. همین جمله برای هر دو: «کار انجام نشد. دوباره تلاش کنید.» (پیشنهاد من)». Use exactly «کار انجام نشد. دوباره تلاش کنید.» for both the unknown-code fallback and the HTTP 500 message.
+
+#### Operator setting
+
+11:10 Tehran, t1585s6272, option 1: «۱. بله، پیش‌فرض خاموش (پیشنهاد من)». Add an operator setting that shows the error code next to the Persian message. Default OFF. Whether it is built inside this slice or a later one is not decided yet; record the decision, and do not widen the allow-list for it until I rule.
+
+### TECHNICAL (بن, 07:24 Tehran)
+
+- Q4: A. Always take the text from the catalog. Where a throw site is already Persian, seed the catalog entry from that text. Catalog texts for the codes in the approved table must be the approved texts.
+- Q5: A. Map the three DbUpdateException conflicts (station_busy, already_paused, closed) through the catalog now.
+- Q6: A. Use `internal_error`.
+- Q7: A. One type/file with all entries, the single swappable resource.
+- Assumptions accepted: sweep is all non-Kiosk ApiException codes except invalid_login/login_locked. Money wrap sites stay English at the source and are mapped in the middleware.
 
 ---
+
 
 ## Assumptions (specify-time; challenged in clarify where marked)
 
