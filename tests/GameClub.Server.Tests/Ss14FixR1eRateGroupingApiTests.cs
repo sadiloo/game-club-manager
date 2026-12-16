@@ -38,7 +38,8 @@ public sealed class Ss14FixR1eRateGroupingApiTests(GameClubWebApplicationFactory
             new StringContent(json, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ", body.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await db.GameTitles.AnyAsync());

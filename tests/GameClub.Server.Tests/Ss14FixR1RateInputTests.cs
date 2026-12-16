@@ -40,7 +40,8 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
             new StringContent(json, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ", body.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await db.GameTitles.AnyAsync());
@@ -60,7 +61,8 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.DoesNotContain("JSON", body.GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("نرخ", body.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -78,11 +80,11 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
         var start = await op.PostAsJsonAsync("/api/operator/stations/PS5-MR/start", new { gameTitleId = gameId });
         Assert.Equal(HttpStatusCode.Conflict, start.StatusCode);
         var json = await start.Content.ReadFromJsonAsync<JsonElement>();
-        var msg = json.GetProperty("message").GetString()!;
-        Assert.Contains("FC27", msg, StringComparison.Ordinal);
-        Assert.Contains("آفلاین", msg, StringComparison.Ordinal);
-        Assert.Contains("دسته", msg, StringComparison.Ordinal);
-        Assert.Contains("نرخ", msg, StringComparison.Ordinal);
+        // S51-02 Q4: catalog replaces throw-site interpolation (no game name in message).
+        Assert.Equal("game_tariff_not_found", json.GetProperty("code").GetString());
+        Assert.Equal(
+            GameClub.Server.Services.BillingExceptionUserMessages.ForCode("game_tariff_not_found"),
+            json.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -112,10 +114,12 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
             });
         var start = await op.PostAsJsonAsync("/api/operator/stations/PS5-DG/start", new { gameTitleId = gameId });
         Assert.Equal(HttpStatusCode.Conflict, start.StatusCode);
-        var msg = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString()!;
-        Assert.Contains("FC27", msg, StringComparison.Ordinal);
-        Assert.Contains("گزینه", msg, StringComparison.Ordinal);
-        Assert.Contains("آفلاین", msg, StringComparison.Ordinal);
-        Assert.DoesNotContain("Game is disabled", msg, StringComparison.Ordinal);
+        var json = await start.Content.ReadFromJsonAsync<JsonElement>();
+        // S51-02 Q4: catalog replaces throw-site interpolation (no game name in message).
+        Assert.Equal("game_disabled", json.GetProperty("code").GetString());
+        Assert.Equal(
+            GameClub.Server.Services.BillingExceptionUserMessages.ForCode("game_disabled"),
+            json.GetProperty("message").GetString());
+        Assert.DoesNotContain("Game is disabled", json.GetProperty("message").GetString()!, StringComparison.Ordinal);
     }
 }

@@ -1,3 +1,4 @@
+using GameClub.Billing;
 using GameClub.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +55,7 @@ public sealed class ApiKeyMiddleware(RequestDelegate next, IConfiguration config
     }
 }
 
-public sealed class ApiExceptionMiddleware(RequestDelegate next)
+public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExceptionMiddleware> logger)
 {
     public async Task InvokeAsync(HttpContext context)
     {
@@ -64,42 +65,136 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next)
         }
         catch (ApiException ex)
         {
-            context.Response.StatusCode = ex.Status;
-            context.Response.ContentType = "application/json";
-            var payload = new Dictionary<string, object?>
+            var message = MapOperatorMessage(context.Request.Path, ex.Code, ex.Message);
+            await WriteJsonErrorAsync(context, ex.Status, ex.Code, message, ex.Extras);
+        }
+        catch (BillingException ex)
+        {
+            if (!IsOperatorApi(context.Request.Path) || IsOperatorAuth(context.Request.Path))
             {
-                ["error"] = ex.Code,
-                ["code"] = ex.Code,
-                ["message"] = ex.Message,
-            };
-            if (ex.Extras is not null)
-            {
-                foreach (var (key, value) in ex.Extras)
-                {
-                    payload[key] = value;
-                }
+                throw;
             }
 
-            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
+            logger.LogWarning(
+                "BillingException {BillingCode} on {Method} {Path}",
+                ex.Code,
+                context.Request.Method,
+                context.Request.Path);
+            var userMessage = IsMoneySliceLater(ex.Code)
+                ? ex.Message
+                : BillingExceptionUserMessages.ForCode(ex.Code);
+            await WriteJsonErrorAsync(context, StatusCodes.Status400BadRequest, ex.Code, userMessage, null);
         }
         catch (DbUpdateException ex) when (PostgresErrors.IsActiveSessionUniqueViolation(ex))
         {
-            await WriteConflictAsync(context, "station_busy", "Station already has an open session.");
+            await WriteConflictAsync(context, "station_busy");
         }
         catch (DbUpdateException ex) when (PostgresErrors.IsOpenPauseUniqueViolation(ex))
         {
-            await WriteConflictAsync(context, "already_paused", "Session is already paused.");
+            await WriteConflictAsync(context, "already_paused");
         }
         catch (DbUpdateException ex) when (PostgresErrors.IsInvoiceSessionUniqueViolation(ex))
         {
-            await WriteConflictAsync(context, "closed", "Session is closed.");
+            await WriteConflictAsync(context, "closed");
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (IOException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (BadHttpRequestException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
+            logger.LogError(
+                ex,
+                "Unhandled exception processing {Method} {Path}",
+                context.Request.Method,
+                context.Request.Path);
+            await WriteJsonErrorAsync(
+                context,
+                StatusCodes.Status500InternalServerError,
+                "internal_error",
+                BillingExceptionUserMessages.Fallback,
+                null);
         }
     }
 
-    private static async Task WriteConflictAsync(HttpContext context, string code, string message)
+    private static async Task WriteConflictAsync(HttpContext context, string code)
     {
-        context.Response.StatusCode = StatusCodes.Status409Conflict;
+        await WriteJsonErrorAsync(
+            context,
+            StatusCodes.Status409Conflict,
+            code,
+            BillingExceptionUserMessages.ForCode(code),
+            null);
+    }
+
+    private static string MapOperatorMessage(PathString path, string code, string thrownMessage)
+    {
+        if (IsOperatorApi(path) && !IsOperatorAuth(path))
+        {
+            if (IsMoneySliceLater(code))
+            {
+                return thrownMessage;
+            }
+
+            return BillingExceptionUserMessages.ForCode(code);
+        }
+
+        return thrownMessage;
+    }
+
+    /// <summary>
+    /// Money-slice-later codes keep thrown message this slice (not catalog / not approved-later copy).
+    /// </summary>
+    private static bool IsMoneySliceLater(string code)
+        => code is "payment_invalid"
+            or "wallet_requires_member"
+            or "invalid_amount"
+            or "prepaid_exists"
+            or "below_minimum"
+            or "invalid_minutes";
+
+    private static bool IsOperatorApi(PathString path)
+        => path.StartsWithSegments("/api/operator", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsOperatorAuth(PathString path)
+        => path.StartsWithSegments("/api/operator/auth", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task WriteJsonErrorAsync(
+        HttpContext context,
+        int status,
+        string code,
+        string message,
+        IReadOnlyDictionary<string, object>? extras)
+    {
+        context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(JsonSerializer.Serialize(new { error = code, code, message }));
+        var payload = new Dictionary<string, object?>
+        {
+            ["error"] = code,
+            ["code"] = code,
+            ["message"] = message,
+        };
+        if (extras is not null)
+        {
+            foreach (var (key, value) in extras)
+            {
+                payload[key] = value;
+            }
+        }
+
+        await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
     }
 }

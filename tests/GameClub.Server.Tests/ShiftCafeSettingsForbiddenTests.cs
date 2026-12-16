@@ -12,18 +12,18 @@ namespace GameClub.Server.Tests;
 [Collection("server")]
 public sealed class ShiftCafeSettingsForbiddenTests(GameClubWebApplicationFactory factory)
 {
-    private const string MainShiftForbiddenBody =
-        """{"error":"forbidden","code":"forbidden","message":"Only a manager may change cafe settings."}""";
-
     [Fact]
     public async Task operator_shift_settings_forbidden_body_matches_main()
     {
         await S3TestHelpers.ResetAsync(factory);
         var op = await factory.CreateOperatorClientAsync();
         var response = await op.PutAsJsonAsync("/api/operator/shift/settings", new { shiftsEnabled = true });
-        var body = await response.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(MainShiftForbiddenBody, body);
+        // S51-02 Q4: catalog Persian for forbidden (JSON may \u-escape).
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("forbidden", json.GetProperty("error").GetString());
+        Assert.Equal("forbidden", json.GetProperty("code").GetString());
+        Assert.Equal("شما اجازهٔ این کار را ندارید.", json.GetProperty("message").GetString());
     }
 
     [Fact]
