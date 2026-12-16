@@ -12,13 +12,13 @@ public sealed class OperatorShiftController(OperatorShiftCloseService shifts) : 
     [HttpGet("state")]
     public Task<IActionResult> State(CancellationToken ct) => OkTask(shifts.GetLiveStateAsync(ct));
 
-    public sealed record SettingsRequest(bool? ShiftsEnabled, bool? MultiOperatorEnabled);
+    public sealed record SettingsRequest(bool? ShiftsEnabled, bool? MultiOperatorEnabled, bool? ShowErrorCode);
 
     public sealed record KioskFreeIdleMinutesRequest(int KioskFreeUseIdleMinutes);
 
     [HttpPut("settings")]
     public Task<IActionResult> Settings(SettingsRequest body, CancellationToken ct)
-        => OkTask(shifts.UpdateSettingsAsync(body.ShiftsEnabled, body.MultiOperatorEnabled, ct));
+        => OkTask(shifts.UpdateSettingsAsync(body.ShiftsEnabled, body.MultiOperatorEnabled, body.ShowErrorCode, ct));
 
     [HttpPut("settings/kiosk-free-idle")]
     public Task<IActionResult> KioskFreeIdle(KioskFreeIdleMinutesRequest body, CancellationToken ct)

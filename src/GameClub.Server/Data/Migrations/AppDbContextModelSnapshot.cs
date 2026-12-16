@@ -66,6 +66,9 @@ namespace GameClub.Server.Data.Migrations
                     b.Property<bool>("ShiftsEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("ShowErrorCode")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.ToTable("branch_cafe_settings", (string)null);

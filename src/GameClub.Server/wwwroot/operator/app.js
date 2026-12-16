@@ -91,6 +91,16 @@ function showError(msg) {
   el.textContent = msg || "";
 }
 
+/** Cached from GET /api/operator/shift/state; Manager may toggle via #showErrorCodeToggle. */
+var showErrorCodeOn = false;
+
+/** SHOW_CODE_FORMAT: message + " (کد: " + code + ")"; C7: missing/empty code → message only. */
+function formatOperatorErrorDisplay(message, code, settingOn) {
+  if (!settingOn) return message;
+  if (code == null || String(code).trim() === "") return message;
+  return message + " (کد: " + code + ")";
+}
+
 function fmtTehran(iso) {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("fa-IR", {
@@ -129,6 +139,7 @@ async function api(path, options = {}) {
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است. صفحه را تازه کنید.";
     }
+    msg = formatOperatorErrorDisplay(msg, code, showErrorCodeOn);
     if (!skipErrorPaint) {
       showError(msg);
     }
@@ -2016,13 +2027,16 @@ bindClick("closeShiftBtn", async () => {
 });
 
 bindClick("saveCafeSettingsBtn", async () => {
+  const showErrorCode = document.getElementById("showErrorCodeToggle").checked;
   await api("/api/operator/shift/settings", {
     method: "PUT",
     body: JSON.stringify({
       shiftsEnabled: document.getElementById("shiftsEnabledToggle").checked,
       multiOperatorEnabled: document.getElementById("multiOperatorToggle").checked,
+      showErrorCode,
     }),
   });
+  showErrorCodeOn = !!showErrorCode;
 });
 
 bindClick("dailyIncomeBtn", async () => {
@@ -2231,9 +2245,12 @@ async function refreshCafeSettingsUi() {
   const isMgr = currentRole === "Manager" || currentRole === "Owner";
   document.getElementById("cafeSettings").classList.toggle("hidden", !isMgr);
   document.getElementById("reportsPanel").classList.toggle("hidden", !isMgr);
+  showErrorCodeOn = !!state.showErrorCode;
   if (isMgr) {
     document.getElementById("shiftsEnabledToggle").checked = !!state.shiftsEnabled;
     document.getElementById("multiOperatorToggle").checked = !!state.multiOperatorEnabled;
+    const showCode = document.getElementById("showErrorCodeToggle");
+    if (showCode) showCode.checked = !!state.showErrorCode;
     const idle = document.getElementById("mgrFreeIdleMinutes");
     if (idle && state.kioskFreeUseIdleMinutes != null) {
       idle.value = String(state.kioskFreeUseIdleMinutes).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
