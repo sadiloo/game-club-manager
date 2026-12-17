@@ -16,6 +16,9 @@ public sealed class BranchCafeSettingsEntity
     public bool MultiOperatorEnabled { get; set; }
 
     public int KioskFreeUseIdleMinutes { get; set; } = 5;
+
+    /// <summary>When true, operator panel shows server error code next to Persian message. Default OFF.</summary>
+    public bool ShowErrorCode { get; set; }
 }
 
 public sealed class ShiftEntity

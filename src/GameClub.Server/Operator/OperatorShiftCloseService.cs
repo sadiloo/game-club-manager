@@ -44,6 +44,7 @@ public sealed class OperatorShiftCloseService(
             settings.ShiftsEnabled,
             settings.MultiOperatorEnabled,
             settings.KioskFreeUseIdleMinutes,
+            settings.ShowErrorCode,
             openShift = openShift is null
                 ? null
                 : new
@@ -57,7 +58,11 @@ public sealed class OperatorShiftCloseService(
         };
     }
 
-    public async Task<object> UpdateSettingsAsync(bool? shiftsEnabled, bool? multiOperatorEnabled, CancellationToken ct)
+    public async Task<object> UpdateSettingsAsync(
+        bool? shiftsEnabled,
+        bool? multiOperatorEnabled,
+        bool? showErrorCode,
+        CancellationToken ct)
     {
         if (op.Role is not UserRole.Manager and not UserRole.Owner)
         {
@@ -71,7 +76,7 @@ public sealed class OperatorShiftCloseService(
             db.BranchCafeSettings.Add(row);
         }
 
-        var before = new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes };
+        var before = new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes, row.ShowErrorCode };
         if (shiftsEnabled is bool se)
         {
             row.ShiftsEnabled = se;
@@ -81,13 +86,17 @@ public sealed class OperatorShiftCloseService(
         {
             row.MultiOperatorEnabled = mo;
         }
+        if (showErrorCode is bool show)
+        {
+            row.ShowErrorCode = show;
+        }
 
         await audit.AppendAsync(
             "cafe.settings",
-            new { before, after = new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes } },
+            new { before, after = new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes, row.ShowErrorCode } },
             ct);
         await db.SaveChangesAsync(ct);
-        return new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes };
+        return new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes, row.ShowErrorCode };
     }
 
     public async Task<object> UpdateKioskFreeUseIdleMinutesAsync(int kioskFreeUseIdleMinutes, CancellationToken ct)
