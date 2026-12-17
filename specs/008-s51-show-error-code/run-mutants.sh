@@ -206,5 +206,68 @@ perl -i -pe 's/نمایش کد خطا/نمایش کد/' src/GameClub.Server/wwwr
 expect_fail M-LABEL-WRONG 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
 restore src/GameClub.Server/wwwroot/operator/index.html
 
+# ---- X-LABEL-HELPER-TEXT-ADDED (r2) ----
+backup src/GameClub.Server/wwwroot/operator/index.html
+python3 <<'PY'
+from pathlib import Path
+p = Path("src/GameClub.Server/wwwroot/operator/index.html")
+t = p.read_text()
+old = '<label><input type="checkbox" id="showErrorCodeToggle" /> نمایش کد خطا</label>'
+new = old + '<span class="muted">با روشن کردن این گزینه کد خطا هم نمایش داده می‌شود.</span>'
+if old not in t:
+    raise SystemExit('showErrorCode label missing for helper mutant')
+p.write_text(t.replace(old, new, 1))
+PY
+expect_fail X-LABEL-HELPER-TEXT-ADDED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/index.html
+
+# ---- X-JS-DEFAULT-ON (r2) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/var showErrorCodeOn = false;/var showErrorCodeOn = true;/' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-JS-DEFAULT-ON 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-STATE-READ-DROPPED (r2) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/^  showErrorCodeOn = !!state\.showErrorCode;\n//' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-STATE-READ-DROPPED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-PUT-BODY-DROPPED (r2) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/^      showErrorCode,\n//' src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-PUT-BODY-DROPPED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-SAVE-CACHE-DROPPED (r2) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/^  showErrorCodeOn = !!showErrorCode;\n//' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-SAVE-CACHE-DROPPED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-TOGGLE-HYDRATE-DROPPED (r2) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/if \(showCode\) showCode\.checked = !!state\.showErrorCode;//' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-TOGGLE-HYDRATE-DROPPED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-API-FORMAT-CALL-REMOVED (still killed) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/^    msg = formatOperatorErrorDisplay\(msg, code, showErrorCodeOn\);\n//' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-API-FORMAT-CALL-REMOVED 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
+# ---- X-API-FLAG-CONST-TRUE (still killed) ----
+backup src/GameClub.Server/wwwroot/operator/app.js
+perl -i -pe 's/msg = formatOperatorErrorDisplay\(msg, code, showErrorCodeOn\);/msg = formatOperatorErrorDisplay(msg, code, true);/' \
+  src/GameClub.Server/wwwroot/operator/app.js
+expect_fail X-API-FLAG-CONST-TRUE 'FullyQualifiedName~S51_ShowErrorCodeJsTests'
+restore src/GameClub.Server/wwwroot/operator/app.js
+
 expect_pass_baseline
 echo "ALL MUTANTS KILLED AND REVERTED"

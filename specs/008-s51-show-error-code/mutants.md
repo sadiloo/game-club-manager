@@ -16,3 +16,17 @@ Locked at implement GO (صادق via بن, 2026-12-16 23:39 Tehran). App code on
 | M-LABEL-WRONG | Label ≠ «نمایش کد خطا» or helper text added | label assert in js selftest / HTML |
 
 Mutant runner: `specs/008-s51-show-error-code/run-mutants.sh` (separate script, not YAML).
+
+
+## Fix round r2 (tests-only) additions
+
+| Id | Fault | Killing test |
+| --- | --- | --- |
+| X-LABEL-HELPER-TEXT-ADDED | helper span after checkbox label | B1 DOM sibling assert |
+| X-JS-DEFAULT-ON | `var showErrorCodeOn = true` | B2 default OFF before state |
+| X-STATE-READ-DROPPED | drop `showErrorCodeOn = !!state.showErrorCode` | B2 after state true → ON paint |
+| X-PUT-BODY-DROPPED | omit `showErrorCode` from PUT body | B2 PUT typeof boolean |
+| X-SAVE-CACHE-DROPPED | drop post-save cache assign | B2 after save → ON paint |
+| X-TOGGLE-HYDRATE-DROPPED | drop checkbox hydrate | B2 toggle.checked from state |
+| X-API-FORMAT-CALL-REMOVED | drop formatOperatorErrorDisplay in api() | BT-C3 / B2 ON path |
+| X-API-FLAG-CONST-TRUE | format with `true` instead of cache | B2 default OFF / OFF after false |

@@ -22,22 +22,56 @@ function assert(cond, msg) {
   }
 }
 
+function okJson(obj) {
+  const text = JSON.stringify(obj);
+  return {
+    ok: true,
+    status: 200,
+    text: async () => text,
+  };
+}
+
 console.log("S51-SHOW-CODE-MARKER body-ran selftest-start");
 
-// --- Label in index.html (M-LABEL-WRONG) ---
-assert(indexHtml.includes(SHOW_CODE_LABEL), "index.html must contain SHOW_CODE_LABEL verbatim");
-assert(
-  !/نمایش کد خطا[\s\S]{0,120}<p[^>]*helper|نمایش کد خطا[\s\S]{0,120}id="showErrorCodeHelp"/i.test(indexHtml),
-  "no helper text for show-error-code checkbox",
-);
-const labelIdx = indexHtml.indexOf(SHOW_CODE_LABEL);
-assert(labelIdx > 0, "label present");
-const cafeSlice = indexHtml.slice(indexHtml.indexOf('id="cafeSettings"'), indexHtml.indexOf('id="saveCafeSettingsBtn"'));
-assert(cafeSlice.includes('id="showErrorCodeToggle"'), "checkbox id showErrorCodeToggle in #cafeSettings");
-assert(cafeSlice.includes(SHOW_CODE_LABEL), "label inside #cafeSettings");
+// --- B1: rendered DOM label (M-LABEL-WRONG, X-LABEL-HELPER-TEXT-ADDED) ---
+console.log("S51-SHOW-CODE-MARKER body-ran b1-label-dom");
+{
+  const labelDom = new JSDOM(indexHtml, { url: "http://panel.test/" });
+  const doc = labelDom.window.document;
+  const toggle = doc.getElementById("showErrorCodeToggle");
+  assert(!!toggle, "showErrorCodeToggle must exist in rendered index.html");
+  const label = toggle.closest("label");
+  assert(!!label, "showErrorCodeToggle must sit inside a <label>");
+  assert(
+    label.textContent.trim() === SHOW_CODE_LABEL,
+    "checkbox label textContent must be exactly «" + SHOW_CODE_LABEL + "», got: " + JSON.stringify(label.textContent.trim()),
+  );
+  const cafe = doc.getElementById("cafeSettings");
+  assert(!!cafe && cafe.contains(label), "label must be inside #cafeSettings");
+  const idleRow = doc.getElementById("mgrFreeIdleRow");
+  assert(!!idleRow, "mgrFreeIdleRow must exist");
+  assert(
+    label.nextElementSibling === idleRow,
+    "showErrorCode label must have no helper sibling before mgrFreeIdleRow; next was: " +
+      (label.nextElementSibling ? label.nextElementSibling.outerHTML.slice(0, 120) : "null"),
+  );
+  for (const child of Array.from(label.childNodes)) {
+    if (child.nodeType === 3) {
+      assert(
+        child.textContent.trim() === SHOW_CODE_LABEL || child.textContent.trim() === "",
+        "label text node must be exactly SHOW_CODE_LABEL, got: " + JSON.stringify(child.textContent),
+      );
+    } else if (child.nodeType === 1) {
+      assert(
+        child === toggle,
+        "label must contain only the checkbox element besides text, got: " + child.outerHTML.slice(0, 80),
+      );
+    }
+  }
+}
 console.log("S51-SHOW-CODE-MARKER label-ok");
 
-// --- api() slice with formatOperatorErrorDisplay ---
+// --- api() slice with formatOperatorErrorDisplay (kept: C2/C3/C7 + prior format mutants) ---
 const apiEnd = js.indexOf("\nasync function loadCatalog");
 assert(apiEnd > 0, "missing loadCatalog marker for api() slice");
 const formatStart = js.indexOf("function formatOperatorErrorDisplay");
@@ -58,7 +92,7 @@ async function runApiCase({ settingOn, code, message, expectText }) {
   });
   vm.createContext(win);
   vm.runInContext(apiSlice, win);
-  // After script init (`var showErrorCodeOn = false`), apply the case under test.
+  // Format-only cases (not B2): set the cache after init for C2/C3/C7 byte checks.
   win.showErrorCodeOn = settingOn;
   let threw = false;
   try {
@@ -120,7 +154,6 @@ const freeWin = freeDom.window;
 freeWin.showErrorCodeOn = true;
 vm.createContext(freeWin);
 vm.runInContext(js.slice(kopStart, kopSave), freeWin);
-// Use a non-mapped code so the message path is exercised (not early forbidden/invalid returns).
 const freeMsg = freeWin.kioskOpFreeIdleErrorMessage("station_busy", APPROVED_MESSAGE);
 assert(
   freeMsg === APPROVED_MESSAGE,
@@ -138,5 +171,147 @@ assert(
   "kioskOpSaveFreeIdleMinutes must not call formatOperatorErrorDisplay",
 );
 console.log("S51-SHOW-CODE-MARKER freeidle-ok");
+
+// --- B2: real-path saved setting → visible #error (no hand-set showErrorCodeOn) ---
+console.log("S51-SHOW-CODE-MARKER body-ran b2-real-path");
+{
+  const dom = new JSDOM(indexHtml, { url: "http://panel.test/", pretendToBeVisual: true });
+  const win = dom.window;
+  const intervals = [];
+  const origSetInterval = win.setInterval.bind(win);
+  win.setInterval = (fn, ms, ...args) => {
+    const id = origSetInterval(fn, ms, ...args);
+    intervals.push(id);
+    return id;
+  };
+  win.__prepaidRefreshIntervalMs = 24 * 60 * 60 * 1000;
+
+  let stateShowErrorCode = false;
+  const putBodies = [];
+  let nextError = null;
+
+  win.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    const method = (opts.method || "GET").toUpperCase();
+    if (method === "GET" && u.includes("/api/operator/shift/state")) {
+      return okJson({
+        showErrorCode: stateShowErrorCode,
+        shiftsEnabled: false,
+        multiOperatorEnabled: false,
+        kioskFreeUseIdleMinutes: 5,
+      });
+    }
+    if (method === "PUT" && u.includes("/api/operator/shift/settings")) {
+      putBodies.push(String(opts.body || ""));
+      let parsed = {};
+      try {
+        parsed = JSON.parse(opts.body || "{}");
+      } catch (_) {
+        parsed = {};
+      }
+      if (typeof parsed.showErrorCode === "boolean") {
+        stateShowErrorCode = parsed.showErrorCode;
+      }
+      return okJson({
+        showErrorCode: stateShowErrorCode,
+        shiftsEnabled: !!parsed.shiftsEnabled,
+        multiOperatorEnabled: !!parsed.multiOperatorEnabled,
+        kioskFreeUseIdleMinutes: 5,
+      });
+    }
+    if (nextError) {
+      const err = nextError;
+      return {
+        ok: false,
+        status: 400,
+        text: async () =>
+          JSON.stringify({ error: err.code, code: err.code, message: err.message }),
+      };
+    }
+    return okJson({});
+  };
+
+  win.console = console;
+  vm.createContext(win);
+  vm.runInContext(js, win);
+  // `let currentRole` is a vm context binding, not a window data property.
+  vm.runInContext('currentRole = "Manager"', win);
+
+  async function paintError() {
+    nextError = { code: APPROVED_CODE, message: APPROVED_MESSAGE };
+    let threw = false;
+    try {
+      await win.api("/api/operator/pending/probe");
+    } catch (_) {
+      threw = true;
+    }
+    nextError = null;
+    assert(threw, "api() must throw on probe error");
+    return win.document.getElementById("error")?.textContent || "";
+  }
+
+  // Default OFF before any state load (X-JS-DEFAULT-ON).
+  const beforeState = await paintError();
+  assert(
+    beforeState === APPROVED_MESSAGE,
+    "before state load, #error must be message-only (default OFF), got: " + beforeState,
+  );
+
+  // Hydrate from state=true (X-STATE-READ-DROPPED, X-TOGGLE-HYDRATE-DROPPED).
+  stateShowErrorCode = true;
+  await win.refreshCafeSettingsUi();
+  const toggle = win.document.getElementById("showErrorCodeToggle");
+  assert(!!toggle, "showErrorCodeToggle missing after panel load");
+  assert(toggle.checked === true, "toggle must hydrate checked=true from state.showErrorCode");
+  const afterOn = await paintError();
+  assert(
+    afterOn === APPROVED_ON,
+    "after state true, #error must be ON format, got: " + afterOn,
+  );
+
+  // State false → OFF paint.
+  stateShowErrorCode = false;
+  await win.refreshCafeSettingsUi();
+  assert(toggle.checked === false, "toggle must hydrate checked=false from state.showErrorCode");
+  const afterOff = await paintError();
+  assert(
+    afterOff === APPROVED_MESSAGE,
+    "after state false, #error must be message-only, got: " + afterOff,
+  );
+
+  // Save click: PUT body + cache update (X-PUT-BODY-DROPPED, X-SAVE-CACHE-DROPPED).
+  toggle.checked = true;
+  putBodies.length = 0;
+  const saveBtn = win.document.getElementById("saveCafeSettingsBtn");
+  assert(!!saveBtn, "saveCafeSettingsBtn missing");
+  assert(typeof saveBtn.onclick === "function", "saveCafeSettingsBtn must have bindClick handler");
+  await saveBtn.onclick();
+  assert(putBodies.length === 1, "save must PUT shift/settings once, got " + putBodies.length);
+  let putParsed = {};
+  try {
+    putParsed = JSON.parse(putBodies[0]);
+  } catch (_) {
+    putParsed = {};
+  }
+  assert(
+    typeof putParsed.showErrorCode === "boolean",
+    "PUT body showErrorCode must be boolean, got: " + JSON.stringify(putParsed),
+  );
+  assert(
+    putParsed.showErrorCode === true,
+    "PUT body showErrorCode must equal checkbox (true), got: " + putParsed.showErrorCode,
+  );
+
+  const afterSave = await paintError();
+  assert(
+    afterSave === APPROVED_ON,
+    "after save true, cache must update so next #error uses ON format, got: " + afterSave,
+  );
+
+  for (const id of intervals) {
+    win.clearInterval(id);
+  }
+}
+console.log("S51-SHOW-CODE-MARKER b2-real-path-ok");
 
 console.log("s51-show-error-code-selftest: ok");
