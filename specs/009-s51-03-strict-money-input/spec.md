@@ -281,7 +281,38 @@ Rejections expose `{code, error, message}` only; no operator-panel or kiosk UI f
 
 ## Clarifications
 
-*(empty — answers recorded here in a later turn after صادق/بن reply; agent must not fill options)*
+Recorded 2026-12-17 18:55 Tehran (بن relay). Answers below are verbatim.
+
+### BUSINESS (صادق)
+
+#### Q1. Persian message for C1/C2 money/count rejections
+
+Q1 BUSINESS, صادق, 2026-12-17 18:54 Tehran, card t1627s6480, verbatim:
+برای رد عدد پول نامعتبر جملهٔ «مبلغ را درست وارد کنید.» نشان داده شود
+Option A. Sentence «مبلغ را درست وارد کنید.» (catalog invalid_money).
+
+#### Q2. Persian message for C4 birthday-settings rejections
+
+Q2 BUSINESS, صادق, 2026-12-17 18:55 Tehran, card t1627s6484, verbatim:
+برای درصد بیرون از ۰ تا ۱۰۰ «سقف درصد درست نیست. عددی بین ۰ و ۱۰۰ وارد کنید.»، برای نوع بازهٔ نامعتبر «تنظیم تولد درست نیست. درصد و نوع بازه را بررسی کنید.»، و برای تعداد روز کمتر از ۱ «تعداد روزهای بازه باید دست‌کم ۱ باشد.»
+Option B.
+- percent outside 0–100: invalid_cap «سقف درصد درست نیست. عددی بین ۰ و ۱۰۰ وارد کنید.»
+- bad windowKind: invalid_policy «تنظیم تولد درست نیست. درصد و نوع بازه را بررسی کنید.»
+- windowDays < 1: invalid_window_days «تعداد روزهای بازه باید دست‌کم ۱ باشد.»
+
+### TECHNICAL (بن)
+
+#### Q3. Which operator write routes are “every money route”
+
+Q3 TECHNICAL, بن: C. Every operator write route whose JSON body carries a money field is in scope, including bill tender payments[].amountToman, prepaid amount, shift open/close cash, catalog prices, and wallet correction. Settlement and opening-debt behaviour stay unchanged (C3); only the input check is added. Kiosk stays out. Routes that are not operator writes stay out.
+
+#### Q4. What counts as a count JSON field
+
+Q4 TECHNICAL, بن: A, with a limit. Count means a quantity the operator types as an integer on an in-scope route, and the named one is playerCount on game-title rate rows. Birthday windowDays, percent and windowKind stay under C4 only. Do not apply C1 to every integer property. Stock delta, ladder hours, session integers and prepaid minutes are follow-ups unless they are money amounts, in which case Q3 C already covers them.
+
+#### Q5. Mechanism so C1 applies to long-bound bodies and stays DDD
+
+Q5 TECHNICAL, بن: A. A domain strict parser next to OperatorMoneyValidation, used from the services. Controllers pass the raw JSON token (JsonElement) and only delegate. Default long binding must not be the thing that rejects, because its body is not {code, error, message} and that would break C6. No global silent coercion. Valid JSON integers accepted today stay accepted (C3).
 
 ---
 
