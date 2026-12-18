@@ -1,10 +1,10 @@
-# /speckit.clarify — 010-s51-04-cp-layer (unanswered)
+# /speckit.clarify — 010-s51-04-cp-layer
 
 **Feature dir**: `specs/010-s51-04-cp-layer`  
-**Spec**: `spec.md` (draft until answers land in § Clarifications)  
-**Round**: clarify — **do not answer here**. Only صادق answers **BUSINESS**; بن answers **TECHNICAL**. Record verbatim answers (msg id + time) into `spec.md` § Clarifications in a later turn.
+**Spec**: `spec.md` § Clarifications — **answers locked** from `uploads/clarify-answers.md` sha256 `660bf4290245e59f73028cc136b9d54cc71e66cba8ea7725737f6bec683d5e3a` (2026-12-18 22:22 Tehran).  
+**Round**: clarify complete. This file remains the question roster; do not edit options to “pick” winners here.
 
-LOCK-1 criteria C1–C17 are frozen. These questions only choose values C1–C17 leave open (breakpoint, copy, toast lifetime, error mapping, Jalali scope, tests, wiring). Nothing here adds or weakens a criterion. Agent must not pick an option.
+LOCK-1 criteria C1–C17 are frozen. Questions below chose values C1–C17 left open. Nothing here adds or weakens a criterion.
 
 Any new user-visible Persian sentence or copy choice is **BUSINESS**.
 
@@ -275,5 +275,4 @@ Ui/Ux §5.4: open → `history.pushState`; dismiss via buttons → `history.back
 
 ## Stop
 
-Clarify round complete when this file lists unanswered questions only. **Do not** answer here. **Do not** run plan / tasks / implement. **No push. No PR.**
-)
+Answers recorded in `spec.md` § Clarifications. Plan in `plan.md`. **Do not** run tasks / implement until coordinator APPROVED. **No push. No PR.**)

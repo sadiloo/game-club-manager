@@ -1,10 +1,10 @@
 # FOLLOW-UPS — 010-s51-04-cp-layer
 
-Non-criteria only. Do not treat as LOCK-1. Do not implement in the S51-04 slice unless a later coordinator message widens scope or a clarify answer explicitly moves an item in.
+Non-criteria only. Do not treat as LOCK-1. Do not implement in the S51-04 slice unless a later coordinator message widens scope.
 
-## F1 — Money forms (F01–F03, F05–F17)
+## F1 — Money forms (F01–F03, F05–F17) + FieldSpec money/number widgets
 
-Full migration of remaining `window.prompt` money/number flows to `cpPrompt`/`cpForm`, including FieldSpec money widgets if deferred by clarify Q11. Out of S51-04 by C16.
+Clarify Q11 A defers money/number input widgets to S51-05..07. Full migration of remaining `window.prompt` money/number flows stays out of S51-04 by C16.
 
 ## F2 — Payment screen + void invoice (F05/F06 family)
 
@@ -16,21 +16,16 @@ Including F03 success alert (`app.js:544`) and `pcInternetConfirmToggle` (`app.j
 
 ## F4 — `#pllSettingsSaved` → toast
 
-C15 leaves the inline IP-lock saved message unchanged unless clarify Q10 picks migration.
+Clarify Q10 A: `cpToast` is API + tests only; inline IP-lock saved message unchanged.
 
-## F5 — Client Jalali↔Gregorian call-site switch
+## F5 — Client Jalali↔Gregorian conversion
 
-If clarify Q8 picks A (leap/day-count only) or C (helpers without call-site switch), moving `app.js` date conversions off the server endpoints is a later topic.
+Clarify Q8 A: leap/day-count only. Moving `jalaliToGregorian` / `gregorianToJalali` off the server endpoints is a later topic.
 
 ## F6 — Nested session-panel sheet
 
-If clarify Q15 picks A/C, true host-sheet nesting (session panel as cp-layer) waits until that panel is redesigned as a sheet.
+Clarify Q15 C: `#sessionActions` remains ordinary page content in S51-04 (single cp-layer scrim). True host-sheet nesting waits until the session panel itself becomes a cp-layer sheet.
 
-## F7 — Queue-reject scope narrowing
+## F7 — package.json / package-lock
 
-If clarify Q3 picks B or C, the deferred queue's danger confirm lands here.
-
-## F8 — package.json / package-lock
-
-C16 forbids dependency manifest edits unless a later answer requires a new test dependency beyond existing `jsdom` in `tests/GameClub.Server.Tests/Scripts/package.json`.
-)
+C16 + Q9 A: no dependency manifest edits. Existing `jsdom` in `tests/GameClub.Server.Tests/Scripts/package.json` is enough.

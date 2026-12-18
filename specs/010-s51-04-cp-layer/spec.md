@@ -4,17 +4,19 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft — specify done; clarify questions unanswered (see `clarify-questions.md`). Do not plan/tasks/implement until the coordinator writes `APPROVED: implement specs/010-s51-04-cp-layer` (and clarify answers are recorded).
+**Status**: Draft — specify + clarify answers recorded; plan done (see `plan.md`). Do not tasks/implement until the coordinator writes `APPROVED: implement specs/010-s51-04-cp-layer`.
 
-**Input**: KERNEL-SK v1 Checkpoint v3 — S51-04 cp-layer + Back/history + non-money flows: specify + clarify ONLY
+**Input**: KERNEL-SK v1 Checkpoint v3 — S51-04 Stage 2: record clarify answers + `/speckit.plan` ONLY
 
-**Product / copy**: Artifacts English except operator-visible Persian already locked in LOCK-1 / Ui/Ux v2.8. Invented Persian = defect. Any new operator-visible Persian sentence is BUSINESS clarify for صادق (agent must not decide).
+**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / clarify Q2. Invented Persian = defect.
 
-**Base commit**: `3d7a9b76a60b51191b36cf05450a957956fbcc45` (`main`, PR #90 / S51-03 merged; verified `git rev-parse HEAD`)
+**Base commit**: `3d7a9b76a60b51191b36cf05450a957956fbcc45` (`main`, PR #90 / S51-03 merged)
 
-**Criteria source**: LOCK-1 `/workspace/briefs/s51-04/criteria.md` (sha256 `67eee14d805542f11453c4a12020442005e6676aac6221f06c4c9e2843f30fd3`) — attached upload used in this environment; C1–C17 below are **verbatim**. Do not add, rewrite, or weaken. Anything new → `follow-ups.md` only.
+**Criteria source**: LOCK-1 `/workspace/briefs/s51-04/criteria.md` (sha256 `67eee14d805542f11453c4a12020442005e6676aac6221f06c4c9e2843f30fd3`) — C1–C17 below are **verbatim**. Do not add, rewrite, or weaken. Anything new → `follow-ups.md` only.
 
-**Pinned Ui/Ux**: `/workspace/uiux/spec-mvp-inpage-forms.md` v2.8 (sha256 `b329bd74af3d005f2be64790a89b2d0e80323410b4d738bacd378f246f72f84b`) — JS API §8.1–8.3; F4 / F18 / F19 / toast / Back rules as cited in Evidence. Breakpoint conflict (600 vs 768) is clarify Q1.
+**Pinned Ui/Ux**: `/workspace/uiux/spec-mvp-inpage-forms.md` v2.8 (sha256 `b329bd74af3d005f2be64790a89b2d0e80323410b4d738bacd378f246f72f84b`) — JS API §8.1–8.3; F4 / F18 / F19 / toast / Back rules as cited in Evidence.
+
+**Clarify answers source**: `uploads/clarify-answers.md` (sha256 `660bf4290245e59f73028cc136b9d54cc71e66cba8ea7725737f6bec683d5e3a`), locked 2026-12-18 22:22 Tehran — recorded verbatim in § Clarifications. Breakpoint locked to **600 px** (Q1 A).
 
 ---
 
@@ -43,7 +45,7 @@ Ship the shared operator in-page layer (`cp-layer.js` + CSS/container), the Back
 | `src/GameClub.Server/wwwroot/operator/cp-layer.js` (new) | Layer APIs, helpers, Back/history, toast |
 | `src/GameClub.Server/wwwroot/operator/index.html` | Script tag, CSS block, layer container only |
 | `src/GameClub.Server/wwwroot/operator/app.js` | **Only** F4, OQ-15 confirms, pairing code, toasts, `showError` routing if needed |
-| `tests/GameClub.Server.Tests/Scripts/*.mjs` + C# wrappers + Playwright | Real-DOM / Chromium proof (C17); subject to clarify Q9 |
+| `tests/GameClub.Server.Tests/Scripts/*.mjs` + C# wrappers + Playwright | Real-DOM / Chromium proof (C17); Q9 A allows new test files |
 | `specs/010-s51-04-cp-layer/**` | This feature dir |
 
 ### Out of scope (forbidden in implement diff)
@@ -250,20 +252,86 @@ Success pairing code uses `cpAlert` Info (C14). `cpToast` exists per C15 (call-s
 
 ## Clarifications
 
-*(Empty — answers from `clarify-questions.md` are recorded here in a later turn after صادق/بن reply. Agent must not invent answers.)*
+Source: `uploads/clarify-answers.md` sha256 `660bf4290245e59f73028cc136b9d54cc71e66cba8ea7725737f6bec683d5e3a` (LOCKED 2026-12-18 22:22 Tehran). Recorded **verbatim** below. Agent must not alter wording.
+
+### Q1 (TECHNICAL, بن) — Breakpoint
+
+**A — 600 px** (below 600 px = bottom sheet; >= 600 px = centred dialog; matches OQ-1 & SPLIT-PROPOSAL).
+
+### Q2 (BUSINESS, صادق `t1645s6574` «از ui ux بپرس» → exact copy from `Ui/Ux`, 2026-12-18 22:21 Tehran)
+
+- Cancel bill (`#cancelBillBtn`): `title`: «لغو صورتحساب؟», `body`: «این صورتحساب باز لغو می‌شود.», `confirmLabel`: «لغو صورتحساب», `cancelLabel`: «انصراف».
+- Delete game title (`#ss14GameDeleteBtn`): `title`: «حذف بازی ⁨{نام بازی}⁩؟» (FSI `U+2068` / PDI `U+2069` around safe-text game title; fallback if name unavailable: «حذف این بازی؟»), `body`: «این بازی از فهرست بازی‌ها حذف می‌شود.», `confirmLabel`: «حذف بازی», `cancelLabel`: «انصراف».
+- Queue reject (separate strings per queue):
+  - Pending card-to-card (`c2c`): `title`: «رد پرداخت کارت‌به‌کارت؟», `body`: «این پرداخت در انتظار رد می‌شود.», `confirmLabel`: «رد پرداخت», `cancelLabel`: «انصراف».
+  - Pending wallet top-up (`topup`): `title`: «رد شارژ کیف پول؟», `body`: «این شارژ در انتظار رد می‌شود.», `confirmLabel`: «رد شارژ», `cancelLabel`: «انصراف».
+
+### Q3 (TECHNICAL, بن) — Queue reject coverage
+
+**A — Both queues** (pending C2C and pending wallet top-up) get danger confirms in S51-04.
+
+### Q4 (TECHNICAL, بن) — Error toast lifetime
+
+**A — Sticky error (OQ-23)**: Error toast stays until tap/close or a subsequent user action/toast replaces or dismisses it; Success/Info stay ~4 s (tap closes earlier); replace-not-queue applies to all.
+
+### Q5 (TECHNICAL, بن) — Busy + Back
+
+**A — Re-push on busy Back**: while busy, `popstate` is intercepted and immediately re-pushes the layer history entry so busy Back neither closes the layer nor leaves `/operator/`, and one Back after busy ends still cancels with zero dead entries.
+
+### Q6 (TECHNICAL, بن) — Pairing-code alert and Back
+
+**A — Normal layer under C9**: pairing-code `cpAlert` pushes one history entry; Back closes it; closing removes the entry.
+
+### Q7 (TECHNICAL, بن) — Error text in the layer
+
+**C — Hybrid pass-through**: display `api()` / thrown `err.message` as-is when Persian (preserving `SHOW_CODE` «(کد: …)» suffix); if English-only or empty/unknown, show Ui/Ux v2.8 §5.6 fallback «کار انجام نشد. دوباره تلاش کنید.» and log raw English to `console` only.
+
+### Q8 (TECHNICAL, بن) — Jalali helpers scope
+
+**A — Leap-year and month/day-count helpers only** (`.NET PersianCalendar.IsLeapYear` match); keep existing `jalaliToGregorian`/`gregorianToJalali` server calls untouched.
+
+### Q9 (TECHNICAL, بن) — Test file additions
+
+**A — Yes**: add new `*.mjs` selftests, `*Tests.cs` `NodeScriptRunner` wrappers, and Playwright test files under `tests/GameClub.Server.Tests/` (tests only; zero product C#; zero `package*.json` edits).
+
+### Q10 (TECHNICAL, بن) — cpToast call sites
+
+**A — API + tests only** for `cpToast` in S51-04 (`#pllSettingsSaved` and money flows unchanged).
+
+### Q11 (TECHNICAL, بن) — FieldSpec / money UI surface
+
+**A — Minimal UI**: layer chrome + APIs for F4 / confirms / alert / toast / error routing + pure money/integer/Jalali helpers (C10–C11); money/number input widgets defer to S51-05..07.
+
+### Q12 (TECHNICAL, بن) — Pending «رد» vs in-flight guard
+
+**A — Confirm first, guard on confirm**: clicking «رد» opens danger confirm first (zero in-flight state on cancel); confirming executes `bindPendingListAction`'s existing `run(signal)` guard (disable row buttons, `AbortSignal`, timeout).
+
+### Q13 (TECHNICAL, بن) — Station display name
+
+**A — `tile.name` when non-empty, else `tile.id`** (F4 rows still show both name and id per C12).
+
+### Q14 (TECHNICAL, بن) — F4 target-error codes
+
+**A — Destination error codes** (`same_station`, `transfer_type`, `inactive`, `target_unavailable`, `no_group`, `station_busy`) trigger grid re-read + destination list refresh + message above footer; session errors refresh grid via `finally refreshGrid()`.
+
+### Q15 (TECHNICAL, بن) — Session panel + scrim
+
+**C (A in S51-04 + follow-up)**: `#sessionActions` is ordinary page content on `main`, so F4/confirm opens the single `cp-layer` scrim; document nested-sheet support as follow-up.
 
 ---
 
-## Assumptions (non-deciding; open items stay in clarify)
+## Assumptions (locked by clarify)
 
-- LOCK-1 C1–C17 and pinned Ui/Ux signatures are binding for later implement.
-- Session panel today is a normal `#sessionActions` panel, not a cp-layer sheet; C8 “no second scrim” means the F4 form adds the single layer scrim over the page (clarify Q15 if special casing is required).
-- Money-field **widgets** and their Persian validation sentences are not required to ship call sites in S51-04 (money forms out); the **pure** money parser still ships in `cp-layer.js` (C10). Whether FieldSpec money/number UI is built now is clarify Q11.
-- `ss14ParseTomanInput` and PC-rate inputs stay as today (C10 last sentence).
+- LOCK-1 C1–C17 and pinned Ui/Ux signatures remain binding; clarify fills open slots only.
+- Breakpoint = **600 px** (Q1 A).
+- Session panel is ordinary page content; one scrim for the open layer (Q15 C). Nested host-sheet → `follow-ups.md`.
+- Minimal FieldSpec UI this slice (Q11 A); pure money/integer/Jalali helpers still ship (C10–C11); `ss14ParseTomanInput` / PC-rate inputs unchanged.
+- `cpToast` is API + tests only (Q10 A).
+- Jalali↔Gregorian stays on server (Q8 A).
 
 ---
 
 ## Open questions
 
-See `clarify-questions.md` (Q1–Q9 required + Q10–Q15 found on main). Do not answer in this file until humans reply.
+None — Q1–Q15 answered in § Clarifications. Further product questions go to `follow-ups.md` or a new clarify round.
 )
