@@ -148,7 +148,25 @@ Ranges after parse:
 - `stepToman`: must be `>= 1` and `<= MaxToman`; `<= 0` → `invalid_rounding` (same rule as main `/api/rates` / C6).
 - `walletMinBillToman`: must be `>= 0` and `<= MaxToman` (Q7 A allows 0); negative or > MaxToman → `invalid_money`.
 
-Malformed / non-object body: service/controller path must throw `ApiException` 400 `{code,error,message}` (not problem+json). Prefer controller receiving `JsonElement` body and service validating `ValueKind == Object` + required properties.
+Malformed / non-object body: service/controller path must throw `ApiException` 400 `{code,error,message}` (not problem+json). See **B1** below for raw-body parsing (do **not** rely on `[FromBody] JsonElement` alone).
+
+**B1 — Malformed JSON / empty body (C5 + Q8 A):** `SystemTextJsonInputFormatter` rejects `{bad`, `""`, truncated JSON **before** the action runs, producing `application/problem+json`. Required approach:
+
+1. Controller `Put` does **not** use `[FromBody]`.
+2. Call `RequireManager()` **first** (via service entry that checks role before parsing) so Operator still gets **403** even on malformed JSON.
+3. Read raw `Request.Body` and `JsonDocument.ParseAsync`; on `JsonException` or empty stream → `ApiException(400, "invalid_money", catalog sentence)`.
+4. Non-object JSON (`[]`, `123`, `"abc"`) → same `invalid_money` 400 after parse succeeds as a document.
+5. **Never** special-case `invalid_body` and **never** fall through to problem+json. Do **not** widen `ServerApplication.InvalidModelStateResponseFactory` unless raw-body parse is impossible (prefer raw body).
+6. HTTP tests must cover `{bad`, `""`, and `[]`.
+
+**N3/N4 — Exact error-code split (pin in tests):**
+
+| Reject | `code` |
+| --- | --- |
+| `ParseMoney` non-integer / \|v\| > MaxToman / missing property / bad boolean / `walletMinBillToman < 0` | `invalid_money` |
+| `stepToman <= 0` / bad or non-string `direction` | `invalid_rounding` |
+
+**N5 — ApiMiddleware overwrite:** `MapOperatorMessage` replaces thrown messages with catalog text for `/api/operator/*`. Mutants and tests assert on `ex.Code` / response `code`, not a unique thrown English string.
 
 #### 2b. Role check (in service)
 
@@ -159,10 +177,10 @@ Malformed / non-object body: service/controller path must throw `ApiException` 4
 
 #### 2c. GET / PUT / no-op / audit
 
-- Ensure singleton row exists (seed defaults if missing).
-- GET: map entity → DTO (canonical direction casing).
-- PUT: RequireManager; parse+validate; if all six normalized values equal current row → return DTO **without** `Stage` / without audit (Q9 A); still HTTP 200.
-- If any field changes: capture `before` (all 6), apply values, `audit.Stage("rounding.settings", new { before, after })`, then **one** `SaveChangesAsync` (C8; mirror `PanelLoginIpLockSettingsService.cs:35–43`).
+- Ensure singleton row exists (seed defaults if missing) — **N1:** `Id = 1` and identical C1/Q1 defaults on entity CLR initializers, `DatabaseSeed.EnsureAsync`, and `EnsureRowAsync`.
+- **B2 — GET direction casing:** `GET` returns stored `row.Direction` **as-is** (may be legacy `"up"` from `/api/rates`). Do **not** re-canonicalize on GET.
+- **B2 — PUT normalize + no-op compare:** `PUT` normalizes input direction to canonical `"Up"` / `"Down"`, then compares against stored `row.Direction` with **`StringComparison.Ordinal`** (and ordinal equality for other fields). So a PUT with `"up"` when DB has `"up"` **persists** `"Up"` and **stages** PA-8 (not a no-op). A PUT that leaves every field byte-identical including direction casing is a no-op (Q9 A).
+- PUT order: `RequireManager` → parse/validate entire body (no partial mutate) → load row → compare → if changed, capture `before`, apply, **N2:** `audit.Stage("rounding.settings", new { before, after })` + **single** `SaveChangesAsync` (never `AppendAsync` + second save).
 - Actor via `AuditLogEntry.ActorUserId` from `AuditService.Stage` — do not require duplicating actor inside DetailsJson (Q14 A).
 
 #### 2d. Live payment-time read helper (O14.1, Q10 A)
@@ -173,19 +191,21 @@ Public method e.g. `GetLiveAsync` / `LoadLiveSettingsAsync` returning the live s
 
 ```text
 [Route("api/operator/settings/rounding")]
-GET  → service.Get… → 200 JSON
-PUT  → body as JsonElement → service.Update… → 200 JSON
+GET  → service.GetAsync → 200 JSON
+PUT  → RequireManager (service) first; raw Request.Body → JsonDocument.ParseAsync
+       → service.UpdateAsync(JsonElement) → 200 JSON
+       JsonException / empty / non-object → 400 invalid_money (B1)
 ```
 
-Controller does not re-check roles, does not parse money/bools beyond handing `JsonElement` to the service.
+Controller does not re-check roles beyond delegating to the service entry that runs `RequireManager` before body parse; does not parse money/bools itself.
 
 ### 4. DI
 
 Register `builder.Services.AddScoped<RoundingSettingsService>()` in `ServerApplication.cs` near sibling settings services (`:173+`).
 
-### 5. Dual writers note (Q11 A)
+### 5. Dual writers note (Q11 A + B2)
 
-`PUT /api/rates` continues to write `StepToman`/`Direction` with its existing validation/audit (`rate.change` new-step-only). S51-09 is the PA-8 path. No consistency bridge in this slice. Direction via `/api/rates` remains **as-sent**; direction via S51-09 normalizes (Q15 B) — document in tests that GET after rates PUT may still show non-canonical casing until a rounding PUT normalizes.
+`PUT /api/rates` continues to write `StepToman`/`Direction` with its existing validation/audit (`rate.change` new-step-only). S51-09 is the PA-8 path. No consistency bridge in this slice. Direction via `/api/rates` remains **as-sent**; `GET /api/operator/settings/rounding` returns that stored string as-is; a later S51-09 `PUT` with `"up"` when DB has `"up"` normalizes to `"Up"`, persists, and audits (ordinal compare — B2).
 
 ---
 

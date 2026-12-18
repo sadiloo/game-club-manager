@@ -998,7 +998,12 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
 
     private static async Task<string> BuildLegacySnapshotJsonAsync(AppDbContext db)
     {
-        var rounding = await db.BranchRounding.AsNoTracking().SingleAsync();
+        // SQL-only reads: pre-011 branch_rounding lacks S51-09 columns that the current
+        // BranchRoundingEntity maps, so EF materialization would 42703 on Down schemas.
+        var step = await db.Database.SqlQueryRaw<long>(
+            """SELECT "StepToman" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
+        var direction = await db.Database.SqlQueryRaw<string>(
+            """SELECT "Direction" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
         var surcharge = await db.Database.SqlQueryRaw<long>(
             """SELECT "PcSpecialBandSurchargeToman" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
         var lines = await db.RateLines.AsNoTracking()
@@ -1013,8 +1018,8 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
             .ToListAsync();
         var payload = new
         {
-            StepToman = rounding.StepToman,
-            Direction = rounding.Direction,
+            StepToman = step,
+            Direction = direction,
             PcSpecialBandSurchargeToman = surcharge,
             Lines = lines,
         };
