@@ -272,7 +272,7 @@ public sealed class OperatorPanelController(
         return Ok(await bills.GetBillDetailAsync(sessionId, ct));
     }
 
-    public sealed record ConfirmRequest(IReadOnlyList<OperatorBillService.PaymentInput> Payments);
+    public sealed record ConfirmRequest(IReadOnlyList<OperatorBillService.PaymentWire> Payments);
 
     public sealed record PrepaidDurationBody(int Minutes);
 
@@ -280,7 +280,7 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> PrepaidDuration(Guid sessionId, PrepaidDurationBody body, CancellationToken ct)
         => Ok(await prepaid.StartDurationAsync(sessionId, body.Minutes, ct));
 
-    public sealed record PrepaidAmountBody(long AmountToman);
+    public sealed record PrepaidAmountBody(System.Text.Json.JsonElement AmountToman);
 
     [HttpPost("sessions/{sessionId:guid}/prepaid/amount")]
     public async Task<IActionResult> PrepaidAmount(Guid sessionId, PrepaidAmountBody body, CancellationToken ct)
@@ -425,14 +425,15 @@ public sealed class OperatorPanelController(
     [HttpPut("catalog/items/{id}")]
     public async Task<IActionResult> PutCatalogItem(string id, PutCatalogItemRequest body, CancellationToken ct)
     {
-        var item = await catalog.UpsertItemAsync(new OperatorCatalogService.CatalogItemInput(
+        var item = await catalog.UpsertItemAsync(
             id,
             body.CategoryId,
             body.Name,
             body.Kind,
             body.UnitPriceToman,
             body.StockQuantity,
-            body.LowStockWarningThreshold), ct);
+            body.LowStockWarningThreshold,
+            ct);
         return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
     }
 
@@ -440,7 +441,7 @@ public sealed class OperatorPanelController(
         string CategoryId,
         string Name,
         string Kind,
-        long UnitPriceToman,
+        System.Text.Json.JsonElement UnitPriceToman,
         int? StockQuantity,
         int? LowStockWarningThreshold);
 
@@ -457,7 +458,7 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> GetSessionSale(Guid sessionId, CancellationToken ct)
         => Ok(await buffetSales.GetSessionSaleAsync(sessionId, ct));
 
-    public sealed record SaleLineRequest(string CatalogItemId, long? CustomAmountToman);
+    public sealed record SaleLineRequest(string CatalogItemId, System.Text.Json.JsonElement? CustomAmountToman);
 
     [HttpPost("sessions/{sessionId:guid}/sale/lines")]
     public async Task<IActionResult> AddSessionSaleLine(Guid sessionId, SaleLineRequest body, CancellationToken ct)

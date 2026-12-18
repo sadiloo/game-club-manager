@@ -161,6 +161,26 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         int? StockQuantity,
         int? LowStockWarningThreshold);
 
+    public Task<CatalogItemEntity> UpsertItemAsync(
+        string id,
+        string categoryId,
+        string name,
+        string kind,
+        System.Text.Json.JsonElement unitPriceTomanEl,
+        int? stockQuantity,
+        int? lowStockWarningThreshold,
+        CancellationToken ct)
+        => UpsertItemAsync(
+            new CatalogItemInput(
+                id,
+                categoryId,
+                name,
+                kind,
+                OperatorStrictMoneyJson.ParseMoney(unitPriceTomanEl),
+                stockQuantity,
+                lowStockWarningThreshold),
+            ct);
+
     public async Task<CatalogItemEntity> UpsertItemAsync(CatalogItemInput input, CancellationToken ct)
     {
         EnsureMayEditCatalog();
@@ -309,6 +329,18 @@ public sealed class OperatorBuffetSaleService(
         return MapSale(sale, session?.Customer);
     }
 
+    public Task<object> AddLineToSessionAsync(
+        Guid sessionId,
+        string catalogItemId,
+        System.Text.Json.JsonElement? customAmountTomanEl,
+        CancellationToken ct)
+    {
+        long? customAmountToman = customAmountTomanEl is { } el
+            ? OperatorStrictMoneyJson.ParseOptionalMoney(el)
+            : null;
+        return AddLineToSessionAsync(sessionId, catalogItemId, customAmountToman, ct);
+    }
+
     public async Task<object> AddLineToSessionAsync(Guid sessionId, string catalogItemId, long? customAmountToman, CancellationToken ct)
     {
         return await WithSessionSaleLockAsync(sessionId, async (session, innerCt) =>
@@ -355,6 +387,18 @@ public sealed class OperatorBuffetSaleService(
         await audit.AppendAsync("buffet_only.start", new { openSaleId = sale.Id }, ct);
         await db.SaveChangesAsync(ct);
         return sale;
+    }
+
+    public Task<object> AddLineToOpenSaleAsync(
+        Guid openSaleId,
+        string catalogItemId,
+        System.Text.Json.JsonElement? customAmountTomanEl,
+        CancellationToken ct)
+    {
+        long? customAmountToman = customAmountTomanEl is { } el
+            ? OperatorStrictMoneyJson.ParseOptionalMoney(el)
+            : null;
+        return AddLineToOpenSaleAsync(openSaleId, catalogItemId, customAmountToman, ct);
     }
 
     public async Task<object> AddLineToOpenSaleAsync(Guid openSaleId, string catalogItemId, long? customAmountToman, CancellationToken ct)
@@ -425,6 +469,12 @@ public sealed class OperatorBuffetSaleService(
         }, ct);
     }
 
+    public Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentWire> wires,
+        CancellationToken ct)
+        => ConfirmBuffetOnlyAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), ct);
+
     public async Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
@@ -451,6 +501,12 @@ public sealed class OperatorBuffetSaleService(
             return invoice;
         }, ct);
     }
+
+    public Task<object> PreviewBuffetOnlyBillAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentWire> wires,
+        CancellationToken ct)
+        => PreviewBuffetOnlyBillAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), ct);
 
     public async Task<object> PreviewBuffetOnlyBillAsync(
         Guid openSaleId,

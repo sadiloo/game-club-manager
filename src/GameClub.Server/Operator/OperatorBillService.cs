@@ -402,6 +402,15 @@ public sealed class OperatorBillService(
 
     public sealed record PaymentInput(string Method, long AmountToman, string? DestinationCardId, string? Reference);
 
+    public sealed record PaymentWire(string Method, System.Text.Json.JsonElement AmountToman, string? DestinationCardId, string? Reference);
+
+    public static IReadOnlyList<PaymentInput> ParsePaymentWires(IReadOnlyList<PaymentWire> wires)
+        => wires.Select(w => new PaymentInput(
+            w.Method,
+            OperatorStrictMoneyJson.ParseMoney(w.AmountToman),
+            w.DestinationCardId,
+            w.Reference)).ToList();
+
     public async Task<PendingBillEntity> OpenConsoleBillAsync(Guid sessionId, CancellationToken ct)
     {
         return await WithSessionBillLockAsync(sessionId, async (session, innerCt) =>
@@ -615,6 +624,9 @@ public sealed class OperatorBillService(
         return await closer.FinalizeFromPendingAsync(session, bill, payments, amounts, ct);
     }
 
+    public Task<InvoiceEntity> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
+        => ConfirmBillAsync(sessionId, ParsePaymentWires(wires), ct);
+
     public async Task<InvoiceEntity> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentInput> payments, CancellationToken ct)
     {
         return await WithSessionBillLockAsync(sessionId, async (session, innerCt) =>
@@ -730,6 +742,9 @@ public sealed class OperatorBillService(
         db.PendingBills.Add(bill);
         return bill;
     }
+
+    public Task<object> PreviewBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
+        => PreviewBillAsync(sessionId, ParsePaymentWires(wires), ct);
 
     public async Task<object> PreviewBillAsync(
         Guid sessionId,

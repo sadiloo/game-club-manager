@@ -1,9 +1,9 @@
+using System.Text.Json;
 using GameClub.Billing;
 using GameClub.Server;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Operator;
 using GameClub.Server.Services;
-using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GameClub.Server.Controllers;
@@ -51,13 +51,13 @@ public sealed class OperatorGameTariffController(GameTariffService gameTariff, O
         bool Enabled,
         IReadOnlyList<RateRowBody> Rates);
 
-    public sealed record RateRowBody(string Mode, int? PlayerCount, JsonElement HourlyToman, JsonElement? NightHourlyToman);
+    public sealed record RateRowBody(string Mode, JsonElement? PlayerCount, JsonElement HourlyToman, JsonElement? NightHourlyToman);
 
     [HttpPost]
     public async Task<IActionResult> Create(SaveGameTitleBody body, CancellationToken ct)
     {
         RequireManager();
-        var rates = MapRates(body.Rates);
+        var rates = GameTariffService.MapRateRows(body.Rates.Select(r => (r.Mode, r.PlayerCount, r.HourlyToman, r.NightHourlyToman)).ToList());
         var saved = await gameTariff.SaveTitleAsync(null, body.Name, body.Enabled, rates, ct);
         return Created($"/api/operator/game-titles/{saved.Id}", new { saved.Id, saved.Name, saved.Enabled });
     }
@@ -66,7 +66,7 @@ public sealed class OperatorGameTariffController(GameTariffService gameTariff, O
     public async Task<IActionResult> Update(int id, SaveGameTitleBody body, CancellationToken ct)
     {
         RequireManager();
-        var rates = MapRates(body.Rates);
+        var rates = GameTariffService.MapRateRows(body.Rates.Select(r => (r.Mode, r.PlayerCount, r.HourlyToman, r.NightHourlyToman)).ToList());
         var saved = await gameTariff.SaveTitleAsync(id, body.Name, body.Enabled, rates, ct);
         return Ok(new { saved.Id, saved.Name, saved.Enabled });
     }
@@ -77,30 +77,5 @@ public sealed class OperatorGameTariffController(GameTariffService gameTariff, O
         RequireManager();
         await gameTariff.DeleteTitleIfUnusedAsync(id, ct);
         return NoContent();
-    }
-
-    private static IReadOnlyList<GameRateLineInput> MapRates(IReadOnlyList<RateRowBody> rows)
-    {
-        var mapped = new List<GameRateLineInput>(rows.Count);
-        foreach (var r in rows)
-        {
-            if (!PlayModeNames.TryParse(r.Mode, out var mode))
-            {
-                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_mode", "حالت بازی نامعتبر است.");
-            }
-
-            var hourly = GameRateTomanParser.ParseRequired(r.HourlyToman);
-            long? night = null;
-            if (r.NightHourlyToman is JsonElement nightEl)
-            {
-                night = GameRateTomanParser.ParseOptional(
-                    nightEl,
-                    "نرخ شبانه بازی باید خالی یا بیشتر از صفر باشد.");
-            }
-
-            mapped.Add(new GameRateLineInput(mode, r.PlayerCount, hourly, night));
-        }
-
-        return mapped;
     }
 }

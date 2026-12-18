@@ -2,6 +2,7 @@ using GameClub.Billing;
 using GameClub.Server;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
+using GameClub.Server.Operator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
@@ -175,6 +176,50 @@ public sealed class GameTariffService(AppDbContext db, AuditService audit)
             .OrderBy(k => k.Item1)
             .ThenBy(k => k.PlayerCount ?? 0)
             .ToList();
+    }
+
+    public static IReadOnlyList<GameRateLineInput> MapRateRows(
+        IReadOnlyList<(string Mode, System.Text.Json.JsonElement? PlayerCount, System.Text.Json.JsonElement HourlyToman, System.Text.Json.JsonElement? NightHourlyToman)> rows)
+    {
+        var mapped = new List<GameRateLineInput>(rows.Count);
+        foreach (var r in rows)
+        {
+            if (!PlayModeNames.TryParse(r.Mode, out var mode))
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_mode", "حالت بازی نامعتبر است.");
+            }
+
+            var hourly = OperatorStrictMoneyJson.ParseMoney(r.HourlyToman);
+            if (hourly <= 0)
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "نرخ ساعتی بازی باید بیشتر از صفر باشد.");
+            }
+
+            long? night = null;
+            if (r.NightHourlyToman is { } nightEl
+                && nightEl.ValueKind is not System.Text.Json.JsonValueKind.Null and not System.Text.Json.JsonValueKind.Undefined)
+            {
+                night = OperatorStrictMoneyJson.ParseMoney(nightEl);
+                if (night <= 0)
+                {
+                    throw new ApiException(
+                        StatusCodes.Status400BadRequest,
+                        "invalid_rate",
+                        "نرخ شبانه بازی باید خالی یا بیشتر از صفر باشد.");
+                }
+            }
+
+            int? playerCount = null;
+            if (r.PlayerCount is { } pcEl
+                && pcEl.ValueKind is not System.Text.Json.JsonValueKind.Null and not System.Text.Json.JsonValueKind.Undefined)
+            {
+                playerCount = OperatorStrictMoneyJson.ParseCount(pcEl);
+            }
+
+            mapped.Add(new GameRateLineInput(mode, playerCount, hourly, night));
+        }
+
+        return mapped;
     }
 
     public async Task<GameTitleEntity> SaveTitleAsync(
