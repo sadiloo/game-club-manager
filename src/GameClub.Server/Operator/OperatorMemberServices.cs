@@ -114,7 +114,24 @@ public sealed partial class OperatorMemberWalletService(
         };
     }
 
-    public async Task<object> TopUpAsync(
+    public Task<object> TopUpAsync(
+        Guid customerId,
+        string methodRaw,
+        JsonElement amountTomanEl,
+        JsonElement giftTomanEl,
+        string? destinationCardId,
+        string? reference,
+        Guid? commandId,
+        CancellationToken ct)
+    {
+        var amountToman = OperatorStrictMoneyJson.ParseMoney(amountTomanEl);
+        var giftToman = giftTomanEl.ValueKind == JsonValueKind.Undefined
+            ? 0L
+            : OperatorStrictMoneyJson.ParseMoney(giftTomanEl);
+        return TopUpCoreAsync(customerId, methodRaw, amountToman, giftToman, destinationCardId, reference, commandId, ct);
+    }
+
+    private async Task<object> TopUpCoreAsync(
         Guid customerId,
         string methodRaw,
         long amountToman,
@@ -418,7 +435,13 @@ public sealed partial class OperatorMemberWalletService(
         }
     }
 
-    public async Task IssueGiftAsync(Guid customerId, long giftToman, CancellationToken ct)
+    public Task IssueGiftAsync(Guid customerId, JsonElement giftTomanEl, CancellationToken ct)
+    {
+        var giftToman = OperatorStrictMoneyJson.ParseMoney(giftTomanEl);
+        return IssueGiftCoreAsync(customerId, giftToman, ct);
+    }
+
+    private async Task IssueGiftCoreAsync(Guid customerId, long giftToman, CancellationToken ct)
     {
         EnsureManager();
         if (giftToman < 0)
@@ -480,9 +503,9 @@ public sealed partial class OperatorMemberWalletService(
     }
 
     public sealed record OpeningBalanceRequest(
-        long? RealToman,
-        long? GiftToman,
-        long? DebtToman,
+        JsonElement? RealToman,
+        JsonElement? GiftToman,
+        JsonElement? DebtToman,
         long? LifetimeHours,
         string? LevelName);
 
@@ -491,7 +514,11 @@ public sealed partial class OperatorMemberWalletService(
         EnsureManager();
         await members.EnsureMemberAsync(customerId, ct);
 
-        if (body.GiftToman is < 0)
+        long? realToman = ParseOptionalOpeningMoney(body.RealToman);
+        long? giftToman = ParseOptionalOpeningMoney(body.GiftToman);
+        long? debtToman = ParseOptionalOpeningMoney(body.DebtToman);
+
+        if (giftToman is < 0)
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_gift", "Opening gift cannot be negative.");
         }
@@ -501,12 +528,12 @@ public sealed partial class OperatorMemberWalletService(
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter play hours or level, not both.");
         }
 
-        if (body.RealToman is > 0 && body.DebtToman is > 0)
+        if (realToman is > 0 && debtToman is > 0)
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Opening cannot include both real money and debt.");
         }
 
-        var hasMoneyFields = body.RealToman is not null || body.GiftToman is not null || body.DebtToman is not null;
+        var hasMoneyFields = realToman is not null || giftToman is not null || debtToman is not null;
         if (!hasMoneyFields && body.LifetimeHours is null && body.LevelName is null)
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter opening amounts or play hours.");
@@ -549,13 +576,13 @@ public sealed partial class OperatorMemberWalletService(
             var realBefore = member.RealToman;
             var giftBefore = member.GiftToman;
             long ledgerReal;
-            long ledgerGift = body.GiftToman ?? 0;
-            if (body.DebtToman is long debt && debt > 0)
+            long ledgerGift = giftToman ?? 0;
+            if (debtToman is long debt && debt > 0)
             {
                 member.RealToman = MoneyMath.CheckedAdd(realBefore, -debt);
                 ledgerReal = -debt;
             }
-            else if (body.RealToman is long real)
+            else if (realToman is long real)
             {
                 member.RealToman = MoneyMath.CheckedAdd(realBefore, real);
                 ledgerReal = real;
@@ -565,7 +592,7 @@ public sealed partial class OperatorMemberWalletService(
                 ledgerReal = 0;
             }
 
-            if (body.GiftToman is long gift)
+            if (giftToman is long gift)
             {
                 member.GiftToman = MoneyMath.CheckedAdd(giftBefore, gift);
             }
@@ -610,6 +637,16 @@ public sealed partial class OperatorMemberWalletService(
         }, ct);
     }
 
+    private static long? ParseOptionalOpeningMoney(JsonElement? el)
+    {
+        if (el is null)
+        {
+            return null;
+        }
+
+        return OperatorStrictMoneyJson.ParseOptionalMoney(el.Value);
+    }
+
     private async Task WithMemberWriteLockAsync(
         Guid customerId,
         Func<AppDbContext, CustomerMemberEntity, CancellationToken, Task> action,
@@ -646,9 +683,12 @@ public sealed partial class OperatorMemberWalletService(
         }
     }
 
-    public async Task SetDebtFloorAsync(long? floorToman, CancellationToken ct)
+    public async Task SetDebtFloorAsync(JsonElement? floorTomanEl, CancellationToken ct)
     {
         EnsureManager();
+        long? floorToman = floorTomanEl is null
+            ? null
+            : OperatorStrictMoneyJson.ParseOptionalMoney(floorTomanEl.Value);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         if (floorToman is > 0)
         {
@@ -670,15 +710,23 @@ public sealed partial class OperatorMemberWalletService(
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateBirthdaySettingsAsync(int percent, string windowKind, int windowDays, string anchor, CancellationToken ct)
+    public async Task UpdateBirthdaySettingsAsync(
+        JsonElement percentEl,
+        string windowKind,
+        JsonElement windowDaysEl,
+        string anchor,
+        CancellationToken ct)
     {
         EnsureManager();
+        var percent = OperatorStrictMoneyJson.ParseBirthdayPercent(percentEl);
+        var kind = OperatorStrictMoneyJson.RequireBirthdayWindowKind(windowKind);
+        var windowDays = OperatorStrictMoneyJson.ParseBirthdayWindowDays(windowDaysEl);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         settings.BirthdayPercent = percent;
-        settings.BirthdayWindowKind = windowKind;
+        settings.BirthdayWindowKind = kind;
         settings.BirthdayWindowDays = windowDays;
         settings.BirthdayWindowAnchor = anchor;
-        await audit.AppendAsync("settings.birthday", new { percent, windowKind }, ct);
+        await audit.AppendAsync("settings.birthday", new { percent, windowKind = kind }, ct);
         await db.SaveChangesAsync(ct);
     }
 

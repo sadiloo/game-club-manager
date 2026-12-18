@@ -60,12 +60,12 @@ public sealed class OperatorPcRatesController(
         long? offlineNight = null;
         if (body.TryGetProperty("offlineDay", out var offDayEl))
         {
-            offlineDay = GameRateTomanParser.ParseOptional(offDayEl, "عدد معتبر وارد کنید.");
+            offlineDay = ParseOptionalPcRate(offDayEl);
         }
 
         if (body.TryGetProperty("offlineNight", out var offNightEl))
         {
-            offlineNight = GameRateTomanParser.ParseOptional(offNightEl, "عدد معتبر وارد کنید.");
+            offlineNight = ParseOptionalPcRate(offNightEl);
         }
 
         if (offlineDay.HasValue != offlineNight.HasValue)
@@ -93,14 +93,34 @@ public sealed class OperatorPcRatesController(
 
     private static long ParseRequiredPcRate(JsonElement value)
     {
-        var toman = GameRateTomanParser.ParseRequired(value, "عدد معتبر وارد کنید.");
-        ValidatePcRate(toman);
+        var toman = OperatorStrictMoneyJson.ParseMoney(value);
+        if (toman <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
+        }
+
+        return toman;
+    }
+
+    private static long? ParseOptionalPcRate(JsonElement value)
+    {
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        var toman = OperatorStrictMoneyJson.ParseMoney(value);
+        if (toman <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
+        }
+
         return toman;
     }
 
     private static void ValidatePcRate(long toman)
     {
-        if (toman > OperatorMoneyValidation.MaxToman)
+        if (toman <= 0)
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
         }

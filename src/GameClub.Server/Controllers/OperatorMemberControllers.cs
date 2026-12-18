@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameClub.Billing;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Operator;
@@ -17,8 +18,8 @@ public sealed class OperatorMemberController(
 
     public sealed record TopUpRequest(
         string Method,
-        long AmountToman,
-        long GiftToman = 0,
+        JsonElement AmountToman,
+        JsonElement GiftToman = default,
         string? DestinationCardId = null,
         string? Reference = null,
         Guid? CommandId = null);
@@ -35,7 +36,7 @@ public sealed class OperatorMemberController(
             body.CommandId,
             ct));
 
-    public sealed record OperatorGiftCapRequest(long MaxToman, int MaxPercent);
+    public sealed record OperatorGiftCapRequest(JsonElement MaxToman, int MaxPercent);
 
     [HttpGet("settings/operator-gift-cap")]
     public async Task<IActionResult> GetOperatorGiftCap(CancellationToken ct)
@@ -52,7 +53,7 @@ public sealed class OperatorMemberController(
     public async Task<IActionResult> ListCorrectableTopUps(Guid customerId, CancellationToken ct)
         => Ok(await wallet.ListCorrectableTopUpsAsync(customerId, ct));
 
-  public sealed record CorrectTopUpBody(long NewAmountToman, long NewGiftToman, string Description, Guid? CommandId);
+    public sealed record CorrectTopUpBody(JsonElement NewAmountToman, JsonElement NewGiftToman, string Description, Guid? CommandId);
 
     [HttpPost("wallet/top-ups/{topUpGroupId:guid}/correct")]
     public async Task<IActionResult> CorrectTopUp(Guid topUpGroupId, CorrectTopUpBody body, CancellationToken ct)
@@ -82,7 +83,7 @@ public sealed class OperatorMemberController(
         return NoContent();
     }
 
-    public sealed record GiftRequest(long GiftToman);
+    public sealed record GiftRequest(JsonElement GiftToman);
 
     [HttpPost("customers/{customerId:guid}/wallet/gift")]
     public async Task<IActionResult> Gift(Guid customerId, GiftRequest body, CancellationToken ct)
@@ -98,7 +99,7 @@ public sealed class OperatorMemberController(
         return Ok(await wallet.GetWalletAsync(customerId, ct));
     }
 
-    public sealed record DebtFloorRequest(long? FloorToman);
+    public sealed record DebtFloorRequest(JsonElement? FloorToman);
 
     [HttpPut("settings/debt-floor")]
     public async Task<IActionResult> DebtFloor(DebtFloorRequest body, CancellationToken ct)
@@ -141,7 +142,7 @@ public sealed class OperatorMemberController(
     public async Task<IActionResult> GetBirthdaySettings(CancellationToken ct)
         => Ok(await wallet.GetBirthdaySettingsAsync(ct));
 
-    public sealed record BirthdaySettingsBody(int Percent, string WindowKind, int WindowDays, string Anchor);
+    public sealed record BirthdaySettingsBody(JsonElement Percent, string WindowKind, JsonElement WindowDays, string Anchor);
 
     [HttpPut("settings/birthday")]
     public async Task<IActionResult> BirthdaySettings(BirthdaySettingsBody body, CancellationToken ct)

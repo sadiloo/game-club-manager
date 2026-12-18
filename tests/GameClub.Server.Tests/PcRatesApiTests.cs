@@ -61,7 +61,7 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
                 Encoding.UTF8,
                 "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        Assert.Equal("invalid_rate", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal("invalid_money", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
                 Encoding.UTF8,
                 "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        Assert.Equal("invalid_rate", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal("invalid_money", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
                 Encoding.UTF8,
                 "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        Assert.Equal("invalid_rate", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal("invalid_money", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class PcRatesApiTests(GameClubWebApplicationFactory factory)
                 Encoding.UTF8,
                 "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        Assert.Equal("invalid_rate", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal("invalid_money", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]

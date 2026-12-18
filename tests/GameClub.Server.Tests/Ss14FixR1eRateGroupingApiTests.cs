@@ -38,18 +38,18 @@ public sealed class Ss14FixR1eRateGroupingApiTests(GameClubWebApplicationFactory
             new StringContent(json, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
-        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
+        Assert.Equal("invalid_money", body.GetProperty("code").GetString());
+        Assert.Equal("مبلغ را درست وارد کنید.", body.GetProperty("message").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await db.GameTitles.AnyAsync());
     }
 
     [Theory]
-    [InlineData("150000", 150_000L)]
-    [InlineData("150,000", 150_000L)]
-    [InlineData("1,500,000", 1_500_000L)]
-    public async Task FixR1e_valid_grouped_rate_string_saved(string hourly, long expected)
+    [InlineData("150000")]
+    [InlineData("150,000")]
+    [InlineData("1,500,000")]
+    public async Task FixR1e_grouped_rate_string_rejected_as_invalid_money(string hourly)
     {
         await S3TestHelpers.ResetAsync(factory);
         var mgr = await factory.CreateOperatorClientAsync("owner", "5678");
@@ -65,10 +65,12 @@ public sealed class Ss14FixR1eRateGroupingApiTests(GameClubWebApplicationFactory
         var res = await mgr.PostAsync(
             "/api/operator/game-titles",
             new StringContent(json, Encoding.UTF8, "application/json"));
-        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_money", body.GetProperty("code").GetString());
+        Assert.Equal("مبلغ را درست وارد کنید.", body.GetProperty("message").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var line = await db.GameRateLines.SingleAsync();
-        Assert.Equal(expected, line.HourlyToman);
+        Assert.False(await db.GameTitles.AnyAsync());
     }
 }

@@ -40,8 +40,8 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
             new StringContent(json, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
-        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
+        Assert.Equal("invalid_money", body.GetProperty("code").GetString());
+        Assert.Equal("مبلغ را درست وارد کنید.", body.GetProperty("message").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.False(await db.GameTitles.AnyAsync());
@@ -61,8 +61,8 @@ public sealed class Ss14FixR1RateInputTests(GameClubWebApplicationFactory factor
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var body = await res.Content.ReadFromJsonAsync<JsonElement>();
         Assert.DoesNotContain("JSON", body.GetProperty("message").GetString()!, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("invalid_rate", body.GetProperty("code").GetString());
-        Assert.Equal("عدد معتبر وارد کنید.", body.GetProperty("message").GetString());
+        Assert.Equal("invalid_money", body.GetProperty("code").GetString());
+        Assert.Equal("مبلغ را درست وارد کنید.", body.GetProperty("message").GetString());
     }
 
     [Fact]

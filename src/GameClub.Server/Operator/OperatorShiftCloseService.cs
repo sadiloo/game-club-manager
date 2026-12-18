@@ -128,7 +128,13 @@ public sealed class OperatorShiftCloseService(
         return new { row.ShiftsEnabled, row.MultiOperatorEnabled, row.KioskFreeUseIdleMinutes };
     }
 
-    public async Task<object> OpenShiftAsync(long openingFloatToman, CancellationToken ct)
+    public Task<object> OpenShiftAsync(System.Text.Json.JsonElement openingFloatTomanEl, CancellationToken ct)
+        => OpenShiftCoreAsync(OperatorStrictMoneyJson.ParseMoney(openingFloatTomanEl), ct);
+
+    public Task<object> OpenShiftAsync(long openingFloatToman, CancellationToken ct)
+        => OpenShiftCoreAsync(openingFloatToman, ct);
+
+    private async Task<object> OpenShiftCoreAsync(long openingFloatToman, CancellationToken ct)
     {
         var settings = await shiftGate.LoadSettingsAsync(ct);
         if (!settings.ShiftsEnabled)
@@ -235,7 +241,41 @@ public sealed class OperatorShiftCloseService(
         };
     }
 
-    public async Task<object> CloseAsync(
+    public Task<object> CloseAsync(
+        WorkingDayInput workingDay,
+        System.Text.Json.JsonElement actualCashTomanEl,
+        System.Text.Json.JsonElement actualCardReaderTomanEl,
+        string? discrepancyExplanation,
+        IReadOnlyList<CloseSessionAction> sessionActions,
+        Guid? nextRecipientUserId,
+        CancellationToken ct)
+        => CloseCoreAsync(
+            workingDay,
+            OperatorStrictMoneyJson.ParseMoney(actualCashTomanEl),
+            OperatorStrictMoneyJson.ParseMoney(actualCardReaderTomanEl),
+            discrepancyExplanation,
+            sessionActions,
+            nextRecipientUserId,
+            ct);
+
+    public Task<object> CloseAsync(
+        WorkingDayInput workingDay,
+        long actualCashToman,
+        long actualCardReaderToman,
+        string? discrepancyExplanation,
+        IReadOnlyList<CloseSessionAction> sessionActions,
+        Guid? nextRecipientUserId,
+        CancellationToken ct)
+        => CloseCoreAsync(
+            workingDay,
+            actualCashToman,
+            actualCardReaderToman,
+            discrepancyExplanation,
+            sessionActions,
+            nextRecipientUserId,
+            ct);
+
+    private async Task<object> CloseCoreAsync(
         WorkingDayInput workingDay,
         long actualCashToman,
         long actualCardReaderToman,
