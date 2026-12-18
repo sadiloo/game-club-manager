@@ -1,0 +1,399 @@
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cpPath = path.resolve(here, "../../../src/GameClub.Server/wwwroot/operator/cp-layer.js");
+const cpCode = fs.readFileSync(cpPath, "utf8");
+
+function assert(cond, msg) {
+  if (!cond) {
+    console.error("s51-04-cp-layer fail: " + msg);
+    process.exit(1);
+  }
+}
+function settle(ms = 0) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function loadLayer(win) {
+  win.atob = (s) => Buffer.from(s, "base64").toString("binary");
+  win.Buffer = Buffer;
+  win.scrollTo = () => {};
+  win.module = { exports: {} };
+  win.exports = {};
+  vm.createContext(win);
+  vm.runInContext(cpCode, win);
+  return win.module.exports;
+}
+
+const html = `<!DOCTYPE html><html dir="rtl"><body>
+<button id="opener">open</button>
+<div id="app"><p id="error"></p><div id="content">page</div></div>
+<div id="cpLayerRoot"></div>
+</body></html>`;
+
+// --- XSS + confirm cancel/esc/scrim + danger focus + toast ---
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const hostile = '<img src=x onerror=window.__x=1>';
+  win.__x = 0;
+  const p = api.cpConfirm({
+    title: hostile,
+    body: '"><script>',
+    confirmLabel: "تأیید",
+    cancelLabel: "انصراف",
+    tone: "danger",
+  });
+  await settle(10);
+  assert(win.document.activeElement?.getAttribute("data-cp") === "cancel", "M-FOCUS-DANGER-PRIMARY");
+  assert(!win.document.querySelector("img"), "M-XSS no img");
+  assert(!win.document.querySelector("script"), "M-XSS no script");
+  assert(win.document.querySelector(".cp-title")?.textContent === hostile, "M-XSS literal title");
+  assert(win.__x === 0, "M-XSS no onerror");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  const ok = await p;
+  assert(ok === false, "cancel resolves false");
+}
+
+// Esc cancel
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let requests = 0;
+  const p = api.cpConfirm({
+    title: "t",
+    confirmLabel: "ok",
+    tone: "danger",
+    onConfirm: async () => {
+      requests++;
+    },
+  });
+  await settle(10);
+  win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle(10);
+  const ok = await p;
+  assert(ok === false && requests === 0, "M-ESC-NOOP");
+}
+
+// Enter on danger cancel focus → cancel
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let requests = 0;
+  const p = api.cpConfirm({
+    title: "t",
+    confirmLabel: "خروج اجباری",
+    tone: "danger",
+    onConfirm: async () => {
+      requests++;
+    },
+  });
+  await settle(10);
+  const cancel = win.document.querySelector('[data-cp="cancel"]');
+  cancel.focus();
+  cancel.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  // also click path via key handler on document
+  win.document.dispatchEvent(
+    new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, target: cancel })
+  );
+  // simulate Enter activating focused cancel
+  cancel.click();
+  await settle(10);
+  const ok = await p;
+  assert(ok === false && requests === 0, "M-ENTER-DANGER-CONFIRMS");
+}
+
+// Busy double + aria + timeout + busy close paths
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  win.__pendingActionTimeoutMs = 50;
+  const api = loadLayer(win);
+  let calls = 0;
+  let release;
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  const p = api.cpConfirm({
+    title: "busy",
+    confirmLabel: "go",
+    tone: "default",
+    onConfirm: async () => {
+      calls++;
+      await gate;
+    },
+  });
+  await settle(10);
+  const primary = win.document.querySelector('[data-cp="primary"]');
+  primary.click();
+  primary.click();
+  await settle(10);
+  assert(primary.getAttribute("aria-busy") === "true", "M-BUSY-ARIA");
+  assert(calls === 1, "M-BUSY-DOUBLE");
+  // cancel / Esc / scrim / close while busy ignored — layer must stay open AND stay busy
+  const titleBefore = win.document.querySelector(".cp-title")?.textContent;
+  win.document.querySelector('[data-cp="cancel"]').click();
+  win.document.querySelector('[data-cp="close"]')?.click();
+  win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  win.document.querySelector(".cp-scrim")?.click();
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-BUSY-CLOSE-PATHS open");
+  assert(win.document.querySelector(".cp-title")?.textContent === titleBefore, "M-BUSY-CLOSE-PATHS same layer");
+  assert(primary.getAttribute("aria-busy") === "true", "still busy after cancel attempts");
+  assert(calls === 1, "no second submit while busy-close attempted");
+  await settle(60);
+  assert(
+    win.document.querySelector('[data-cp="server-error"]')?.textContent ===
+      "زمان درخواست تمام شد؛ دوباره تلاش کنید.",
+    "M-BUSY-TIMEOUT msg"
+  );
+  assert(primary.getAttribute("aria-busy") !== "true", "M-BUSY-TIMEOUT ended");
+  release();
+  await settle(20);
+}
+
+// Toast lifetime / replace / a11y / no history / N6
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const len0 = win.history.length;
+  api.cpToast({ tone: "success", text: "ok1" });
+  assert(win.history.length === len0, "M-TOAST-HISTORY");
+  const t1 = win.document.querySelector(".cp-toast");
+  assert(t1.getAttribute("role") === "status" && t1.getAttribute("aria-live") === "polite", "toast a11y");
+  await settle(4100);
+  assert(!win.document.querySelector(".cp-toast"), "M-TOAST-LIFETIME success gone");
+  api.cpToast({ tone: "error", text: '<img src=x onerror=window.__t=1>' });
+  assert(win.document.querySelectorAll(".cp-toast").length === 1, "M-TOAST-REPLACE");
+  assert(!win.document.querySelector(".cp-toast img"), "toast xss");
+  await settle(100);
+  assert(!!win.document.querySelector(".cp-toast"), "error sticky short");
+  await settle(10000);
+  assert(!!win.document.querySelector(".cp-toast"), "error sticky 10s");
+  // N6: subsequent user action (opening a layer) dismisses sticky error
+  const pDismiss = api.cpConfirm({ title: "x", confirmLabel: "y", cancelLabel: "انصراف" });
+  await settle(10);
+  assert(!win.document.querySelector(".cp-toast"), "N6 dismiss on user action");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await pDismiss;
+}
+
+// One layer queue
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p1 = api.cpConfirm({ title: "first", confirmLabel: "a", cancelLabel: "انصراف" });
+  await settle(5);
+  const p2 = api.cpAlert({ title: "second", tone: "info" });
+  await settle(5);
+  assert(win.document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length === 1, "M-ONE-LAYER-QUEUE one");
+  assert(win.document.querySelector(".cp-title")?.textContent === "first", "first visible");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p1;
+  await settle(30);
+  assert(win.document.querySelector(".cp-title")?.textContent === "second", "queued opens");
+  win.document.querySelector('[data-cp="primary"]').click();
+  await p2;
+}
+
+// Alert focus بستن
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpAlert({ title: "کد جفت‌سازی", body: "b", codeText: "1234", tone: "info" });
+  await settle(10);
+  assert(win.document.activeElement?.getAttribute("data-cp") === "primary", "M-FOCUS-ALERT-OK");
+  assert(win.document.querySelector(".cp-code")?.getAttribute("dir") === "ltr", "code ltr");
+  win.document.querySelector('[data-cp="primary"]').click();
+  await p;
+}
+
+// normalizeLayerError / English
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  assert(api.normalizeLayerError("hello world") === "کار انجام نشد. دوباره تلاش کنید.", "M-ERR-ENGLISH");
+  assert(api.normalizeLayerError("ایستگاه آزاد نیست (کد: x)") === "ایستگاه آزاد نیست (کد: x)", "M-ERR-PERSIAN-PASS");
+}
+
+// Server error stays open
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({
+    title: "err",
+    confirmLabel: "go",
+    onConfirm: async () => {
+      const e = new Error("خطای آزمایشی");
+      e.code = "x";
+      throw e;
+    },
+  });
+  await settle(10);
+  win.document.querySelector('[data-cp="primary"]').click();
+  await settle(20);
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-ERR-STAY-OPEN");
+  assert(
+    win.document.querySelector('[data-cp="server-error"]')?.textContent === "خطای آزمایشی",
+    "M-ERR-IN-LAYER"
+  );
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+}
+
+// Key listener stack: open/close 3x → exactly one keydown registration
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  let keydownAdds = 0;
+  const origAdd = win.document.addEventListener.bind(win.document);
+  win.document.addEventListener = function (type, listener, opts) {
+    if (type === "keydown") keydownAdds++;
+    return origAdd(type, listener, opts);
+  };
+  const api = loadLayer(win);
+  for (let i = 0; i < 3; i++) {
+    const p = api.cpForm({
+      title: "f" + i,
+      confirmLabel: "go",
+      fields: [{ kind: "checkbox", name: "c", label: "c", value: false }],
+    });
+    await settle(5);
+    win.document.querySelector('[data-cp="cancel"]').click();
+    await p;
+  }
+  assert(keydownAdds === 1, "M-KEY-LISTENER-STACK adds=" + keydownAdds);
+  let calls = 0;
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const p = api.cpConfirm({
+    title: "once",
+    confirmLabel: "go",
+    tone: "danger",
+    onConfirm: async () => {
+      calls++;
+      await gate;
+    },
+  });
+  await settle(10);
+  const primary = win.document.querySelector('[data-cp="primary"]');
+  primary.focus();
+  primary.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await settle(10);
+  assert(calls === 1, "M-KEY-LISTENER-STACK one request");
+  release();
+  await p;
+}
+
+
+// Scrim close
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({ title: "s", confirmLabel: "ok", cancelLabel: "انصراف" });
+  await settle(10);
+  win.document.querySelector(".cp-scrim").click();
+  await settle(20);
+  const ok = await p;
+  assert(ok === false, "M-SCRIM-NOCLOSE-EXTRA");
+}
+
+// Toast replace strong
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  api.cpToast({ tone: "info", text: "one" });
+  api.cpToast({ tone: "info", text: "two" });
+  assert(win.document.querySelectorAll(".cp-toast").length === 1, "toast one");
+  assert(win.document.querySelector(".cp-toast").textContent === "two", "M-TOAST-REPLACE text");
+}
+
+// Alert focus
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpAlert({ title: "a", okLabel: "بستن", tone: "info" });
+  await settle(10);
+  assert(win.document.activeElement?.getAttribute("data-cp") === "primary", "M-FOCUS-ALERT-OK2");
+  win.document.querySelector('[data-cp="primary"]').click();
+  await p;
+}
+
+// Stubs no history
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const len0 = win.history.length;
+  await api.cpPrompt();
+  await api.cpPick();
+  assert(win.history.length === len0, "M-N8 stubs no hist");
+}
+
+// Pair stays 10s
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpAlert({ title: "کد جفت‌سازی", tone: "info", okLabel: "بستن" });
+  await settle(10050);
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-PAIR-STAYS");
+  win.document.querySelector('[data-cp="primary"]').click();
+  await p;
+}
+
+// Enter on F4 radio submits
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let posts = 0;
+  const p = api.cpForm({
+    title: "f",
+    confirmLabel: "go",
+    fields: [{ kind: "radios", name: "t", items: [{ id: "1", title: "One", subtitle: "1" }] }],
+    onSubmit: async () => {
+      posts++;
+    },
+  });
+  await settle(10);
+  const radio = win.document.querySelector('input[type="radio"]');
+  radio.checked = true;
+  radio.dispatchEvent(new win.Event("change", { bubbles: true }));
+  radio.focus();
+  radio.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await settle(20);
+  assert(posts === 1, "M-ENTER-FIELD-SUBMIT");
+  await p.catch(() => {});
+}
+
+// Focus restore on cancel
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const opener = win.document.getElementById("opener");
+  opener.focus();
+  const p = api.cpConfirm({ title: "t", confirmLabel: "ok", cancelLabel: "انصراف" });
+  await settle(10);
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(10);
+  assert(win.document.activeElement === opener, "M-FOCUS-RESTORE");
+}
+
+console.log("s51-04-cp-layer-selftest: ok");

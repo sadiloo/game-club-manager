@@ -87,8 +87,51 @@ function isBuffetOnlyPanelActive() {
 }
 
 function showError(msg) {
+  if (typeof cpLayer !== "undefined" && cpLayer.active && cpLayer.active.busy) {
+    cpLayer.active.setServerError(msg);
+    return;
+  }
   const el = document.getElementById("error");
   el.textContent = msg || "";
+}
+
+function stationDisplayName(tile) {
+  if (tile && tile.name != null && String(tile.name).trim() !== "") return String(tile.name);
+  return tile && tile.id != null ? String(tile.id) : "";
+}
+
+function wrapFsi(s) {
+  return "\u2068" + String(s ?? "") + "\u2069";
+}
+
+const F4_TARGET_ERROR_CODES = new Set([
+  "same_station",
+  "transfer_type",
+  "inactive",
+  "target_unavailable",
+  "no_group",
+  "station_busy",
+]);
+
+function f4AllowedTargets(sourceTile) {
+  const srcKind = sourceTile?.groupKind;
+  if (srcKind == null) return [];
+  return (lastGridTiles || []).filter(
+    (t) =>
+      t &&
+      t.status === "Free" &&
+      t.groupKind != null &&
+      t.groupKind === srcKind &&
+      t.id !== sourceTile.id
+  );
+}
+
+function f4RadioItems(targets) {
+  return targets.map((t) => ({
+    id: t.id,
+    title: stationDisplayName(t),
+    subtitle: String(t.id),
+  }));
 }
 
 /** Cached from GET /api/operator/shift/state; Manager may toggle via #showErrorCodeToggle. */
@@ -904,49 +947,62 @@ async function refreshGrid() {
   }
 }
 
+async function runPendingListAction(button, kind, rowId, run, refreshList, opts) {
+  opts = opts || {};
+  if (button.disabled) return;
+  const key = pendingRowKey(kind, rowId);
+  if (pendingRowInFlight.has(key)) return;
+  pendingRowInFlight.add(key);
+  const li = button.closest("li");
+  if (li) {
+    for (const b of li.querySelectorAll("button")) {
+      b.disabled = true;
+    }
+  } else {
+    button.disabled = true;
+  }
+  const timeoutMs =
+    typeof window !== "undefined" && window.__pendingActionTimeoutMs != null
+      ? window.__pendingActionTimeoutMs
+      : PENDING_ACTION_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    await run(controller.signal);
+  } catch (e) {
+    if (e && e.status === 409 && e.code === "not_pending") {
+      await refreshList();
+      // S51-04: when called from cpConfirm (rethrow), surface via layer busy error path
+      if (opts.rethrow) throw e;
+    } else {
+      if (opts.rethrow) throw e;
+      if (e.name === "AbortError") {
+        showError("زمان درخواست تمام شد؛ دوباره تلاش کنید.");
+      } else if (e instanceof TypeError) {
+        showError("خطای شبکه؛ دوباره تلاش کنید.");
+      } else {
+        showError(String(e.message || e) || "خطا در انجام عملیات.");
+      }
+      if (li && li.isConnected) {
+        for (const b of li.querySelectorAll("button")) {
+          b.disabled = false;
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    pendingRowInFlight.delete(key);
+    if (opts.rethrow && li && li.isConnected) {
+      for (const b of li.querySelectorAll("button")) {
+        b.disabled = false;
+      }
+    }
+  }
+}
+
 function bindPendingListAction(button, kind, rowId, run, refreshList) {
   button.onclick = async () => {
-    if (button.disabled) return;
-    const key = pendingRowKey(kind, rowId);
-    if (pendingRowInFlight.has(key)) return;
-    pendingRowInFlight.add(key);
-    const li = button.closest("li");
-    if (li) {
-      for (const b of li.querySelectorAll("button")) {
-        b.disabled = true;
-      }
-    } else {
-      button.disabled = true;
-    }
-    const timeoutMs =
-      typeof window !== "undefined" && window.__pendingActionTimeoutMs != null
-        ? window.__pendingActionTimeoutMs
-        : PENDING_ACTION_TIMEOUT_MS;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      await run(controller.signal);
-    } catch (e) {
-      if (e && e.status === 409 && e.code === "not_pending") {
-        await refreshList();
-      } else {
-        if (e.name === "AbortError") {
-          showError("زمان درخواست تمام شد؛ دوباره تلاش کنید.");
-        } else if (e instanceof TypeError) {
-          showError("خطای شبکه؛ دوباره تلاش کنید.");
-        } else {
-          showError(String(e.message || e) || "خطا در انجام عملیات.");
-        }
-        if (li && li.isConnected) {
-          for (const b of li.querySelectorAll("button")) {
-            b.disabled = false;
-          }
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-      pendingRowInFlight.delete(key);
-    }
+    await runPendingListAction(button, kind, rowId, run, refreshList);
   };
 }
 
@@ -971,10 +1027,28 @@ async function refreshPendingC2c() {
       await api(`/api/operator/payments/${row.id}/confirm`, { method: "POST", signal });
       await refreshPendingC2c();
     }, refreshPendingC2c);
-    bindPendingListAction(rejectBtn, "c2c", row.id, async (signal) => {
-      await api(`/api/operator/payments/${row.id}/reject`, { method: "POST", signal });
-      await refreshPendingC2c();
-    }, refreshPendingC2c);
+    rejectBtn.onclick = async () => {
+      await cpConfirm({
+        title: "رد پرداخت کارت‌به‌کارت؟",
+        body: "این پرداخت در انتظار رد می‌شود.",
+        confirmLabel: "رد پرداخت",
+        cancelLabel: "انصراف",
+        tone: "danger",
+        onConfirm: async () => {
+          await runPendingListAction(
+            rejectBtn,
+            "c2c",
+            row.id,
+            async (signal) => {
+              await api(`/api/operator/payments/${row.id}/reject`, { method: "POST", signal });
+              await refreshPendingC2c();
+            },
+            refreshPendingC2c,
+            { rethrow: true }
+          );
+        },
+      });
+    };
     li.appendChild(confirmBtn);
     li.appendChild(rejectBtn);
     ul.appendChild(li);
@@ -1205,28 +1279,82 @@ async function onTileClick(t) {
 
 document.getElementById("transferBtn").onclick = async () => {
   const tile = (lastGridTiles || []).find((x) => x.sessionId === selectedSessionId);
-  if (typeof ss14ConfirmTransferIfGame === "function") {
-    const ok = await ss14ConfirmTransferIfGame(tile);
-    if (!ok) return;
-  }
-  const target = window.prompt("شناسه ایستگاه مقصد (مثلاً PS5-2)");
-  if (target == null || !String(target).trim()) return;
-  const markSourceBroken = document.getElementById("transferFaultChk").checked;
-  const commandId = newCommandId();
-  try {
-    await api(`/api/operator/sessions/${selectedSessionId}/transfer`, {
-      method: "POST",
-      body: JSON.stringify({
-        targetStationId: String(target).trim(),
-        markSourceBroken,
-        expectedVersion: tile?.rowVersion ?? null,
-        commandId,
-      }),
-    });
-    document.getElementById("sessionActions").classList.add("hidden");
-  } finally {
-    await refreshGrid();
-  }
+  if (!tile || typeof cpForm !== "function") return;
+  const faultWrap = document.getElementById("transferFaultWrap");
+  const faultChk = document.getElementById("transferFaultChk");
+  const showFault = faultWrap && !faultWrap.classList.contains("hidden");
+  let sheetApi = null;
+  const buildFields = () => {
+    const fields = [
+      {
+        kind: "radios",
+        name: "targetStationId",
+        items: f4RadioItems(f4AllowedTargets(tile)),
+        emptyText: "ایستگاه آزادی از همین نوع نیست.",
+      },
+    ];
+    if (showFault) {
+      fields.push({
+        kind: "checkbox",
+        name: "markSourceBroken",
+        label: "ایستگاه مبدأ خراب",
+        value: !!faultChk?.checked,
+      });
+    }
+    return fields;
+  };
+  const fields0 = buildFields();
+  const empty = !fields0[0].items || fields0[0].items.length === 0;
+  await cpForm({
+    title: "پرش ایستگاه",
+    warning: tile.currentGameTitleId ? "بازی برداشته می‌شود" : undefined,
+    confirmLabel: "جابه‌جا کن",
+    cancelLabel: "انصراف",
+    fields: fields0,
+    attachApi: (apiObj) => {
+      sheetApi = apiObj;
+    },
+    onCloseValues: (values) => {
+      if (showFault && faultChk && values && typeof values.markSourceBroken === "boolean") {
+        faultChk.checked = values.markSourceBroken;
+      }
+    },
+    onSubmit: empty
+      ? undefined
+      : async (values) => {
+          const targetStationId = values.targetStationId;
+          if (!targetStationId) throw new Error("ایستگاه آزادی از همین نوع نیست.");
+          const markSourceBroken = showFault ? !!values.markSourceBroken : !!faultChk?.checked;
+          const commandId = newCommandId();
+          try {
+            await api(`/api/operator/sessions/${selectedSessionId}/transfer`, {
+              method: "POST",
+              body: JSON.stringify({
+                targetStationId: String(targetStationId),
+                markSourceBroken,
+                expectedVersion: tile?.rowVersion ?? null,
+                commandId,
+              }),
+            });
+            document.getElementById("sessionActions").classList.add("hidden");
+            if (showFault && faultChk) faultChk.checked = markSourceBroken;
+          } catch (e) {
+            await refreshGrid();
+            if (e && F4_TARGET_ERROR_CODES.has(e.code) && sheetApi) {
+              const fresh = (lastGridTiles || []).find((x) => x.id === tile.id) || tile;
+              sheetApi.rebuildRadios({
+                kind: "radios",
+                name: "targetStationId",
+                items: f4RadioItems(f4AllowedTargets(fresh)),
+                emptyText: "ایستگاه آزادی از همین نوع نیست.",
+              });
+            }
+            throw e;
+          } finally {
+            await refreshGrid();
+          }
+        },
+  });
 };
 
 document.getElementById("pauseBtn").onclick = async () => {
@@ -1236,9 +1364,22 @@ document.getElementById("pauseBtn").onclick = async () => {
 
 document.getElementById("forceLogoutBtn").onclick = async () => {
   if (!selectedSessionId) return;
-  await api(`/api/operator/sessions/${selectedSessionId}/force-logout`, { method: "POST" });
-  document.getElementById("sessionActions").classList.add("hidden");
-  await refreshGrid();
+  const tile =
+    selectedTile || (lastGridTiles || []).find((x) => x.sessionId === selectedSessionId);
+  const name = stationDisplayName(tile);
+  const ok = await cpConfirm({
+    title: `خروج اجباری ${wrapFsi(name)}؟`,
+    body: "جلسهٔ این ایستگاه همین حالا متوقف می‌شود.",
+    confirmLabel: "خروج اجباری",
+    cancelLabel: "انصراف",
+    tone: "danger",
+    onConfirm: async () => {
+      await api(`/api/operator/sessions/${selectedSessionId}/force-logout`, { method: "POST" });
+      document.getElementById("sessionActions").classList.add("hidden");
+      await refreshGrid();
+    },
+  });
+  if (!ok) return;
 };
 
 document.getElementById("resumeBtn").onclick = async () => {
@@ -1349,10 +1490,20 @@ document.getElementById("confirmBtn").onclick = async () => {
 };
 
 document.getElementById("cancelBillBtn").onclick = async () => {
-  await api(`/api/operator/sessions/${selectedSessionId}/bill/cancel`, { method: "POST" });
-  selectedSessionId = null;
-  document.getElementById("bill").classList.add("hidden");
-  await refreshGrid();
+  const ok = await cpConfirm({
+    title: "لغو صورتحساب؟",
+    body: "این صورتحساب باز لغو می‌شود.",
+    confirmLabel: "لغو صورتحساب",
+    cancelLabel: "انصراف",
+    tone: "danger",
+    onConfirm: async () => {
+      await api(`/api/operator/sessions/${selectedSessionId}/bill/cancel`, { method: "POST" });
+      selectedSessionId = null;
+      document.getElementById("bill").classList.add("hidden");
+      await refreshGrid();
+    },
+  });
+  if (!ok) return;
 };
 
 document.getElementById("loadInvoiceBtn").onclick = async () => {
@@ -1394,10 +1545,31 @@ async function refreshPendingWalletTopups() {
     no.type = "button";
     no.textContent = "رد";
     no.disabled = inFlight;
-    bindPendingListAction(no, "topup", row.id, async (signal) => {
-      await api(`/api/operator/members/wallet/pending/${row.id}/reject`, { method: "POST", signal });
-      await refreshPendingWalletTopups();
-    }, refreshPendingWalletTopups);
+    no.onclick = async () => {
+      await cpConfirm({
+        title: "رد شارژ کیف پول؟",
+        body: "این شارژ در انتظار رد می‌شود.",
+        confirmLabel: "رد شارژ",
+        cancelLabel: "انصراف",
+        tone: "danger",
+        onConfirm: async () => {
+          await runPendingListAction(
+            no,
+            "topup",
+            row.id,
+            async (signal) => {
+              await api(`/api/operator/members/wallet/pending/${row.id}/reject`, {
+                method: "POST",
+                signal,
+              });
+              await refreshPendingWalletTopups();
+            },
+            refreshPendingWalletTopups,
+            { rethrow: true }
+          );
+        },
+      });
+    };
     li.append(ok, no);
     ul.appendChild(li);
   }
@@ -1473,8 +1645,18 @@ bindClick("mgrGiftBtn", async () => {
 bindClick("mgrPairingCodeBtn", async () => {
   const stationId = document.getElementById("mgrPairStationId").value.trim();
   if (!stationId) return showError("شناسه ایستگاه را وارد کنید.");
-  const res = await api(`/api/operator/stations/${stationId}/pairing-code`, { method: "POST" });
-  showError(`کد جفت‌سازی: ${res.code}`);
+  try {
+    const res = await api(`/api/operator/stations/${stationId}/pairing-code`, { method: "POST" });
+    await cpAlert({
+      title: "کد جفت‌سازی",
+      body: `این کد را روی ایستگاه ${wrapFsi(stationId)} وارد کنید.`,
+      tone: "info",
+      codeText: String(res.code ?? ""),
+      okLabel: "بستن",
+    });
+  } catch (_) {
+    /* api() already paints #error */
+  }
 });
 
 function populateCatalogEditor(entry) {
@@ -2783,13 +2965,31 @@ async function ss14SaveManagerTitle() {
 
 async function ss14DeleteManagerTitle() {
   if (ss14MgrSelectedId == null) return;
-  try {
-    await api(`/api/operator/game-titles/${ss14MgrSelectedId}`, { method: "DELETE" });
-    ss14MgrSelectedId = null;
-    await ss14LoadManagerData();
-  } catch (_) {
-    /* api() shows Persian error */
-  }
+  const deleteId = ss14MgrSelectedId;
+  const titleRow = (ss14MgrTitles || []).find((t) => t.id === deleteId);
+  const gameName = titleRow && titleRow.name != null && String(titleRow.name).trim() !== ""
+    ? String(titleRow.name)
+    : "";
+  const titleText = gameName
+    ? `حذف بازی ${wrapFsi(gameName)}؟`
+    : "حذف این بازی؟";
+  await cpConfirm({
+    title: titleText,
+    body: "این بازی از فهرست بازی‌ها حذف می‌شود.",
+    confirmLabel: "حذف بازی",
+    cancelLabel: "انصراف",
+    tone: "danger",
+    onConfirm: async () => {
+      try {
+        await api(`/api/operator/game-titles/${deleteId}`, { method: "DELETE" });
+        ss14MgrSelectedId = null;
+        await ss14LoadManagerData();
+      } catch (_) {
+        /* api() shows Persian error / layer */
+        throw _;
+      }
+    },
+  });
 }
 
 async function ss14RefreshManagerGameUi(isMgr) {

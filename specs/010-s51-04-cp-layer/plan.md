@@ -203,14 +203,22 @@ Add `wwwroot/operator/cp-layer.js` (shared bottom-sheet / centred-dialog layer, 
   - If English-only / empty / unknown → «کار انجام نشد. دوباره تلاش کنید.»; `console` raw English only.
 - `showError` in `app.js`: when `cpLayer.active && cpLayer.active.busy` → `setServerError(normalizeLayerError(msg))`; else existing `#error` paint.
 
-### Toast (C15 / Q4 / Q10)
+### Toast (C15 / Q4 / Q10 / N6)
 
 - `cpToast({ tone, text })`: safe text; `role=status`; `aria-live=polite`.
 - Success/Info: ~4 s auto-dismiss; tap closes earlier.
-- Error: **sticky** until tap/close or replaced by a new toast / subsequent dismiss action.
+- Error: **sticky** until tap/close, replaced by a new toast, **or a subsequent user action** (N6 / Q4 — e.g. opening a layer or clicking a page control that dismisses via documented `cpToastDismiss` / interaction hook used in tests).
 - Replace-not-queue for all tones.
 - **No** production call sites in S51-04 (Q10 A) — API + selftests only.
 - Do not change `#pllSettingsSaved`.
+
+### Timeout hook (N7)
+
+Layer busy timeout reads `window.__pendingActionTimeoutMs ?? PENDING_ACTION_TIMEOUT_MS` at call time (15000 default). Tests may set `window.__pendingActionTimeoutMs` for fast deterministic timeout coverage (M-BUSY-TIMEOUT, M-REJ-TIMEOUT-LAYER).
+
+### showError (N9)
+
+Route to the active layer **only when** `cpLayer.active && cpLayer.active.busy` (Ui/Ux §8.3). Idle-open layers leave background errors on `#error`.
 
 ### Minimal APIs this slice (Q11 A)
 
@@ -219,20 +227,24 @@ Fully implement: `cpConfirm`, `cpForm` (warning + radio list + checkbox + empty 
 
 ---
 
-## Back / history state machine (C9 / Q5 / Q6)
+## Back / history state machine (C9 / Q5 / Q6 / B1–B3)
 
-State fields (conceptual): `active` layer | `busy` | `historyId` | `ignoreNextPop` | `openingUrl` (path+hash).
+State fields (conceptual): `active` | `busy` | `historyId` (opaque token) | `pendingDrop` (Promise for in-flight programmatic `back`) | `closedTokens` (Set of tokens that must never reopen) | `scrollY0` (page scroll before first layer — N4) | `openingUrl` (path+hash).
+
+**Do not rely solely on a boolean `ignoreNextPop` (B1).** Match every `popstate` against the **popped** `event.state` / current `history.state` token: whether `cpLayer` equals the active layer id, a token awaiting drop settlement, or a closed token.
 
 | Event | Transition |
 | --- | --- |
-| Open layer (incl. pairing `cpAlert`) | `history.pushState({ cpLayer: historyId }, "", currentUrl)`; one entry (C9a). Toast: **no** push (C9f). |
-| Cancel: «انصراف» / close / Esc / scrim | Set `ignoreNextPop`; `history.back()` to drop entry; close as cancel; clear active (C9c). |
-| Success close | Same as cancel for history drop (C9c); then resolve promise. |
-| Back / `popstate` while open, not busy | Close as cancel; **do not** navigate away; path+hash stay `/operator/` (C9b). |
-| Back / `popstate` while **busy** | Re-`pushState` same `{ cpLayer: historyId }` immediately (Q5 A); do not close; do not leave `/operator/` (C9d). After busy ends, one Back still cancels; zero dead entries. |
-| Close after busy-end without Back | Drop entry via guarded `history.back()` as on success/cancel. |
-| Repeated open/close mixes | No accumulated entries (C9e) — each open one push; each non-Back close one back. |
-| Reload / forward | Do not reopen stale layer (C9g): ignore `history.state.cpLayer` on load unless actively opening; no auto-restore. |
+| Open layer (incl. pairing `cpAlert`) | **Await `pendingDrop` settlement first** (B2). If no layer was open and queue empty, capture `scrollY0`. Then `history.pushState({ cpLayer: historyId }, "", currentUrl)`; one entry (C9a). Toast: **no** push (C9f). Stubs `cpPrompt`/`cpPick` push **no** history (N8). |
+| Cancel: «انصراف» / close / Esc / scrim | Mark `historyId` in `closedTokens`. Start `pendingDrop` that resolves when a `popstate` arrives whose state **no longer** carries this active token (or after a short fallback). Call at most one `history.back()`. Close UI as cancel; clear active. **Do not** open a queued layer until `pendingDrop` resolves (B2). |
+| Success close | Same history drop as cancel (C9c); then resolve promise; then drain queue after `pendingDrop`. |
+| Back / `popstate` while open, not busy, state token === active | Close as cancel; **do not** navigate away; path+hash stay `/operator/` (C9b). This is a user Back — no second `history.back()`. |
+| Back / `popstate` while **busy**, state token === active | Re-`pushState` same `{ cpLayer: historyId }` immediately (Q5 A); do not close; do not leave `/operator/` (C9d). |
+| `popstate` while `pendingDrop` waiting for that token | Resolve `pendingDrop` only; **do not** treat as a second cancel (B1 — real Back that raced a programmatic drop is consumed as the drop). After settlement, history is clean: one Back does what Back did before the layer opened. |
+| Forward onto a **closed** token (B3 / C9g) | Never reopen. If `history.state.cpLayer` ∈ `closedTokens` (or unknown stale id), `history.replaceState` to strip `cpLayer` (keep URL); stay on `/operator/`; leave no dead Back entry. |
+| Reload | Ignore `history.state.cpLayer` on load; never auto-reopen (C9g). |
+| Queued layer after button-close (B2) | Open+push **only after** previous layer's `pendingDrop` has been consumed, so the drop cannot remove the queued entry or instantly close the new layer. |
+| Scroll restore (N4 / C5) | Restore `scrollY0` captured before the **first** layer in a stack/queue chain when the last layer closes — not `0` captured under a locked body. |
 
 Pairing-code `cpAlert` is a **normal layer** under this machine (Q6 A).
 
@@ -261,9 +273,10 @@ Single `cp-layer.js` exposes helpers on `window` for the browser and via `module
 - FA/AR/LA digits; leading zeros OK (`۰۵` → 5).
 - Reject separators and other characters; &gt;15 digits reject; return reason on fail.
 
-### Jalali (Q8 A)
+### Jalali (Q8 A / N1)
 
-- `cpJalaliIsLeapYear(jy)` ≡ `.NET PersianCalendar.IsLeapYear` via 33-year cycle remainders `{1,5,9,13,17,22,26,30}` (see research.md); golden years 1375/1399/1403/1408 leap; 1404/1407 not.
+- `cpJalaliIsLeapYear(jy)` ≡ `.NET PersianCalendar.IsLeapYear` **exactly**, including years ≥1497 (N1). Prefer embedding a bitset / table generated from `PersianCalendar.IsLeapYear` for years 1–3000 (or porting `GetAbsoluteDatePersian` + `CalendricalCalculationsHelper`). Do **not** rely on the 33-year remainder set alone outside 1200–1500.
+- Golden tests: 1375/1399/1403/1408 leap; 1404/1407 not; plus ≥1497 leap (e.g. 1510) and a nearby non-leap.
 - Days: months 1–6 = 31; 7–11 = 30; Esfand = 30 iff leap else 29.
 - Valid date: year 4 digits; month 1–12; day in month; 30 Esfand only if leap (U11).
 - **Do not** replace `jalaliToGregorian` / `gregorianToJalali` server calls.
@@ -280,7 +293,7 @@ Implement Q7 hybrid routing when layer busy (see Architecture). Non-busy behavio
 
 1. `#transferBtn` opens **one** `cpForm` titled «پرش ایستگاه».
 2. Delete / stop using `ss14ConfirmTransferIfGame` + `#ss14TransferConfirm` panel; if `tile.currentGameTitleId`, set form `warning` to «بازی برداشته می‌شود».
-3. Destination field: radio list from `lastGridTiles` filtered: `status === "Free"`, same non-null `groupKind` as source, `id !==` source, grid order. Row shows **name and id** (display name via Q13 for name side; always show id). None preselected; «جابه‌جا کن» disabled until selection. Empty → «ایستگاه آزادی از همین نوع نیست.» + only «انصراف».
+3. Destination field: radio list from `lastGridTiles` filtered: `status === "Free"`, **strict** `groupKind` equality (N3: both non-null/non-undefined; no PC/`"1"`/`groupId` looseness), `id !==` source, grid order. Row shows **name and id** (Q13: name when non-empty else id for name side; always show id). None preselected; «جابه‌جا کن» disabled until selection. Empty → «ایستگاه آزادی از همین نوع نیست.» with **only** «انصراف» visible (N2 — no disabled primary).
 4. Checkbox «ایستگاه مبدأ خراب» when `#transferFaultWrap` would be visible today; initial = `#transferFaultChk.checked`; on any close write back to `#transferFaultChk`.
 5. `onSubmit`: `POST /api/operator/sessions/{selectedSessionId}/transfer` with `{ targetStationId: chosenId, markSourceBroken, expectedVersion: tile.rowVersion ?? null, commandId: newCommandId() }` — same as today (`app.js:1217–1224`).
 6. Success: hide `#sessionActions`; `refreshGrid()` (today’s behaviour).
@@ -296,9 +309,11 @@ All: `cpConfirm` `tone:"danger"`, `role=alertdialog`, initial focus «انصرا
 | --- | --- | --- |
 | `#cancelBillBtn` | Q2 cancel-bill | `POST …/bill/cancel` (no body) |
 | `#forceLogoutBtn` | F19 + Q13 name | `POST …/force-logout` |
-| `#ss14GameDeleteBtn` / `ss14DeleteManagerTitle` | Q2 delete (+ FSI name) | `DELETE /api/operator/game-titles/{id}` |
+| `#ss14GameDeleteBtn` / `ss14DeleteManagerTitle` | Q2 delete (+ FSI name) | Capture `ss14MgrSelectedId` **and** game title name at click time (N5); `DELETE /api/operator/game-titles/{capturedId}` |
 | Pending C2C «رد» | Q2 c2c | Confirm **first** (Q12); on confirm run existing `bindPendingListAction` `run(signal)` → `POST /api/operator/payments/{id}/reject` |
 | Pending wallet «رد» | Q2 topup | Same pattern → `POST …/wallet/pending/{id}/reject` |
+
+**Reject timeout ownership (B4 / C6 / N7):** Layer owns the 15 s busy timeout for reject confirms. Resolve timeout ms as `window.__pendingActionTimeoutMs ?? PENDING_ACTION_TIMEOUT_MS` (N7 — same hook as the row guard). On timeout: end layer busy, keep layer open, show «زمان درخواست تمام شد؛ دوباره تلاش کنید.» inside the layer, abort the in-flight reject (`AbortSignal`), re-enable row buttons; ignore any late response. Prefer a single owner path so the row timer and layer timer do not race to paint a raw AbortError/network message.
 
 Do **not** add confirms for pause, confirm payment, buffet line delete. Do **not** change `pcInternetConfirmToggle`.
 
