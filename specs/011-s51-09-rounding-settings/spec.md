@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft — specify done; clarify questions unanswered (see `clarify-questions.md`). Do not plan/tasks/implement until the coordinator writes `APPROVED: implement specs/011-s51-09-rounding-settings` (after clarify answers land).
+**Status**: Clarify locked (Q1–Q17). **Plan written** — do not tasks/implement until the coordinator writes `APPROVED: implement specs/011-s51-09-rounding-settings`.
 
 **Input**: KERNEL-SK v1 Checkpoint v3 — S51-09 rounding settings (domain + migration + manager-only API + change log): specify + `/speckit.clarify` ONLY
 
@@ -346,14 +346,86 @@ Service exposes a live read of the rounding settings row for payment-time use (O
 - Single-branch DB; one singleton row Id=1 (existing pattern).
 - Scope remains WholeInvoice on main (`BuildRounding`); exposing Scope is out unless clarify adds it (Q5 says Scope fixed).
 - Wallet-like-cash rounding and short-remainder **payment behaviour** are S51-10/11; this slice persists settings + API + log + live read.
-- No plan/tasks/implement in this run; no push; no PR.
+- Clarify locked; plan written this run. No tasks/implement until coordinator approval; no push; no PR from this stage.
 - Lane 1 `specs/010-s51-04-cp-layer` may exist on another branch; this feature uses `011` to avoid merge collision.
 
 ---
 
 ## Clarifications
 
-*(empty — answers unanswered; see `clarify-questions.md`. Do not invent answers.)*
+Recorded from locked answers file `/workspace/briefs/s51-09/clarify-answers.md` (attached upload sha256 `56e5ff8165f14ccb849ad95619a0384625f9e4af6478fbe9fe6e97ab118f078a`), LOCKED 2026-12-19 01:05 Tehran. Answers below are **verbatim**.
+
+### BUSINESS (صادق)
+
+#### Q1. Defaults of the new flags
+
+Q1 (BUSINESS, صادق `t1647s6581` 2026-12-19 01:04 Tehran): **A — Confirm defaults**: `Enabled = true`, `ApplyToWallet = true`, `WalletMinBillToman = 5000`, `AllowWalletShortBalanceDebt = true` (existing `StepToman = 5000`, `Direction = "Up"` preserved).
+
+#### Q2. Short-remainder debt default and meaning
+
+Q2 (BUSINESS, صادق `t1647s6581`): **A — `AllowWalletShortBalanceDebt = true`**: اپراتور بتواند باقی‌ماندهٔ کسری کیف پول را به‌عنوان بدهی ثبت کند (stored setting only in S51-09; payment path reads it in S51-10/11).
+
+#### Q7. WalletMinBill = 0 allowed?
+
+Q7 (BUSINESS, صادق `t1647s6581`): **A — `WalletMinBillToman = 0` allowed** (`>= 0`, upper bound `MaxToman`).
+
+#### Q8. Persian messages for new rejections
+
+Q8 (BUSINESS, صادق `t1647s6581`): **A — Reuse existing Persian catalog messages only**: `invalid_money` («مبلغ را درست وارد کنید.»), `invalid_rounding` («گام گرد کردن باید بیشتر از صفر باشد.»), `forbidden` («شما اجازهٔ این کار را ندارید.»). Zero invented Persian.
+
+#### Q9. No-op save (identical values)
+
+Q9 (BUSINESS, صادق `t1647s6581`): **A — No audit row on no-op save**: saving identical values returns 200 with current settings and writes zero `AuditLogEntry` rows.
+
+### TECHNICAL (بن)
+
+#### Q3. Route and verb
+
+Q3 (TECHNICAL, بن): **A — `GET` + `PUT /api/operator/settings/rounding`** (full replace).
+
+#### Q4. Who may GET
+
+Q4 (TECHNICAL, بن): **A — Any authenticated operator (`Owner`/`Manager`/`Operator`) may `GET`**; `PUT` remains `Manager`/`Owner` only (Operator → 403 `forbidden`, unauthenticated → 401).
+
+#### Q5. Direction (and Scope) on the S51-09 API
+
+Q5 (TECHNICAL, بن): **A — `GET` returns `direction`; `PUT` accepts `direction` (`Up`/`Down`, case-insensitive)**; `Scope` is not exposed.
+
+#### Q6. Missing fields in the write body
+
+Q6 (TECHNICAL, بن): **A — Full replace**: all 6 contract fields required on `PUT`; any missing field → 400 (no silent keep).
+
+#### Q10. O14.1 live read wiring in S51-09
+
+Q10 (TECHNICAL, بن): **A — Helper only**: add live payment-time read helper on `RoundingSettingsService`; do NOT switch session-bill preview/confirm off the session-start snapshot in S51-09 (S51-11 owns wiring). Regression tests prove defaults and non-default new flags do not change rounded amounts in S51-09.
+
+#### Q11. Two writers of Step/Direction
+
+Q11 (TECHNICAL, بن): **A — Keep `PUT /api/rates` byte-identical** (no changes to `RateConfigService` or `ApiControllers`).
+
+#### Q12. JSON / CLR field names
+
+Q12 (TECHNICAL, بن): **A — JSON & CLR/DB names**: JSON `enabled`, `stepToman`, `direction`, `applyToWallet`, `walletMinBillToman`, `allowWalletShortBalanceDebt`; CLR properties on `BranchRoundingEntity` match (`Enabled`, `StepToman`, `Direction`, `ApplyToWallet`, `WalletMinBillToman`, `AllowWalletShortBalanceDebt`).
+
+#### Q13. Concurrency (two managers saving at once)
+
+Q13 (TECHNICAL, بن): **A — Last write wins** (no concurrency token/extra column).
+
+#### Q14. Exact audit `Action` string for PA-8 rounding settings
+
+Q14 (TECHNICAL, بن): **A — Action `rounding.settings`** with `DetailsJson` `{ before, after }` (all 6 fields; actor on `AuditLogEntry.ActorUserId` via `AuditService.Stage`).
+
+#### Q15. Direction string case when stored via S51-09
+
+Q15 (TECHNICAL, بن): **B — Normalize `direction` to canonical `"Up"` / `"Down"`** before storing (accepts case-insensitive input, stores and returns canonical `"Up"` / `"Down"`).
+
+#### Q16. `stale_rounding_preview` when Q10 switches (or not)
+
+Q16 (TECHNICAL, بن): **A — Do not introduce `stale_rounding_preview` in S51-09** (S51-11 owns it).
+
+#### Q17. EF migration class / name
+
+Q17 (TECHNICAL, بن): **A — Migration name `011S51RoundingSettings`** (matches Spec Kit dir `011-s51-09-rounding-settings`).
 
 ---
 
