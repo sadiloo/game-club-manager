@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft — specify done; clarify questions unanswered (see `clarify-questions.md`). Do not plan/tasks/implement until the coordinator writes `APPROVED: implement specs/012-s51-05-wallet-forms`.
+**Status**: Clarify locked (Q1–Q10). **Plan written** — do not tasks/implement until the coordinator writes `APPROVED: implement specs/012-s51-05-wallet-forms`.
 
-**Input**: KERNEL-SK v1 Checkpoint v3 — S51-05 Panel wallet forms (F2, F3, F9, F15): specify + clarify ONLY
+**Input**: KERNEL-SK v1 Checkpoint v3 — S51-05 Panel wallet forms (F2, F3, F9, F15): specify + clarify + `/speckit.plan` ONLY
 
 **Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / clarify answers. Invented Persian = defect. Any new user-visible Persian sentence or copy choice is BUSINESS clarify for صادق (agent must not decide).
 
@@ -272,12 +272,57 @@ F9 positive-only gift; F15 prefilled cap form + success toast; cancel never muta
 
 ## Clarifications
 
-*(Empty until coordinator records answers from `clarify-questions.md`. Do not invent answers in this Stage 1 run.)*
+Source: `/workspace/briefs/s51-05/clarify-answers.md` sha256 `d9b1dc9baf04807cd0ca753d7063dc1f540c4863ad7e1a4e860d86038670974d` (LOCKED 2026-12-19 06:27 Tehran, `ask-sdtee6`). Recorded **verbatim** below. Agent must not alter wording.
+
+### Q1 (BUSINESS, صادق O2) — O2 vs Ui/Ux v2.8 line 721 for F9 manager gift
+
+**A)** O2 wins (`> 0` / `positive: true`). F9 rejects `0` inline using the standardized §4.2 positive-integer error (`«مبلغ باید عدد صحیح مثبت باشد.»`) with zero HTTP requests. Server unchanged.
+
+### Q2 (BUSINESS, Ui/Ux per صادق's «از ui ux بپرس» ruling) — F2 CardToCard empty `destinationCards` Persian copy & footer
+
+**B)** Empty-state text: `«کارت مقصدی تعریف نشده است.»`. Primary button `«ثبت شارژ»` remains visible and **disabled**; `«انصراف»` enabled (matches F04 line 645); zero POST requests.
+
+### Q3 (TECHNICAL, بن) — `cp-layer.js` + `index.html` CSS primitives scope
+
+**A)** Pre-approved minimal set only: `money` / `number` / `text` / `textarea` / `select` fields, per-field inline errors (`aria-invalid="true"` / `aria-describedby`), real `cpPrompt`, real `cpPick`, U5 pick→form step/Back inside one active layer, and strictly matching `.cp-*` CSS in `index.html`. Zero unused FieldSpec kinds and zero S51-04 regression.
+
+### Q4 (TECHNICAL, بن) — F3 U5/U6 history state machine
+
+**A)** Single-entry content swap (Ui/Ux v2.8 §5.8): one history entry for the entire F3 layer; Step 2 Back button or browser/phone `popstate` restores Step 1 content and keeps/re-pushes that single entry; close/success removes it cleanly with zero dead entries on every exit path and safe busy+Back handling, verified in real Chromium.
+
+### Q5 (TECHNICAL / Ui/Ux v2.8 §4.2, بن) — Money validation inline copy across F2/F3/F9/F15
+
+**A)** Use Ui/Ux v2.8 §4.2 standardized `cpParseMoney` inline error strings uniformly across all money fields in F2, F3, F9, and F15 (optional empty F2 gift has no error and sends `giftToman: 0`).
+
+### Q6 (BUSINESS, Ui/Ux) — F15 `maxPercent` out-of-range `< 0` / `> 100` inline error
+
+**B)** `«درصد باید بین ۰ و ۱۰۰ باشد.»` (matches v2.8 F14 line 917 verbatim, with Persian digits `۰` and `۱۰۰`).
+
+### Q7 (TECHNICAL, بن) — F2 `destinationCards` freshness
+
+**A)** Init-loaded `destinationCards` only (matching `main` today); no extra GET on F2 open.
+
+### Q8 (TECHNICAL / Ui/Ux v2.8 §9 F02/F05 ت‌۳, بن) — Destination-card `<select>` option visible text
+
+**A)** Option visible text and value are card `id` (`dir="ltr"`), matching v2.8 ت‌۳.
+
+### Q9 (TECHNICAL, بن) — F3 / F15 pre-open GET failure handling
+
+**A)** Keep today's `api()` / `showError` behaviour: on pre-open GET failure, do not open the layer, page-level `#error` remains, and send zero mutating requests.
+
+### Q10 (BUSINESS, Ui/Ux) — F15 `maxPercent` empty / format / too-long inline errors
+
+**A)** Exact v2.8 §4.3 + F14 set:
+
+- Empty: `«درصد را وارد کنید.»` (F14 line 916)
+- Format: `«عدد درست نیست؛ فقط رقم بنویسید.»` (`cp.err.number.format`, §4.3 line 298)
+- Too long (> 15 digits): `«عدد نباید بیشتر از ۱۵ رقم باشد.»` (`cp.err.number.tooLong`, §4.3 line 299)
+- Range (`< 0` / `> 100`): Q6 (`«درصد باید بین ۰ و ۱۰۰ باشد.»`).
 
 ---
 
-## Assumptions (non-criteria; superseded by clarify answers)
+## Assumptions (non-criteria; superseded by clarify answers above)
 
 - S51-04 chrome contracts (600 px breakpoint, focus trap, one keydown listener, busy re-push, toast lifetimes) remain as merged on `4a944dfc` and are not reopened here.
 - Server money/gift/cap routes stay byte-compatible; this slice only changes operator wwwroot + tests.
-- Locked Persian strings already named inside C6–C11 / O1 helper / description error are reusable; anything else waits on BUSINESS clarify.
+- All operator-visible Persian for this slice is either locked inside C6–C11 or recorded in § Clarifications (Q1–Q10); inventing further copy is a defect.

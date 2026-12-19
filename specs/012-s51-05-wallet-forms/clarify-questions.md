@@ -1,10 +1,10 @@
-# /speckit.clarify — 012-s51-05-wallet-forms (unanswered)
+# /speckit.clarify — 012-s51-05-wallet-forms
 
 **Feature dir**: `specs/012-s51-05-wallet-forms`  
-**Spec**: `spec.md` (draft until answers land in § Clarifications)  
-**Round**: clarify — **do not answer here**. Only صادق answers **BUSINESS**; بن answers **TECHNICAL**. Record verbatim answers (msg id + time) into `spec.md` § Clarifications in a later turn.
+**Spec**: `spec.md` § Clarifications — **answers locked** from `/workspace/briefs/s51-05/clarify-answers.md` sha256 `d9b1dc9baf04807cd0ca753d7063dc1f540c4863ad7e1a4e860d86038670974d` (2026-12-19 06:27 Tehran, `ask-sdtee6`).  
+**Round**: clarify complete. This file remains the question roster; do not edit options to “pick” winners here.
 
-LOCK-1 criteria C1–C13 are frozen. These questions only choose copy/mechanism details that C1–C13 leave open. Nothing here adds or weakens a criterion. Agent must not pick an option.
+LOCK-1 criteria C1–C13 are frozen. Questions below chose values C1–C13 left open. Nothing here adds or weakens a criterion.
 
 Any new user-visible Persian sentence or copy choice is **BUSINESS**.
 
