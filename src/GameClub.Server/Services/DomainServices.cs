@@ -1277,8 +1277,12 @@ public sealed class DatabaseSeed
             db.BranchRounding.Add(new BranchRoundingEntity
             {
                 Id = 1,
+                Enabled = true,
                 StepToman = 5_000,
                 Direction = "Up",
+                ApplyToWallet = true,
+                WalletMinBillToman = 5_000,
+                AllowWalletShortBalanceDebt = true,
             });
         }
 

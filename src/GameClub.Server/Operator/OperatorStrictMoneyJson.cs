@@ -134,6 +134,16 @@ public static partial class OperatorStrictMoneyJson
         return n;
     }
 
+    public static bool ParseStrictBool(JsonElement value)
+    {
+        if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            return value.GetBoolean();
+        }
+
+        throw InvalidMoney();
+    }
+
     private static ApiException InvalidMoney()
         => new(StatusCodes.Status400BadRequest, "invalid_money", InvalidMoneyMessage);
 }

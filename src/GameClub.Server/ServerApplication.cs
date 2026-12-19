@@ -171,6 +171,7 @@ public static class ServerApplication
         builder.Services.AddSingleton<PanelLoginClientIpPolicyState>();
         builder.Services.AddSingleton<LoginAttemptTracker>();
         builder.Services.AddScoped<PanelLoginIpLockSettingsService>();
+        builder.Services.AddScoped<RoundingSettingsService>();
         builder.Services.AddScoped<PanelLoginLockAdminService>();
         builder.Services.AddHostedService<PanelLoginIpLockSettingsBootstrap>();
         builder.Services.AddScoped<OperatorAuthService>();
