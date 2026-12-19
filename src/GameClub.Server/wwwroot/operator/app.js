@@ -1,6 +1,8 @@
 let selectedSessionId = null;
 let selectedTile = null;
 let currentRole = "Operator";
+let currentUserId = null;
+let currentUsername = null;
 let paymentDraft = [];
 let destinationCards = [];
 let catalog = [];
@@ -880,6 +882,11 @@ document.getElementById("loginBtn").onclick = async () => {
       }),
     });
     currentRole = user.role;
+    if (typeof usersRememberLogin === "function") usersRememberLogin(user);
+    else {
+      currentUserId = user && user.id != null ? String(user.id) : null;
+      currentUsername = user && user.username != null ? String(user.username) : null;
+    }
     document.getElementById("login").classList.add("hidden");
     document.getElementById("app").classList.remove("hidden");
     const mgr = document.getElementById("managerPanel");
@@ -894,6 +901,7 @@ document.getElementById("loginBtn").onclick = async () => {
     await refreshCafeSettingsUi();
     if (typeof pllRefreshForRole === "function") pllRefreshForRole(currentRole);
     if (typeof kioskpwRefreshForRole === "function") kioskpwRefreshForRole(currentRole);
+    if (typeof usersRefreshForRole === "function") usersRefreshForRole(currentRole);
     await refreshServerStatusChip();
     setInterval(refreshServerStatusChip, 60000);
     const pollMs =
@@ -3332,6 +3340,9 @@ async function refreshCafeSettingsUi() {
   }
   if (typeof kioskpwRefreshForRole === "function") {
     kioskpwRefreshForRole(isMgr ? currentRole : "Operator");
+  }
+  if (typeof usersRefreshForRole === "function") {
+    usersRefreshForRole(isMgr ? currentRole : "Operator");
   }
 }
 
@@ -5907,3 +5918,612 @@ if (typeof window !== "undefined") {
   window.KIOSKPW_COPY = KIOSKPW_COPY;
 }
 // --- end kiosk passwords UI ---
+
+// --- users admin UI ---
+var usersRoot = null;
+var usersListRows = new Map();
+var usersFetchGen = 0;
+var usersGetAbort = null;
+var usersUnlockInFlight = new Map();
+var usersTickTimer = null;
+var usersMountedOnce = false;
+
+var USERS_COPY = {
+  title: "کاربران",
+  body: "فهرست حساب‌های پنل و وضعیت قفل ورود آن‌ها.",
+  refresh: "تازه‌سازی",
+  loading: "در حال خواندن…",
+  retry: "تلاش دوباره",
+  badgeLocked: "قفل‌شده",
+  badgeActive: "فعال",
+  unlock: "باز کردن قفل",
+  roleOwner: "مالک",
+  roleManager: "مدیر",
+  roleOperator: "اپراتور",
+  offline: "سرور در دسترس نیست. اتصال را بررسی کنید.",
+  readFail: "فهرست کاربران خوانده نشد.",
+  role: "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.",
+  selfUnlock: "قفل حساب خودتان را نمی‌توانید باز کنید.",
+  generic: "کار انجام نشد. دوباره تلاش کنید.",
+  timeout: "زمان درخواست تمام شد؛ دوباره تلاش کنید.",
+};
+
+function usersNormId(id) {
+  return String(id == null ? "" : id).toLowerCase();
+}
+
+function usersIsPersianText(s) {
+  if (s == null) return false;
+  var t = String(s).trim();
+  if (!t) return false;
+  return /[\u0600-\u06FF]/.test(t);
+}
+
+function usersText(el, s) {
+  if (!el) return;
+  el.textContent = s == null ? "" : String(s);
+}
+
+function usersRememberLogin(user) {
+  currentUserId = user && user.id != null ? String(user.id) : null;
+  currentUsername = user && user.username != null ? String(user.username) : null;
+}
+
+function usersClearIdentity() {
+  currentUserId = null;
+  currentUsername = null;
+}
+
+function usersIsMgrRole(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function usersTimeoutMs() {
+  try {
+    if (typeof window !== "undefined" && window.__pendingActionTimeoutMs != null) {
+      return Number(window.__pendingActionTimeoutMs);
+    }
+  } catch (_) {}
+  try {
+    if (typeof PENDING_ACTION_TIMEOUT_MS !== "undefined") return PENDING_ACTION_TIMEOUT_MS;
+  } catch (_) {}
+  return 15000;
+}
+
+function usersWithTimeout(run) {
+  var ctrl = new AbortController();
+  usersGetAbort = ctrl;
+  var ms = usersTimeoutMs();
+  var timer = setTimeout(function () {
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  }, ms);
+  return Promise.resolve()
+    .then(function () {
+      return run(ctrl.signal);
+    })
+    .finally(function () {
+      clearTimeout(timer);
+      if (usersGetAbort === ctrl) usersGetAbort = null;
+    });
+}
+
+function usersApi(path, options) {
+  var opts = options || {};
+  return api(path, Object.assign({}, opts, { suppressError: true }));
+}
+
+function usersClassifyGetError(err) {
+  if (err && (err.name === "AbortError" || (err.message && /aborted/i.test(String(err.message))))) {
+    return { kind: "timeout", message: USERS_COPY.timeout };
+  }
+  if (err && err.status === 403) {
+    return { kind: "forbidden", message: USERS_COPY.role };
+  }
+  if (!err || err.status == null) {
+    return { kind: "offline", message: USERS_COPY.offline };
+  }
+  return { kind: "readFail", message: USERS_COPY.readFail };
+}
+
+function usersClassifyUnlockError(err) {
+  if (err && err.code === "self_unlock_forbidden") {
+    return { kind: "selfUnlock", message: USERS_COPY.selfUnlock };
+  }
+  if (err && (err.name === "AbortError" || (err.message && /aborted/i.test(String(err.message))))) {
+    return { kind: "timeout", message: USERS_COPY.timeout };
+  }
+  if (err && err.status === 403) {
+    return { kind: "forbidden", message: USERS_COPY.role };
+  }
+  if (!err || err.status == null) {
+    return { kind: "offline", message: USERS_COPY.offline };
+  }
+  var msg = err && err.message != null ? String(err.message) : "";
+  if (usersIsPersianText(msg)) {
+    return { kind: "other", message: msg };
+  }
+  return { kind: "other", message: USERS_COPY.generic };
+}
+
+function usersRoleLabel(role) {
+  if (role === "Owner") return USERS_COPY.roleOwner;
+  if (role === "Manager") return USERS_COPY.roleManager;
+  if (role === "Operator") return USERS_COPY.roleOperator;
+  return "";
+}
+
+function usersRemainingSec(row, nowMs) {
+  if (!row || !row.isLocked || !row.lockedUntilUtc || row._expiredUi) return 0;
+  var until = Date.parse(row.lockedUntilUtc);
+  if (!Number.isFinite(until)) return 0;
+  return Math.max(0, Math.floor((until - nowMs) / 1000));
+}
+
+function usersIsLockedUi(row, nowMs) {
+  return !!(row && row.isLocked === true && !row._expiredUi && usersRemainingSec(row, nowMs) > 0);
+}
+
+function usersStopTick() {
+  if (usersTickTimer) {
+    clearInterval(usersTickTimer);
+    usersTickTimer = null;
+  }
+}
+
+function usersHasTickTimer() {
+  return usersTickTimer != null;
+}
+
+function usersStartTick() {
+  if (usersTickTimer) return;
+  usersTickTimer = setInterval(function () {
+    usersTickCountdowns();
+  }, 1000);
+  if (typeof usersTickTimer?.unref === "function") usersTickTimer.unref();
+}
+
+function usersSyncRefreshDisabled() {
+  var btn = document.getElementById("usersRefreshBtn");
+  if (btn) btn.disabled = usersUnlockInFlight.size > 0;
+}
+
+function usersSetRowBusy(id, busy) {
+  var key = usersNormId(id);
+  var btn = document.querySelector('[data-users-unlock="' + key + '"]');
+  if (!btn) return;
+  btn.disabled = !!busy || usersUnlockInFlight.size > 0 && usersUnlockInFlight.has(key);
+  if (busy) btn.setAttribute("aria-busy", "true");
+  else btn.removeAttribute("aria-busy");
+  usersSyncRefreshDisabled();
+}
+
+function usersInsertSection(section) {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return;
+  var kiosk = document.getElementById("kioskPasswordsSection");
+  if (kiosk && kiosk.parentNode === mgr) {
+    if (kiosk.nextSibling) mgr.insertBefore(section, kiosk.nextSibling);
+    else mgr.appendChild(section);
+    return;
+  }
+  var pll = document.getElementById("pllIpLocksSection");
+  if (pll && pll.parentNode === mgr) {
+    if (pll.nextSibling) mgr.insertBefore(section, pll.nextSibling);
+    else mgr.appendChild(section);
+    return;
+  }
+  mgr.appendChild(section);
+}
+
+function usersEnsureUi() {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return null;
+  var existing = document.getElementById("usersAdminSection");
+  if (existing) {
+    usersRoot = existing;
+    return existing;
+  }
+  var section = document.createElement("section");
+  section.id = "usersAdminSection";
+  section.className = "users-section";
+  section.setAttribute("aria-labelledby", "usersAdminTitle");
+  section.dir = "rtl";
+
+  var header = document.createElement("div");
+  header.className = "users-section-header";
+  var title = document.createElement("h3");
+  title.id = "usersAdminTitle";
+  usersText(title, USERS_COPY.title);
+  var refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.id = "usersRefreshBtn";
+  usersText(refreshBtn, USERS_COPY.refresh);
+  refreshBtn.addEventListener("click", function () {
+    usersLoadList({ manual: true });
+  });
+  header.appendChild(title);
+  header.appendChild(refreshBtn);
+
+  var body = document.createElement("p");
+  body.id = "usersAdminBody";
+  body.className = "users-body muted";
+  usersText(body, USERS_COPY.body);
+
+  var loading = document.createElement("div");
+  loading.id = "usersLoading";
+  loading.className = "users-loading hidden";
+  loading.setAttribute("aria-live", "polite");
+  var spin = document.createElement("span");
+  spin.className = "users-spinner";
+  spin.setAttribute("aria-hidden", "true");
+  loading.appendChild(spin);
+  var loadCap = document.createElement("span");
+  usersText(loadCap, USERS_COPY.loading);
+  loading.appendChild(loadCap);
+
+  var errHost = document.createElement("div");
+  errHost.id = "usersSectionError";
+  errHost.className = "users-section-error hidden";
+
+  var listHost = document.createElement("div");
+  listHost.id = "usersListHost";
+  listHost.className = "users-list-host";
+
+  section.appendChild(header);
+  section.appendChild(body);
+  section.appendChild(loading);
+  section.appendChild(errHost);
+  section.appendChild(listHost);
+  usersInsertSection(section);
+  usersRoot = section;
+  return section;
+}
+
+function usersDestroyUi() {
+  if (usersGetAbort) {
+    try {
+      usersGetAbort.abort();
+    } catch (_) {}
+    usersGetAbort = null;
+  }
+  usersUnlockInFlight.forEach(function (ctrl) {
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  });
+  usersUnlockInFlight.clear();
+  usersStopTick();
+  var section = document.getElementById("usersAdminSection");
+  if (section) section.remove();
+  usersRoot = null;
+  usersListRows = new Map();
+  usersMountedOnce = false;
+  usersFetchGen++;
+}
+
+function usersShowForbidden() {
+  usersEnsureUi();
+  usersStopTick();
+  usersUnlockInFlight.forEach(function (ctrl) {
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  });
+  usersUnlockInFlight.clear();
+  usersSyncRefreshDisabled();
+  var loading = document.getElementById("usersLoading");
+  if (loading) loading.classList.add("hidden");
+  var listHost = document.getElementById("usersListHost");
+  if (listHost) listHost.replaceChildren();
+  usersListRows = new Map();
+  var errHost = document.getElementById("usersSectionError");
+  if (!errHost) return;
+  errHost.className = "users-section-error users-inline-error users-danger";
+  errHost.classList.remove("hidden");
+  errHost.setAttribute("role", "alert");
+  errHost.replaceChildren();
+  usersText(errHost, USERS_COPY.role);
+}
+
+function usersFlipRowUnlocked(row) {
+  if (!row) return;
+  row.isLocked = false;
+  row.lockedUntilUtc = null;
+  row._expiredUi = true;
+  var key = usersNormId(row.id);
+  var badge = document.querySelector('[data-users-badge="' + key + '"]');
+  if (badge) {
+    badge.className = "users-badge users-badge-active";
+    usersText(badge, USERS_COPY.badgeActive);
+  }
+  var rem = document.querySelector('[data-users-remaining="' + key + '"]');
+  if (rem) usersText(rem, "");
+  var btn = document.querySelector('[data-users-unlock="' + key + '"]');
+  if (btn) btn.remove();
+  var err = document.querySelector('[data-users-row-error="' + key + '"]');
+  if (err) usersText(err, "");
+}
+
+function usersTickCountdowns() {
+  if (typeof document !== "undefined" && document.hidden) return;
+  var now = Date.now();
+  var anyLocked = false;
+  usersListRows.forEach(function (row) {
+    if (!row || row._expiredUi) return;
+    if (!(row.isLocked === true && row.lockedUntilUtc)) return;
+    var rem = usersRemainingSec(row, now);
+    var key = usersNormId(row.id);
+    var el = document.querySelector('[data-users-remaining="' + key + '"]');
+    if (el && rem > 0) {
+      usersText(el, typeof pllFmtRemaining === "function" ? pllFmtRemaining(rem) : String(rem));
+      anyLocked = true;
+    }
+    if (rem <= 0) {
+      usersFlipRowUnlocked(row);
+    } else {
+      anyLocked = true;
+    }
+  });
+  if (!anyLocked) usersStopTick();
+}
+
+function usersRenderList() {
+  var host = document.getElementById("usersListHost");
+  if (!host) return;
+  host.replaceChildren();
+  var now = Date.now();
+  var selfId = usersNormId(currentUserId);
+  usersListRows.forEach(function (row) {
+    var key = usersNormId(row.id);
+    var rowEl = document.createElement("div");
+    rowEl.className = "users-row";
+    rowEl.setAttribute("data-users-id", key);
+
+    var nameEl = document.createElement("div");
+    nameEl.className = "users-username";
+    usersText(nameEl, row.username);
+
+    var roleEl = document.createElement("div");
+    roleEl.className = "users-role";
+    usersText(roleEl, usersRoleLabel(row.role));
+
+    var badge = document.createElement("span");
+    badge.setAttribute("data-users-badge", key);
+    var lockedUi = usersIsLockedUi(row, now);
+    badge.className = "users-badge " + (lockedUi ? "users-badge-locked" : "users-badge-active");
+    usersText(badge, lockedUi ? USERS_COPY.badgeLocked : USERS_COPY.badgeActive);
+
+    var remEl = document.createElement("div");
+    remEl.className = "users-remaining";
+    remEl.setAttribute("data-users-remaining", key);
+    if (lockedUi) {
+      usersText(remEl, typeof pllFmtRemaining === "function" ? pllFmtRemaining(usersRemainingSec(row, now)) : "");
+    } else {
+      usersText(remEl, "");
+    }
+
+    var actions = document.createElement("div");
+    actions.className = "users-actions";
+    if (lockedUi && key !== selfId) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "users-unlock-btn";
+      btn.setAttribute("data-users-unlock", key);
+      usersText(btn, USERS_COPY.unlock);
+      btn.addEventListener("click", function () {
+        usersUnlock(row.id);
+      });
+      if (usersUnlockInFlight.has(key)) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+      }
+      actions.appendChild(btn);
+    }
+    var rowErr = document.createElement("div");
+    rowErr.className = "users-row-error users-danger";
+    rowErr.setAttribute("data-users-row-error", key);
+    rowErr.setAttribute("role", "alert");
+    if (row._rowError) usersText(rowErr, row._rowError);
+
+    rowEl.appendChild(nameEl);
+    rowEl.appendChild(roleEl);
+    rowEl.appendChild(badge);
+    rowEl.appendChild(remEl);
+    rowEl.appendChild(actions);
+    rowEl.appendChild(rowErr);
+    host.appendChild(rowEl);
+  });
+}
+
+async function usersLoadList(opts) {
+  opts = opts || {};
+  var initial = !!opts.initial;
+  var manual = !!opts.manual;
+  usersEnsureUi();
+  var loading = document.getElementById("usersLoading");
+  var errHost = document.getElementById("usersSectionError");
+  var listHost = document.getElementById("usersListHost");
+  var refreshBtn = document.getElementById("usersRefreshBtn");
+  if (usersUnlockInFlight.size > 0 && !initial) return;
+  var gen = ++usersFetchGen;
+  if (usersGetAbort) {
+    try {
+      usersGetAbort.abort();
+    } catch (_) {}
+  }
+  if (initial && usersListRows.size === 0 && loading) {
+    loading.classList.remove("hidden");
+  }
+  if (errHost) {
+    errHost.classList.add("hidden");
+    errHost.replaceChildren();
+  }
+  if (refreshBtn) refreshBtn.disabled = usersUnlockInFlight.size > 0;
+  try {
+    var rows = await usersWithTimeout(function (signal) {
+      return usersApi("/api/operator/users", { signal: signal, background: !initial && !manual });
+    });
+    if (gen !== usersFetchGen) return;
+    var next = new Map();
+    (rows || []).forEach(function (r) {
+      var id = usersNormId(r.id);
+      next.set(id, {
+        id: r.id,
+        username: r.username,
+        role: r.role,
+        isLocked: !!r.isLocked,
+        lockedUntilUtc: r.lockedUntilUtc || null,
+        _expiredUi: false,
+        _rowError: null,
+      });
+    });
+    usersListRows = next;
+    if (loading) loading.classList.add("hidden");
+    if (errHost) {
+      errHost.classList.add("hidden");
+      errHost.replaceChildren();
+    }
+    usersRenderList();
+    var now = Date.now();
+    var anyLocked = false;
+    usersListRows.forEach(function (row) {
+      if (usersIsLockedUi(row, now)) anyLocked = true;
+    });
+    if (anyLocked) usersStartTick();
+    else usersStopTick();
+  } catch (e) {
+    if (gen !== usersFetchGen) return;
+    if (loading) loading.classList.add("hidden");
+    var classified = usersClassifyGetError(e);
+    if (classified.kind === "forbidden") {
+      usersShowForbidden();
+      return;
+    }
+    if (errHost) {
+      errHost.className = "users-section-error users-inline-error users-danger";
+      errHost.classList.remove("hidden");
+      errHost.setAttribute("role", "alert");
+      errHost.replaceChildren();
+      var p = document.createElement("p");
+      usersText(p, classified.message);
+      errHost.appendChild(p);
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "users-retry";
+      usersText(retry, USERS_COPY.retry);
+      retry.addEventListener("click", function () {
+        usersLoadList({ initial: true });
+      });
+      errHost.appendChild(retry);
+    }
+    if (listHost && usersListRows.size === 0) listHost.replaceChildren();
+  } finally {
+    usersSyncRefreshDisabled();
+  }
+}
+
+async function usersUnlock(userId) {
+  var key = usersNormId(userId);
+  if (!key) return;
+  if (key === usersNormId(currentUserId)) return;
+  if (usersUnlockInFlight.has(key)) return;
+  var row = usersListRows.get(key);
+  if (!row || !usersIsLockedUi(row, Date.now())) return;
+
+  var ctrl = new AbortController();
+  usersUnlockInFlight.set(key, ctrl);
+  usersSetRowBusy(key, true);
+  if (row) row._rowError = null;
+  var errEl = document.querySelector('[data-users-row-error="' + key + '"]');
+  if (errEl) usersText(errEl, "");
+
+  try {
+    await usersWithTimeout(function (signal) {
+      // Prefer unlock-specific controller linked to withTimeout signal.
+      if (signal) {
+        if (signal.aborted) {
+          try {
+            ctrl.abort();
+          } catch (_) {}
+        } else {
+          signal.addEventListener(
+            "abort",
+            function () {
+              try {
+                ctrl.abort();
+              } catch (_) {}
+            },
+            { once: true },
+          );
+        }
+      }
+      return usersApi("/api/operator/users/" + encodeURIComponent(String(userId)) + "/unlock", {
+        method: "POST",
+        signal: ctrl.signal,
+      });
+    });
+    usersFlipRowUnlocked(row);
+    // silent T2 A — no toast / no success sentence
+  } catch (e) {
+    var classified = usersClassifyUnlockError(e);
+    if (classified.kind === "forbidden") {
+      usersShowForbidden();
+      return;
+    }
+    if (row) row._rowError = classified.message;
+    errEl = document.querySelector('[data-users-row-error="' + key + '"]');
+    if (errEl) usersText(errEl, classified.message);
+  } finally {
+    usersUnlockInFlight.delete(key);
+    usersSetRowBusy(key, false);
+    var btn = document.querySelector('[data-users-unlock="' + key + '"]');
+    if (btn) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+    }
+    usersSyncRefreshDisabled();
+  }
+}
+
+function usersRefreshForRole(role) {
+  var r = role || (typeof currentRole !== "undefined" ? currentRole : "");
+  if (!usersIsMgrRole(r)) {
+    usersDestroyUi();
+    return;
+  }
+  var already = !!document.getElementById("usersAdminSection");
+  usersEnsureUi();
+  if (!already) {
+    usersMountedOnce = true;
+    usersLoadList({ initial: true });
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.usersIsMgrRole = usersIsMgrRole;
+  window.usersEnsureUi = usersEnsureUi;
+  window.usersDestroyUi = usersDestroyUi;
+  window.usersShowForbidden = usersShowForbidden;
+  window.usersRefreshForRole = usersRefreshForRole;
+  window.usersLoadList = usersLoadList;
+  window.usersUnlock = usersUnlock;
+  window.usersRenderList = usersRenderList;
+  window.usersRememberLogin = usersRememberLogin;
+  window.usersClearIdentity = usersClearIdentity;
+  window.usersClassifyGetError = usersClassifyGetError;
+  window.usersClassifyUnlockError = usersClassifyUnlockError;
+  window.usersRemainingSec = usersRemainingSec;
+  window.usersTickCountdowns = usersTickCountdowns;
+  window.usersHasTickTimer = usersHasTickTimer;
+  window.usersStopTick = usersStopTick;
+  window.usersStartTick = usersStartTick;
+  window.usersText = usersText;
+  window.usersNormId = usersNormId;
+  window.usersGetListRows = function () {
+    return usersListRows;
+  };
+  window.USERS_COPY = USERS_COPY;
+}
+// --- end users admin UI ---
