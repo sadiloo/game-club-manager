@@ -125,14 +125,18 @@ public sealed class S51_11_MemberBillComposerUnitTests
             new(PaymentMethod.Wallet, 50_001, customerId.ToString()),
             new(PaymentMethod.Cash, 99_999),
         };
-        var result = MemberBillComposer.ComputeBuffetOnly(
-            [ServiceLine(149_850)],
+        var result = MemberBillComposer.Compute(
+            ConsoleCharge(149_850),
             RatesWithLegacyRounding,
+            [],
+            surchargeToman: 0,
+            billedToUtc: TehranTime.At(2026, 6, 3, 14, 50).UtcDateTime,
             customerId,
             Member(customerId, 50_001),
             Settings(),
+            StationKind.Console,
             PDef,
-            tenders);
+            previewTenders: tenders);
         Assert.Equal(149_850, result.UnroundedPayableToman);
         Assert.Equal(150_000, result.CollectibleToman);
         Assert.Equal(150, result.RoundingToman);

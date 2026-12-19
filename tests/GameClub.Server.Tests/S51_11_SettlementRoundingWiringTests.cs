@@ -507,6 +507,77 @@ public sealed class S51_11_SettlementRoundingWiringTests(GameClubWebApplicationF
         await AssertZeroInvoicesAsync();
     }
 
+    /// <summary>M-18: session bill/confirm must forward settleShortRemainderAsDebt when AllowDebt=true.</summary>
+    [Fact]
+    public async Task m18_session_bill_confirm_short_debt_allowed_wallet_negative_300()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await OpAsync();
+        var mgr = await MgrAsync();
+        await PutRoundingAsync(mgr, allowDebt: true);
+        (await mgr.PutAsJsonAsync("/api/operator/members/settings/debt-floor", new { floorToman = -50_000L }))
+            .EnsureSuccessStatusCode();
+        var customerId = await CreateCustomerAsync(op, "09125110018");
+        await TopUpAsync(op, customerId, 49_700);
+        // 27 min @ 110_000/h → raw 49_500 → collectible 50_000 under Default Step=5_000 Up.
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-M18", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-M18", 1);
+        (await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId }))
+            .EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 27);
+        var open = await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        open.EnsureSuccessStatusCode();
+        var openBody = await open.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(49_500, openBody.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(50_000, openBody.GetProperty("collectibleToman").GetInt64());
+        var payments = new object[] { new { method = "Wallet", amountToman = 49_700L } };
+        var confirm = await op.PostAsJsonAsync(
+            $"/api/operator/sessions/{sessionId}/bill/confirm",
+            new { payments, settleShortRemainderAsDebt = true });
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+        await AssertInvoiceCollectibleAsync(50_000);
+        var wallet = await op.GetFromJsonAsync<JsonElement>($"/api/operator/members/customers/{customerId}/wallet");
+        Assert.Equal(-300, wallet.GetProperty("realToman").GetInt64() + wallet.GetProperty("giftToman").GetInt64());
+    }
+
+    /// <summary>Q-02: session bill/confirm must reject settleShortRemainderAsDebt when AllowDebt=false (0 DB writes).</summary>
+    [Fact]
+    public async Task q02_session_bill_confirm_short_debt_forbidden_400_zero_db()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await OpAsync();
+        var mgr = await MgrAsync();
+        await PutRoundingAsync(mgr, allowDebt: false);
+        (await mgr.PutAsJsonAsync("/api/operator/members/settings/debt-floor", new { floorToman = -50_000L }))
+            .EnsureSuccessStatusCode();
+        var customerId = await CreateCustomerAsync(op, "09125110021");
+        await TopUpAsync(op, customerId, 49_700);
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-Q02", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-Q02", 1);
+        (await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId }))
+            .EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 27);
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
+        var payments = new object[] { new { method = "Wallet", amountToman = 49_700L } };
+        var confirm = await op.PostAsJsonAsync(
+            $"/api/operator/sessions/{sessionId}/bill/confirm",
+            new { payments, settleShortRemainderAsDebt = true });
+        Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
+        await AssertZeroInvoicesAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var session = await db.Sessions.Include(s => s.PendingBill).SingleAsync(s => s.Id == sessionId);
+            Assert.Equal(SessionStatus.BillOpen, session.Status);
+            Assert.NotNull(session.PendingBill);
+        }
+
+        var wallet = await op.GetFromJsonAsync<JsonElement>($"/api/operator/members/customers/{customerId}/wallet");
+        Assert.Equal(49_700, wallet.GetProperty("realToman").GetInt64() + wallet.GetProperty("giftToman").GetInt64());
+    }
+
     [Fact]
     public async Task e17_stale_preview_token_409_recompute_zero_db()
     {
@@ -559,6 +630,11 @@ public sealed class S51_11_SettlementRoundingWiringTests(GameClubWebApplicationF
         var body = await open.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(91_667, body.GetProperty("unroundedPayableToman").GetInt64());
         Assert.Equal(100_000, body.GetProperty("collectibleToman").GetInt64());
+        // Q-03: GET bill must recompute from live rounding (Step=10_000), not a stale snapshot.
+        var billGet = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
+        Assert.Equal(91_667, billGet.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(100_000, billGet.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(8_333, billGet.GetProperty("roundingToman").GetInt64());
         await S3TestHelpers.ConfirmCashAsync(op, sessionId, 100_000);
         await AssertInvoiceCollectibleAsync(100_000);
     }
@@ -645,6 +721,20 @@ public sealed class S51_11_SettlementRoundingWiringTests(GameClubWebApplicationF
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         var err = await stale.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("stale_preview", err.GetProperty("code").GetString());
+        Assert.Equal(12_000, err.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(12_000, err.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(0, err.GetProperty("roundingToman").GetInt64());
+        Assert.True(err.TryGetProperty("previewToken", out var freshToken));
+        Assert.False(string.IsNullOrWhiteSpace(freshToken.GetString()));
+        Assert.NotEqual(staleToken, freshToken.GetString());
+        await AssertInvoiceCollectibleAsync(15_000);
+        using (var scopeStale = factory.Services.CreateScope())
+        {
+            var dbStale = scopeStale.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await dbStale.Invoices.CountAsync());
+            Assert.True(await dbStale.OpenSales.AnyAsync(s => s.Id == openSaleId2));
+            Assert.True(await dbStale.PendingBills.AnyAsync(b => b.OpenSaleId == openSaleId2));
+        }
 
         // Omitted token → 200 with live settings (Enabled=false → exact 12_000)
         await PutRoundingAsync(mgr, enabled: false);
