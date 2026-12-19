@@ -317,6 +317,8 @@ for (const [raw, want] of [
     ["", "درصد را وارد کنید."],
     ["abc", "عدد درست نیست؛ فقط رقم بنویسید."],
     ["1,0", "عدد درست نیست؛ فقط رقم بنویسید."],
+    ["1,000", "عدد درست نیست؛ فقط رقم بنویسید."],
+    ["1٬000", "عدد درست نیست؛ فقط رقم بنویسید."],
     ["5.5", "عدد درست نیست؛ فقط رقم بنویسید."],
     ["-1", "عدد درست نیست؛ فقط رقم بنویسید."],
     ["1234567890123456", "عدد نباید بیشتر از ۱۵ رقم باشد."],
@@ -355,6 +357,36 @@ for (const [raw, want] of [
   await settle(40);
   await p;
   assert(last.pct === 0, "zero accepted");
+}
+// M-06 killer: number accepts leading-zero digits; separators stay format errors (not money parse)
+{
+  const { win, api } = boot();
+  let last = null;
+  let submits = 0;
+  const p = api.cpForm({
+    title: "t",
+    confirmLabel: "ok",
+    fields: [{ kind: "number", name: "n", label: "عدد" }],
+    onSubmit: async (v) => {
+      submits++;
+      last = v;
+    },
+  });
+  await settle(10);
+  const input = $(win, '[data-cp-field="n"] input');
+  for (const raw of ["1,000", "1٬000"]) {
+    type(win, input, raw);
+    $(win, '[data-cp="primary"]').click();
+    await settle(5);
+    const e = $(win, ".cp-field-error");
+    assert(e && e.textContent === "عدد درست نیست؛ فقط رقم بنویسید.", `number "${raw}" → ${e?.textContent}`);
+    assert(submits === 0, `number "${raw}" zero submit`);
+  }
+  type(win, input, "05");
+  $(win, '[data-cp="primary"]').click();
+  await settle(40);
+  await p;
+  assert(submits === 1 && last && last.n === 5 && typeof last.n === "number", "number 05 → 5");
 }
 
 // ---------- M-06: text / textarea trim + required; select required ----------
@@ -467,6 +499,30 @@ for (const [raw, want] of [
   await settle(40);
   assert(!$(win, "img"), "no img after server error");
   assert(win.__x === 0, "no onerror");
+  await closeLayer(win, p);
+}
+// M-10 killer: Persian-prefixed server error must stay text (normalizeLayerError keeps Persian)
+{
+  const { win, api } = boot();
+  win.__x = 0;
+  const hostile = "خطا <img src=x onerror=window.__x=1>";
+  const p = api.cpForm({
+    title: "t",
+    confirmLabel: "ok",
+    fields: [{ kind: "money", name: "m", label: "مبلغ" }],
+    onSubmit: async () => {
+      throw new Error(hostile);
+    },
+  });
+  await settle(10);
+  type(win, $(win, '[data-cp-field="m"] input'), "5");
+  $(win, '[data-cp="primary"]').click();
+  await settle(40);
+  const panel = $(win, ".cp-panel");
+  assert(panel.querySelectorAll("img").length === 0, "M-10 server-error no img nodes");
+  const box = $(win, '[data-cp="server-error"]');
+  assert(box && box.textContent === hostile, "M-10 server-error literal Persian XSS: " + box?.textContent);
+  assert(win.__x === 0, "M-10 no onerror from server-error");
   await closeLayer(win, p);
 }
 {
