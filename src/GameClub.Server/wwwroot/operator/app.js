@@ -5231,10 +5231,12 @@ function kioskpwShowForbidden() {
   if (!errHost) {
     errHost = document.createElement("div");
     errHost.id = "kioskpwSectionError";
-    errHost.className = "kioskpw-inline-error kioskpw-danger";
-    errHost.setAttribute("role", "alert");
     section.appendChild(errHost);
   }
+  // B-1: existing #kioskpwSectionError from EnsureUi starts .hidden without role
+  errHost.className = "kioskpw-section-error kioskpw-inline-error kioskpw-danger";
+  errHost.classList.remove("hidden");
+  errHost.setAttribute("role", "alert");
   errHost.replaceChildren();
   kioskpwText(errHost, KIOSKPW_COPY.role);
   kioskpwRoot = section;
@@ -5605,15 +5607,18 @@ function kioskpwBuildField(role, which, labelText, hintText) {
   row.appendChild(input);
   row.appendChild(eye);
   var hint = document.createElement("p");
+  hint.id = id + "-hint";
   hint.className = "kioskpw-hint muted";
   hint.setAttribute("data-kioskpw-hint", which);
   if (hintText) kioskpwText(hint, hintText);
   else hint.classList.add("hidden");
   var err = document.createElement("p");
+  err.id = id + "-err";
   err.className = "kioskpw-field-err kioskpw-danger hidden";
   err.setAttribute("data-kioskpw-err", which);
   err.setAttribute("role", "alert");
-  input.setAttribute("aria-describedby", hint.id || err.id || id + "-desc");
+  // FU-2: aria-describedby only references real element ids
+  input.setAttribute("aria-describedby", hint.id + " " + err.id);
   input.addEventListener("input", function () {
     kioskpwClearFieldErrorOnInput(role, which);
     kioskpwUpdateCrossCardWarn();
@@ -5799,6 +5804,7 @@ function kioskpwApplyPutSuccess(role) {
   else kioskpwStatus.operatorSet = true;
   kioskpwSetBadge(role, true);
   kioskpwSetResult(role, "ok", KIOSKPW_COPY.saved);
+  kioskpwUpdateCrossCardWarn(); // FU-1: clear stale cross-card warn after wipe
   var els = kioskpwCardEls(role);
   if (els && els.btn) els.btn.focus();
 }
@@ -5835,20 +5841,28 @@ async function kioskpwSaveRole(role) {
   var timer = setTimeout(function () {
     controller.abort();
   }, kioskpwTimeoutMs());
+  // B-2: clear busy before success/error focus so .focus() hits an enabled control
+  var putOutcome = null;
+  var putClassified = null;
   try {
     await kioskpwApi("/api/operator/kiosk-credentials/" + role, {
       method: "PUT",
       body: JSON.stringify({ newPassword: password }),
       signal: controller.signal,
     });
-    kioskpwApplyPutSuccess(role);
+    putOutcome = "ok";
   } catch (e) {
-    var classified = kioskpwClassifyError(e, "put");
-    kioskpwApplyPutError(role, classified, password);
+    putClassified = kioskpwClassifyError(e, "put");
+    putOutcome = "err";
   } finally {
     clearTimeout(timer);
     delete kioskpwPutInFlight[role];
     kioskpwSetBusy(role, false);
+  }
+  if (putOutcome === "ok") {
+    kioskpwApplyPutSuccess(role);
+  } else if (putOutcome === "err") {
+    kioskpwApplyPutError(role, putClassified, password);
   }
 }
 
@@ -5893,4 +5907,3 @@ if (typeof window !== "undefined") {
   window.KIOSKPW_COPY = KIOSKPW_COPY;
 }
 // --- end kiosk passwords UI ---
-

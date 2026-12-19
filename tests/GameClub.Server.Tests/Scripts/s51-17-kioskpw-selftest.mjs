@@ -672,7 +672,7 @@ console.log("s51-17-kioskpw selftest start");
   assert(keys.length === 1 && keys[0] === "newPassword", "M-21 keys " + keys.join(","));
 }
 
-// --- M-22 success hygiene ---
+// --- M-22 success hygiene + B-2 focus after 204 + FU-1 cross-warn clear ---
 {
   const win = boot(async (e) => {
     if (e.method === "GET") return { managerSet: false, operatorSet: false };
@@ -682,9 +682,15 @@ console.log("s51-17-kioskpw selftest start");
   await win.kioskpwRefreshForRole("Manager");
   await until(() => !!card(win, "manager"), "cards");
   fill(win, "manager", "Abc123", "Abc123");
+  fill(win, "operator", "Abc123", "Abc123");
+  assert(
+    !(card(win, "manager").querySelector("[data-kioskpw-cross]")?.classList.contains("hidden")),
+    "FU-1 cross warn visible before save",
+  );
   const eye = card(win, "manager").querySelector('[data-kioskpw-eye="new"]');
   eye.click();
-  card(win, "manager").querySelector("[data-kioskpw-save]").click();
+  const saveBtn = card(win, "manager").querySelector("[data-kioskpw-save]");
+  saveBtn.click();
   await until(
     () => (card(win, "manager").querySelector("[data-kioskpw-result]")?.textContent || "").includes("ذخیره شد"),
     "saved",
@@ -700,6 +706,11 @@ console.log("s51-17-kioskpw selftest start");
     "M-22 btn",
   );
   assert(!win.__doc.querySelector(".cp-toast"), "M-22 no toast");
+  assert(win.__doc.activeElement === saveBtn, "B-2 focus save btn after 204");
+  assert(
+    card(win, "manager").querySelector("[data-kioskpw-cross]")?.classList.contains("hidden"),
+    "FU-1 cross warn cleared after 204",
+  );
 }
 
 // --- M-23 no secret leak ---
@@ -732,7 +743,18 @@ console.log("s51-17-kioskpw selftest start");
   assert(!leakSurfaces.includes("Secret99"), "M-23 no leak in storage/console/url");
 }
 
-// --- M-03 / M-04 403 wipe & destroy ---
+function assertForbiddenBannerVisible(win, label) {
+  const errHost = win.__doc.getElementById("kioskpwSectionError");
+  assert(!!errHost, label + ": errHost present");
+  assert(!errHost.classList.contains("hidden"), label + ": errHost not hidden");
+  assert(errHost.getAttribute("role") === "alert", label + ": errHost role=alert");
+  assert(
+    (errHost.textContent || "").includes(win.KIOSKPW_COPY.role),
+    label + ": role copy visible",
+  );
+}
+
+// --- B-1 / M-03 PUT 403 wipe & visible forbidden banner ---
 {
   const win = boot(async (e) => {
     if (e.method === "GET") return { managerSet: false, operatorSet: false };
@@ -753,7 +775,27 @@ console.log("s51-17-kioskpw selftest start");
   assert(!card(win, "manager"), "M-03 cards removed");
   assert(!win.__doc.querySelector(".kioskpw-retry"), "M-03 no retry");
   assert(!win.__doc.querySelector('input[data-kioskpw-field="new"]'), "M-03 inputs gone");
+  assertForbiddenBannerVisible(win, "B-1 PUT 403");
 }
+
+// --- B-1 GET 403 visible forbidden banner ---
+{
+  const win = boot(async (e) => {
+    if (e.method === "GET") throw apiErr(403, "فقط مدیر یا مالک مجاز است.", "forbidden");
+    throw apiErr(500, "x");
+  });
+  await win.kioskpwRefreshForRole("Manager");
+  await until(
+    () =>
+      (win.__doc.getElementById("kioskpwSectionError")?.textContent || "").includes(
+        "فقط مدیر یا مالک می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
+      ),
+    "GET 403 role",
+  );
+  assertForbiddenBannerVisible(win, "B-1 GET 403");
+  assert(!win.__doc.querySelector(".kioskpw-retry"), "B-1 GET 403 no retry");
+}
+
 {
   const win = boot(async () => ({ managerSet: false, operatorSet: false }));
   await win.kioskpwRefreshForRole("Manager");
@@ -764,7 +806,7 @@ console.log("s51-17-kioskpw selftest start");
   assert(!win.__doc.getElementById("kioskPasswordsSection"), "M-04 section removed");
 }
 
-// --- M-24 must_differ under new ---
+// --- M-24 must_differ under new + B-2 focus after 400 ---
 {
   const win = boot(async (e) => {
     if (e.method === "GET") return { managerSet: true, operatorSet: true };
@@ -784,10 +826,9 @@ console.log("s51-17-kioskpw selftest start");
       ),
     "must differ",
   );
-  assert(
-    card(win, "operator").querySelector('[data-kioskpw-field="new"]').value === "SamePw1",
-    "M-24 keep input",
-  );
+  const newInput = card(win, "operator").querySelector('[data-kioskpw-field="new"]');
+  assert(newInput.value === "SamePw1", "M-24 keep input");
+  assert(win.__doc.activeElement === newInput, "B-2 focus new input after must_differ");
 }
 
 // --- M-25 english 400 ---
@@ -908,6 +949,22 @@ console.log("s51-17-kioskpw selftest start");
   // Q4: no chip row — «کاربران» as nav chip absent; title section ok
   assert(!win.__doc.querySelector(".kioskpw-chip, [data-kioskpw-chip]"), "Q4 no chip");
   assert(!t.includes("رمز فعلی"), "no current password label");
+}
+
+// --- FU-2 aria-describedby ids resolve ---
+{
+  const win = boot(async () => ({ managerSet: false, operatorSet: false }));
+  await win.kioskpwRefreshForRole("Manager");
+  await until(() => !!card(win, "manager"), "cards");
+  const inputs = win.__doc.querySelectorAll("#kioskPasswordsSection input[data-kioskpw-field]");
+  assert(inputs.length === 4, "FU-2 four password inputs");
+  inputs.forEach((inp) => {
+    const ids = (inp.getAttribute("aria-describedby") || "").trim().split(/\s+/).filter(Boolean);
+    assert(ids.length > 0, "FU-2 aria-describedby present on " + inp.id);
+    ids.forEach((id) => {
+      assert(!!win.__doc.getElementById(id), "FU-2 describedby id resolves: " + id);
+    });
+  });
 }
 
 console.log("s51-17-kioskpw-selftest: ok");
