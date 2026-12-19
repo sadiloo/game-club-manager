@@ -150,7 +150,11 @@ public sealed class PanelLoginLockUiE2eTests(GameClubWebApplicationFactory facto
             ?? throw new InvalidOperationException("username missing");
 
         var panelCalls = new List<string>();
-        var page = await LoginAsAsync(manager, "manager", "1234");
+        // Gate stays: hold client-ips GET until the Request listener is armed. Fixed order arms
+        // the listener before login/navigation so the (released) GET is observed (assert :199).
+        var page = await NewPanelPageAsync(manager);
+        await PanelLoginLockRequestRaceGate.InstallHoldAsync(page);
+        PanelLoginLockRequestRaceGate.MarkListenerArmed();
         page.Request += (_, req) =>
         {
             if (req.Url.Contains("panel-login-lock", StringComparison.Ordinal))
@@ -158,6 +162,12 @@ public sealed class PanelLoginLockUiE2eTests(GameClubWebApplicationFactory facto
                 panelCalls.Add($"{req.Method} {req.Url}");
             }
         };
+        await PanelLoginLockRequestRaceGate.ReleaseHeldClientIpsGetsAsync();
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
 
         await WaitUntilAsync(
             async () => await page.Locator("#pllIpLocksSection").CountAsync() > 0,
