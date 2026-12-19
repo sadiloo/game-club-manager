@@ -903,8 +903,10 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             }
         };
         var t0 = DateTimeOffset.UtcNow;
-        page.Dialog += (_, d) => d.AcceptAsync("STALE-C");
         await page.ClickAsync("#transferBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
+        await page.Locator("input[type='radio'][value='STALE-C']").CheckAsync();
+        await page.ClickAsync("[data-cp='primary']");
         var deadline = t0 + TimeSpan.FromSeconds(3);
         while (DateTimeOffset.UtcNow < deadline && !gridGets.Any(g => g >= t0))
         {
@@ -934,12 +936,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         await S3TestHelpers.StartSession(_api, "PS5-FROM", 1);
         var page = await LoginAsync(op);
-        page.Dialog += (_, d) => d.AcceptAsync("PS5-TO");
         await page.ClickAsync(".tile[data-station-id='PS5-FROM']");
         await page.WaitForSelectorAsync("#transferBtn:not(.hidden)");
         var transferTask = page.WaitForResponseAsync(r =>
             r.Url.Contains("/transfer", StringComparison.Ordinal) && r.Request.Method == "POST");
         await page.ClickAsync("#transferBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
+        await page.Locator("input[type='radio'][value='PS5-TO']").CheckAsync();
+        await page.ClickAsync("[data-cp='primary']");
         var transferResponse = await transferTask;
         Assert.True(transferResponse.Ok, await transferResponse.TextAsync());
         await page.EvaluateAsync("() => refreshGrid()");
@@ -1937,13 +1941,18 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var rejectBtn = page.Locator("#pendingC2cList li").First
             .GetByRole(AriaRole.Button, new() { Name = "رد" });
         await rejectBtn.ClickAsync();
+        // S51-04: reject is confirm-first (cpConfirm); error while busy paints in-layer (C7/N9)
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.ClickAsync("[data-cp='primary']");
         await page.WaitForFunctionAsync(
-            "() => document.getElementById('error').textContent.includes('قبلاً انجام شده')",
+            "() => ((document.querySelector('[data-cp=\"server-error\"]')?.textContent || '') + (document.getElementById('error')?.textContent || '')).includes('قبلاً انجام شده')",
             null,
             new() { Timeout = 10_000 });
-        var errAfterReject = await page.TextContentAsync("#error");
-        Assert.Contains("این مورد قبلاً انجام شده است.", errAfterReject ?? "", StringComparison.Ordinal);
-        Assert.DoesNotContain("Payment is not pending", errAfterReject ?? "", StringComparison.OrdinalIgnoreCase);
+        var layerErr = await page.Locator("[data-cp='server-error']").TextContentAsync();
+        var errAfterReject = (layerErr ?? "") + (await page.TextContentAsync("#error") ?? "");
+        Assert.Contains("این مورد قبلاً انجام شده است.", errAfterReject, StringComparison.Ordinal);
+        Assert.DoesNotContain("Payment is not pending", errAfterReject, StringComparison.OrdinalIgnoreCase);
+        await page.ClickAsync("[data-cp='cancel']");
         await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
     }
 

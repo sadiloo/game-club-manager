@@ -43,6 +43,63 @@
     #serverStatusChip .status-badge.danger { background: #ffebee; color: #b00020; }
     #serverStatusChip .backup-line { color: #555; }
     #serverStatusChip .backup-line.warn { color: #e65100; }
+    /* S51-04 cp-layer (breakpoint 600 px — Q1 A) */
+    #cpLayerRoot { position: relative; z-index: 1000; }
+    .cp-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; }
+    .cp-scrim.hidden { display: none; }
+    .cp-panel {
+      position: fixed; z-index: 1001; background: #fff; color: #111;
+      box-sizing: border-box; max-width: 100%; width: 100%;
+      max-height: min(90vh, 100%); overflow: auto;
+      bottom: 0; left: 0; right: 0;
+      border-radius: 16px 16px 0 0; padding: 12px 16px 16px;
+      direction: rtl;
+    }
+    .cp-panel.hidden { display: none; }
+    @media (min-width: 600px) {
+      .cp-panel {
+        bottom: auto; left: 50%; right: auto; top: 50%;
+        transform: translate(-50%, -50%);
+        width: min(440px, calc(100vw - 48px));
+        border-radius: 16px;
+      }
+    }
+    .cp-header { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 8px; }
+    .cp-title { margin: 0; font-size: 1.1rem; text-align: right; flex: 1; overflow-wrap: anywhere; word-break: break-word; }
+    .cp-close { border: none; background: transparent; font-size: 1.4rem; cursor: pointer; line-height: 1; }
+    .cp-body, .cp-warning, .cp-empty, .cp-server-error { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .cp-warning { background: #fff3e0; border: 1px solid #e65100; color: #bf360c; padding: 0.5rem 0.75rem; border-radius: 8px; }
+    .cp-server-error { color: #b00020; margin: 0.5rem 0; }
+    /* dir=rtl: first footer child (primary) sits on the inline-start (right) side */
+    .cp-footer { display: flex; flex-direction: row; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    .cp-btn { flex: 1; min-width: 6rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid #ccc; cursor: pointer; }
+    .cp-btn-primary { background: #1565c0; color: #fff; border-color: #1565c0; }
+    .cp-btn-danger { background: #c62828; color: #fff; border-color: #c62828; }
+    .cp-btn-cancel { background: #f5f5f5; }
+    .cp-radio-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid #eee; max-width: 100%; }
+    .cp-radio-name { flex: 1; overflow-wrap: anywhere; }
+    .cp-radio-id { font-size: 0.85rem; color: #666; direction: ltr; }
+    .cp-code { font-size: 1.75rem; font-weight: 700; text-align: center; margin: 0.75rem 0; user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
+    .cp-toast-host { position: fixed; z-index: 1100; pointer-events: none; }
+    .cp-toast {
+      pointer-events: auto; box-sizing: border-box; max-width: 100%;
+      padding: 12px 16px; border-radius: 12px; margin: 0;
+      overflow-wrap: anywhere; word-break: break-word;
+      border: 1px solid #ccc; background: #fff;
+    }
+    .cp-toast-success { background: #e8f5e9; border-color: #2e7d32; }
+    .cp-toast-error { background: #ffebee; border-color: #c62828; }
+    .cp-toast-info { background: #fff; border-color: #90a4ae; }
+    @media (max-width: 599px) {
+      .cp-toast-host {
+        left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      }
+      .cp-toast { width: 100%; }
+    }
+    @media (min-width: 600px) {
+      .cp-toast-host { right: 32px; bottom: 32px; left: auto; width: 360px; }
+      .cp-toast { width: 360px; }
+    }
   </style>
 </head>
 <body>
@@ -252,6 +309,8 @@
       <pre id="invoiceDetail"></pre>
     </section>
   </section>
+  <div id="cpLayerRoot"></div>
+  <script src="/operator/cp-layer.js"></script>
   <script src="/operator/app.js"></script>
 </body>
 </html>
