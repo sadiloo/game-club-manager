@@ -981,13 +981,6 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.EvaluateAsync("() => refreshGrid()");
         await page.ClickAsync(".tile[data-station-id='PS5-R4TU']");
         await page.WaitForSelectorAsync("#walletTopUpCash:not([disabled])");
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type == DialogType.Prompt)
-            {
-                _ = d.AcceptAsync(d.Message.Contains("هدیه") ? "" : "50000");
-            }
-        };
 
         var topUpPosts = new List<string?>();
         var topUpAttempts = 0;
@@ -1024,7 +1017,12 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && !r.Url.Contains("/wallet/top-ups", StringComparison.Ordinal)
             && r.Status == 503);
         await page.ClickAsync("#walletTopUpCash");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp-field='amount'] input");
+        await page.FillAsync(".cp-panel [data-cp-field='amount'] input", "50000");
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
         await firstFail;
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp='server-error']");
+        await page.WaitForSelectorAsync(".cp-panel [data-cp='primary']:not([disabled])");
 
         Assert.Equal(1, topUpAttempts);
         Assert.Single(topUpPosts);
@@ -1037,9 +1035,10 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && r.Url.Contains("/wallet/top-up", StringComparison.Ordinal)
             && !r.Url.Contains("/wallet/top-ups", StringComparison.Ordinal)
             && r.Ok);
-        await page.ClickAsync("#walletTopUpCash");
+        await page.ClickAsync(".cp-panel:not(.hidden) [data-cp='primary']");
         var ok = await successResponse;
         Assert.True(ok.Ok);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
 
         Assert.Equal(2, topUpAttempts);
         Assert.Equal(2, topUpPosts.Count);
@@ -1085,32 +1084,6 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.ClickAsync(".tile[data-station-id='PS5-R4CR']");
         await page.WaitForSelectorAsync("#walletCorrectBtn:not([disabled])");
 
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type != DialogType.Prompt)
-            {
-                return;
-            }
-
-            var msg = d.Message;
-            if (msg.Contains("شماره شارژ"))
-            {
-                _ = d.AcceptAsync("1");
-            }
-            else if (msg.Contains("مبلغ پرداختی"))
-            {
-                _ = d.AcceptAsync("90000");
-            }
-            else if (msg.Contains("هدیه درست"))
-            {
-                _ = d.AcceptAsync("0");
-            }
-            else if (msg.Contains("توضیح"))
-            {
-                _ = d.AcceptAsync("r4-e2e");
-            }
-        };
-
         var correctPosts = new List<string?>();
         var correctAttempts = 0;
         await page.RouteAsync(
@@ -1145,7 +1118,16 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && r.Url.Contains("/correct", StringComparison.Ordinal)
             && r.Status == 503);
         await page.ClickAsync("#walletCorrectBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-pick-row");
+        await page.ClickAsync(".cp-panel .cp-pick-row");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp-field='newAmountToman'] input");
+        await page.FillAsync(".cp-panel [data-cp-field='newAmountToman'] input", "90000");
+        await page.FillAsync(".cp-panel [data-cp-field='newGiftToman'] input", "0");
+        await page.FillAsync(".cp-panel [data-cp-field='description'] textarea", "r4-e2e");
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
         await firstFail;
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp='server-error']");
+        await page.WaitForSelectorAsync(".cp-panel [data-cp='primary']:not([disabled])");
 
         Assert.Equal(1, correctAttempts);
         Assert.Single(correctPosts);
@@ -1153,20 +1135,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         Assert.NotNull(firstId);
         Assert.Matches(CommandIdUuidRegex, firstId);
 
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type == DialogType.Alert)
-            {
-                _ = d.AcceptAsync();
-            }
-        };
         var successResponse = page.WaitForResponseAsync(r =>
             r.Request.Method == "POST"
             && r.Url.Contains("/correct", StringComparison.Ordinal)
             && r.Ok);
-        await page.ClickAsync("#walletCorrectBtn");
+        await page.ClickAsync(".cp-panel:not(.hidden) [data-cp='primary']");
         var ok = await successResponse;
         Assert.True(ok.Ok);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
 
         Assert.Equal(2, correctAttempts);
         Assert.Equal(2, correctPosts.Count);

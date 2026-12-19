@@ -297,6 +297,17 @@
         closeActive("cancel");
         return;
       }
+      if (attr("data-cp") === "back") {
+        ev.preventDefault();
+        t.click();
+        return;
+      }
+      var pickRow = t && typeof t.closest === "function" ? t.closest(".cp-pick-row") : null;
+      if (pickRow) {
+        ev.preventDefault();
+        pickRow.click();
+        return;
+      }
       if (active.kind === "confirm" && active.tone === "danger") {
         if (attr("data-cp") === "primary") {
           ev.preventDefault();
@@ -399,6 +410,11 @@
     if (active && token !== active.historyId) {
       if (active.busy) {
         // Q5: re-push so Back while busy does not close or leave /operator/
+        pushLayerHistory(active.historyId);
+        return;
+      }
+      if (typeof active.onBackStep === "function") {
+        active.onBackStep();
         pushLayerHistory(active.historyId);
         return;
       }
@@ -505,7 +521,7 @@
         if (!primary.getAttribute("data-cp-keep-disabled")) primary.disabled = false;
       }
     }
-    panel.querySelectorAll('[data-cp="cancel"], [data-cp="close"]').forEach(function (b) {
+    panel.querySelectorAll('[data-cp="cancel"], [data-cp="close"], [data-cp="back"]').forEach(function (b) {
       b.disabled = !!on;
     });
     panel.querySelectorAll("input, textarea, select").forEach(function (inp) {
@@ -578,7 +594,7 @@
       );
   }
 
-  function buildHeader(title, onClose) {
+  function buildHeader(title, onClose, onBack) {
     var head = el("div", "cp-header");
     var closeBtn = el("button", "cp-close", { type: "button", "data-cp": "close", "aria-label": "بستن" });
     closeBtn.appendChild(textNode("×"));
@@ -590,6 +606,14 @@
     h.appendChild(textNode(title || ""));
     head.appendChild(closeBtn);
     head.appendChild(h);
+    if (typeof onBack === "function") {
+      var backBtn = el("button", "cp-back", { type: "button", "data-cp": "back", "aria-label": "برگشت" });
+      backBtn.appendChild(textNode("→"));
+      backBtn.addEventListener("click", function () {
+        if (active && !active.busy) onBack();
+      });
+      head.appendChild(backBtn);
+    }
     panel.setAttribute("aria-labelledby", "cpLayerTitle");
     return head;
   }
@@ -749,6 +773,296 @@
     });
   }
 
+  var MONEY_MESSAGES = {
+    empty: "مبلغ را وارد کنید.",
+    format: "مبلغ درست نیست؛ فقط رقم بنویسید.",
+    leadingZero: "مبلغ نباید با صفر شروع شود.",
+    tooLong: "مبلغ نباید بیشتر از ۱۵ رقم باشد.",
+    zero: "مبلغ باید عدد صحیح مثبت باشد.",
+  };
+  var NUMBER_MESSAGES = {
+    format: "عدد درست نیست؛ فقط رقم بنویسید.",
+    tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+  };
+  var fieldSeq = 0;
+
+  function pickMessage(f, defaults, reason) {
+    var custom = f.errorMessages && f.errorMessages[reason];
+    if (custom) return custom;
+    if (defaults && defaults[reason]) return defaults[reason];
+    return FALLBACK_ERR;
+  }
+
+  function isInputKind(kind) {
+    return kind === "money" || kind === "number" || kind === "text" || kind === "textarea" || kind === "select";
+  }
+
+  function renderInputField(f, fieldsHost) {
+    var kind = f.kind;
+    var name = f.name || kind;
+    var required = f.required !== false;
+    var fid = "cpf" + ++fieldSeq;
+    var errId = fid + "-err";
+    var helpId = fid + "-help";
+    var wrap = el("div", "cp-field", { "data-cp-field": name });
+    var ctl = { name: name, kind: kind, wrap: wrap, input: null, empty: false };
+
+    if (kind === "select" && (!f.items || !f.items.length)) {
+      if (f.label) {
+        var lab0 = el("div", "cp-field-label");
+        lab0.appendChild(textNode(f.label));
+        wrap.appendChild(lab0);
+      }
+      var empty = el("p", "cp-empty");
+      empty.appendChild(textNode(f.emptyText || ""));
+      wrap.appendChild(empty);
+      fieldsHost.appendChild(wrap);
+      ctl.empty = true;
+      ctl.validate = function () { return { ok: true, value: undefined }; };
+      ctl.showError = function () {};
+      ctl.clearError = function () {};
+      return ctl;
+    }
+
+    var label = el("label", "cp-field-label", { for: fid });
+    label.appendChild(textNode(f.label || ""));
+    wrap.appendChild(label);
+    var helper = null;
+    if (f.helper) {
+      helper = el("div", "cp-field-helper", { id: helpId });
+      helper.appendChild(textNode(f.helper));
+      wrap.appendChild(helper);
+    }
+
+    var row = el("div", "cp-field-control");
+    var input;
+    if (kind === "textarea") {
+      input = el("textarea", "cp-textarea", { id: fid, rows: f.rows || 3, dir: f.dir || "auto" });
+      if (f.value != null) input.value = String(f.value);
+    } else if (kind === "select") {
+      input = el("select", "cp-select", { id: fid, dir: "ltr" });
+      f.items.forEach(function (item, idx) {
+        var opt = el("option", "", { value: String(item.id) });
+        opt.appendChild(textNode(String(item.id)));
+        if (idx === 0) opt.selected = true;
+        input.appendChild(opt);
+      });
+      if (f.value != null) input.value = String(f.value);
+    } else if (kind === "money" || kind === "number") {
+      input = el("input", "cp-input", {
+        id: fid,
+        type: "text",
+        inputmode: "numeric",
+        dir: "ltr",
+        autocomplete: "off",
+      });
+      if (f.value != null) input.value = String(f.value);
+    } else {
+      input = el("input", "cp-input", { id: fid, type: "text", dir: f.dir || "auto", autocomplete: "off" });
+      if (f.value != null) input.value = String(f.value);
+    }
+    row.appendChild(input);
+    var suffix = kind === "money" ? (f.suffix != null ? f.suffix : "تومان") : f.suffix;
+    if (suffix) {
+      var sfx = el("span", "cp-suffix");
+      sfx.appendChild(textNode(suffix));
+      row.appendChild(sfx);
+    }
+    wrap.appendChild(row);
+    fieldsHost.appendChild(wrap);
+    ctl.input = input;
+
+    function describedByDefault() {
+      if (helper) input.setAttribute("aria-describedby", helpId);
+      else input.removeAttribute("aria-describedby");
+    }
+    describedByDefault();
+
+    ctl.clearError = function () {
+      var old = wrap.querySelector(".cp-field-error");
+      if (old) old.parentNode.removeChild(old);
+      input.removeAttribute("aria-invalid");
+      describedByDefault();
+    };
+    ctl.showError = function (msg) {
+      ctl.clearError();
+      var box = el("div", "cp-field-error", { id: errId });
+      box.appendChild(textNode(msg));
+      wrap.appendChild(box);
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", errId);
+    };
+    ctl.validate = function () {
+      var raw = input.value;
+      if (kind === "money") {
+        if (!required && String(raw).trim() === "") return { ok: true, value: null };
+        var m = cpParseMoney(raw, { positive: !!f.positive });
+        if (!m.ok) return { ok: false, message: pickMessage(f, MONEY_MESSAGES, m.reason) };
+        return { ok: true, value: m.value };
+      }
+      if (kind === "number") {
+        if (!required && String(raw).trim() === "") return { ok: true, value: null };
+        var n = cpParseInt(raw);
+        if (!n.ok) return { ok: false, message: pickMessage(f, NUMBER_MESSAGES, n.reason) };
+        if ((f.min != null && n.value < f.min) || (f.max != null && n.value > f.max)) {
+          return { ok: false, message: pickMessage(f, NUMBER_MESSAGES, "range") };
+        }
+        return { ok: true, value: n.value };
+      }
+      var v = kind === "select" ? String(raw == null ? "" : raw) : String(raw == null ? "" : raw).trim();
+      if (required && v === "") return { ok: false, message: pickMessage(f, null, "empty") };
+      return { ok: true, value: v };
+    };
+    var onEdit = function () {
+      ctl.clearError();
+      clearServerError();
+    };
+    input.addEventListener("input", onEdit);
+    input.addEventListener("change", onEdit);
+    return ctl;
+  }
+
+  function validateFieldControls(ctls, values) {
+    var firstInvalid = null;
+    ctls.forEach(function (c) {
+      var r = c.validate();
+      if (!r.ok) {
+        c.showError(r.message);
+        if (!firstInvalid) firstInvalid = c.input;
+      } else {
+        c.clearError();
+        if (!c.empty) values[c.name] = r.value;
+      }
+    });
+    return firstInvalid;
+  }
+
+  function renderFormContent(layer, options, values, ctx) {
+    ctx = ctx || {};
+    clearPanel();
+    panel.appendChild(buildHeader(options.title || "", function () {
+      closeActive("cancel");
+    }, ctx.onBack));
+    if (options.body) {
+      var body = el("p", "cp-body");
+      body.appendChild(textNode(options.body));
+      panel.appendChild(body);
+    }
+    if (options.warning) {
+      var w = el("p", "cp-warning", { role: "status" });
+      w.appendChild(textNode(options.warning));
+      panel.appendChild(w);
+    }
+    var fieldsHost = el("div", "cp-fields");
+    panel.appendChild(fieldsHost);
+
+    var st = { fieldsHost: fieldsHost, primaryDisabled: false, emptyOnlyCancel: false };
+    var ctls = [];
+
+    (options.fields || []).forEach(function (f) {
+      if (f.kind === "radios") {
+        var group = el("div", "cp-radios", { role: "radiogroup" });
+        if (!f.items || !f.items.length) {
+          var empty = el("p", "cp-empty");
+          empty.appendChild(textNode(f.emptyText || ""));
+          fieldsHost.appendChild(empty);
+          st.emptyOnlyCancel = true;
+          return;
+        }
+        f.items.forEach(function (item, idx) {
+          var lab = el("label", "cp-radio-row");
+          var inp = el("input", "", { type: "radio", name: f.name || "cpRadio", value: String(item.id) });
+          inp.addEventListener("change", function () {
+            values[f.name || "target"] = item.id;
+            var p = panel.querySelector('[data-cp="primary"]');
+            if (p) {
+              p.disabled = false;
+              p.removeAttribute("data-cp-keep-disabled");
+            }
+            clearServerError();
+          });
+          lab.appendChild(inp);
+          var nameSpan = el("span", "cp-radio-name");
+          nameSpan.appendChild(textNode(item.title || ""));
+          lab.appendChild(nameSpan);
+          var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
+          idSpan.appendChild(textNode(item.subtitle || String(item.id)));
+          lab.appendChild(idSpan);
+          group.appendChild(lab);
+        });
+        fieldsHost.appendChild(group);
+        st.primaryDisabled = true;
+        values[f.name || "target"] = null;
+      } else if (f.kind === "checkbox") {
+        var lab2 = el("label", "cp-check");
+        var inp2 = el("input", "", { type: "checkbox" });
+        inp2.checked = !!f.value;
+        values[f.name || "check"] = !!f.value;
+        inp2.addEventListener("change", function () {
+          values[f.name || "check"] = !!inp2.checked;
+          clearServerError();
+        });
+        lab2.appendChild(inp2);
+        lab2.appendChild(textNode(f.label || ""));
+        fieldsHost.appendChild(lab2);
+      } else if (isInputKind(f.kind)) {
+        var ctl = renderInputField(f, fieldsHost);
+        ctls.push(ctl);
+        if (ctl.empty) st.primaryDisabled = true;
+      }
+    });
+
+    var foot;
+    if (st.emptyOnlyCancel) {
+      foot = buildFooter(null, options.cancelLabel || "انصراف", function () {}, function () {
+        closeActive("cancel");
+      }, { cancelOnly: true });
+    } else {
+      foot = buildFooter(
+        options.confirmLabel || "تأیید",
+        options.cancelLabel || "انصراف",
+        function () {
+          var bad = validateFieldControls(ctls, values);
+          if (bad) {
+            try { bad.focus(); } catch (_) {}
+            return;
+          }
+          if (typeof options.validate === "function") {
+            var verr = options.validate(values);
+            if (verr) {
+              setServerError(verr._form || Object.values(verr)[0] || "");
+              return;
+            }
+          }
+          if (typeof options.onSubmit === "function") {
+            runWithBusy(layer, function () { return options.onSubmit(values); }).then(
+              function () {},
+              function () {}
+            );
+          } else {
+            closeActive("success");
+          }
+        },
+        function () { closeActive("cancel"); },
+        { primaryDisabled: st.primaryDisabled, danger: layer.tone === "danger" }
+      );
+    }
+    panel.appendChild(foot);
+    return st;
+  }
+
+  function focusFormInitial(st) {
+    if (st.emptyOnlyCancel) {
+      var c = panel.querySelector('[data-cp="cancel"]');
+      if (c) c.focus();
+      return;
+    }
+    var first = panel.querySelector(
+      'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]'
+    );
+    if (first) first.focus();
+  }
+
   function cpForm(options) {
     options = options || {};
     return new Promise(function (resolve) {
@@ -759,75 +1073,7 @@
         var tone = options.tone || "default";
         var opener = global.document.activeElement;
         showChrome("form", tone);
-        panel.appendChild(buildHeader(options.title || "", function () {
-          closeActive("cancel");
-        }));
-        if (options.body) {
-          var body = el("p", "cp-body");
-          body.appendChild(textNode(options.body));
-          panel.appendChild(body);
-        }
-        if (options.warning) {
-          var w = el("p", "cp-warning", { role: "status" });
-          w.appendChild(textNode(options.warning));
-          panel.appendChild(w);
-        }
         var values = {};
-        var fieldsHost = el("div", "cp-fields");
-        panel.appendChild(fieldsHost);
-
-        var primaryDisabled = false;
-        var emptyOnlyCancel = false;
-
-        (options.fields || []).forEach(function (f) {
-          if (f.kind === "radios") {
-            var group = el("div", "cp-radios", { role: "radiogroup" });
-            if (!f.items || !f.items.length) {
-              var empty = el("p", "cp-empty");
-              empty.appendChild(textNode(f.emptyText || ""));
-              fieldsHost.appendChild(empty);
-              emptyOnlyCancel = true;
-              return;
-            }
-            f.items.forEach(function (item, idx) {
-              var lab = el("label", "cp-radio-row");
-              var inp = el("input", "", { type: "radio", name: f.name || "cpRadio", value: String(item.id) });
-              inp.addEventListener("change", function () {
-                values[f.name || "target"] = item.id;
-                var p = panel.querySelector('[data-cp="primary"]');
-                if (p) {
-                  p.disabled = false;
-                  p.removeAttribute("data-cp-keep-disabled");
-                }
-                clearServerError();
-              });
-              lab.appendChild(inp);
-              var nameSpan = el("span", "cp-radio-name");
-              nameSpan.appendChild(textNode(item.title || ""));
-              lab.appendChild(nameSpan);
-              var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
-              idSpan.appendChild(textNode(item.subtitle || String(item.id)));
-              lab.appendChild(idSpan);
-              group.appendChild(lab);
-            });
-            fieldsHost.appendChild(group);
-            primaryDisabled = true;
-            values[f.name || "target"] = null;
-          } else if (f.kind === "checkbox") {
-            var lab2 = el("label", "cp-check");
-            var inp2 = el("input", "", { type: "checkbox" });
-            inp2.checked = !!f.value;
-            values[f.name || "check"] = !!f.value;
-            inp2.addEventListener("change", function () {
-              values[f.name || "check"] = !!inp2.checked;
-              clearServerError();
-            });
-            lab2.appendChild(inp2);
-            lab2.appendChild(textNode(f.label || ""));
-            fieldsHost.appendChild(lab2);
-          }
-        });
-
         var layer = {
           kind: "form",
           tone: tone,
@@ -841,6 +1087,7 @@
             resolve(reason === "success" ? values : null);
           },
         };
+        var st = renderFormContent(layer, options, values, null);
         active = layer;
         pushLayerHistory(id);
 
@@ -849,15 +1096,16 @@
             setServerError: setServerError,
             rebuildRadios: function (fieldSpec) {
               // used by F4 target-error refresh
+              var fieldsHost = st.fieldsHost;
               var old = fieldsHost.querySelector(".cp-radios, .cp-empty");
               if (old) old.parentNode.removeChild(old);
-              emptyOnlyCancel = false;
+              st.emptyOnlyCancel = false;
               var f = fieldSpec;
               if (!f.items || !f.items.length) {
                 var empty = el("p", "cp-empty");
                 empty.appendChild(textNode(f.emptyText || ""));
                 fieldsHost.insertBefore(empty, fieldsHost.firstChild);
-                emptyOnlyCancel = true;
+                st.emptyOnlyCancel = true;
                 var pbtn = panel.querySelector('[data-cp="primary"]');
                 if (pbtn) pbtn.parentNode.removeChild(pbtn);
                 values[f.name || "target"] = null;
@@ -897,51 +1145,144 @@
           });
         }
 
-        var foot;
-        if (emptyOnlyCancel) {
-          foot = buildFooter(null, options.cancelLabel || "انصراف", function () {}, function () {
-            closeActive("cancel");
-          }, { cancelOnly: true });
-        } else {
-          foot = buildFooter(
-            options.confirmLabel || "تأیید",
-            options.cancelLabel || "انصراف",
-            function () {
-              if (typeof options.validate === "function") {
-                var verr = options.validate(values);
-                if (verr) {
-                  setServerError(verr._form || Object.values(verr)[0] || "");
-                  return;
-                }
-              }
-              if (typeof options.onSubmit === "function") {
-                runWithBusy(layer, function () { return options.onSubmit(values); }).then(
-                  function () {},
-                  function () {}
-                );
-              } else {
-                closeActive("success");
-              }
-            },
-            function () { closeActive("cancel"); },
-            { primaryDisabled: primaryDisabled, danger: tone === "danger" }
-          );
-        }
-        panel.appendChild(foot);
-        var firstField = panel.querySelector("input, button[data-cp=primary], button[data-cp=cancel]");
-        if (emptyOnlyCancel) {
-          var c = panel.querySelector('[data-cp="cancel"]');
-          if (c) c.focus();
-        } else if (firstField) firstField.focus();
+        focusFormInitial(st);
       });
     });
   }
 
-  function cpPrompt() {
-    return Promise.resolve(null);
+  function cpPrompt(options) {
+    if (options == null) return Promise.resolve(null);
+    var field = options.field ? Object.assign({}, options.field) : {
+      kind: options.kind,
+      label: options.label,
+      positive: options.positive,
+      value: options.value,
+      helper: options.helper,
+      suffix: options.suffix,
+      errorMessages: options.errorMessages,
+      required: options.required,
+    };
+    field.kind = field.kind || "money";
+    field.name = field.name || "value";
+    var name = field.name;
+    var onSubmit = options.onSubmit;
+    return cpForm({
+      title: options.title,
+      body: options.body,
+      warning: options.warning,
+      tone: options.tone,
+      confirmLabel: options.confirmLabel,
+      cancelLabel: options.cancelLabel,
+      fields: [field],
+      onSubmit: typeof onSubmit === "function"
+        ? function (values) { return onSubmit(values[name]); }
+        : undefined,
+    }).then(function (values) {
+      return values == null ? null : values[name];
+    });
   }
-  function cpPick() {
-    return Promise.resolve(null);
+
+  function renderPickContent(layer, options, focusIndex) {
+    clearPanel();
+    panel.appendChild(buildHeader(options.title || "", function () {
+      closeActive("cancel");
+    }, null));
+    var promptText = options.prompt != null ? options.prompt : options.body;
+    if (promptText) {
+      var body = el("p", "cp-body");
+      body.appendChild(textNode(promptText));
+      panel.appendChild(body);
+    }
+    var list = el("div", "cp-pick-list");
+    var rows = options.rows || [];
+    rows.forEach(function (row) {
+      var btn = el("button", "cp-pick-row", { type: "button", tabindex: "0" });
+      var main = el("span", "cp-pick-main");
+      var t = el("span", "cp-pick-title");
+      t.appendChild(textNode(row.title));
+      main.appendChild(t);
+      if (row.subtitle != null && row.subtitle !== "") {
+        var s = el("span", "cp-pick-sub");
+        s.appendChild(textNode(row.subtitle));
+        main.appendChild(s);
+      }
+      btn.appendChild(main);
+      if (row.trailing != null && row.trailing !== "") {
+        var tr = el("span", "cp-pick-trail");
+        tr.appendChild(textNode(row.trailing));
+        btn.appendChild(tr);
+      }
+      btn.addEventListener("click", function () {
+        if (!active || active !== layer || active.busy) return;
+        layer.picked = row;
+        var formOpts = typeof options.formForRow === "function" ? options.formForRow(row) : null;
+        if (formOpts) {
+          enterPickFormStep(layer, options, row, rows.indexOf(row), formOpts);
+          return;
+        }
+        closeActive("success");
+      });
+      list.appendChild(btn);
+    });
+    panel.appendChild(list);
+    panel.appendChild(buildFooter(null, options.cancelLabel || "انصراف", function () {}, function () {
+      closeActive("cancel");
+    }, { cancelOnly: true }));
+    var target = list.children[focusIndex >= 0 ? focusIndex : 0] || panel.querySelector('[data-cp="cancel"]');
+    if (target) target.focus();
+  }
+
+  function enterPickFormStep(layer, pickOptions, row, rowIndex, formOpts) {
+    var values = {};
+    var goBack = function () {
+      layer.step = 1;
+      layer.onBackStep = null;
+      layer.picked = null;
+      renderPickContent(layer, pickOptions, rowIndex);
+    };
+    layer.step = 2;
+    layer.onBackStep = goBack;
+    var stepOptions = Object.assign({}, formOpts, {
+      onSubmit: typeof formOpts.onSubmit === "function"
+        ? function (v) { return formOpts.onSubmit(v, row); }
+        : undefined,
+    });
+    var st = renderFormContent(layer, stepOptions, values, {
+      onBack: function () {
+        if (active === layer && !layer.busy) goBack();
+      },
+    });
+    focusFormInitial(st);
+  }
+
+  function cpPick(options) {
+    if (options == null) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      enqueueOrRun(function () {
+        ensureDom();
+        dismissErrorToastOnUserAction();
+        var id = "cp" + ++layerSeq;
+        var opener = global.document.activeElement;
+        showChrome("pick", "default");
+        var layer = {
+          kind: "pick",
+          tone: "default",
+          historyId: id,
+          opener: opener,
+          busy: false,
+          step: 1,
+          picked: null,
+          onBackStep: null,
+          setServerError: setServerError,
+          onClosed: function (reason) {
+            resolve(reason === "success" ? layer.picked : null);
+          },
+        };
+        renderPickContent(layer, options, -1);
+        active = layer;
+        pushLayerHistory(id);
+      });
+    });
   }
 
   function dismissErrorToastOnUserAction() {

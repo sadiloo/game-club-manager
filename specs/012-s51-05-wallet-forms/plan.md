@@ -182,6 +182,14 @@ Optional F2 gift empty: **no** inline error (Q5 A / O1 → `giftToman: 0`).
 
 ## Architecture — `cp-layer.js` primitives (Q3 A)
 
+### Review / plan-fix deltas (Stage 3)
+
+| ID | Ruling | Plan consequence |
+| --- | --- | --- |
+| **B1** (M-11) | `Enter` on `[data-cp="back"]` → Back; `Enter` on `.cp-pick-row` → activate that row; never `activatePrimary()` | Patch `onDocKeyDown` before the generic INPUT/BUTTON primary path; keep S51-04 cancel/close Enter → cancel |
+| Review #1 | Multi-field submit validates **all** fields | Every invalid field gets its own inline error (`aria-invalid` + `aria-describedby`); focus **first** invalid only |
+| Review #2 | Wallet idempotency E2E retry | After 503 leaves layer open with values, retry by clicking `[data-cp="primary"]` inside the open layer (not re-opening via page button alone) |
+
 ### Field rendering inside `cpForm` (extend existing `fields` loop at `:782+`)
 
 Keep existing `radios` / `checkbox` paths byte-behavioural. Add:
@@ -207,6 +215,8 @@ Thin wrapper over single-field `cpForm` (or shared renderer): `{ title, field, c
 List UI: title, prompt body, rows `{ id, title, subtitle, trailing }`, cancel only in footer; row activate = resolve chosen row (or invoke `onPick`). Safe text only. Opening pushes **one** history entry (same chrome as other layers).
 
 ### U5 step API (single active layer)
+
+- `setBusy` disables primary, cancel, close, **and** `[data-cp="back"]` (M-12 / C4 / C9).
 
 Expose a step controller used by F3 (and only as needed elsewhere):
 

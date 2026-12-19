@@ -79,6 +79,31 @@
     .cp-radio-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid #eee; max-width: 100%; }
     .cp-radio-name { flex: 1; overflow-wrap: anywhere; }
     .cp-radio-id { font-size: 0.85rem; color: #666; direction: ltr; }
+    .cp-fields { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.75rem; min-width: 0; max-width: 100%; }
+    .cp-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; max-width: 100%; }
+    .cp-field-label { font-size: 0.9rem; overflow-wrap: anywhere; word-break: break-word; }
+    .cp-field-helper { font-size: 0.8rem; color: #666; overflow-wrap: anywhere; }
+    .cp-field-control { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; }
+    .cp-field-control input, .cp-field-control textarea, .cp-field-control select, .cp-select {
+      flex: 1; min-width: 0; max-width: 100%; box-sizing: border-box;
+      padding: 0.5rem 0.6rem; border: 1px solid #bbb; border-radius: 8px; font: inherit; background: #fff; color: inherit;
+    }
+    .cp-field-control textarea { resize: vertical; min-height: 4.5rem; }
+    .cp-field-control [aria-invalid="true"] { border-color: #b00020; }
+    .cp-suffix { color: #666; white-space: nowrap; flex: 0 0 auto; }
+    .cp-field-error { color: #b00020; font-size: 0.85rem; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .cp-pick-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; max-width: 100%; }
+    .cp-pick-row {
+      display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0.75rem;
+      width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; text-align: right;
+      padding: 0.6rem 0.75rem; border: 1px solid #ccc; border-radius: 8px; background: #fff; color: inherit; font: inherit; cursor: pointer;
+    }
+    .cp-pick-row:disabled { opacity: 0.6; cursor: default; }
+    .cp-pick-main { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+    .cp-pick-title { font-weight: 600; overflow-wrap: anywhere; word-break: break-word; }
+    .cp-pick-sub { font-size: 0.85rem; color: #666; overflow-wrap: anywhere; word-break: break-word; }
+    .cp-pick-trail { white-space: nowrap; flex: 0 0 auto; }
+    .cp-back { border: none; background: transparent; font-size: 1.4rem; cursor: pointer; line-height: 1; }
     .cp-code { font-size: 1.75rem; font-weight: 700; text-align: center; margin: 0.75rem 0; user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
     .cp-toast-host { position: fixed; z-index: 1100; pointer-events: none; }
     .cp-toast {
