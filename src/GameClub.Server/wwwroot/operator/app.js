@@ -893,6 +893,7 @@ document.getElementById("loginBtn").onclick = async () => {
     await refreshShiftState();
     await refreshCafeSettingsUi();
     if (typeof pllRefreshForRole === "function") pllRefreshForRole(currentRole);
+    if (typeof kioskpwRefreshForRole === "function") kioskpwRefreshForRole(currentRole);
     await refreshServerStatusChip();
     setInterval(refreshServerStatusChip, 60000);
     const pollMs =
@@ -3329,6 +3330,9 @@ async function refreshCafeSettingsUi() {
   if (typeof pllRefreshForRole === "function") {
     pllRefreshForRole(isMgr ? currentRole : "Operator");
   }
+  if (typeof kioskpwRefreshForRole === "function") {
+    kioskpwRefreshForRole(isMgr ? currentRole : "Operator");
+  }
 }
 
 // --- SS-14 game tariff ---
@@ -5054,3 +5058,839 @@ if (typeof window !== "undefined") {
   window.pllUnlock = pllUnlock;
 }
 // --- end panel login lock UI ---
+
+// --- kiosk passwords UI ---
+var kioskpwRoot = null;
+var kioskpwStatus = null;
+var kioskpwGetGen = 0;
+var kioskpwPutInFlight = Object.create(null);
+var kioskpwMountedOnce = false;
+
+var KIOSKPW_COPY = {
+  title: "رمزهای کیوسک",
+  body: "کیوسک‌ها رمز تازه را با اتصال بعدی می‌گیرند.",
+  managerTitle: "رمز مدیر کیوسک",
+  operatorTitle: "رمز اپراتور کیوسک",
+  statusSet: "ساخته شده",
+  statusUnset: "هنوز ساخته نشده",
+  managerDesc:
+    "کیوسک‌ها در راه‌اندازی اول همین رمز را می‌پرسند. منوی مدیر کیوسک هم با همین رمز باز می‌شود.",
+  operatorDesc: "منوی اپراتور کیوسک با این رمز باز می‌شود.",
+  fieldNew: "رمز تازه",
+  fieldHint: "دست‌کم ۶ نویسه؛ فقط حرف لاتین و رقم.",
+  fieldRepeat: "تکرار رمز تازه",
+  btnCreate: "ساختن رمز",
+  btnChange: "عوض کردن رمز",
+  btnSaving: "در حال ذخیره…",
+  loading: "در حال خواندن…",
+  retry: "تلاش دوباره",
+  newEmpty: "رمز تازه را وارد کنید.",
+  repeatEmpty: "رمز تازه را دوباره وارد کنید.",
+  tooShort: "رمز باید دست‌کم ۶ نویسه باشد.",
+  charset: "رمز فقط حرف لاتین و رقم می‌پذیرد.",
+  mismatch: "دو رمز یکی نیستند.",
+  mustDiffer: "رمز مدیر کیوسک و رمز اپراتور کیوسک باید فرق داشته باشند.",
+  warnCaps: "کلید ⁨Caps Lock⁩ روشن است.",
+  persianLayout: "زبان صفحه‌کلید فارسی است. رمز فقط حرف لاتین و رقم می‌پذیرد.",
+  saved: "ذخیره شد. با اتصال بعدی کیوسک اعمال می‌شود.",
+  offlinePanel: "سرور در دسترس نیست. اتصال را بررسی کنید.",
+  generic: "کار انجام نشد. دوباره تلاش کنید.",
+  role: "فقط مدیر یا مالک می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
+  eyeShow: "نمایش رمز",
+  eyeHide: "پنهان کردن رمز",
+  timeout: "زمان درخواست تمام شد؛ دوباره تلاش کنید.",
+  readFail: "وضعیت رمزها خوانده نشد.",
+};
+
+function kioskpwIsMgrRole(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function kioskpwText(el, s) {
+  if (!el) return;
+  el.textContent = s == null ? "" : String(s);
+}
+
+function kioskpwIsPersianText(s) {
+  return typeof s === "string" && /[\u0600-\u06FF]/.test(s);
+}
+
+function kioskpwTimeoutMs() {
+  if (typeof window !== "undefined" && window.__pendingActionTimeoutMs != null) {
+    return window.__pendingActionTimeoutMs;
+  }
+  return typeof PENDING_ACTION_TIMEOUT_MS === "number" ? PENDING_ACTION_TIMEOUT_MS : 15000;
+}
+
+async function kioskpwWithTimeout(run) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () {
+    controller.abort();
+  }, kioskpwTimeoutMs());
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function kioskpwApi(path, options) {
+  options = options || {};
+  return await api(path, Object.assign({}, options, { suppressError: true }));
+}
+
+function kioskpwClassifyError(err, phase) {
+  if (!err) {
+    return { kind: "generic", message: KIOSKPW_COPY.generic };
+  }
+  if (err.name === "AbortError") {
+    // N3: GET abort → offlinePanel (+ retry at call site); PUT abort → timeout
+    if (phase === "get") {
+      return { kind: "offline", message: KIOSKPW_COPY.offlinePanel };
+    }
+    return { kind: "timeout", message: KIOSKPW_COPY.timeout };
+  }
+  if (err instanceof TypeError || (err.status == null && /network|fetch|Failed to fetch/i.test(String(err.message || err)))) {
+    return { kind: "offline", message: KIOSKPW_COPY.offlinePanel };
+  }
+  if (err.status === 403) {
+    return { kind: "forbidden", message: KIOSKPW_COPY.role };
+  }
+  if (phase === "get") {
+    return { kind: "readFail", message: KIOSKPW_COPY.readFail };
+  }
+  var code = err.code;
+  var msg = err.message != null ? String(err.message) : "";
+  if (err.status === 400 && code === "kiosk_passwords_must_differ") {
+    // Prefer authentic must-differ Persian; operator middleware may remap unknown
+    // codes to generic Fallback which is Persian but not the right sentence.
+    var mustDifferMsg =
+      kioskpwIsPersianText(msg) && msg.indexOf("فرق") >= 0 ? msg : KIOSKPW_COPY.mustDiffer;
+    return { kind: "must_differ", message: mustDifferMsg };
+  }
+  if (err.status === 400) {
+    if (kioskpwIsPersianText(msg)) {
+      return { kind: "format", message: msg };
+    }
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("kioskpw format error (non-Persian)", code || "invalid_password");
+    }
+    return { kind: "format", message: null, revalidate: true };
+  }
+  if (kioskpwIsPersianText(msg)) {
+    return { kind: "generic", message: msg };
+  }
+  return { kind: "generic", message: KIOSKPW_COPY.generic };
+}
+
+function kioskpwClearSecretsIn(el) {
+  if (!el) return;
+  el.querySelectorAll('input[type="password"], input[type="text"][data-kioskpw-field]').forEach(function (inp) {
+    inp.value = "";
+  });
+}
+
+function kioskpwDestroyUi() {
+  kioskpwGetGen += 1;
+  Object.keys(kioskpwPutInFlight).forEach(function (k) {
+    try {
+      kioskpwPutInFlight[k].abort();
+    } catch (_) {}
+  });
+  kioskpwPutInFlight = Object.create(null);
+  if (kioskpwRoot) {
+    kioskpwClearSecretsIn(kioskpwRoot);
+    kioskpwRoot.remove();
+  }
+  kioskpwRoot = null;
+  kioskpwStatus = null;
+  kioskpwMountedOnce = false;
+}
+
+function kioskpwShowForbidden() {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return;
+  var section = document.getElementById("kioskPasswordsSection");
+  if (!section) {
+    section = document.createElement("section");
+    section.id = "kioskPasswordsSection";
+    section.className = "kioskpw-section";
+    section.setAttribute("aria-labelledby", "kioskPasswordsTitle");
+    var title = document.createElement("h3");
+    title.id = "kioskPasswordsTitle";
+    kioskpwText(title, KIOSKPW_COPY.title);
+    section.appendChild(title);
+    mgr.appendChild(section);
+  }
+  kioskpwClearSecretsIn(section);
+  var cards = section.querySelector("#kioskpwCards");
+  if (cards) cards.remove();
+  var loading = section.querySelector("#kioskpwLoading");
+  if (loading) loading.remove();
+  var errHost = section.querySelector("#kioskpwSectionError");
+  if (!errHost) {
+    errHost = document.createElement("div");
+    errHost.id = "kioskpwSectionError";
+    errHost.className = "kioskpw-inline-error kioskpw-danger";
+    errHost.setAttribute("role", "alert");
+    section.appendChild(errHost);
+  }
+  errHost.replaceChildren();
+  kioskpwText(errHost, KIOSKPW_COPY.role);
+  kioskpwRoot = section;
+  kioskpwStatus = null;
+  Object.keys(kioskpwPutInFlight).forEach(function (k) {
+    try {
+      kioskpwPutInFlight[k].abort();
+    } catch (_) {}
+  });
+  kioskpwPutInFlight = Object.create(null);
+}
+
+function kioskpwInsertSection(section) {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return;
+  var pll = document.getElementById("pllIpLocksSection");
+  if (pll && pll.parentNode === mgr) {
+    if (pll.nextSibling) {
+      mgr.insertBefore(section, pll.nextSibling);
+    } else {
+      mgr.appendChild(section);
+    }
+  } else {
+    mgr.appendChild(section);
+  }
+}
+
+function kioskpwEnsureUi() {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return null;
+  var existing = document.getElementById("kioskPasswordsSection");
+  if (existing) {
+    kioskpwRoot = existing;
+    return existing;
+  }
+  var section = document.createElement("section");
+  section.id = "kioskPasswordsSection";
+  section.className = "kioskpw-section";
+  section.setAttribute("aria-labelledby", "kioskPasswordsTitle");
+  section.dir = "rtl";
+
+  var title = document.createElement("h3");
+  title.id = "kioskPasswordsTitle";
+  title.className = "kioskpw-title";
+  kioskpwText(title, KIOSKPW_COPY.title);
+
+  var body = document.createElement("p");
+  body.id = "kioskpwBody";
+  body.className = "kioskpw-body muted";
+  kioskpwText(body, KIOSKPW_COPY.body);
+
+  var loading = document.createElement("div");
+  loading.id = "kioskpwLoading";
+  loading.className = "kioskpw-loading hidden";
+  loading.setAttribute("aria-live", "polite");
+  var spin = document.createElement("span");
+  spin.className = "kioskpw-spinner";
+  spin.setAttribute("aria-hidden", "true");
+  loading.appendChild(spin);
+  var loadCap = document.createElement("span");
+  loadCap.className = "kioskpw-loading-caption";
+  kioskpwText(loadCap, KIOSKPW_COPY.loading);
+  loading.appendChild(loadCap);
+
+  var errHost = document.createElement("div");
+  errHost.id = "kioskpwSectionError";
+  errHost.className = "kioskpw-section-error hidden";
+
+  var cards = document.createElement("div");
+  cards.id = "kioskpwCards";
+  cards.className = "kioskpw-cards hidden";
+
+  section.appendChild(title);
+  section.appendChild(body);
+  section.appendChild(loading);
+  section.appendChild(errHost);
+  section.appendChild(cards);
+  kioskpwInsertSection(section);
+  kioskpwRoot = section;
+  return section;
+}
+
+function kioskpwValidateNew(val) {
+  if (val === "") return KIOSKPW_COPY.newEmpty;
+  if (val.length < 6) return KIOSKPW_COPY.tooShort;
+  if (!/^[A-Za-z0-9]+$/.test(val)) return KIOSKPW_COPY.charset;
+  return null;
+}
+
+function kioskpwValidateRepeat(newVal, repeatVal) {
+  if (repeatVal === "") return KIOSKPW_COPY.repeatEmpty;
+  if (repeatVal !== newVal) return KIOSKPW_COPY.mismatch;
+  return null;
+}
+
+function kioskpwCardEls(role) {
+  var section = document.getElementById("kioskPasswordsSection");
+  if (!section) return null;
+  var card = section.querySelector('[data-kioskpw-role="' + role + '"]');
+  if (!card) return null;
+  return {
+    card: card,
+    newInput: card.querySelector('[data-kioskpw-field="new"]'),
+    repeatInput: card.querySelector('[data-kioskpw-field="repeat"]'),
+    newErr: card.querySelector('[data-kioskpw-err="new"]'),
+    repeatErr: card.querySelector('[data-kioskpw-err="repeat"]'),
+    newHint: card.querySelector('[data-kioskpw-hint="new"]'),
+    advisory: card.querySelector("[data-kioskpw-advisory]"),
+    crossWarn: card.querySelector("[data-kioskpw-cross]"),
+    btn: card.querySelector("[data-kioskpw-save]"),
+    result: card.querySelector("[data-kioskpw-result]"),
+    badge: card.querySelector("[data-kioskpw-badge]"),
+    eyes: card.querySelectorAll("[data-kioskpw-eye]"),
+  };
+}
+
+function kioskpwSetFieldError(role, which, msg) {
+  var els = kioskpwCardEls(role);
+  if (!els) return;
+  var errEl = which === "new" ? els.newErr : els.repeatErr;
+  var input = which === "new" ? els.newInput : els.repeatInput;
+  var hint = which === "new" ? els.newHint : null;
+  if (msg) {
+    kioskpwText(errEl, msg);
+    errEl.classList.remove("hidden");
+    if (hint) hint.classList.add("hidden");
+    if (input) input.setAttribute("aria-invalid", "true");
+  } else {
+    kioskpwText(errEl, "");
+    errEl.classList.add("hidden");
+    if (hint) hint.classList.remove("hidden");
+    if (input) input.removeAttribute("aria-invalid");
+  }
+}
+
+function kioskpwClearCardResult(role) {
+  var els = kioskpwCardEls(role);
+  if (!els || !els.result) return;
+  kioskpwText(els.result, "");
+  els.result.classList.add("hidden");
+  els.result.removeAttribute("role");
+}
+
+function kioskpwSetResult(role, kind, message) {
+  var els = kioskpwCardEls(role);
+  if (!els || !els.result) return;
+  els.result.replaceChildren();
+  if (!message) {
+    els.result.classList.add("hidden");
+    return;
+  }
+  els.result.classList.remove("hidden");
+  els.result.className =
+    "kioskpw-result " + (kind === "ok" ? "kioskpw-result-ok" : "kioskpw-result-err");
+  if (kind === "ok") {
+    els.result.setAttribute("role", "status");
+    els.result.setAttribute("aria-live", "polite");
+  } else {
+    els.result.setAttribute("role", "alert");
+  }
+  var icon = document.createElement("span");
+  icon.setAttribute("aria-hidden", "true");
+  icon.className = "kioskpw-result-icon";
+  kioskpwText(icon, kind === "ok" ? "✓" : "!");
+  var text = document.createElement("span");
+  kioskpwText(text, message);
+  els.result.appendChild(icon);
+  els.result.appendChild(text);
+}
+
+function kioskpwSetBadge(role, set) {
+  var els = kioskpwCardEls(role);
+  if (!els || !els.badge) return;
+  els.badge.replaceChildren();
+  els.badge.className = "kioskpw-badge " + (set ? "kioskpw-badge-set" : "kioskpw-badge-unset");
+  var icon = document.createElement("span");
+  icon.setAttribute("aria-hidden", "true");
+  icon.className = "kioskpw-badge-icon";
+  kioskpwText(icon, set ? "✓" : "!");
+  var lab = document.createElement("span");
+  kioskpwText(lab, set ? KIOSKPW_COPY.statusSet : KIOSKPW_COPY.statusUnset);
+  els.badge.appendChild(icon);
+  els.badge.appendChild(lab);
+  if (els.btn && !els.btn.getAttribute("aria-busy")) {
+    kioskpwText(els.btn, set ? KIOSKPW_COPY.btnChange : KIOSKPW_COPY.btnCreate);
+  }
+}
+
+function kioskpwToggleEye(input, btn) {
+  if (!input || !btn) return;
+  if (input.type === "password") {
+    input.type = "text";
+    btn.setAttribute("aria-label", KIOSKPW_COPY.eyeHide);
+    btn.setAttribute("aria-pressed", "true");
+  } else {
+    input.type = "password";
+    btn.setAttribute("aria-label", KIOSKPW_COPY.eyeShow);
+    btn.setAttribute("aria-pressed", "false");
+  }
+}
+
+function kioskpwClearCardSecrets(role) {
+  var els = kioskpwCardEls(role);
+  if (!els) return;
+  if (els.newInput) {
+    els.newInput.value = "";
+    els.newInput.type = "password";
+  }
+  if (els.repeatInput) {
+    els.repeatInput.value = "";
+    els.repeatInput.type = "password";
+  }
+  els.eyes.forEach(function (btn) {
+    btn.setAttribute("aria-label", KIOSKPW_COPY.eyeShow);
+    btn.setAttribute("aria-pressed", "false");
+  });
+}
+
+function kioskpwSetBusy(role, busy) {
+  var els = kioskpwCardEls(role);
+  if (!els) return;
+  if (els.newInput) els.newInput.disabled = !!busy;
+  if (els.repeatInput) els.repeatInput.disabled = !!busy;
+  els.eyes.forEach(function (b) {
+    b.disabled = !!busy;
+  });
+  if (els.btn) {
+    els.btn.disabled = !!busy;
+    if (busy) {
+      els.btn.setAttribute("aria-busy", "true");
+      kioskpwText(els.btn, KIOSKPW_COPY.btnSaving);
+    } else {
+      els.btn.removeAttribute("aria-busy");
+      var set =
+        role === "manager"
+          ? !!(kioskpwStatus && kioskpwStatus.managerSet)
+          : !!(kioskpwStatus && kioskpwStatus.operatorSet);
+      kioskpwText(els.btn, set ? KIOSKPW_COPY.btnChange : KIOSKPW_COPY.btnCreate);
+    }
+  }
+}
+
+function kioskpwUpdateCrossCardWarn() {
+  var m = kioskpwCardEls("manager");
+  var o = kioskpwCardEls("operator");
+  if (!m || !o) return;
+  var mv = (m.newInput && m.newInput.value) || "";
+  var ov = (o.newInput && o.newInput.value) || "";
+  var show = mv !== "" && ov !== "" && mv === ov;
+  [m, o].forEach(function (els) {
+    if (!els.crossWarn) return;
+    if (show) {
+      kioskpwText(els.crossWarn, KIOSKPW_COPY.mustDiffer);
+      els.crossWarn.classList.remove("hidden");
+    } else {
+      kioskpwText(els.crossWarn, "");
+      els.crossWarn.classList.add("hidden");
+    }
+  });
+}
+
+function kioskpwUpdateCapsHint(role, which, ev) {
+  var els = kioskpwCardEls(role);
+  if (!els || !els.advisory) return;
+  var on = !!(ev && ev.getModifierState && ev.getModifierState("CapsLock"));
+  var input = which === "new" ? els.newInput : els.repeatInput;
+  var hasFieldErr =
+    which === "new"
+      ? els.newErr && !els.newErr.classList.contains("hidden") && els.newErr.textContent
+      : els.repeatErr && !els.repeatErr.classList.contains("hidden") && els.repeatErr.textContent;
+  if (hasFieldErr) return;
+  if (on && input && document.activeElement === input) {
+    kioskpwText(els.advisory, KIOSKPW_COPY.warnCaps);
+    els.advisory.classList.remove("hidden");
+    els.advisory.className = "kioskpw-advisory kioskpw-warn";
+  } else if (els.advisory.textContent === KIOSKPW_COPY.warnCaps) {
+    kioskpwText(els.advisory, "");
+    els.advisory.classList.add("hidden");
+  }
+}
+
+function kioskpwUpdatePersianHint(role, which, val) {
+  var els = kioskpwCardEls(role);
+  if (!els || !els.advisory) return;
+  var hasFieldErr =
+    which === "new"
+      ? els.newErr && !els.newErr.classList.contains("hidden") && els.newErr.textContent
+      : els.repeatErr && !els.repeatErr.classList.contains("hidden") && els.repeatErr.textContent;
+  if (hasFieldErr) return;
+  if (/[\u0600-\u06FF]/.test(val || "")) {
+    kioskpwText(els.advisory, KIOSKPW_COPY.persianLayout);
+    els.advisory.classList.remove("hidden");
+    els.advisory.className = "kioskpw-advisory kioskpw-danger";
+  } else if (els.advisory.textContent === KIOSKPW_COPY.persianLayout) {
+    kioskpwText(els.advisory, "");
+    els.advisory.classList.add("hidden");
+  }
+}
+
+function kioskpwClearFieldErrorOnInput(role, which) {
+  kioskpwSetFieldError(role, which, null);
+  kioskpwClearCardResult(role);
+  var els = kioskpwCardEls(role);
+  if (els && els.newErr && which === "new") {
+    // also clear server-under-new if any leftover via result already cleared
+  }
+}
+
+function kioskpwOnRepeatBlur(role) {
+  var els = kioskpwCardEls(role);
+  if (!els) return;
+  var nv = els.newInput ? els.newInput.value : "";
+  var rv = els.repeatInput ? els.repeatInput.value : "";
+  if (nv !== "" && rv !== "" && nv !== rv) {
+    kioskpwSetFieldError(role, "repeat", KIOSKPW_COPY.mismatch);
+  }
+}
+
+function kioskpwValidateCard(role) {
+  var els = kioskpwCardEls(role);
+  if (!els) return { ok: false };
+  var nv = els.newInput ? els.newInput.value : "";
+  var rv = els.repeatInput ? els.repeatInput.value : "";
+  var ne = kioskpwValidateNew(nv);
+  var re = kioskpwValidateRepeat(nv, rv);
+  kioskpwSetFieldError(role, "new", ne);
+  kioskpwSetFieldError(role, "repeat", re);
+  if (ne) {
+    els.newInput && els.newInput.focus();
+    return { ok: false };
+  }
+  if (re) {
+    els.repeatInput && els.repeatInput.focus();
+    return { ok: false };
+  }
+  return { ok: true, newPassword: nv };
+}
+
+function kioskpwBuildField(role, which, labelText, hintText) {
+  var wrap = document.createElement("div");
+  wrap.className = "kioskpw-field";
+  var lab = document.createElement("label");
+  var id = "kp-" + role + "-" + which;
+  lab.htmlFor = id;
+  kioskpwText(lab, labelText);
+  var row = document.createElement("div");
+  row.className = "kioskpw-input-row";
+  var input = document.createElement("input");
+  input.id = id;
+  input.type = "password";
+  input.autocomplete = "new-password";
+  input.dir = "ltr";
+  input.setAttribute("autocapitalize", "off");
+  input.setAttribute("autocorrect", "off");
+  input.setAttribute("spellcheck", "false");
+  input.setAttribute("data-kioskpw-field", which);
+  input.setAttribute("enterkeyhint", which === "new" ? "next" : "done");
+  var eye = document.createElement("button");
+  eye.type = "button";
+  eye.className = "kioskpw-eye";
+  eye.setAttribute("data-kioskpw-eye", which);
+  eye.setAttribute("aria-label", KIOSKPW_COPY.eyeShow);
+  eye.setAttribute("aria-pressed", "false");
+  kioskpwText(eye, "👁");
+  eye.addEventListener("click", function () {
+    kioskpwToggleEye(input, eye);
+  });
+  row.appendChild(input);
+  row.appendChild(eye);
+  var hint = document.createElement("p");
+  hint.className = "kioskpw-hint muted";
+  hint.setAttribute("data-kioskpw-hint", which);
+  if (hintText) kioskpwText(hint, hintText);
+  else hint.classList.add("hidden");
+  var err = document.createElement("p");
+  err.className = "kioskpw-field-err kioskpw-danger hidden";
+  err.setAttribute("data-kioskpw-err", which);
+  err.setAttribute("role", "alert");
+  input.setAttribute("aria-describedby", hint.id || err.id || id + "-desc");
+  input.addEventListener("input", function () {
+    kioskpwClearFieldErrorOnInput(role, which);
+    kioskpwUpdateCrossCardWarn();
+    kioskpwUpdatePersianHint(role, which, input.value);
+  });
+  input.addEventListener("keydown", function (ev) {
+    kioskpwUpdateCapsHint(role, which, ev);
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (which === "new") {
+        var els = kioskpwCardEls(role);
+        els && els.repeatInput && els.repeatInput.focus();
+      } else {
+        kioskpwSaveRole(role);
+      }
+    }
+  });
+  if (which === "repeat") {
+    input.addEventListener("blur", function () {
+      kioskpwOnRepeatBlur(role);
+    });
+  }
+  wrap.appendChild(lab);
+  wrap.appendChild(row);
+  wrap.appendChild(hint);
+  wrap.appendChild(err);
+  return wrap;
+}
+
+function kioskpwBuildCard(role, set) {
+  var card = document.createElement("div");
+  card.className = "kioskpw-card";
+  card.setAttribute("role", "group");
+  card.setAttribute("data-kioskpw-role", role);
+  var titleId = "kioskpw-card-title-" + role;
+  card.setAttribute("aria-labelledby", titleId);
+
+  var head = document.createElement("div");
+  head.className = "kioskpw-card-head";
+  var h = document.createElement("h4");
+  h.id = titleId;
+  kioskpwText(h, role === "manager" ? KIOSKPW_COPY.managerTitle : KIOSKPW_COPY.operatorTitle);
+  var badge = document.createElement("span");
+  badge.setAttribute("data-kioskpw-badge", "");
+  head.appendChild(h);
+  head.appendChild(badge);
+
+  var desc = document.createElement("p");
+  desc.className = "kioskpw-card-desc muted";
+  kioskpwText(desc, role === "manager" ? KIOSKPW_COPY.managerDesc : KIOSKPW_COPY.operatorDesc);
+
+  var fields = document.createElement("div");
+  fields.className = "kioskpw-fields";
+  fields.appendChild(kioskpwBuildField(role, "new", KIOSKPW_COPY.fieldNew, KIOSKPW_COPY.fieldHint));
+  fields.appendChild(kioskpwBuildField(role, "repeat", KIOSKPW_COPY.fieldRepeat, null));
+
+  var advisory = document.createElement("p");
+  advisory.className = "kioskpw-advisory hidden";
+  advisory.setAttribute("data-kioskpw-advisory", "");
+
+  var cross = document.createElement("p");
+  cross.className = "kioskpw-cross kioskpw-warn hidden";
+  cross.setAttribute("data-kioskpw-cross", "");
+  cross.setAttribute("role", "status");
+
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "kioskpw-save";
+  btn.setAttribute("data-kioskpw-save", "");
+  btn.addEventListener("click", function () {
+    kioskpwSaveRole(role);
+  });
+
+  var result = document.createElement("div");
+  result.className = "kioskpw-result hidden";
+  result.setAttribute("data-kioskpw-result", "");
+
+  card.appendChild(head);
+  card.appendChild(desc);
+  card.appendChild(fields);
+  card.appendChild(advisory);
+  card.appendChild(cross);
+  card.appendChild(btn);
+  card.appendChild(result);
+
+  // badge/button text via setBadge after attach
+  return card;
+}
+
+function kioskpwRenderCards(status) {
+  var section = document.getElementById("kioskPasswordsSection");
+  if (!section) return;
+  var host = section.querySelector("#kioskpwCards");
+  if (!host) return;
+  host.replaceChildren();
+  host.classList.remove("hidden");
+  var loading = section.querySelector("#kioskpwLoading");
+  if (loading) loading.classList.add("hidden");
+  var errHost = section.querySelector("#kioskpwSectionError");
+  if (errHost) {
+    errHost.classList.add("hidden");
+    errHost.replaceChildren();
+  }
+  kioskpwStatus = {
+    managerSet: !!status.managerSet,
+    operatorSet: !!status.operatorSet,
+  };
+  host.appendChild(kioskpwBuildCard("manager", kioskpwStatus.managerSet));
+  host.appendChild(kioskpwBuildCard("operator", kioskpwStatus.operatorSet));
+  kioskpwSetBadge("manager", kioskpwStatus.managerSet);
+  kioskpwSetBadge("operator", kioskpwStatus.operatorSet);
+}
+
+function kioskpwShowSectionError(message, withRetry) {
+  var section = document.getElementById("kioskPasswordsSection");
+  if (!section) return;
+  var host = section.querySelector("#kioskpwCards");
+  if (host) {
+    host.classList.add("hidden");
+    host.replaceChildren();
+  }
+  var loading = section.querySelector("#kioskpwLoading");
+  if (loading) loading.classList.add("hidden");
+  var errHost = section.querySelector("#kioskpwSectionError");
+  if (!errHost) return;
+  errHost.classList.remove("hidden");
+  errHost.replaceChildren();
+  var p = document.createElement("p");
+  p.className = "kioskpw-inline-error kioskpw-danger";
+  p.setAttribute("role", "alert");
+  kioskpwText(p, message);
+  errHost.appendChild(p);
+  if (withRetry) {
+    var retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "kioskpw-retry";
+    kioskpwText(retry, KIOSKPW_COPY.retry);
+    retry.addEventListener("click", function () {
+      kioskpwLoadStatus({ retry: true });
+    });
+    errHost.appendChild(retry);
+  }
+}
+
+async function kioskpwLoadStatus(opts) {
+  opts = opts || {};
+  var section = kioskpwEnsureUi();
+  if (!section) return;
+  var gen = ++kioskpwGetGen;
+  var loading = section.querySelector("#kioskpwLoading");
+  var cards = section.querySelector("#kioskpwCards");
+  var errHost = section.querySelector("#kioskpwSectionError");
+  if (cards) {
+    cards.classList.add("hidden");
+    cards.replaceChildren();
+  }
+  if (errHost) {
+    errHost.classList.add("hidden");
+    errHost.replaceChildren();
+  }
+  if (loading) loading.classList.remove("hidden");
+  try {
+    var data = await kioskpwWithTimeout(function (signal) {
+      return kioskpwApi("/api/operator/kiosk-credentials", { signal: signal });
+    });
+    if (gen !== kioskpwGetGen) return;
+    kioskpwRenderCards(data || {});
+  } catch (e) {
+    if (gen !== kioskpwGetGen) return;
+    var classified = kioskpwClassifyError(e, "get");
+    if (classified.kind === "forbidden") {
+      kioskpwShowForbidden();
+      return;
+    }
+    kioskpwShowSectionError(classified.message, true);
+  }
+}
+
+function kioskpwApplyPutSuccess(role) {
+  kioskpwClearCardSecrets(role);
+  if (!kioskpwStatus) kioskpwStatus = { managerSet: false, operatorSet: false };
+  if (role === "manager") kioskpwStatus.managerSet = true;
+  else kioskpwStatus.operatorSet = true;
+  kioskpwSetBadge(role, true);
+  kioskpwSetResult(role, "ok", KIOSKPW_COPY.saved);
+  var els = kioskpwCardEls(role);
+  if (els && els.btn) els.btn.focus();
+}
+
+function kioskpwApplyPutError(role, classified, submittedVal) {
+  var els = kioskpwCardEls(role);
+  if (classified.kind === "forbidden") {
+    kioskpwShowForbidden();
+    return;
+  }
+  if (classified.kind === "must_differ" || classified.kind === "format") {
+    var msg = classified.message;
+    if (classified.revalidate) {
+      msg = kioskpwValidateNew(submittedVal || "") || KIOSKPW_COPY.generic;
+    }
+    kioskpwSetFieldError(role, "new", msg);
+    els && els.newInput && els.newInput.focus();
+    return;
+  }
+  kioskpwSetResult(role, "err", classified.message || KIOSKPW_COPY.generic);
+}
+
+async function kioskpwSaveRole(role) {
+  if (kioskpwPutInFlight[role]) return;
+  var checked = kioskpwValidateCard(role);
+  if (!checked.ok) return;
+  // Cross-card warn is advisory only — do not block
+  kioskpwUpdateCrossCardWarn();
+  var password = checked.newPassword;
+  kioskpwSetBusy(role, true);
+  kioskpwClearCardResult(role);
+  var controller = new AbortController();
+  kioskpwPutInFlight[role] = controller;
+  var timer = setTimeout(function () {
+    controller.abort();
+  }, kioskpwTimeoutMs());
+  try {
+    await kioskpwApi("/api/operator/kiosk-credentials/" + role, {
+      method: "PUT",
+      body: JSON.stringify({ newPassword: password }),
+      signal: controller.signal,
+    });
+    kioskpwApplyPutSuccess(role);
+  } catch (e) {
+    var classified = kioskpwClassifyError(e, "put");
+    kioskpwApplyPutError(role, classified, password);
+  } finally {
+    clearTimeout(timer);
+    delete kioskpwPutInFlight[role];
+    kioskpwSetBusy(role, false);
+  }
+}
+
+function kioskpwRefreshForRole(role) {
+  var r = role || (typeof currentRole !== "undefined" ? currentRole : "");
+  if (!kioskpwIsMgrRole(r)) {
+    kioskpwDestroyUi();
+    return;
+  }
+  var already = !!document.getElementById("kioskPasswordsSection");
+  kioskpwEnsureUi();
+  // N1/N2: only auto-GET on fresh mount (not same-role re-refresh; avoids duplicate login GET + input wipe)
+  if (!already) {
+    kioskpwMountedOnce = true;
+    kioskpwLoadStatus({ initial: true });
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.kioskpwIsMgrRole = kioskpwIsMgrRole;
+  window.kioskpwEnsureUi = kioskpwEnsureUi;
+  window.kioskpwDestroyUi = kioskpwDestroyUi;
+  window.kioskpwShowForbidden = kioskpwShowForbidden;
+  window.kioskpwRefreshForRole = kioskpwRefreshForRole;
+  window.kioskpwLoadStatus = kioskpwLoadStatus;
+  window.kioskpwSaveRole = kioskpwSaveRole;
+  window.kioskpwValidateNew = kioskpwValidateNew;
+  window.kioskpwValidateRepeat = kioskpwValidateRepeat;
+  window.kioskpwClassifyError = kioskpwClassifyError;
+  window.kioskpwToggleEye = kioskpwToggleEye;
+  window.kioskpwSetBusy = kioskpwSetBusy;
+  window.kioskpwApplyPutSuccess = kioskpwApplyPutSuccess;
+  window.kioskpwApplyPutError = kioskpwApplyPutError;
+  window.kioskpwRenderCards = kioskpwRenderCards;
+  window.kioskpwSetBadge = kioskpwSetBadge;
+  window.kioskpwText = kioskpwText;
+  window.kioskpwOnRepeatBlur = kioskpwOnRepeatBlur;
+  window.kioskpwUpdateCrossCardWarn = kioskpwUpdateCrossCardWarn;
+  window.kioskpwUpdateCapsHint = kioskpwUpdateCapsHint;
+  window.kioskpwUpdatePersianHint = kioskpwUpdatePersianHint;
+  window.kioskpwClearFieldErrorOnInput = kioskpwClearFieldErrorOnInput;
+  window.KIOSKPW_COPY = KIOSKPW_COPY;
+}
+// --- end kiosk passwords UI ---
+
