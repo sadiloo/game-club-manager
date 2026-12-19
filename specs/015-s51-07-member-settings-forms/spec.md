@@ -4,11 +4,11 @@
 
 **Created**: 2026-12-19
 
-**Status**: Stage 1 — `/speckit.specify` + `/speckit.clarify` ONLY. Clarify questions **OPEN** (Q1–Q14). **HARD STOP** before `/speckit.plan`, `/speckit.tasks`, and `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR.
+**Status**: Clarify locked (Q1–Q14). **Plan + tasks written** — **HARD STOP** before `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR. Implement waits for `APPROVED: implement specs/015-s51-07-member-settings-forms` after review locks concrete mutants.
 
-**Input**: S51-07 Stage 1 — Track P Lane 1 member & settings forms (F10, F11, F12, F13, F14, F17): specify + clarify questions ONLY
+**Input**: S51-07 Stage 2 — Record clarify answers + `/speckit.plan` + `/speckit.tasks` ONLY
 
-**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / existing `app.js`/`index.html` / § Clarifications (when locked). **Invented Persian = defect.** Any new/ambiguous user-visible Persian sentence is **BUSINESS** / **PERSIAN UI COPY** clarify for صادق/بن — agent must not invent.
+**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / existing `app.js`/`index.html` / § Clarifications (Q1–Q14). **Invented Persian = defect.**
 
 **Base commit**: `09dd0f109c1b724d4f13a4074a4f1c49505ffdc4` (`main`, after PR #102 / S51-06 merge; verified `git rev-parse HEAD`)
 
@@ -85,9 +85,25 @@ Replace native `window.prompt` in operator panel flows **F10** (opening balance)
 
 ---
 
-## GO criteria (LOCK-1 — VERBATIM)
+## GO criteria (LOCK-1 — VERBATIM, with clarify amendments noted)
 
 Source: `/workspace/briefs/s51-07/criteria.md` sha256 `12e083f719914cab995e76a12b99257193125117d58ac27e9e9b09c4613aedc5`
+
+**Clarify amendments** (do not weaken C1–C13; only fill open slots):
+
+| Slot | Locked | Effect |
+| --- | --- | --- |
+| C3 `debtToman === 0` | **Q3 A** | Omit `debtToman` when empty or `0`; sole-zero → `"دست‌کم یک خانه را پر کنید."` |
+| C3 gift+debt | **Q14 A** | Allow `giftToman > 0` and `debtToman > 0` together (server / S51-08 Q1=A) |
+| C3 / C6 post-link | **Q6 A** | F10 success → `refreshWalletBalance` **no toast**; F13 `!linked` → silent return |
+| C5 percent / GET fail | **Q4 A** / **Q12 A** | UI `0..100`; GET fail → no sheet + page `showError` |
+| C5 hidden fields | **Q8 A** | Submit `cur.windowDays ?? 1` / `cur.anchor \|\| "on_and_after"`; restore on `day_window` |
+| C4 / C6 prefill | **Q5 A** | F11 & F13 start empty (no GET) |
+| C6 year | **Q2 A** | `1300 <= year <= currentJalaliYear` (Asia/Tehran) |
+| C7 add-row | **Q9 B** | Name blank; hours = last+1 (or `0`); percent = `0`; focus name (supersedes “blank row” for hours/percent) |
+| C7 / C10 host+CSS | **Q7 A** / **Q10 A** / **Q13 A** | `cpCustom`/`cpDialog` + scoped CSS; F14-only 560@≥768; button label `جدول سطح‌ها` |
+| C8 float | **Q1 B** | Prefill `"0"` + `selectOnFocus`; `required: true`; empty rejected inline; **no toast** |
+| C2 server errors | **Q11 A** | No new `ERROR_MAP`; catalog Persian via `api()` + `normalizeLayerError` |
 
 ### C1 — Zero Native Browser Dialogs & Strict Cancel = 0 HTTP (All 6 Forms)
 
@@ -112,12 +128,14 @@ Source: `/workspace/briefs/s51-07/criteria.md` sha256 `12e083f719914cab995e76a12
   - Negative `-` on any field fails inline format validation.
   - All 4 fields empty → inline form error `"دست‌کم یک خانه را پر کنید."`, 0 POSTs.
   - Both `realToman > 0` and `debtToman > 0` → inline error under `debtToman`: `"مانده واقعی و بدهی را با هم وارد نکنید."`, 0 POSTs.
-  - Blank fields are **omitted** from the JSON body (not sent as `null` or `0`); `debtToman` is sent as a **positive** integer (server negates it per `O8` / `S51-08`; see `Q3` for `debtToman === 0`).
-- On `POST /api/operator/members/customers/{id}/opening-balance` success: closes sheet and calls `await refreshWalletBalance()`. On `409 opening_exists` or `400 invalid_opening`: keeps sheet open with Persian error inline.
+  - Blank fields are **omitted** from the JSON body (not sent as `null` or `0`); `debtToman` is sent as a **positive** integer (server negates it per `O8` / `S51-08`). **Q3 A**: omit `debtToman` when empty **or** `0`; if only `debtToman = 0` and the other three are empty → `"دست‌کم یک خانه را پر کنید."`, 0 POSTs.
+  - **Q14 A**: `giftToman > 0` and `debtToman > 0` together are **allowed** (only `realToman != 0 && debtToman > 0` is mutually exclusive).
+- On `POST /api/operator/members/customers/{id}/opening-balance` success: closes sheet and calls `await refreshWalletBalance()` (**Q6 A**: **no toast**). On `409 opening_exists` or `400 invalid_opening`: keeps sheet open with Persian error inline.
 
 ### C4 — F11 سقف نسیه (`#mgrFloorBtn`, `O4`)
 
 - Opens `cpPrompt` (money, `negative: true`, optional) titled `"سقف نسیه"`, label `"سقف نسیه (تومان)"`, helper `"خالی یا ۰ یعنی نسیه ممنوع. فقط برای کنسول و میز."`, primary `"ذخیره"`, cancel `"انصراف"`.
+- **Q5 A**: starts **empty** (no GET / no prefill this Track P slice).
 - Control displays a fixed `−` (`U+2212`) sign; user enters non-negative digits (typing `-` or invalid characters fails inline format validation).
 - Payload to `PUT /api/operator/members/settings/debt-floor`:
   - Empty `""` → `{ floorToman: null }`
@@ -127,33 +145,35 @@ Source: `/workspace/briefs/s51-07/criteria.md` sha256 `12e083f719914cab995e76a12
 
 ### C5 — F12 تنظیم تولد (`#mgrBirthdayBtn`, `B2`, `U10`)
 
-- Fetches `GET /api/operator/members/settings/birthday` before (or on) opening; if `GET` fails, does not open a broken form / shows error cleanly.
+- Fetches `GET /api/operator/members/settings/birthday` before (or on) opening; if `GET` fails (**Q12 A**): **do not open** the sheet; page-level `showError` with the `api()` / `normalizeLayerError` message.
 - Opens `cpForm` titled `"تنظیم تولد"`, primary `"ذخیره"`, cancel `"انصراف"`, prefilled from `GET`:
   1. `percent` (number, `"درصد تخفیف تولد"`, suffix `"٪"`, integer `0..100`; empty → `"درصد را وارد کنید."`; out of `0..100` → `"درصد باید بین ۰ و ۱۰۰ باشد."` matching `OperatorStrictMoneyJson.ParseBirthdayPercent` & `B2`/`U10`).
   2. `windowKind` (radiogroup `"بازهٔ تخفیف"`): `birth_month` (`"کل ماه تولد"`), `exact_day` (`"فقط روز تولد"`), `day_window` (`"چند روز"`).
   3. `windowDays` (number, `"تعداد روزها"`, suffix `"روز"`, `min: 1`, error `"دست‌کم ۱ روز."`): **visible and validated ONLY when `windowKind === "day_window"`**.
   4. `anchor` (radiogroup `"حساب روزها"`: `on_and_after` `"از روز تولد به بعد"`, `around` `"دور روز تولد (نیمی پیش، نیمی پس)"`, helper `"مثلاً ۳ روز و «دور روز تولد» یعنی یک روز پیش، روز تولد و یک روز بعد."`): **visible ONLY when `windowKind === "day_window"`**.
-- When `windowKind` is `birth_month` or `exact_day`, `PUT /api/operator/members/settings/birthday` sends the previously loaded `windowDays` (fallback `1`) and `anchor` (fallback `"on_and_after"`) as valid integers/enum strings.
+- When `windowKind` is `birth_month` or `exact_day`, `PUT /api/operator/members/settings/birthday` sends the previously loaded `windowDays` (fallback `1`) and `anchor` (fallback `"on_and_after"`) as valid integers/enum strings (**Q8 A**: `cur.windowDays ?? 1`, `cur.anchor || "on_and_after"`; switching back to `day_window` **restores** those values into the visible controls).
 - On success: closes sheet and shows Toast Success `"تنظیم تولد ذخیره شد."`.
+- **Q4 A**: UI enforces `min: 0, max: 100` with `"درصد باید بین ۰ و ۱۰۰ باشد."` (stale v2.8 “unbounded” note ignored).
 
 ### C6 — F13 تاریخ تولد عضو (`#mgrCustBirthdayBtn`, `U18`)
 
-- If no customer is linked (`resolveLinkedCustomerForWallet()` falsy), opens **no sheet** and sends 0 requests.
+- If no customer is linked (`resolveLinkedCustomerForWallet()` falsy), opens **no sheet** and sends 0 requests (**Q6 A**: **silent return**, matching `app.js:2009` — no `showError`).
+- **Q5 A**: fields start **empty** (no GET / no prefill this Track P slice).
 - Opens `cpForm` titled `"تاریخ تولد عضو"`, body `"{نام عضو}"`, primary `"ذخیره"`, cancel `"انصراف"`, with 3 number fields in one RTL row: `"سال"` (right), `"ماه"` (middle), `"روز"` (left), shared helper `"تاریخ شمسی"`.
 - Client-side Jalali validation (matching `JalaliCalendar.EnsureExists` / .NET `PersianCalendar`):
   - Accepts Persian/Arabic/Latin digits; month and day accept 1–2 digits **including leading zero** (`"۰۵"` → `5`, `"۰۷"` → `7`; >2 digits rejected).
   - Month `1..12`; days `1..31` (months 1–6), `1..30` (months 7–11), `1..30` in Jalali leap years and `1..29` in non-leap years for Esfand (month 12, e.g. `1403/12/30` valid, `1402/12/30` invalid).
-  - Year range per locked `Q2` ruling (4-digit / `1300..currentJalaliYear`).
+  - Year range **Q2 A**: `1300 <= year <= currentJalaliYear` (Asia/Tehran); out-of-range → shared `"تاریخ درست نیست."`.
   - Any empty, non-digit, or non-existent date shows shared inline error `"تاریخ درست نیست."` and sends **0 PUTs**.
 - On valid submit: sends `PUT /api/operator/members/customers/{id}/birthday` with strict integers `{ year, month, day }`; on success closes sheet and shows Toast Success `"تاریخ تولد ذخیره شد."`.
 
 ### C7 — F14 جدول سطح‌ها (`#mgrLadderBtn`)
 
 - Fetches `GET /api/operator/members/settings/level-ladder`. If `GET` fails: shows inline error `"جدول سطح‌ها بارگذاری نشد."` + `"تلاش دوباره"` button, with `"ذخیرهٔ جدول"` disabled.
-- Opens inside `cp-layer` chrome titled `"جدول سطح‌ها"`, helper `"هر مشتری بالاترین سطحی را می‌گیرد که به حداقل ساعت بازی‌اش رسیده است."`, primary `"ذخیرهٔ جدول"`, cancel `"انصراف"`, `"افزودن سطح"` button:
+- Opens inside `cp-layer` chrome titled `"جدول سطح‌ها"`, helper `"هر مشتری بالاترین سطحی را می‌گیرد که به حداقل ساعت بازی‌اش رسیده است."`, primary `"ذخیرهٔ جدول"`, cancel `"انصراف"`, `"افزودن سطح"` button (**Q7 A**: reusable `cpCustom` / `cpDialog` host; **Q10 A**: F14-only **560px** at **≥768px**, cards **<768px**; other forms keep 600/440; **Q13 A**: `#mgrLadderBtn` label = `"جدول سطح‌ها"`):
   - Desktop (≥768px): 560px dialog with semantic `<table>` (`نام سطح`, `حداقل ساعت بازی`, `درصد تخفیف`, `حذف`). Mobile (<768px): card list (`سطح {i}` in Persian digits).
   - Empty table shows empty state `"هنوز سطحی نیست."` + `"با «افزودن سطح» اولین سطح را بسازید."`.
-  - Add row appends a new blank row and focuses its `نام سطح`; Delete row removes that row immediately (no confirm; cancel discards all edits).
+  - Add row (**Q9 B**): name blank; `minimumLifetimeHours` = last row hours + 1 (or `0` if table empty); `discountPercent` = `0`; focus `نام سطح`. Delete row removes that row immediately (no confirm; cancel discards all edits).
   - Keyboard: `Enter` in a cell moves focus to the next cell (last cell → `افزودن سطح`), **never** submits; `Ctrl+Enter` / `Cmd+Enter` submits `ذخیرهٔ جدول`; `Esc` cancels.
 - Validation on `ذخیرهٔ جدول` (shows **all** errors at once, focuses first invalid cell, sends 0 PUTs):
   - 0 rows → alert above footer: `"دست‌کم یک سطح لازم است."`.
@@ -165,13 +185,13 @@ Source: `/workspace/briefs/s51-07/criteria.md` sha256 `12e083f719914cab995e76a12
   - Summary alert above footer when ≥1 cell invalid: `"{n} خانه درست نیست. خانه‌های قرمز را درست کنید."` (`{n}` in Persian digits). Editing a cell clears its error (and related duplicate/order errors).
 - On valid submit: sends `PUT /api/operator/members/settings/level-ladder` with JSON array of `{ name: trimmed, minimumLifetimeHours: int, discountPercent: int }`; on success closes sheet and shows Toast Success `"جدول سطح‌ها ذخیره شد."`.
 
-### C8 — F17 باز کردن شیفت (`#openShiftBtn`, `O3` vs spec v2.8 — see `Q1`)
+### C8 — F17 باز کردن شیفت (`#openShiftBtn`, `O3` — **Q1 B**)
 
 - Opens `cpPrompt` (money) titled `"باز کردن شیفت"`, primary `"باز کردن شیفت"`, cancel `"انصراف"`, label `"تنخواه (تومان)"`.
-- Default value, required/optional empty handling, and toast behaviour follow the locked `Q1` ruling before `/speckit.specify` (either spec v2.8 empty-optional→`0` + no toast, or `O3` default `0` + required).
+- **Q1 B (`O3`)**: prefilled `"0"` with `selectOnFocus: true`; `required: true`; empty rejected inline (`"مبلغ را وارد کنید."`); accepts typed `0` and positive integers; **no toast** on success.
 - Accepts `0` and positive integers (Persian/Arabic/Latin digits with optional separators); rejects negative `-` and malformed input inline with 0 POSTs.
 - Cancel sends **0 POSTs** (never opens a shift).
-- On submit: sends `POST /api/operator/shift/open` with `{ openingFloatToman: int }` (strict primitive number); on success closes sheet and calls `await refreshShiftState()`. Must NOT disturb adjacent `SHF-11` close-preview logic (`app.js:2086+`).
+- On submit: sends `POST /api/operator/shift/open` with `{ openingFloatToman: int }` (strict primitive number); on success closes sheet and calls `await refreshShiftState()` (**no toast**). Must NOT disturb adjacent `SHF-11` close-preview logic (`app.js:2086+`).
 
 ### C9 — `cp-layer.js` Non-Regression (S51-04 / S51-05 / S51-06)
 
@@ -180,7 +200,8 @@ Source: `/workspace/briefs/s51-07/criteria.md` sha256 `12e083f719914cab995e76a12
 ### C10 — Strict Track P Scope Guard
 
 - **Zero** edits to `src/**/*.cs` (server/Billing/EF/migrations/Kiosk/Guard/Shell), `.github/**`, `package*.json`, `mgrCorrectionsBtn` (F16), or `pcInternetConfirmToggle`.
-- Allowed product files: `src/GameClub.Server/wwwroot/operator/cp-layer.js`, `src/GameClub.Server/wwwroot/operator/app.js`, and `src/GameClub.Server/wwwroot/operator/index.html` (only CSS classes/tokens if needed for F11 negative sign, F13 date row, or F14 table/cards).
+- Allowed product files: `src/GameClub.Server/wwwroot/operator/cp-layer.js`, `src/GameClub.Server/wwwroot/operator/app.js`, and `src/GameClub.Server/wwwroot/operator/index.html` (scoped CSS `.cp-ladder-*` / `.cp-date-row` / `.cp-neg-prefix` per **Q7 A**; `#mgrLadderBtn` label per **Q13 A**).
+- **Q11 A**: **no** new `ERROR_MAP` / §5.6الف port in `cp-layer.js`.
 
 ### C11 — Test Proof & Anti-Flake Requirement
 
@@ -315,35 +336,71 @@ GET + load-error retry; table/cards; all-errors-at-once; PUT array; toast (C7 / 
 - **Canonical numbering** F10–F14/F17 per Ui/Ux v2.8 (not SPLIT-PROPOSAL swap).
 - **F16 / `pcInternetConfirmToggle`**: out of scope.
 - **Track P**: zero `src/**/*.cs`, Billing, EF, Kiosk, Guard, Shell, `.github/**`, `package*.json`, `PackageRemoval*`.
-- **Locked Persian** already named inside C3–C8 and Ui/Ux §11 (`f10.*`…`f14.*`, `f17.*`, §4.2/§4.3, §5.6الف keys) — reuse verbatim when criteria cites them; do not invent.
+- **Locked Persian** already named inside C3–C8 and Ui/Ux §11 (`f10.*`…`f14.*`, `f17.*`, §4.2/§4.3) — reuse verbatim; do not invent. **Q11 A**: no client ERROR_MAP; server catalog Persian pass-through.
 - **F4 radios behaviour** must remain 100% (C9) when extending radios for F12.
 - **SHF-11** close-preview block (`app.js:2086+`) undisturbed.
-- **Mutants**: none locked this Stage 1; lock after plan / before implement.
-- **E2E**: no existing Playwright drivers for these six buttons on `09dd0f10` (C11 focuses jsdom selftests; do not invent Playwright scope without clarify).
+- **Q1–Q14** locked below (2026-12-19 Tehran).
+- **Mutants**: review locks concrete app-code mutants after this plan and before Stage 3 implement (see `plan.md` candidates).
+- **E2E**: no existing Playwright drivers for these six buttons on `09dd0f10` (C11 = jsdom selftests only; zero new Playwright invented this slice).
 
 ---
 
 ## Clarifications
 
-**Status**: **OPEN** — answers not yet received. Do **not** treat recommended defaults in `clarify-questions.md` as locked. Roster + options live in `clarify-questions.md`. After answers land, record them here verbatim and only then proceed to `/speckit.plan`.
+**Status**: **LOCKED** 2026-12-19 (Tehran). Answers recorded **verbatim** below. Agent must not alter wording. Roster remains in `clarify-questions.md`.
 
-### Open questions (summary)
+### Q1 (BUSINESS, `O3`, صادق `t778s3003`, 2026-12-19 16:35 Tehran via بن) — F17 float required / default / toast
 
-| ID | Tag | Topic |
-| --- | --- | --- |
-| Q1 | BUSINESS | F17 — `O3` vs Ui/Ux v2.8 float required/default/toast |
-| Q2 | BUSINESS | F13 — Jalali birth year bounds |
-| Q3 | BUSINESS | F10 — `debtToman === 0` omit vs send |
-| Q4 | TECHNICAL | F12 — percent UI `0..100` vs older v2.8 unbounded note |
-| Q5 | TECHNICAL | F11 & F13 — empty start (no GET) under Track P |
-| Q6 | BUSINESS / TECHNICAL | F10 post-success toast? / F13 `!linked` messaging |
-| Q7 | TECHNICAL | F14 hosting API + scoped CSS hooks |
-| Q8 | TECHNICAL | F12 hidden `windowDays`/`anchor` fallbacks & restore |
-| Q9 | TECHNICAL | F14 add-row defaults — C7 blank vs v2.8 last+1 / percent 0 |
-| Q10 | TECHNICAL | F14 dialog width 560 & layout breakpoint 768 vs shipped 440@600 |
-| Q11 | TECHNICAL / PERSIAN UI COPY | §5.6الف sheet strings vs server catalog (no C# edits) |
-| Q12 | TECHNICAL | F12 GET failure — where/how error surfaces |
-| Q13 | BUSINESS / PERSIAN UI COPY | `#mgrLadderBtn` label — drop `(JSON)`? |
-| Q14 | BUSINESS | F10 gift+debt both >0 — allow (server) or block in UI? |
+**B)** F17 shift float prefilled `"0"` with `selectOnFocus`, `required: true`, empty rejected inline, no toast.
 
-Full options: see `clarify-questions.md`.
+### Q2 (BUSINESS, `SPLIT-PROPOSAL.md` `1300–now` / `U18`, 2026-12-19 Tehran via بن) — F13 Jalali birth year bounds
+
+**A)** F13 Jalali birth year `1300 <= year <= currentJalaliYear` (computed in Asia/Tehran; out-of-range → `"تاریخ درست نیست."`).
+
+### Q3 (BUSINESS, `O8` / `S51-08` + v2.8, 2026-12-19 Tehran via بن) — F10 `debtToman === 0`
+
+**A)** F10 omit `debtToman` when empty OR `0` (if only `debtToman = 0` entered and the other 3 fields are empty, show `"دست‌کم یک خانه را پر کنید."`, 0 POSTs).
+
+### Q4 (TECHNICAL — بن, 2026-12-19 Tehran) — F12 birthday percent upper bound
+
+**A)** F12 enforce `0..100` in UI (`min: 0, max: 100`, `"درصد باید بین ۰ و ۱۰۰ باشد."`) matching server `ParseBirthdayPercent`.
+
+### Q5 (TECHNICAL — بن, 2026-12-19 Tehran) — F11 & F13 prefill without GET
+
+**A)** F11 & F13 start empty this Track P slice (no GET endpoint on `09dd0f10`).
+
+### Q6 (BUSINESS/TECHNICAL — بن, 2026-12-19 Tehran) — F10 toast / F13 `!linked`
+
+**A)** F10 calls `await refreshWalletBalance()` with no toast; F13 `!linked` silent return (matches `app.js:2009`).
+
+### Q7 (TECHNICAL — بن, 2026-12-19 Tehran) — F14 hosting API + CSS
+
+**A)** Reusable `cpCustom`/`cpDialog` host in `cp-layer.js` + scoped CSS (`.cp-ladder-*`, `.cp-date-row`, `.cp-neg-prefix`) in `index.html`.
+
+### Q8 (TECHNICAL — بن, 2026-12-19 Tehran) — F12 hidden field fallbacks
+
+**A)** F12 submit `cur.windowDays ?? 1` and `cur.anchor || "on_and_after"` when `windowKind !== "day_window"`, and restore them when switching back to `day_window`.
+
+### Q9 (TECHNICAL — بن, 2026-12-19 Tehran) — F14 add-row defaults
+
+**B)** F14 add-row defaults per Ui/Ux v2.8 (name blank, hours = last + 1 or `0`, percent = `0`, focus name).
+
+### Q10 (TECHNICAL — بن, 2026-12-19 Tehran) — F14 width / breakpoint
+
+**A)** F14-only wide host `560px` at `>=768px` and cards below `768px` (other forms stay 600/440).
+
+### Q11 (TECHNICAL — بن, 2026-12-19 Tehran) — §5.6الف vs catalog
+
+**A)** No new `ERROR_MAP` (rely on server catalog Persian via `api()` + `normalizeLayerError`, same as S51-06).
+
+### Q12 (TECHNICAL — بن, 2026-12-19 Tehran) — F12 GET failure surface
+
+**A)** On F12 GET failure, do not open sheet; page-level `showError` with `api()`/`normalize` message.
+
+### Q13 (BUSINESS/PERSIAN UI COPY — بن, 2026-12-19 Tehran) — `#mgrLadderBtn` label
+
+**A)** Update `#mgrLadderBtn` label in `index.html` to `"جدول سطح‌ها"` (drop `(JSON)`).
+
+### Q14 (BUSINESS, `S51-08` `Q1=A`, 2026-12-19 Tehran via بن) — F10 gift+debt
+
+**A)** Allow `giftToman > 0` AND `debtToman > 0` together in UI (matching server; only `realToman != 0 && debtToman > 0` is mutually exclusive).

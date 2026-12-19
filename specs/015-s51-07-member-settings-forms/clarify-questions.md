@@ -1,10 +1,10 @@
 # /speckit.clarify — 015-s51-07-member-settings-forms
 
 **Feature dir**: `specs/015-s51-07-member-settings-forms`  
-**Spec**: `spec.md` § Clarifications — **OPEN** (Q1–Q14). Do **not** treat any option below as chosen.  
-**Round**: Stage 1 clarify roster only. Agent must **not** answer these questions.
+**Spec**: `spec.md` § Clarifications — **answers locked** (Q1–Q14; see attributions/timestamps there).  
+**Round**: clarify complete. This file remains the question roster; do **not** edit options to “pick” winners here.
 
-LOCK-1 criteria C1–C13 are frozen. Questions below choose values C1–C13 left open, or resolve ambiguities found on `main` `09dd0f10`. Nothing here adds or weakens a criterion unless صادق/بن explicitly amend LOCK-1 later.
+LOCK-1 criteria C1–C13 are frozen except open slots filled by Q1–Q14 (see `spec.md` amend table). Nothing here adds further criteria.
 
 **Sources**: LOCK-1 clarify candidates Q1–Q8 + ambiguities found on `main` `09dd0f10` during Stage 1 inspection (`app.js`, `cp-layer.js`, `index.html`, `OpeningBalanceMath.cs`, `OperatorMemberServices.cs`, `OperatorStrictMoneyJson.cs`, `Levels.cs`, `BillingExceptionUserMessages.cs`, `OperatorPanelE2eTests.cs`, pinned Ui/Ux v2.8).
 
@@ -275,4 +275,4 @@ Any new user-visible Persian sentence or copy choice is **BUSINESS** / **PERSIAN
 **Q1–Q8**: from locked `criteria.md` clarify candidates.  
 **Q9–Q14**: new ambiguities verified on `main` `09dd0f10` during Stage 1 inspection.
 
-No answers recorded. Next step after صادق/بن lock answers: update `spec.md` § Clarifications, then `/speckit.plan` (not this Stage 1 run).
+**Answers locked** in `spec.md` § Clarifications (2026-12-19 Tehran). Do not change option text above. Next: `/speckit.implement` only after `APPROVED: implement specs/015-s51-07-member-settings-forms` + review-locked mutants.
