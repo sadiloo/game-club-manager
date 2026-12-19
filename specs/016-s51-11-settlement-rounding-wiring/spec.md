@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Stage 1 draft — `/speckit.specify` + `/speckit.clarify` only. **HARD STOP** before `/speckit.plan`, `/speckit.tasks`, `/speckit.implement`, push, or PR.
+**Status**: Stage 2 — clarifications locked; `/speckit.plan` + `/speckit.tasks` only. **HARD STOP** before `/speckit.implement`, push, or PR.
 
 **Input**: S51-11 Stage 1 Brief — Track M (Lane 2) settlement wiring of merged S51-10 `PaymentRounding` / `InvoiceCalculator.Collect(..., PaymentRoundingPolicy, ...)` into `GameClub.Server` settlement paths.
 
@@ -410,17 +410,30 @@ Wallet-only lift records rounded amounts (E12–E13). Short balance exposes rema
 
 ## Clarifications
 
-> Placeholder — fill after Stage 1 answers arrive from بن (TECHNICAL) and صادق (PERSIAN UI COPY if any). Do **not** invent answers in Stage 1.
+**Source**: بن, `ask-jj45mm`, 2026-12-19 17:26 Asia/Tehran (TECHNICAL Q1–Q8 and PERSIAN UI COPY PC-1). Recorded verbatim; agent must not reopen.
 
-*(Awaiting answers recorded in `clarify-questions.md`. After answers: copy verbatim option letters + msg id + Tehran time here; update Status.)*
+| ID | Answer | Ruling (verbatim summary) |
+| --- | --- | --- |
+| **Q1** | **A** | `previewToken` optional on `ConfirmRequest` (null/omitted allowed until S51-13/S51-14). Supplied & mismatched → HTTP `409`, code `stale_preview`, `Extras: { unroundedPayableToman, roundingToman, collectibleToman, previewToken }`, zero DB mutation. Omitted → confirm with live settings. |
+| **Q2** | **A** | Canonical SHA-256 hex over live `RoundingSettingsDto` (all 6 fields) + bill identity + `frozenAtUtc` + `unroundedPayableToman` (stateless, zero EF migration). |
+| **Q3** | **A** | Optional `bool settleShortRemainderAsDebt` on `ConfirmRequest` (default `false`/omitted); debt path = wallet-only spendable balance + `true`, cash path = Wallet + Cash tenders. |
+| **Q4** | **A** | Zero edits to `KioskPcPrepaidService.cs` (`M2` / `O15 Q-A` fixed in `MemberBillComposer` + `OperatorBillService`). |
+| **Q5** | **A** | Update `WalletLoyaltyFixRound1Tests.round1_b1_bill_preview_matches_planned_wallet_payable` (`91,667` → `95,000`) and `S51_09_RoundingSettingsPaymentRegressionTests.defaults_and_non_default_flags_leave_bill_amounts_unchanged` (`Enabled=false` disables rounding); keep `PackageRemoval*` untouched. |
+| **Q6** | **A** | Emit wire code `stale_preview` per locked `C4`/`E17`, and map `stale_preview` in `BillingExceptionUserMessages.cs` (keeping `stale_rounding_preview` mapped too if referenced elsewhere). |
+| **Q7** | **A** | Session preview: `previewToken` / `shortRemainderToman` / `allowWalletShortBalanceDebt` top-level beside amounts; Buffet-only preview: on nested `bill` object beside amounts. |
+| **Q8** | **A** | Empty-tender open / `GetBillDetail` / close-settle use live `PaymentRoundingPolicy` in `CounterOnly` mode so open collectible reflects live settings from first paint. |
+| **PC-1** | **A** | Reuse the existing Persian sentence from `BillingExceptionUserMessages.cs:122` unchanged («تنظیمات گرد کردن عوض شده؛ پیش‌نمایش را دوباره بگیرید.») for `stale_preview`. |
+
+**Business**: None (locked criteria §6).
 
 ---
 
-## Stage 1 stop
+## Stage 2 stop
 
-This Stage 1 run wrote **only**:
+This Stage 2 run updates/writes **only**:
 
-- `specs/016-s51-11-settlement-rounding-wiring/spec.md`
-- `specs/016-s51-11-settlement-rounding-wiring/clarify-questions.md`
+- `specs/016-s51-11-settlement-rounding-wiring/spec.md` (Clarifications)
+- `specs/016-s51-11-settlement-rounding-wiring/plan.md`
+- `specs/016-s51-11-settlement-rounding-wiring/tasks.md`
 
-**No** plan, tasks, implement, production/test code, push, or PR.
+**No** implement, production/test code, push, or PR. Await `APPROVED: implement` + locked mutants from review.
