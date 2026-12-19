@@ -38,36 +38,25 @@ public sealed class S51_09_RoundingSettingsPaymentRegressionTests(GameClubWebApp
     [Fact]
     public async Task defaults_and_non_default_flags_leave_bill_amounts_unchanged()
     {
+        // Q5: Enabled=false must disable payment rounding — unrounded == collectible
+        // even when duration yields a non-step-aligned raw (91,667 style).
         await S3TestHelpers.ResetAsync(factory);
         var op = await factory.CreateOperatorClientAsync();
         var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
-        await mgr.PutAsync(
-            "/api/operator/settings/rounding",
-            RoundingJson());
-        await S3TestHelpers.RegisterConsole(_api, op, "PS5-R09", 1);
-
-        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
-        var sessionA = await S3TestHelpers.StartSession(_api, "PS5-R09", 1);
-        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
-        var baseline = await BillOpenAmountsAsync(op, sessionA);
-        Assert.Equal(55_000, baseline.Unrounded);
-        Assert.Equal(55_000, baseline.Collectible);
-        await op.PostAsync($"/api/operator/sessions/{sessionA}/bill/cancel", null);
-
-        // Non-default O13 flags only (step/direction stay as main defaults).
         var put = await mgr.PutAsync(
             "/api/operator/settings/rounding",
-            RoundingJson(enabled: false, step: 5000, direction: "Up", apply: false, walletMin: 0, allowDebt: false));
+            RoundingJson(enabled: false, step: 5000, direction: "Up", apply: true, walletMin: 5000, allowDebt: true));
         put.EnsureSuccessStatusCode();
 
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-R09", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
-        await S3TestHelpers.RegisterConsole(_api, op, "PS5-R09b", 1);
-        var sessionB = await S3TestHelpers.StartSession(_api, "PS5-R09b", 1);
-        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
-        var afterFlags = await BillOpenAmountsAsync(op, sessionB);
-        Assert.Equal(baseline.Unrounded, afterFlags.Unrounded);
-        Assert.Equal(baseline.Collectible, afterFlags.Collectible);
-        Assert.Equal(baseline.Rounding, afterFlags.Rounding);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-R09", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 50);
+        var amounts = await BillOpenAmountsAsync(op, sessionId);
+        Assert.Equal(91_667, amounts.Unrounded);
+        Assert.Equal(91_667, amounts.Collectible);
+        Assert.Equal(0, amounts.Rounding);
+        Assert.Equal(amounts.Unrounded, amounts.Collectible);
     }
 
     [Fact]
@@ -75,6 +64,10 @@ public sealed class S51_09_RoundingSettingsPaymentRegressionTests(GameClubWebApp
     {
         await S3TestHelpers.ResetAsync(factory);
         var op = await factory.CreateOperatorClientAsync();
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        (await mgr.PutAsync(
+            "/api/operator/settings/rounding",
+            RoundingJson())).EnsureSuccessStatusCode();
         await S3TestHelpers.RegisterConsole(_api, op, "PS5-R09c", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-R09c", 1);
