@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Stage 1 — `/speckit.specify` + `/speckit.clarify` questions ONLY. Do **not** plan, tasks, or implement until the coordinator writes `APPROVED: implement specs/014-s51-10-rounding-engine`.
+**Status**: Clarify locked (Stage-2 Q1–Q8 = A×8). **Plan + tasks written** — do **not** implement until the coordinator writes `APPROVED: implement specs/014-s51-10-rounding-engine`.
 
-**Input**: KERNEL-SK v1 Checkpoint — S51-10: One rounding engine (pure `GameClub.Billing` domain) · Track M (Lane 2) — Stage 1 (`P0` + `P1` + `/speckit.specify` + `/speckit.clarify` questions ONLY, STOP)
+**Input**: KERNEL-SK v1 Checkpoint — S51-10: One rounding engine (pure `GameClub.Billing` domain) · Track M (Lane 2) — Stage 2 (`/speckit.clarify` answers + `/speckit.plan` + `/speckit.tasks` ONLY, STOP before implement)
 
 **Product / copy**: Artifacts English. **ZERO invented Persian copy**; any user-visible Persian string choice is BUSINESS (صادق). This slice is pure Billing domain — no new operator-visible strings expected.
 
@@ -359,9 +359,10 @@ Wallet-only lift (E22–E24), short balance remainder unrounded (E25), rejected 
 
 ### Key Entities *(domain)*
 
-- **PaymentRoundingPolicy** (name TBD — clarify Q1): Enabled, StepToman, Direction, ApplyToWallet, WalletMinBillToman, AllowWalletShortBalanceDebt.
-- **PaymentRounding result** (name/fields TBD — clarify Q4): RoundedPayable, RoundingDelta, and S51-11-facing short-remainder / lifted-tender fields as confirmed.
-- **Legacy RoundingPolicy** (unchanged 4-arg record): remains the Server/Billing.Tests PA-8 path until S51-11.
+- **PaymentRoundingPolicy** (Q1=A): Enabled, StepToman, Direction, ApplyToWallet, WalletMinBillToman, AllowWalletShortBalanceDebt — dedicated 6-field record; see `plan.md`.
+- **PaymentRounding** + mode/result (Q1=A, Q3=A): pure whole-bill engine; no Scope.
+- **Unified AllocationResult** (Q4=A): existing fields plus `ShortRemainderToman` and `LiftedTenderToman` (0 when N/A); legacy overload keeps returning 0/0.
+- **Legacy RoundingPolicy** (unchanged 4-arg record): remains the Server/Billing.Tests PA-8 path until S51-11 (Q5=A, Q7=A).
 
 ---
 
@@ -379,13 +380,69 @@ Wallet-only lift (E22–E24), short balance remainder unrounded (E25), rejected 
 
 ## Assumptions
 
-- Stage 1 writes **only** `specs/014-s51-10-rounding-engine/**`; Stage 3 code follows after `APPROVED: implement` and after clarify answers are recorded.
-- Mutants file is authored after plan / before implement (LOCK-1 process note).
+- Stage 3 code follows only after `APPROVED: implement specs/014-s51-10-rounding-engine`.
+- **review** locks concrete app-code mutants from `plan.md` into `mutants.md` / briefs **before** Stage 3 implement (LOCK-1 process note).
 - S51-11 owns Server switch-over, short-remainder cash-vs-debt operator choice, and preview-token 409.
 - S51-12 owns over-tender change and write-off rounding cases (O34–O36, O16 F1).
 
 ---
 
+## Clarifications
+
+Recorded from locked Stage-2 answers (بن — all 8 technical, **2026-12-19 12:25 Tehran**, `ask-h2aypt`). Numbering matches `clarify-questions.md`. C1–C13 and E1–E28 remain frozen; every answer is **Option A**.
+
+### TECHNICAL (بن)
+
+#### Q1. Backward-compatibility API shape
+
+Q1 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Dedicated 6-field `PaymentRoundingPolicy` + new overloads on `PaymentAllocator.Allocate` / `InvoiceCalculator.Collect` + pure `PaymentRounding` APIs; keep legacy 4-arg `RoundingPolicy` untouched until S51-11.
+
+**Locked consequence**: New types/overloads alongside PA-8; Server stays on legacy until S51-11.
+
+#### Q2. O18 under Direction.Down / Nearest below WalletMinBillToman
+
+Q2 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Strict `< WalletMinBillToman` stays **exact** for every `RoundingDirection` (`Up`/`Down`/`Nearest`) for balance-only & mixed modes; never collapse to all-cash `Down`/`Nearest` (e.g., `4,000` stays `4,000`, never `0`).
+
+**Locked consequence**: C6 exact-under-threshold wins over a naive “always ≤ all-cash numeric” reading when all-cash would round down.
+
+#### Q3. RoundingScope.TimeChargesOnly in the unified engine
+
+Q3 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Unified engine is **strictly whole-bill only** (no `Scope` on `PaymentRoundingPolicy`); legacy `RoundingPolicy.Scope` (`TimeChargesOnly`) stays untouched on the legacy path.
+
+**Locked consequence**: `PaymentRoundingPolicy` has no Scope field; legacy Scope tests stay on PA-8 overloads.
+
+#### Q4. Short-balance remainder / PO-3 lift representation
+
+Q4 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Unified allocation/collection result exposes explicit `ShortRemainderToman` and `LiftedTenderToman` (`0` when N/A); legacy overload return shape unchanged.
+
+**Locked consequence**: See `plan.md` — trailing fields on `AllocationResult` defaulting to `0` for legacy; unified path sets them per C7/C8.
+
+#### Q5. Existing PA-8 Billing tests during S51-10 vs S51-11
+
+Q5 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Leave existing PA-8 Billing tests (`wl_scenario_03/04`, `ReReview2Tests:125–147`) unchanged on legacy overload in S51-10; add new Billing unit tests covering E1..E28 + all boundaries on the unified engine/overload; migrate/retire PA-8 asserts in S51-11.
+
+**Locked consequence**: Do not edit those three test bodies; add new unified-path tests for E5/E15 etc.
+
+#### Q6. PO-3 silent lift for PcBalance-only (and Wallet+PcBalance with no counter)
+
+Q6 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — PO-3 silent lift applies **only** to Wallet-only tenders per locked criteria.md C7 / E22–E24; `PcBalance`-only and `Wallet+PcBalance` round per C5 without silent lift.
+
+**Locked consequence**: Lift gate requires wallet-only (positive Wallet tender(s), no positive counter, no positive PcBalance); other balance-only modes allocate without lift.
+
+#### Q7. `InvoiceCalculator.Calculate` (no tenders) vs the unified payment engine
+
+Q7 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Leave `InvoiceCalculator.Calculate(InvoiceRequest)` on legacy `RoundingPolicy` path in S51-10; expose unified behaviour via `PaymentRounding` + unified `Allocate`/`Collect` overloads (S51-11 handles preview wiring).
+
+**Locked consequence**: No Calculate overload for `PaymentRoundingPolicy` in this slice.
+
+#### Q8. PO-3 lift vs short-balance when debt room could cover the lift
+
+Q8 (TECHNICAL, بن 2026-12-19 12:25 Tehran, `ask-h2aypt`): **Option A** — Consistent with locked criteria.md C7 & C8: spendable = `positive balance + allowed debt room` under `DebtPolicy`; if spendable `>= RoundedPayable` and wallet-only tender is in `[rawBill, RoundedPayable)`, perform PO-3 lift; if spendable `< RoundedPayable`, take short-remainder path (C8, exact drawn + exact unrounded short remainder).
+
+**Locked consequence**: DebtPolicy room participates in the lift-vs-short decision; operator cash-vs-debt settlement of a short remainder remains S51-11.
+
+---
+
 ## Open questions
 
-See `clarify-questions.md` (questions only; agent must not answer). Technical Q1–Q5 from LOCK-1 plus new ambiguities found during P1 orientation on `f96dfd00`.
+**None** — Stage-2 Q1–Q8 locked A×8 (`ask-h2aypt`). Further product questions belong in a later slice / `follow-ups.md`.
