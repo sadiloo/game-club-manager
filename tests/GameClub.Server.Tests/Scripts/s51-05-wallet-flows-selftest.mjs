@@ -857,10 +857,14 @@ const PERCENT_ERR = {
 
 /* ===================== scope guard (C12) ===================== */
 {
-  const win = boot(baseHandler());
-  void Promise.resolve(win.document.getElementById("mgrFloorBtn").onclick()).catch(() => {});
+  // S51-07 migrated mgrFloorBtn; F16 corrections remains native alert (out of S51-05/S51-07 scope).
+  const win = boot((req) => {
+    if (req.url.includes("/wallet/corrections")) return jsonRes([]);
+    return baseHandler()(req);
+  });
+  void Promise.resolve(win.document.getElementById("mgrCorrectionsBtn").onclick()).catch(() => {});
   await settle(30);
-  assert(win.__native.length === 1 && win.__native[0][0] === "prompt", "M-TOUCH-OTHER-FLOW out-of-scope prompt flow untouched");
+  assert(win.__native.length === 1 && win.__native[0][0] === "alert", "M-TOUCH-OTHER-FLOW out-of-scope alert flow untouched");
 }
 
 console.log("s51-05-wallet-flows-selftest: ok");

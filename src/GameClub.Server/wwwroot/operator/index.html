@@ -125,6 +125,30 @@
       .cp-toast-host { right: 32px; bottom: 32px; left: auto; width: 360px; }
       .cp-toast { width: 360px; }
     }
+    /* S51-07 F11 / F13 / F14 */
+    .cp-neg-prefix { color: #111; font-weight: 600; flex: 0 0 auto; direction: ltr; }
+    .cp-field-hidden { display: none !important; }
+    .cp-date-row { display: flex; flex-direction: row; gap: 0.5rem; direction: rtl; }
+    .cp-date-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+    .cp-panel-wide { }
+    @media (min-width: 768px) {
+      .cp-panel.cp-panel-wide {
+        width: min(560px, calc(100vw - 48px));
+      }
+    }
+    .cp-ladder-table { width: 100%; border-collapse: collapse; }
+    .cp-ladder-table th { font-size: 0.85rem; color: #556173; text-align: right; border-bottom: 1px solid #C5CEDC; padding: 0.35rem; }
+    .cp-ladder-table td { padding: 0.35rem; vertical-align: top; border-bottom: 1px solid #C5CEDC; }
+    .cp-ladder-cell { min-width: 0; }
+    .cp-ladder-del { color: #C41B40; background: transparent; border: none; cursor: pointer; }
+    .cp-ladder-add { margin-top: 0.75rem; }
+    .cp-ladder-cards { display: flex; flex-direction: column; gap: 0.5rem; }
+    .cp-ladder-card { border: 1px solid #C5CEDC; border-radius: 12px; padding: 12px; background: #fff; display: flex; flex-direction: column; gap: 12px; }
+    .cp-ladder-card-head { display: flex; justify-content: space-between; align-items: center; }
+    .cp-ladder-card-row { display: flex; gap: 12px; }
+    .cp-ladder-card-row .cp-ladder-cell { flex: 1; }
+    .cp-ladder-empty { text-align: right; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
   </style>
 </head>
 <body>
@@ -239,7 +263,7 @@
       <button id="mgrGiftBtn" type="button">اعتبار هدیه</button>
       <button id="mgrOpeningBtn" type="button">مانده افتتاحیه</button>
       <button id="mgrFloorBtn" type="button">سقف نسیه</button>
-      <button id="mgrLadderBtn" type="button">جدول سطح‌ها (JSON)</button>
+      <button id="mgrLadderBtn" type="button">جدول سطح‌ها</button>
       <button id="mgrBirthdayBtn" type="button">تنظیم تولد</button>
       <button id="mgrCustBirthdayBtn" type="button">تاریخ تولد عضو</button>
       <button id="mgrGiftCapBtn" type="button">سقف هدیه اپراتور (موقت)</button>
