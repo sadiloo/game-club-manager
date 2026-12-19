@@ -350,4 +350,80 @@ public class S51_10_UnifiedAllocationTests
         // 49_500 → 50_000 rounded; without lift, balance may be short of payable
         Assert.Equal(50_000, a.PayableToman);
     }
+
+    [Fact]
+    public void b1_pc_balance_never_pays_buffet_with_cash_covering_rest()
+    {
+        var lines = new[]
+        {
+            new PayableLine("pc-normal", true, true, 30_000),
+            new PayableLine("buffet", false, false, 70_000),
+        };
+        var a = PaymentAllocator.Allocate(
+            lines,
+            [new Tender(PaymentMethod.PcBalance, 50_000), new Tender(PaymentMethod.Cash, 70_000)],
+            PaymentRoundingPolicy.Off,
+            wallets: null,
+            walletDebt: null,
+            pcBalance: new WalletPocket(100_000, 0));
+        Assert.True(a.IsValid, string.Join(";", a.Errors.Select(e => e.Message)));
+        var pcTender = a.Tenders.Single(t => t.Method == PaymentMethod.PcBalance);
+        Assert.Equal(30_000, pcTender.AmountToman);
+        Assert.Equal(30_000, a.BalanceAppliedToman);
+        Assert.Equal(100_000, a.PayableToman);
+    }
+
+    [Fact]
+    public void b1_pc_balance_alone_cannot_cover_buffet_remainder()
+    {
+        var lines = new[]
+        {
+            new PayableLine("pc-normal", true, true, 30_000),
+            new PayableLine("buffet", false, false, 70_000),
+        };
+        var a = PaymentAllocator.Allocate(
+            lines,
+            [new Tender(PaymentMethod.PcBalance, 100_000)],
+            PaymentRoundingPolicy.Off,
+            wallets: null,
+            walletDebt: null,
+            pcBalance: new WalletPocket(100_000, 0));
+        Assert.False(a.IsValid);
+        var pcTender = a.Tenders.Single(t => t.Method == PaymentMethod.PcBalance);
+        Assert.Equal(30_000, pcTender.AmountToman);
+        Assert.True(pcTender.AmountToman < 100_000);
+    }
+
+    [Fact]
+    public void b2_wallet_debt_never_covers_pc_lines_cash_covers_pc()
+    {
+        var a = PaymentAllocator.Allocate(
+            [
+                new PayableLine("pc-normal", true, true, 30_000),
+                new PayableLine("ps5", false, true, 30_000),
+            ],
+            [new Tender(PaymentMethod.Wallet, 60_000, "m"), new Tender(PaymentMethod.Cash, 30_000)],
+            PaymentRoundingPolicy.Off,
+            [new MemberWallet("m", 0, 0)],
+            DebtPolicy.Unlimited);
+        Assert.True(a.IsValid, string.Join(";", a.Errors.Select(e => e.Message)));
+        Assert.Equal(30_000, a.Tenders.Single(t => t.Method == PaymentMethod.Wallet).AmountToman);
+        Assert.Equal(-30_000, a.RemainingWallets.Single().BalanceToman);
+        Assert.Equal(0, a.Shares.Where(s => s.LineIndex == 0).Sum(s => s.AmountToman));
+        Assert.Equal(30_000, a.Shares.Where(s => s.LineIndex == 1).Sum(s => s.AmountToman));
+    }
+
+    [Fact]
+    public void b2_wallet_debt_alone_cannot_cover_pc_only_line()
+    {
+        var a = PaymentAllocator.Allocate(
+            [new PayableLine("pc-normal", true, true, 30_000)],
+            [new Tender(PaymentMethod.Wallet, 30_000, "m")],
+            PaymentRoundingPolicy.Off,
+            [new MemberWallet("m", 0, 0)],
+            DebtPolicy.Unlimited);
+        Assert.False(a.IsValid);
+        Assert.Equal(0, a.BalanceAppliedToman);
+        Assert.Equal(0, a.Tenders.Single(t => t.Method == PaymentMethod.Wallet).AmountToman);
+    }
 }

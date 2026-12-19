@@ -828,10 +828,32 @@ public static class PaymentAllocator
 
                 var pcPocket = pcBalance ?? new WalletPocket(tender.AmountToman, 0);
                 var pcRoom = pcPocket.SpendRoom(DebtPolicy.None);
+                var pcLineCap = Coverable(lines, remaining, PcTimeOnly);
+                var allPcTime = true;
+                for (var li = 0; li < lines.Count; li++)
+                {
+                    if (!PcTimeOnly(lines[li]))
+                    {
+                        allPcTime = false;
+                        break;
+                    }
+                }
+
+                var pcCap = pcLineCap;
+                if (allPcTime && roundingDelta > 0)
+                {
+                    pcCap = MoneyMath.CheckedAdd(pcCap, roundingDelta);
+                }
+
                 var pcWant = tender.AmountToman < budgetLeft ? tender.AmountToman : budgetLeft;
                 if (pcWant > pcRoom)
                 {
                     pcWant = pcRoom;
+                }
+
+                if (pcWant > pcCap)
+                {
+                    pcWant = pcCap;
                 }
 
                 if (pcWant < 0)
@@ -842,7 +864,6 @@ public static class PaymentAllocator
                 long pcGift = 0;
                 long pcReal = 0;
                 var pcDraw = pcWant;
-                var pcLineCap = Coverable(lines, remaining, PcTimeOnly);
                 if (pcDraw > 0)
                 {
                     if (!pcPocket.TrySpend(pcDraw, DebtPolicy.None, out var pcUpdated, out pcGift, out pcReal))
@@ -935,8 +956,79 @@ public static class PaymentAllocator
                 want = 0;
             }
 
-            var lineCoverable = Coverable(lines, remaining, _ => true);
-            var draw = want;
+            if (want == 0)
+            {
+                results[index] = new TenderResult(index, tender.Method, 0, memberId, 0, 0, tender.AmountToman == 0);
+                continue;
+            }
+
+            // Positive wallet balance may cover any line (+ rounding). Debt covers !IsPcTime only
+            // (+ rounding only when no PC time remains), restoring the legacy PA-8 split (B-2 / R2_6).
+            var positive = pocket.TotalToman > 0 ? pocket.TotalToman : 0;
+            var allCoverable = Coverable(lines, remaining, _ => true);
+            var roundingLeft = budgetLeft - allCoverable;
+            if (roundingLeft < 0)
+            {
+                roundingLeft = 0;
+            }
+
+            var positiveCap = MoneyMath.CheckedAdd(allCoverable, roundingLeft);
+            var positiveDraw = want < positive ? want : positive;
+            if (positiveDraw > positiveCap)
+            {
+                positiveDraw = positiveCap;
+            }
+
+            var simulated = (long[])remaining.Clone();
+            var positiveToLines = positiveDraw < allCoverable ? positiveDraw : allCoverable;
+            if (positiveToLines > 0)
+            {
+                AllocateProRata(lines, simulated, index, tender.Method, positiveToLines, _ => true, []);
+            }
+
+            long nonPcLeft = 0;
+            long pcLeft = 0;
+            for (var line = 0; line < lines.Count; line++)
+            {
+                if (lines[line].IsPcTime)
+                {
+                    pcLeft = MoneyMath.CheckedAdd(pcLeft, simulated[line]);
+                }
+                else
+                {
+                    nonPcLeft = MoneyMath.CheckedAdd(nonPcLeft, simulated[line]);
+                }
+            }
+
+            var debtWant = want - positiveDraw;
+            var debtRoom = spendRoom == long.MaxValue ? debtWant : spendRoom - positiveDraw;
+            if (debtRoom < 0)
+            {
+                debtRoom = 0;
+            }
+
+            var debtCap = nonPcLeft;
+            if (pcLeft == 0)
+            {
+                var debtRounding = debtWant - nonPcLeft;
+                if (debtRounding > 0)
+                {
+                    debtCap = MoneyMath.CheckedAdd(debtCap, debtRounding);
+                }
+            }
+
+            var debtDraw = debtWant < debtCap ? debtWant : debtCap;
+            if (debtDraw > debtRoom)
+            {
+                debtDraw = debtRoom;
+            }
+
+            if (debtDraw < 0)
+            {
+                debtDraw = 0;
+            }
+
+            var draw = MoneyMath.CheckedAdd(positiveDraw, debtDraw);
             if (draw == 0)
             {
                 results[index] = new TenderResult(index, tender.Method, 0, memberId, 0, 0, tender.AmountToman == 0);
@@ -951,10 +1043,22 @@ public static class PaymentAllocator
             }
 
             pockets[memberId] = updated;
-            var toLines = draw < lineCoverable ? draw : lineCoverable;
-            if (toLines > 0)
+            if (positiveDraw > 0)
             {
-                AllocateProRata(lines, remaining, index, tender.Method, toLines, _ => true, shares);
+                var toLines = positiveDraw < allCoverable ? positiveDraw : allCoverable;
+                if (toLines > 0)
+                {
+                    AllocateProRata(lines, remaining, index, tender.Method, toLines, _ => true, shares);
+                }
+            }
+
+            if (debtDraw > 0)
+            {
+                var debtToLines = debtDraw < nonPcLeft ? debtDraw : nonPcLeft;
+                if (debtToLines > 0)
+                {
+                    AllocateProRata(lines, remaining, index, tender.Method, debtToLines, line => !line.IsPcTime, shares);
+                }
             }
 
             balanceApplied = MoneyMath.CheckedAdd(balanceApplied, draw);

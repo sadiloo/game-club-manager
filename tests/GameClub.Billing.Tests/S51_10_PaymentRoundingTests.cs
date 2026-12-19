@@ -153,6 +153,15 @@ public class S51_10_PaymentRoundingTests
     }
 
     [Fact]
+    public void fu1_overflow_nearest_near_long_max()
+    {
+        // MaxValue % 10 == 7 ≥ half(10) → Nearest rounds up and overflows CheckedAdd.
+        var ex = Assert.Throws<BillingException>(() =>
+            PaymentRounding.Round(long.MaxValue, With(step: 10, dir: RoundingDirection.Nearest), PaymentRoundingMode.CounterOnly));
+        Assert.Equal(BillingErrors.InvalidMoney, ex.Code);
+    }
+
+    [Fact]
     public void c4_counter_only_below_wallet_min_still_rounds_m11_e2()
     {
         var r = PaymentRounding.Round(3_000, PDef, PaymentRoundingMode.CounterOnly);
