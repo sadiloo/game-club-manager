@@ -184,6 +184,36 @@
     .kioskpw-result-ok { color: #2e7d32; }
     .kioskpw-result-err { color: #C41B40; }
     .kioskpw-section-error { display: flex; flex-direction: column; gap: 0.5rem; }
+    /* S51-16 users admin */
+    .users-section { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; max-width: 440px; }
+    .users-section-header { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .users-section-header h3 { margin: 0; font-size: 1.25rem; font-weight: 700; }
+    .users-body.muted { margin: 0; color: #556173; font-size: 0.9rem; }
+    .users-loading { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 1rem; color: #556173; }
+    .users-loading.hidden, .users-section-error.hidden { display: none; }
+    .users-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #1565c0; border-radius: 50%; display: inline-block; animation: users-spin 0.8s linear infinite; }
+    @keyframes users-spin { to { transform: rotate(360deg); } }
+    .users-section-error, .users-inline-error, .users-danger, .users-row-error { color: #C41B40; font-size: 0.85rem; }
+    .users-section-error { display: flex; flex-direction: column; gap: 0.5rem; }
+    .users-retry { width: 100%; min-height: 44px; margin-top: 0.25rem; border: 1px solid #ccc; border-radius: 8px; background: #f5f5f5; cursor: pointer; }
+    .users-list-host { display: flex; flex-direction: column; gap: 0.75rem; }
+    .users-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem; border: 1px solid #C5CEDC; border-radius: 12px; background: #fff; }
+    .users-username { font-weight: 600; }
+    .users-role { color: #556173; font-size: 0.9rem; }
+    .users-badge { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; font-size: 0.85rem; }
+    .users-badge-locked { background: #ffebee; color: #b00020; }
+    .users-badge-active { background: #e8f5e9; color: #2e7d32; }
+    .users-remaining { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; min-width: 3.5rem; }
+    .users-actions { margin-inline-start: auto; }
+    .users-unlock-btn { min-width: 44px; min-height: 44px; padding: 0.5rem 0.75rem; border: none; border-radius: 8px; background: #1565c0; color: #fff; cursor: pointer; }
+    .users-unlock-btn:disabled { background: #90a4ae; cursor: default; }
+    #usersRefreshBtn { min-height: 44px; min-width: 44px; }
+    @media (max-width: 390px) {
+      .users-section { max-width: 100%; }
+      .users-row { flex-direction: column; align-items: stretch; }
+      .users-actions { margin-inline-start: 0; }
+      .users-unlock-btn { width: 100%; }
+    }
   </style>
 </head>
 <body>
