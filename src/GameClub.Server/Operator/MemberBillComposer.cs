@@ -33,8 +33,10 @@ public sealed class MemberBillComposer
         CustomerMemberEntity? member,
         BranchMemberSettingsEntity settings,
         StationKind stationKind,
+        PaymentRoundingPolicy paymentRounding,
         IReadOnlyList<Tender>? previewTenders = null,
-        bool applyMemberPricing = true)
+        bool applyMemberPricing = true,
+        bool settleShortRemainderAsDebt = false)
     {
         var ladder = MemberSettingsMapper.LoadLadder(settings);
         var pricing = customerId is null || member is null || !applyMemberPricing
@@ -87,26 +89,43 @@ public sealed class MemberBillComposer
             pricing,
             null,
             discountPolicy,
-            rates.Rounding,
+            RoundingPolicy.Off,
             issuedAt);
 
         AllocationResult? allocation = null;
         Invoice invoice;
         var pcWriteOff = pcChargeInvoice is not null
             && pcChargeInvoice.Lines.Any(l => l.Kind == InvoiceLineKind.WriteOff);
+        // Write-off / overshoot rounding owned by S51-12 — keep exact collectible here.
+        var effectivePaymentRounding = pcWriteOff ? PaymentRoundingPolicy.Off : paymentRounding;
         var pcGraceWaivedPlay = pcChargeInvoice is not null
             && pcChargeInvoice.GraceWaivedToman > 0
             && !pcWriteOff;
         if (usingCollect && customerId is Guid cid && member is not null)
         {
             var wallets = new[] { MemberWalletMapper.ToMemberWallet(cid, member) };
-            var debt = MemberSettingsMapper.LoadDebtPolicy(settings);
             var collectRequest = pcGraceWaivedPlay && pcChargeInvoice!.PayableToman == 0
                 ? request with { TimeCharges = [] }
                 : (pcGraceWaivedPlay || pcWriteOff) && pcChargeInvoice is not null
                     ? request with { TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice) }
                     : request;
-            var (collected, alloc) = InvoiceCalculator.Collect(collectRequest, previewTenders!, wallets, debt);
+            var pricedForDebt = InvoiceCalculator.Calculate(collectRequest);
+            var previewRound = PaymentRounding.RoundForTenders(
+                pricedForDebt.NetBeforeRoundingToman,
+                effectivePaymentRounding,
+                previewTenders!);
+            var hasRoundingUplift = previewRound.RoundedPayableToman > pricedForDebt.NetBeforeRoundingToman;
+            var debt = WalletShortRemainderSupport.ResolveEffectiveWalletDebtPolicy(
+                settings,
+                effectivePaymentRounding,
+                settleShortRemainderAsDebt,
+                hasRoundingUplift);
+            var (collected, alloc) = InvoiceCalculator.Collect(
+                collectRequest,
+                previewTenders!,
+                effectivePaymentRounding,
+                wallets,
+                debt);
             invoice = pcWriteOff && pcChargeInvoice is not null
                 ? ComposePcOvershootInvoice(pcChargeInvoice, collected)
                 : collected;
@@ -114,7 +133,12 @@ public sealed class MemberBillComposer
         }
         else if (pcChargeInvoice is not null && saleLines.Count == 0 && surchargeToman == 0)
         {
-            invoice = pcChargeInvoice;
+            invoice = ApplyPaymentRounding(
+                pcChargeInvoice,
+                effectivePaymentRounding,
+                previewTenders,
+                PaymentRoundingMode.BalanceOnly,
+                issuedAt);
         }
         else if (pcChargeInvoice is not null && pcWriteOff)
         {
@@ -124,11 +148,22 @@ public sealed class MemberBillComposer
         else if (pcChargeInvoice is not null && (saleLines.Count > 0 || surchargeToman > 0))
         {
             var addOn = InvoiceCalculator.Calculate(request with { TimeCharges = [] });
-            invoice = MergeBuffetWithPcPlay(pcChargeInvoice, addOn);
+            invoice = ApplyPaymentRounding(
+                MergeBuffetWithPcPlay(pcChargeInvoice, addOn),
+                paymentRounding,
+                previewTenders,
+                PaymentRoundingMode.CounterOnly,
+                issuedAt);
         }
         else
         {
-            invoice = InvoiceCalculator.Calculate(request);
+            var unroundedInvoice = InvoiceCalculator.Calculate(request);
+            invoice = ApplyPaymentRounding(
+                unroundedInvoice,
+                paymentRounding,
+                previewTenders,
+                PaymentRoundingMode.CounterOnly,
+                issuedAt);
         }
 
         var postSurcharge = surchargeInCollect ? 0 : surchargeToman;
@@ -162,7 +197,9 @@ public sealed class MemberBillComposer
         Guid? customerId,
         CustomerMemberEntity? member,
         BranchMemberSettingsEntity settings,
-        IReadOnlyList<Tender>? previewTenders = null)
+        PaymentRoundingPolicy paymentRounding,
+        IReadOnlyList<Tender>? previewTenders = null,
+        bool settleShortRemainderAsDebt = false)
     {
         var ladder = MemberSettingsMapper.LoadLadder(settings);
         var pricing = customerId is null || member is null ? null : MemberSettingsMapper.BuildPricing(member, settings, ladder);
@@ -170,24 +207,46 @@ public sealed class MemberBillComposer
         var buffet = OpenSaleMapper.ToBuffetLines(saleLines);
         var services = OpenSaleMapper.ToServiceLines(saleLines);
         var issuedAt = TehranTime.Ensure(DateTimeOffset.UtcNow);
-        var request = new InvoiceRequest([], buffet, services, pricing, null, discountPolicy, rates.Rounding, issuedAt);
+        var request = new InvoiceRequest([], buffet, services, pricing, null, discountPolicy, RoundingPolicy.Off, issuedAt);
 
         AllocationResult? allocation = null;
         Invoice invoice;
-        if (previewTenders is { Count: > 0 } tenders && customerId is Guid cid && member is not null)
+        var usingCollect = previewTenders is { Count: > 0 } && customerId is not null && member is not null;
+        if (usingCollect && customerId is Guid cid && member is not null)
         {
             var wallets = new[] { MemberWalletMapper.ToMemberWallet(cid, member) };
-            var debt = MemberSettingsMapper.LoadDebtPolicy(settings);
-            var (collected, alloc) = InvoiceCalculator.Collect(request, tenders, wallets, debt);
+            var pricedForDebt = InvoiceCalculator.Calculate(request);
+            var previewRound = PaymentRounding.RoundForTenders(
+                pricedForDebt.NetBeforeRoundingToman,
+                paymentRounding,
+                previewTenders!);
+            var hasRoundingUplift = previewRound.RoundedPayableToman > pricedForDebt.NetBeforeRoundingToman;
+            var debt = WalletShortRemainderSupport.ResolveEffectiveWalletDebtPolicy(
+                settings,
+                paymentRounding,
+                settleShortRemainderAsDebt,
+                hasRoundingUplift);
+            var (collected, alloc) = InvoiceCalculator.Collect(
+                request,
+                previewTenders!,
+                paymentRounding,
+                wallets,
+                debt);
             invoice = collected;
             allocation = alloc;
         }
         else
         {
-            invoice = InvoiceCalculator.Calculate(request);
+            var unroundedInvoice = InvoiceCalculator.Calculate(request);
+            invoice = ApplyPaymentRounding(
+                unroundedInvoice,
+                paymentRounding,
+                previewTenders,
+                PaymentRoundingMode.CounterOnly,
+                issuedAt);
         }
 
-        var (unrounded, rounding, collectible) = ApplyPostRoundSurcharge(invoice, 0, previewTenders is { Count: > 0 }, allocation);
+        var (unrounded, rounding, collectible) = ApplyPostRoundSurcharge(invoice, 0, usingCollect, allocation);
 
         return new MemberBillResult(
             unrounded,
@@ -205,6 +264,40 @@ public sealed class MemberBillComposer
             pricing);
     }
 
+    private static Invoice ApplyPaymentRounding(
+        Invoice unrounded,
+        PaymentRoundingPolicy paymentRounding,
+        IReadOnlyList<Tender>? tenders,
+        PaymentRoundingMode emptyTenderMode,
+        DateTimeOffset issuedAt)
+    {
+        var mode = tenders is { Count: > 0 }
+            ? PaymentRounding.ClassifyMode(tenders)
+            : emptyTenderMode;
+        var round = PaymentRounding.Round(unrounded.NetBeforeRoundingToman, paymentRounding, mode);
+        var date = TehranTime.Date(issuedAt);
+        var lines = new List<InvoiceLine>(unrounded.Lines.Count + 1);
+        foreach (var line in unrounded.Lines)
+        {
+            if (line.Kind != InvoiceLineKind.Rounding)
+            {
+                lines.Add(line);
+            }
+        }
+
+        if (round.RoundingDeltaToman != 0)
+        {
+            lines.Add(new InvoiceLine(InvoiceLineKind.Rounding, "Rounding", round.RoundingDeltaToman, date));
+        }
+
+        return unrounded with
+        {
+            Lines = lines,
+            RoundingToman = round.RoundingDeltaToman,
+            PayableToman = round.RoundedPayableToman,
+        };
+    }
+
     private static (long Unrounded, long Rounding, long Collectible) ApplyPostRoundSurcharge(
         Invoice invoice,
         long surchargeToman,
@@ -214,7 +307,7 @@ public sealed class MemberBillComposer
         var unrounded = MoneyMath.CheckedAdd(invoice.NetBeforeRoundingToman, surchargeToman);
         long collectible;
         long rounding;
-        if (usedCollect && allocation is { IsValid: true })
+        if (usedCollect && allocation is not null)
         {
             collectible = MoneyMath.CheckedAdd(allocation.PayableToman, surchargeToman);
             rounding = collectible - unrounded;

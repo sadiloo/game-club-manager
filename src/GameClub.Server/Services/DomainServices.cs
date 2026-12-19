@@ -383,29 +383,9 @@ public sealed class SessionCloser(
             StopReason = bill.StopReason,
             CustomerId = customerId,
         };
-        foreach (var pay in payments)
+        foreach (var line in CounterPaymentRecording.BuildPaymentLines(payments, amounts.Detail?.Allocation, customerId))
         {
-            var method = OperatorPaymentMethods.Parse(pay.Method);
-            if (pay.AmountToman <= 0)
-            {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "Payment amounts must be positive.");
-            }
-
-            var walletDraw = amounts.Detail?.Allocation?.Tenders
-                .FirstOrDefault(t => t.Method == method && t.AmountToman == pay.AmountToman);
-            invoice.PaymentLines.Add(new PaymentLineEntity
-            {
-                Method = method,
-                AmountToman = pay.AmountToman,
-                DestinationCardId = pay.DestinationCardId,
-                Reference = pay.Reference,
-                ConfirmationStatus = method == PaymentMethod.CardToCard
-                    ? PaymentConfirmationStatus.Pending
-                    : PaymentConfirmationStatus.Settled,
-                WalletCustomerId = method == PaymentMethod.Wallet ? customerId : null,
-                WalletRealDrawnToman = method == PaymentMethod.Wallet ? walletDraw?.RealDrawnToman ?? 0 : 0,
-                WalletGiftDrawnToman = method == PaymentMethod.Wallet ? walletDraw?.GiftDrawnToman ?? 0 : 0,
-            });
+            invoice.PaymentLines.Add(line);
         }
 
         if (sessionCharge is not null)
