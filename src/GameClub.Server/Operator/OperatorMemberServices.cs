@@ -698,14 +698,11 @@ public sealed partial class OperatorMemberWalletService(
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateCombinedDiscountCapAsync(int maxCombinedPercent, CancellationToken ct)
+    public async Task UpdateCombinedDiscountCapAsync(JsonElement maxCombinedPercentEl, CancellationToken ct)
     {
         EnsureManager();
-        if (maxCombinedPercent is < 0 or > 100)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_cap", "Combined discount cap must be between 0 and 100.");
-        }
-
+        // N3 / C8: reuse strict 0..100 integer parser; code stays "invalid_cap".
+        var maxCombinedPercent = OperatorStrictMoneyJson.ParseBirthdayPercent(maxCombinedPercentEl);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         settings.MaxCombinedDiscountPercent = maxCombinedPercent;
         await audit.AppendAsync("settings.discount_cap", new { maxCombinedPercent }, ct);
@@ -714,6 +711,7 @@ public sealed partial class OperatorMemberWalletService(
 
     public async Task<object> GetCombinedDiscountCapAsync(CancellationToken ct)
     {
+        EnsureManager();
         var settings = await members.LoadSettingsAsync(ct);
         return new { maxCombinedPercent = settings.MaxCombinedDiscountPercent };
     }
