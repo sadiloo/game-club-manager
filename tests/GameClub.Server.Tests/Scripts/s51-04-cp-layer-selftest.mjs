@@ -396,4 +396,213 @@ const html = `<!DOCTYPE html><html dir="rtl"><body>
   assert(win.document.activeElement === opener, "M-FOCUS-RESTORE");
 }
 
+// Enter on close × cancels (does not activate primary) — C3/C5
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let requests = 0;
+  const p = api.cpConfirm({
+    title: "close-enter",
+    confirmLabel: "go",
+    cancelLabel: "انصراف",
+    tone: "default",
+    onConfirm: async () => {
+      requests++;
+    },
+  });
+  await settle(10);
+  const closeBtn = win.document.querySelector('[data-cp="close"]');
+  assert(!!closeBtn, "close button present");
+  closeBtn.focus();
+  closeBtn.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await settle(20);
+  const ok = await p;
+  assert(ok === false && requests === 0, "Enter on close cancels, no primary");
+  assert(!win.document.querySelector(".cp-panel:not(.hidden)"), "layer closed by Enter on ×");
+}
+
+// Enter on close × on danger confirm also cancels
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let requests = 0;
+  const p = api.cpConfirm({
+    title: "danger-close",
+    confirmLabel: "خطر",
+    tone: "danger",
+    onConfirm: async () => {
+      requests++;
+    },
+  });
+  await settle(10);
+  const closeBtn = win.document.querySelector('[data-cp="close"]');
+  closeBtn.focus();
+  closeBtn.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await settle(20);
+  const ok = await p;
+  assert(ok === false && requests === 0, "Enter on × danger cancels");
+}
+
+// cpConfirm timeout must NOT resolve true while sheet stays open (C6)
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  win.__pendingActionTimeoutMs = 40;
+  const api = loadLayer(win);
+  let release;
+  const gate = new Promise((r) => {
+    release = r;
+  });
+  let settled = null;
+  const p = api.cpConfirm({
+    title: "timeout-resolve",
+    confirmLabel: "go",
+    onConfirm: async () => {
+      await gate;
+    },
+  });
+  p.then(
+    (v) => {
+      settled = v;
+    },
+    () => {
+      settled = "rejected";
+    }
+  );
+  await settle(10);
+  win.document.querySelector('[data-cp="primary"]').click();
+  await settle(80);
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "sheet open after timeout");
+  assert(
+    win.document.querySelector('[data-cp="server-error"]')?.textContent ===
+      "زمان درخواست تمام شد؛ دوباره تلاش کنید.",
+    "timeout msg in layer"
+  );
+  assert(settled === null, "cpConfirm must not resolve true on timeout while open");
+  // late completion must still not resolve true
+  release();
+  await settle(30);
+  assert(settled === null, "late success after timeout does not resolve true");
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "still open after late success");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await settle(20);
+  const ok = await p;
+  assert(ok === false && settled === false, "later cancel resolves false");
+}
+
+// M-FOCUS-TRAP: Tab / Shift+Tab cycle + setPageInert
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({
+    title: "trap",
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+    tone: "default",
+  });
+  await settle(10);
+  const app = win.document.getElementById("app");
+  assert(app.inert === true, "M-FOCUS-TRAP #app.inert while open");
+  const closeBtn = win.document.querySelector('[data-cp="close"]');
+  const primary = win.document.querySelector('[data-cp="primary"]');
+  const cancel = win.document.querySelector('[data-cp="cancel"]');
+  // Force offsetParent so trapFocus's visibility filter includes them
+  for (const b of [closeBtn, primary, cancel]) {
+    Object.defineProperty(b, "offsetParent", { configurable: true, get: () => win.document.body });
+  }
+  // Tab from last → first
+  cancel.focus();
+  cancel.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  await settle(5);
+  assert(win.document.activeElement === closeBtn, "M-FOCUS-TRAP Tab wraps to close");
+  // Shift+Tab from first → last
+  closeBtn.focus();
+  closeBtn.dispatchEvent(
+    new win.KeyboardEvent("keydown", { key: "Tab", bubbles: true, shiftKey: true })
+  );
+  await settle(5);
+  assert(win.document.activeElement === cancel, "M-FOCUS-TRAP Shift+Tab wraps to cancel");
+  cancel.click();
+  await p;
+  await settle(10);
+  assert(app.inert === false, "M-FOCUS-TRAP #app.inert false on close");
+}
+
+// M-SCROLL-LOCK: body overflow hidden + scrollY restore
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  win.scrollY = 240;
+  const api = loadLayer(win);
+  let scrolledTo = null;
+  win.scrollTo = (x, y) => {
+    scrolledTo = typeof x === "object" ? x.top : y;
+    win.scrollY = scrolledTo;
+  };
+  const p = api.cpConfirm({ title: "scroll", confirmLabel: "ok", cancelLabel: "انصراف" });
+  await settle(10);
+  assert(win.document.body.style.overflow === "hidden", "M-SCROLL-LOCK body locked");
+  assert(win.document.documentElement.style.overflow === "hidden", "M-SCROLL-LOCK html locked");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(20);
+  assert(win.document.body.style.overflow === "", "M-SCROLL-LOCK unlocked");
+  assert(scrolledTo === 240, "M-SCROLL-LOCK scrollY restored got " + scrolledTo);
+}
+
+// M-FOCUS-RESTORE on ALL close paths: success, Escape, scrim, close ×, (cancel covered above)
+async function assertFocusRestore(closeHow) {
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const opener = win.document.getElementById("opener");
+  opener.focus();
+  const p = api.cpConfirm({
+    title: "restore-" + closeHow,
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+    onConfirm: closeHow === "success" ? async () => {} : undefined,
+  });
+  await settle(10);
+  if (closeHow === "success") {
+    win.document.querySelector('[data-cp="primary"]').click();
+  } else if (closeHow === "Escape") {
+    win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  } else if (closeHow === "scrim") {
+    win.document.querySelector(".cp-scrim").click();
+  } else if (closeHow === "close") {
+    win.document.querySelector('[data-cp="close"]').click();
+  }
+  await p;
+  await settle(30);
+  assert(win.document.activeElement === opener, "M-FOCUS-RESTORE " + closeHow);
+}
+await assertFocusRestore("success");
+await assertFocusRestore("Escape");
+await assertFocusRestore("scrim");
+await assertFocusRestore("close");
+
+// M-TOAST-LIFETIME: info 4s + tap-to-close on Success, Info, Error
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  api.cpToast({ tone: "info", text: "info-4s" });
+  assert(!!win.document.querySelector(".cp-toast"), "info toast shown");
+  await settle(4100);
+  assert(!win.document.querySelector(".cp-toast"), "M-TOAST-LIFETIME info gone at 4s");
+
+  for (const tone of ["success", "info", "error"]) {
+    api.cpToast({ tone, text: "tap-" + tone });
+    const t = win.document.querySelector(".cp-toast");
+    assert(!!t, tone + " toast present");
+    t.click();
+    await settle(5);
+    assert(!win.document.querySelector(".cp-toast"), "M-TOAST-LIFETIME tap closes " + tone);
+  }
+}
+
 console.log("s51-04-cp-layer-selftest: ok");

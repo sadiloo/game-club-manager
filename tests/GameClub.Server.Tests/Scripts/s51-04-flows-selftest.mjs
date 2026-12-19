@@ -117,10 +117,38 @@ async function main() {
     assert(!win.document.querySelector('input[type="radio"]:checked'), "M-F4-PRESELECT none");
     assert(win.document.querySelector('[data-cp="primary"]')?.disabled, "primary disabled");
     assert(win.document.querySelector(".cp-check input")?.checked === true, "M-F4-FAULT-SYNC in");
-    // cancel → no request
+    // M-F4-ORDER-ROW: name + id on each row
+    const names = [...win.document.querySelectorAll(".cp-radio-name")].map((n) => n.textContent);
+    assert(names.join(",") === "Beta,C", "M-F4-ORDER-ROW names got " + names);
+    assert(
+      [...win.document.querySelectorAll(".cp-radio-id")].map((n) => n.textContent).join(",") === "B,C",
+      "M-F4-ORDER-ROW ids"
+    );
+    // toggle fault inside sheet then cancel → sync back to #transferFaultChk
+    const sheetFault = win.document.querySelector(".cp-check input");
+    sheetFault.checked = false;
+    sheetFault.dispatchEvent(new win.Event("change", { bubbles: true }));
     win.document.querySelector('[data-cp="cancel"]').click();
     await settle(40);
+    assert(win.document.getElementById("transferFaultChk").checked === false, "M-F4-FAULT-SYNC out");
     assert(!requests.some((r) => r.url.includes("/transfer") && r.method === "POST"), "M-CANCEL-SENDS F4");
+  }
+
+  // QA-M-01-F4-FAULT-HIDDEN: no checkbox when #transferFaultWrap is hidden
+  {
+    const tiles = [
+      { id: "A", name: "Alpha", status: "Playing", groupKind: "Console", sessionId: "s1", rowVersion: 1 },
+      { id: "B", name: "Beta", status: "Free", groupKind: "Console" },
+    ];
+    const win = boot(mockFetchFactory(() => jsonRes(tiles)));
+    win.__set(`lastGridTiles = ${JSON.stringify(tiles)}; selectedSessionId = "s1";`);
+    win.document.getElementById("transferBtn").classList.remove("hidden");
+    win.document.getElementById("transferFaultWrap").classList.add("hidden");
+    openLayer(win.document.getElementById("transferBtn").onclick());
+    await settle(40);
+    assert(!win.document.querySelector(".cp-check"), "QA-M-01-F4-FAULT-HIDDEN no checkbox");
+    win.document.querySelector('[data-cp="cancel"]').click();
+    await settle(20);
   }
 
   // F4 empty state (null groupKind source) + nullkind filter
@@ -236,6 +264,49 @@ async function main() {
     );
   }
 
+  // M-F4-SESSION-ERROR: non-target session error → refreshGrid + in-layer error
+  {
+    requests.length = 0;
+    const tiles = [
+      { id: "A", name: "Alpha", status: "Playing", groupKind: "Console", sessionId: "s1", rowVersion: 1 },
+      { id: "B", name: "Beta", status: "Free", groupKind: "Console" },
+    ];
+    const win = boot(
+      mockFetchFactory((req) => {
+        if (req.url.includes("/transfer") && req.method === "POST") {
+          return {
+            ok: false,
+            status: 409,
+            text: async () =>
+              JSON.stringify({ code: "not_transferable", message: "این جلسه قابل پرش نیست" }),
+          };
+        }
+        if (req.url.includes("/grid")) return jsonRes(tiles);
+        return jsonRes({});
+      })
+    );
+    win.__set(`lastGridTiles = ${JSON.stringify(tiles)}; selectedSessionId = "s1";`);
+    win.document.getElementById("transferBtn").classList.remove("hidden");
+    openLayer(win.document.getElementById("transferBtn").onclick());
+    await settle(40);
+    win.document.querySelector('input[type="radio"][value="B"]').checked = true;
+    win.document.querySelector('input[type="radio"][value="B"]').dispatchEvent(new win.Event("change", { bubbles: true }));
+    const gridsBefore = requests.filter((r) => r.url.includes("/grid")).length;
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(80);
+    assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-F4-SESSION-ERROR open");
+    assert(
+      (win.document.querySelector('[data-cp="server-error"]')?.textContent || "").includes("قابل پرش"),
+      "M-F4-SESSION-ERROR in-layer"
+    );
+    assert(
+      requests.filter((r) => r.url.includes("/grid")).length > gridsBefore,
+      "M-F4-SESSION-ERROR refreshGrid"
+    );
+    // list not rebuilt for non-target codes — still B present
+    assert(!!win.document.querySelector('input[type="radio"][value="B"]'), "radios kept");
+  }
+
   // --- Confirms: cancel bill ---
   {
     requests.length = 0;
@@ -252,15 +323,30 @@ async function main() {
     await settle(30);
     assert(win.document.querySelector('[role="alertdialog"]'), "M-CONF-MISSING cancelBill");
     assert(win.document.querySelector(".cp-title")?.textContent === "لغو صورتحساب؟", "M-CONF-COPY cancel title");
-    assert(win.document.querySelector(".cp-body")?.textContent === "این صورتحساب باز لغو می‌شود.", "body");
-    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "لغو صورتحساب", "confirm");
+    assert(win.document.querySelector(".cp-body")?.textContent === "این صورتحساب باز لغو می‌شود.", "M-CONF-COPY cancel body");
+    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "لغو صورتحساب", "M-CONF-COPY cancelLabel");
+    // cancel → zero requests
     win.document.querySelector('[data-cp="cancel"]').click();
     await settle(30);
     assert(!requests.some((r) => r.url.includes("/bill/cancel")), "cancel no request");
     assert(!win.document.getElementById("bill").classList.contains("hidden"), "M-CONF-CANCEL-STATE bill");
+
+    // primary confirm submit: POST bill/cancel, no body, #bill hidden, refreshGrid
+    requests.length = 0;
+    win.document.getElementById("bill").classList.remove("hidden");
+    win.__set(`selectedSessionId = "s1";`);
+    openLayer(win.document.getElementById("cancelBillBtn").onclick());
+    await settle(30);
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(60);
+    const cancelPost = requests.find((r) => r.url.includes("/bill/cancel") && r.method === "POST");
+    assert(!!cancelPost, "M-CONF-ROUTE cancelBill");
+    assert(cancelPost.body == null || cancelPost.body === "" || cancelPost.body === "{}", "cancelBill no body");
+    assert(win.document.getElementById("bill").classList.contains("hidden"), "M-CONF-SUCCESS-REFRESH bill hidden");
+    assert(requests.some((r) => r.url.includes("/grid") && r.method === "GET"), "M-CONF-SUCCESS-REFRESH cancelBill grid");
   }
 
-  // force logout confirm + name/id
+  // force logout confirm + name/id + M-CONF-COPY + cancel sends nothing
   {
     requests.length = 0;
     const tiles = [{ id: "PC1", name: "اتاق یک", status: "Playing", sessionId: "s1", groupKind: "Pc" }];
@@ -276,7 +362,20 @@ async function main() {
     await settle(30);
     const title = win.document.querySelector(".cp-title")?.textContent || "";
     assert(title.includes("\u2068") && title.includes("اتاق یک") && title.includes("\u2069"), "M-CONF-NAME FSI");
+    assert(
+      win.document.querySelector(".cp-body")?.textContent === "جلسهٔ این ایستگاه همین حالا متوقف می‌شود.",
+      "M-CONF-COPY force body"
+    );
+    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "خروج اجباری", "M-CONF-COPY force confirmLabel");
     assert(win.document.activeElement?.getAttribute("data-cp") === "cancel", "danger focus cancel");
+    // M-CANCEL-SENDS: force logout cancel → zero requests
+    const reqCount = requests.length;
+    win.document.querySelector('[data-cp="cancel"]').click();
+    await settle(30);
+    assert(requests.length === reqCount, "M-CANCEL-SENDS forceLogout zero requests");
+
+    openLayer(win.document.getElementById("forceLogoutBtn").onclick());
+    await settle(30);
     win.document.getElementById("sessionActions").classList.remove("hidden");
     win.document.querySelector('[data-cp="primary"]').click();
     await settle(50);
@@ -313,6 +412,11 @@ async function main() {
     win.__set(`ss14MgrSelectedId = 1;`);
     const title = win.document.querySelector(".cp-title")?.textContent || "";
     assert(title.includes("\u2068") && title.includes("بازی دوم"), "M-CONF-COPY delete FSI name");
+    assert(
+      win.document.querySelector(".cp-body")?.textContent === "این بازی از فهرست بازی‌ها حذف می‌شود.",
+      "M-CONF-COPY delete body"
+    );
+    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "حذف بازی", "M-CONF-COPY delete confirmLabel");
     win.document.querySelector('[data-cp="primary"]').click();
     await settle(50);
     const del = requests.find((r) => r.method === "DELETE");
@@ -330,7 +434,7 @@ async function main() {
     assert(win.document.querySelector(".cp-title")?.textContent === "حذف این بازی؟", "delete fallback");
   }
 
-  // reject confirm-first (c2c)
+  // reject confirm-first (c2c) + M-CONF-COPY + primary reject route + list refresh
   {
     requests.length = 0;
     const win = boot(
@@ -350,24 +454,55 @@ async function main() {
     assert(!!rejectBtn, "reject btn");
     openLayer(rejectBtn.onclick());
     await settle(30);
-    assert(win.document.querySelector(".cp-title")?.textContent === "رد پرداخت کارت‌به‌کارت؟", "c2c copy");
+    assert(win.document.querySelector(".cp-title")?.textContent === "رد پرداخت کارت‌به‌کارت؟", "M-CONF-COPY c2c title");
+    assert(
+      win.document.querySelector(".cp-body")?.textContent === "این پرداخت در انتظار رد می‌شود.",
+      "M-CONF-COPY c2c body"
+    );
+    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "رد پرداخت", "M-CONF-COPY c2c confirmLabel");
     // cancel — row still enabled, no reject
     win.document.querySelector('[data-cp="cancel"]').click();
     await settle(30);
     assert(!requests.some((r) => r.url.includes("/reject")), "M-REJ-CONFIRM-FIRST");
     assert(!rejectBtn.disabled, "row enabled after cancel");
+
+    // primary confirm → POST .../reject + list refreshed
+    openLayer(
+      [...win.document.querySelectorAll("#pendingC2cList button")].find((b) => b.textContent === "رد").onclick()
+    );
+    await settle(30);
+    const listsBefore = requests.filter((r) => r.url.includes("/pending-card-to-card")).length;
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(60);
+    assert(
+      requests.some((r) => r.url.includes("/payments/p1/reject") && r.method === "POST"),
+      "M-CONF-ROUTE c2c reject"
+    );
+    assert(
+      requests.filter((r) => r.url.includes("/pending-card-to-card")).length > listsBefore,
+      "M-CONF-SUCCESS-REFRESH c2c list"
+    );
   }
 
-  // reject timeout layer ownership (B4)
+  // reject timeout layer ownership (B4) + M-REJ-GUARD-KEPT + AbortSignal → TIMEOUT_MSG
   {
     requests.length = 0;
     const win = boot(
-      mockFetchFactory((req) => {
+      mockFetchFactory((req, opts) => {
         if (req.url.includes("/pending-card-to-card")) {
           return jsonRes([{ id: "p2", invoiceNumber: 2, amountToman: 2000 }]);
         }
         if (req.url.includes("/reject")) {
-          return new Promise(() => {}); // never resolves
+          const signal = opts.signal || req.signal;
+          return new Promise((resolve, reject) => {
+            if (signal) {
+              signal.addEventListener("abort", () => {
+                const err = new Error("aborted");
+                err.name = "AbortError";
+                reject(err);
+              });
+            }
+          });
         }
         return jsonRes([]);
       })
@@ -378,9 +513,18 @@ async function main() {
     const rejectBtn = [...win.document.querySelectorAll("#pendingC2cList button")].find(
       (b) => b.textContent === "رد"
     );
+    const confirmBtn = [...win.document.querySelectorAll("#pendingC2cList button")].find(
+      (b) => b.textContent === "تأیید"
+    );
     openLayer(rejectBtn.onclick());
     await settle(20);
     win.document.querySelector('[data-cp="primary"]').click();
+    await settle(15);
+    // during in-flight: all row buttons disabled + signal passed
+    assert(rejectBtn.disabled === true, "M-REJ-GUARD-KEPT reject disabled");
+    assert(confirmBtn.disabled === true, "M-REJ-GUARD-KEPT confirm disabled");
+    const rejReq = requests.find((r) => r.url.includes("/reject"));
+    assert(!!rejReq?.signal, "M-REJ-GUARD-KEPT AbortSignal passed to fetch");
     await settle(80);
     assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "layer open after timeout");
     assert(
@@ -490,7 +634,7 @@ async function main() {
     assert(!ids.includes("A"), "M-F4-FILTER-SELF-EXTRA");
   }
 
-  // wallet reject confirm exists
+  // wallet reject confirm exists + M-CONF-COPY + primary route + refresh
   {
     requests.length = 0;
     const win = boot(
@@ -509,8 +653,73 @@ async function main() {
     openLayer(rejectBtn.onclick());
     await settle(30);
     assert(win.document.querySelector(".cp-title")?.textContent === "رد شارژ کیف پول؟", "M-CONF-MISSING wallet");
+    assert(
+      win.document.querySelector(".cp-body")?.textContent === "این شارژ در انتظار رد می‌شود.",
+      "M-CONF-COPY wallet body"
+    );
+    assert(win.document.querySelector('[data-cp="primary"]')?.textContent === "رد شارژ", "M-CONF-COPY wallet confirmLabel");
     win.document.querySelector('[data-cp="cancel"]').click();
     await settle(20);
+    assert(!requests.some((r) => r.url.includes("/reject")), "wallet cancel no reject");
+
+    openLayer(
+      [...win.document.querySelectorAll("#pendingWalletList button")].find((b) => b.textContent === "رد").onclick()
+    );
+    await settle(30);
+    const listsBefore = requests.filter((r) => r.url.includes("/wallet/pending") && r.method === "GET").length;
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(60);
+    const wRej = requests.find(
+      (r) => r.url.includes("/members/wallet/pending/w1/reject") && r.method === "POST"
+    );
+    assert(!!wRej, "M-CONF-ROUTE wallet reject");
+    assert(wRej.body == null || wRej.body === "" || wRej.body === "{}", "wallet reject no body");
+    assert(
+      requests.filter((r) => r.url.includes("/wallet/pending") && r.method === "GET").length > listsBefore,
+      "M-CONF-SUCCESS-REFRESH wallet list"
+    );
+  }
+
+  // wallet reject in-flight guard + AbortError → TIMEOUT_MSG
+  {
+    requests.length = 0;
+    const win = boot(
+      mockFetchFactory((req, opts) => {
+        if (req.url.includes("/wallet/pending") && req.method === "GET") {
+          return jsonRes([{ id: "w2", amountToman: 700 }]);
+        }
+        if (req.url.includes("/reject")) {
+          const signal = opts.signal || req.signal;
+          return new Promise((resolve, reject) => {
+            if (signal) {
+              signal.addEventListener("abort", () => {
+                const err = new Error("aborted");
+                err.name = "AbortError";
+                reject(err);
+              });
+            }
+          });
+        }
+        return jsonRes([]);
+      })
+    );
+    win.__pendingActionTimeoutMs = 40;
+    await win.refreshPendingWalletTopups();
+    await settle(20);
+    const rejectBtn = [...win.document.querySelectorAll("#pendingWalletList button")].find((b) => b.textContent === "رد");
+    const okBtn = [...win.document.querySelectorAll("#pendingWalletList button")].find((b) => b.textContent === "تأیید");
+    openLayer(rejectBtn.onclick());
+    await settle(20);
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(15);
+    assert(rejectBtn.disabled === true && okBtn.disabled === true, "M-REJ-GUARD-KEPT wallet rows disabled");
+    assert(!!requests.find((r) => r.url.includes("/reject"))?.signal, "wallet AbortSignal");
+    await settle(80);
+    assert(
+      win.document.querySelector('[data-cp="server-error"]')?.textContent ===
+        "زمان درخواست تمام شد؛ دوباره تلاش کنید.",
+      "M-REJ-TIMEOUT-LAYER wallet AbortError"
+    );
   }
 
 console.log("s51-04-flows-selftest: ok");

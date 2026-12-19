@@ -146,6 +146,9 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
         var path = await page.EvaluateAsync<string>("() => location.pathname");
         Assert.Contains("/operator", path, StringComparison.Ordinal);
+        // M-HIST-BACK-LEAVE: after single Back-close, history.state.marker === 'pre'
+        var marker = await page.EvaluateAsync<string>("() => (history.state && history.state.marker) || ''");
+        Assert.Equal("pre", marker);
 
         await page.GoForwardAsync();
         await page.WaitForTimeoutAsync(200);
@@ -164,26 +167,28 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
     {
         await S3TestHelpers.ResetAsync(factory);
         var page = await LoginAsync(390);
-        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.href)");
+        // Two prior entries so cancel-drop + immediate Back can land on a distinct URL/hash
+        await page.EvaluateAsync("() => history.pushState({marker:'base'}, '', location.pathname + '#base')");
+        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.pathname + '#pre')");
         var lenPre = await page.EvaluateAsync<int>("() => history.length");
         await OpenConfirmAsync(page);
         var lenOpen = await page.EvaluateAsync<int>("() => history.length");
         Assert.Equal(lenPre + 1, lenOpen);
-        await page.ClickAsync("[data-cp='cancel']");
+        // M-HIST-FLAG-RACE: cancel + history.back() in the same turn (no 250 ms sleep)
+        await page.EvaluateAsync(
+            @"() => {
+                document.querySelector('[data-cp=cancel]').click();
+                history.back();
+              }");
         await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
-        // Drop uses history.back(); length may not shrink — wait until state has no active cpLayer token
-        await page.WaitForTimeoutAsync(250);
-        Assert.DoesNotContain(
-            "cpLayer",
-            await page.EvaluateAsync<string>("() => JSON.stringify(history.state || {})") ?? "");
-        Assert.True(lenOpen == lenPre + 1, $"open should push exactly one entry lenOpen={lenOpen} lenPre={lenPre}");
-        // Race: Back immediately after button close (B1) — should leave cleanly, not no-op
-        await page.EvaluateAsync("() => history.back()");
-        await page.WaitForTimeoutAsync(300);
+        await page.WaitForFunctionAsync(
+            "() => location.hash === '#base' || (history.state && history.state.marker === 'base')");
         Assert.False(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
         var path = await page.EvaluateAsync<string>("() => location.pathname");
         Assert.Contains("/operator", path, StringComparison.Ordinal);
+        Assert.Equal("#base", await page.EvaluateAsync<string>("() => location.hash"));
         Assert.DoesNotContain("cpLayer", await page.EvaluateAsync<string>("() => JSON.stringify(history.state || {})") ?? "");
+        Assert.True(lenOpen == lenPre + 1, $"open should push exactly one entry lenOpen={lenOpen} lenPre={lenPre}");
     }
 
     [Fact]
@@ -214,11 +219,12 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
     {
         await S3TestHelpers.ResetAsync(factory);
         var page = await LoginAsync(390);
+        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.href)");
         await page.EvaluateAsync(
             @"() => {
-                let release;
-                window.__gate = new Promise(r => release = r);
-                window.__releaseBusy = () => release();
+                let rejectGate;
+                window.__gate = new Promise((_, rej) => { rejectGate = rej; });
+                window.__failBusy = () => rejectGate(new Error('خطای آزمایشی'));
                 window.__busyP = cpConfirm({
                   title: 'busy',
                   confirmLabel: 'go',
@@ -232,11 +238,22 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
             "() => document.querySelector('[data-cp=primary]')?.getAttribute('aria-busy') === 'true'");
         await page.GoBackAsync();
         await page.WaitForTimeoutAsync(200);
-        Assert.True(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
+        Assert.True(await page.IsVisibleAsync(".cp-panel:not(.hidden)"), "busy Back keeps layer open");
         var path = await page.EvaluateAsync<string>("() => location.pathname");
         Assert.Contains("/operator", path, StringComparison.Ordinal);
-        await page.EvaluateAsync("() => window.__releaseBusy()");
+        // M-HIST-BUSY-BACK: release with error (layer stays open), then Back closes as cancel
+        await page.EvaluateAsync("() => window.__failBusy()");
+        await page.WaitForFunctionAsync(
+            "() => document.querySelector('[data-cp=server-error]') && document.querySelector('[data-cp=primary]')?.getAttribute('aria-busy') !== 'true'");
+        Assert.True(await page.IsVisibleAsync(".cp-panel:not(.hidden)"), "layer open after error");
+        await page.GoBackAsync();
         await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+        path = await page.EvaluateAsync<string>("() => location.pathname");
+        Assert.Contains("/operator", path, StringComparison.Ordinal);
+        // Re-push during busy means this Back lands on the pre marker (deleting pushLayerHistory fails this)
+        Assert.Equal("pre", await page.EvaluateAsync<string>("() => (history.state && history.state.marker) || ''"));
+        var resolved = await page.EvaluateAsync<bool?>("() => window.__busyP");
+        Assert.False(resolved, "Back after error closes as cancel (false)");
     }
 
     [Fact]
@@ -261,6 +278,16 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         var inner = await page.EvaluateAsync<int>("() => window.innerWidth");
         Assert.True(scrollWidth <= inner + 1, $"overflow scrollWidth={scrollWidth} inner={inner}");
 
+        // M-OVERFLOW-390: panel fits viewport
+        var panelBox = await page.Locator(".cp-panel:not(.hidden)").BoundingBoxAsync();
+        Assert.NotNull(panelBox);
+        Assert.True(panelBox!.Width <= inner + 1, $"panel width {panelBox.Width} <= inner {inner}");
+        Assert.True(panelBox.X >= -1, $"panel X {panelBox.X} >= -1");
+        var titleBox = await page.Locator(".cp-title").BoundingBoxAsync();
+        Assert.NotNull(titleBox);
+        Assert.True(titleBox!.Width <= panelBox.Width + 1,
+            $"M-OVERFLOW-390 title width {titleBox.Width} <= panel {panelBox.Width}");
+
         var primaryBox = await page.Locator("[data-cp='primary']").BoundingBoxAsync();
         var cancelBox = await page.Locator("[data-cp='cancel']").BoundingBoxAsync();
         Assert.NotNull(primaryBox);
@@ -277,6 +304,183 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         Assert.NotNull(toastBox);
         Assert.True(toastBox!.Y > 500, "toast near bottom");
         Assert.True(toastBox.X < 40, "phone toast left inset ~16");
+    }
+
+    [Fact]
+    public async Task e2e_s51_04_toast_desktop_bottom_right()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await LoginAsync(600);
+        await page.EvaluateAsync("() => { cpToast({ tone: 'info', text: 'desktop-toast' }); }");
+        await page.WaitForSelectorAsync(".cp-toast");
+        var toastBox = await page.Locator(".cp-toast").BoundingBoxAsync();
+        Assert.NotNull(toastBox);
+        var inner = await page.EvaluateAsync<int>("() => window.innerWidth");
+        Assert.True(toastBox!.Y > 500, "M-TOAST-POSITION desktop near bottom");
+        Assert.True(toastBox.X + toastBox.Width > inner - 50, "M-TOAST-POSITION desktop right side");
+        // Desktop host is right:32 width:360 — left edge well clear of phone full-bleed (~16)
+        Assert.True(toastBox.X > 100, $"M-TOAST-POSITION desktop not phone-left X={toastBox.X}");
+        Assert.True(toastBox.Width <= 380, $"M-TOAST-POSITION desktop capped width={toastBox.Width}");
+    }
+
+    [Fact]
+    public async Task e2e_s51_04_history_dead_entry_all_close_paths_and_desktop()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        async Task AssertNoDeadEntry(IPage page, string closeHow)
+        {
+            await page.EvaluateAsync(
+                "() => history.pushState({marker:'pre'}, '', '/operator/?dead=' + Date.now())");
+            if (closeHow == "success")
+            {
+                await page.EvaluateAsync(
+                    @"() => {
+                        window.__okP = cpConfirm({
+                          title: 'ok',
+                          confirmLabel: 'تأیید',
+                          cancelLabel: 'انصراف',
+                          onConfirm: async () => {},
+                        });
+                      }");
+                await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+                await page.ClickAsync("[data-cp='primary']");
+            }
+            else
+            {
+                await OpenConfirmAsync(page, "dead-" + closeHow);
+                if (closeHow == "esc")
+                {
+                    await page.Keyboard.PressAsync("Escape");
+                }
+                else if (closeHow == "scrim")
+                {
+                    await page.ClickAsync(".cp-scrim");
+                }
+                else if (closeHow == "close")
+                {
+                    await page.ClickAsync("[data-cp='close']");
+                }
+                else
+                {
+                    await page.ClickAsync("[data-cp='cancel']");
+                }
+            }
+
+            await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+            await page.WaitForTimeoutAsync(300);
+            Assert.DoesNotContain(
+                "cpLayer",
+                await page.EvaluateAsync<string>("() => JSON.stringify(history.state || {})") ?? "");
+            await page.EvaluateAsync("() => history.back()");
+            await page.WaitForTimeoutAsync(200);
+            Assert.False(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
+            var path = await page.EvaluateAsync<string>("() => location.pathname");
+            Assert.Contains("/operator", path, StringComparison.Ordinal);
+        }
+
+        var phone = await LoginAsync(390);
+        await AssertNoDeadEntry(phone, "esc");
+        await AssertNoDeadEntry(phone, "scrim");
+        await AssertNoDeadEntry(phone, "close");
+        await AssertNoDeadEntry(phone, "success");
+
+        var desktop = await LoginAsync(600);
+        await AssertNoDeadEntry(desktop, "cancel");
+        await AssertNoDeadEntry(desktop, "close");
+    }
+
+    [Fact]
+    public async Task e2e_s51_04_history_five_mixed_cycles()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await LoginAsync(390);
+        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.href)");
+        var len0 = await page.EvaluateAsync<int>("() => history.length");
+        var closes = new[] { "cancel", "esc", "scrim", "close", "back" };
+        foreach (var how in closes)
+        {
+            await OpenConfirmAsync(page, "cycle-" + how);
+            if (how == "esc")
+            {
+                await page.Keyboard.PressAsync("Escape");
+            }
+            else if (how == "scrim")
+            {
+                await page.ClickAsync(".cp-scrim");
+            }
+            else if (how == "close")
+            {
+                await page.ClickAsync("[data-cp='close']");
+            }
+            else if (how == "back")
+            {
+                await page.GoBackAsync();
+            }
+            else
+            {
+                await page.ClickAsync("[data-cp='cancel']");
+            }
+
+            await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+            await page.WaitForTimeoutAsync(200);
+        }
+
+        var lenEnd = await page.EvaluateAsync<int>("() => history.length");
+        Assert.True(lenEnd <= len0 + 2, $"M-HIST-CYCLES no accumulate len0={len0} lenEnd={lenEnd}");
+        await page.GoBackAsync();
+        await page.WaitForTimeoutAsync(150);
+        Assert.False(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
+        var path = await page.EvaluateAsync<string>("() => location.pathname");
+        Assert.Contains("/operator", path, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task e2e_s51_04_pairing_alert_history_back_and_close()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await LoginAsync(390);
+        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.href)");
+        var len0 = await page.EvaluateAsync<int>("() => history.length");
+        await page.EvaluateAsync(
+            @"() => {
+                window.__pairP = cpAlert({
+                  title: 'کد جفت‌سازی',
+                  body: 'این کد را روی ایستگاه \u2068ST-1\u2069 وارد کنید.',
+                  codeText: '123456',
+                  tone: 'info',
+                  okLabel: 'بستن',
+                });
+              }");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        var len1 = await page.EvaluateAsync<int>("() => history.length");
+        Assert.Equal(len0 + 1, len1);
+        await page.GoBackAsync();
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+        var path = await page.EvaluateAsync<string>("() => location.pathname");
+        Assert.Contains("/operator", path, StringComparison.Ordinal);
+        Assert.Equal("pre", await page.EvaluateAsync<string>("() => (history.state && history.state.marker) || ''"));
+
+        // close × path — no dead entry
+        await page.EvaluateAsync(
+            @"() => {
+                window.__pairP2 = cpAlert({
+                  title: 'کد جفت‌سازی',
+                  body: 'b',
+                  codeText: '999',
+                  tone: 'info',
+                  okLabel: 'بستن',
+                });
+              }");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.ClickAsync("[data-cp='close']");
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+        await page.WaitForTimeoutAsync(250);
+        Assert.DoesNotContain(
+            "cpLayer",
+            await page.EvaluateAsync<string>("() => JSON.stringify(history.state || {})") ?? "");
+        await page.EvaluateAsync("() => history.back()");
+        await page.WaitForTimeoutAsync(200);
+        Assert.False(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
     }
 
     [Fact]

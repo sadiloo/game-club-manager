@@ -291,23 +291,22 @@
       var t = ev.target;
       var attr = t && typeof t.getAttribute === "function" ? function (n) { return t.getAttribute(n); } : function () { return null; };
       if (t && t.tagName === "TEXTAREA") return;
+      // Enter on × / انصراف closes as cancel (never activates primary)
+      if (attr("data-cp") === "cancel" || attr("data-cp") === "close") {
+        ev.preventDefault();
+        closeActive("cancel");
+        return;
+      }
       if (active.kind === "confirm" && active.tone === "danger") {
-        // Enter activates focused button; if focus on cancel, cancel
-        if (attr("data-cp") === "cancel") {
-          ev.preventDefault();
-          closeActive("cancel");
-          return;
-        }
         if (attr("data-cp") === "primary") {
           ev.preventDefault();
           activatePrimary();
           return;
         }
-        // default: if focus on انصراف (initial), cancel — handled by button activation
+        // default: if focus on انصراف (initial), cancel — handled above
         return;
       }
       if (t && (t.tagName === "INPUT" || t.tagName === "BUTTON" || attr("role") === "radio")) {
-        if (attr("data-cp") === "cancel") return;
         ev.preventDefault();
         activatePrimary();
       }
@@ -554,7 +553,12 @@
         function (v) {
           finished = true;
           clearTimeout(timer);
-          if (timedOut) return;
+          if (timedOut) {
+            // Do not resolve success while the sheet stays open after timeout
+            var te = new Error(TIMEOUT_MSG);
+            te.name = "CpLayerTimeout";
+            return Promise.reject(te);
+          }
           setBusy(layer, false);
           closeActive("success");
           return v;
@@ -562,7 +566,9 @@
         function (err) {
           finished = true;
           clearTimeout(timer);
-          if (timedOut) return;
+          if (timedOut) {
+            return Promise.reject(err);
+          }
           setBusy(layer, false);
           var msg = err && err.message != null ? err.message : String(err || "");
           if (err && err.name === "AbortError") msg = TIMEOUT_MSG;
@@ -661,12 +667,11 @@
           function () {
             if (typeof options.onConfirm === "function") {
               runWithBusy(layer, function () { return options.onConfirm(); }).then(
-                function () { resolve(true); },
-                function () { /* stay open */ }
+                function () { /* resolve only via onClosed(reason) */ },
+                function () { /* stay open on error/timeout; resolve via onClosed */ }
               );
             } else {
               closeActive("success");
-              resolve(true);
             }
           },
           function () { closeActive("cancel"); },
