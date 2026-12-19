@@ -424,68 +424,81 @@ async function refreshBillPreview() {
   } catch (_) {}
 }
 
+const WALLET_TOPUP_BUTTON_IDS = {
+  Cash: "walletTopUpCash",
+  CardReader: "walletTopUpCard",
+  CardToCard: "walletTopUpC2c",
+};
+
 async function walletTopUp(method) {
   const linked = await resolveLinkedCustomerForWallet();
   if (!linked) {
     showError("عضوی پیوسته نیست.");
     return;
   }
-  const raw = window.prompt("مبلغ شارژ (تومان)", "50000");
-  if (!raw) {
-    resetWalletTopUpForm();
-    return;
-  }
-  const amountToman = Number(String(raw).replace(/,/g, ""));
-  if (!Number.isFinite(amountToman) || amountToman <= 0) {
-    showError("مبلغ نامعتبر است.");
-    resetWalletTopUpForm();
-    return;
-  }
-  const giftRaw = window.prompt("اعتبار هدیه (تومان، خالی = ۰)", "");
-  const giftToman = giftRaw && giftRaw.trim() ? Number(String(giftRaw).replace(/,/g, "")) : 0;
-  if (!Number.isFinite(giftToman) || giftToman < 0) {
-    showError("هدیه نامعتبر است.");
-    resetWalletTopUpForm();
-    return;
-  }
-  let destinationCardId;
-  if (method === "CardToCard") {
-    destinationCardId = window.prompt("کارت مقصد", destinationCards[0]?.id || "") || undefined;
-    if (!destinationCardId) {
-      resetWalletTopUpForm();
-      return;
-    }
-  }
-  const draftKey = buildWalletTopUpDraftKey(linked.id, method, amountToman, giftToman, destinationCardId);
-  ensureWalletTopUpCommandIdForDraft(draftKey);
-  const commandId = method === "CardToCard"
-    ? (walletC2cCommandId ||= walletTopUpCommandId)
-    : walletTopUpCommandId;
-  const body = {
-    method,
-    amountToman,
-    giftToman,
-    commandId,
-  };
-  if (method === "CardToCard") {
-    body.destinationCardId = destinationCardId;
-    body.reference = window.prompt("ارجاع", "") || undefined;
-  }
   if (walletTopUpInFlight) {
     return;
   }
-  walletTopUpInFlight = true;
-  setWalletTopUpButtonsDisabled(true);
-  try {
-    await api(`/api/operator/members/customers/${linked.id}/wallet/top-up`, {
-      method: "POST",
-      body: JSON.stringify(body),
+  const opener = document.getElementById(WALLET_TOPUP_BUTTON_IDS[method]);
+  const fields = [
+    { kind: "money", name: "amount", label: "مبلغ شارژ (تومان)", positive: true },
+    { kind: "money", name: "gift", label: "اعتبار هدیه (تومان)", required: false, helper: "خالی = ۰" },
+  ];
+  if (method === "CardToCard") {
+    fields.push({
+      kind: "select",
+      name: "destinationCardId",
+      label: "کارت مقصد",
+      items: (destinationCards || []).map((c) => ({ id: c.id })),
+      emptyText: "کارت مقصدی تعریف نشده است.",
     });
-    renderCustomerChip(linked);
+    fields.push({ kind: "text", name: "reference", label: "ارجاع", required: false });
+  }
+  const done = await cpForm({
+    title: opener ? opener.textContent.trim() : "",
+    body: linked.name,
+    confirmLabel: "ثبت شارژ",
+    cancelLabel: "انصراف",
+    fields,
+    onSubmit: async (values) => {
+      if (walletTopUpInFlight) {
+        throw new Error("");
+      }
+      const amountToman = values.amount;
+      const giftToman = values.gift ?? 0;
+      const destinationCardId = method === "CardToCard" ? values.destinationCardId : undefined;
+      const draftKey = buildWalletTopUpDraftKey(linked.id, method, amountToman, giftToman, destinationCardId);
+      ensureWalletTopUpCommandIdForDraft(draftKey);
+      const commandId = method === "CardToCard"
+        ? (walletC2cCommandId ||= walletTopUpCommandId)
+        : walletTopUpCommandId;
+      const body = {
+        method,
+        amountToman,
+        giftToman,
+        commandId,
+      };
+      if (method === "CardToCard") {
+        body.destinationCardId = destinationCardId;
+        if (values.reference) body.reference = values.reference;
+      }
+      walletTopUpInFlight = true;
+      setWalletTopUpButtonsDisabled(true);
+      try {
+        await api(`/api/operator/members/customers/${linked.id}/wallet/top-up`, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        renderCustomerChip(linked);
+        resetWalletTopUpForm();
+      } finally {
+        walletTopUpInFlight = false;
+        setWalletTopUpButtonsDisabled(false);
+      }
+    },
+  });
+  if (!done) {
     resetWalletTopUpForm();
-  } finally {
-    walletTopUpInFlight = false;
-    setWalletTopUpButtonsDisabled(false);
   }
 }
 
@@ -517,6 +530,24 @@ if (walletTopUpC2cBtn) {
   };
 }
 
+const WALLET_METHOD_FA = { Cash: "نقد", CardReader: "کارتخوان", CardToCard: "کارت‌به‌کارت" };
+
+function walletMethodLabel(method) {
+  return WALLET_METHOD_FA[method] ?? String(method ?? "");
+}
+
+function fmtWalletTopUpWhen(iso) {
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      timeZone: "Asia/Tehran",
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(new Date(iso));
+  } catch (_) {
+    return "—";
+  }
+}
+
 async function walletCorrectTopUp() {
   const linked = await resolveLinkedCustomerForWallet();
   if (!linked) {
@@ -525,71 +556,81 @@ async function walletCorrectTopUp() {
   }
   const list = await api(`/api/operator/members/customers/${linked.id}/wallet/top-ups`);
   if (!list?.length) {
-    window.alert("شارژ قابل اصلاحی نیست (موقت)");
+    cpToast({ tone: "info", text: "شارژ قابل اصلاحی نیست." });
     return;
   }
-  const lines = list.map(
-    (t, i) =>
-      `${i + 1}: ${t.method} ${t.currentAmountToman} + هدیه ${t.currentGiftToman ?? 0} (${t.topUpGroupId})`,
-  );
-  const pick = window.prompt(`شماره شارژ برای اصلاح (موقت):\n${lines.join("\n")}`, "1");
-  if (!pick) {
-    resetWalletCorrectForm();
-    return;
-  }
-  const idx = Number(pick) - 1;
-  if (!Number.isFinite(idx) || idx < 0 || idx >= list.length) {
-    showError("انتخاب نامعتبر");
-    resetWalletCorrectForm();
-    return;
-  }
-  const row = list[idx];
-  const amountRaw = window.prompt("مبلغ پرداختی درست (تومان)", String(row.currentAmountToman));
-  if (amountRaw == null) {
-    resetWalletCorrectForm();
-    return;
-  }
-  const giftRaw = window.prompt("هدیه درست (تومان)", String(row.currentGiftToman ?? 0));
-  if (giftRaw == null) {
-    resetWalletCorrectForm();
-    return;
-  }
-  const description = window.prompt("توضیح (اجباری)", "");
-  if (!description?.trim()) {
-    showError("توضیح الزامی است.");
-    resetWalletCorrectForm();
-    return;
-  }
-  const newAmountToman = Number(String(amountRaw).replace(/,/g, ""));
-  const newGiftToman = Number(String(giftRaw).replace(/,/g, ""));
-  const draftKey = JSON.stringify({
-    topUpGroupId: row.topUpGroupId,
-    newAmountToman,
-    newGiftToman,
-    description: description.trim(),
+  const atMs = (t) => {
+    const n = Date.parse(t.atUtc);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const rows = [...list]
+    .sort((x, y) => atMs(y) - atMs(x))
+    .map((t, i) => ({
+      id: i,
+      title: walletMethodLabel(t.method),
+      subtitle: `${fmtWalletTopUpWhen(t.atUtc)} · هدیه ${t.currentGiftToman ?? 0} تومان`,
+      trailing: `${t.currentAmountToman} تومان`,
+      data: t,
+    }));
+  const picked = await cpPick({
+    title: "اصلاح شارژ (موقت)",
+    prompt: "شارژی را که می‌خواهید اصلاح کنید انتخاب کنید.",
+    rows,
+    cancelLabel: "انصراف",
+    formForRow: (row) => {
+      const t = row.data;
+      return {
+        title: "اصلاح شارژ (موقت)",
+        body: `${walletMethodLabel(t.method)} · ${t.currentAmountToman} تومان + هدیه ${t.currentGiftToman ?? 0} تومان`,
+        confirmLabel: "ثبت اصلاح",
+        cancelLabel: "انصراف",
+        fields: [
+          { kind: "money", name: "newAmountToman", label: "مبلغ پرداختی درست (تومان)", value: t.currentAmountToman },
+          { kind: "money", name: "newGiftToman", label: "هدیه درست (تومان)", value: t.currentGiftToman ?? 0 },
+          {
+            kind: "textarea",
+            name: "description",
+            label: "توضیح",
+            errorMessages: { empty: "توضیح الزامی است." },
+          },
+        ],
+        onSubmit: async (values) => {
+          const { newAmountToman, newGiftToman, description } = values;
+          const draftKey = JSON.stringify({
+            topUpGroupId: t.topUpGroupId,
+            newAmountToman,
+            newGiftToman,
+            description,
+          });
+          ensureWalletCorrectCommandIdForDraft(draftKey);
+          const correctBtn = document.getElementById("walletCorrectBtn");
+          if (correctBtn) {
+            correctBtn.disabled = true;
+          }
+          try {
+            await api(`/api/operator/members/wallet/top-ups/${t.topUpGroupId}/correct`, {
+              method: "POST",
+              body: JSON.stringify({
+                newAmountToman,
+                newGiftToman,
+                description,
+                commandId: walletCorrectCommandId,
+              }),
+            });
+            renderCustomerChip(linked);
+            cpToast({ tone: "success", text: "اصلاح ثبت شد." });
+            resetWalletCorrectForm();
+          } finally {
+            if (correctBtn) {
+              correctBtn.disabled = false;
+            }
+          }
+        },
+      };
+    },
   });
-  ensureWalletCorrectCommandIdForDraft(draftKey);
-  const correctBtn = document.getElementById("walletCorrectBtn");
-  if (correctBtn) {
-    correctBtn.disabled = true;
-  }
-  try {
-    await api(`/api/operator/members/wallet/top-ups/${row.topUpGroupId}/correct`, {
-      method: "POST",
-      body: JSON.stringify({
-        newAmountToman,
-        newGiftToman,
-        description: description.trim(),
-        commandId: walletCorrectCommandId,
-      }),
-    });
-    renderCustomerChip(linked);
-    window.alert("اصلاح ثبت شد (موقت)");
+  if (!picked) {
     resetWalletCorrectForm();
-  } finally {
-    if (correctBtn) {
-      correctBtn.disabled = false;
-    }
   }
 }
 
@@ -1635,10 +1676,19 @@ bindClick("prepaidAmountBtn", async () => {
 bindClick("mgrGiftBtn", async () => {
   const linked = await resolveLinkedCustomerForWallet();
   if (!linked) return showError("عضو پیوسته نیست.");
-  await api(`/api/operator/members/customers/${linked.id}/wallet/gift`, {
-    method: "POST",
-    body: JSON.stringify({ giftToman: Number(window.prompt("هدیه", "10000")) }),
+  const gift = await cpPrompt({
+    title: "اعتبار هدیه",
+    field: { kind: "money", name: "giftToman", label: "هدیه (تومان)", positive: true },
+    confirmLabel: "ثبت هدیه",
+    cancelLabel: "انصراف",
+    onSubmit: async (giftToman) => {
+      await api(`/api/operator/members/customers/${linked.id}/wallet/gift`, {
+        method: "POST",
+        body: JSON.stringify({ giftToman }),
+      });
+    },
   });
+  if (gift == null) return;
   await refreshWalletBalance();
 });
 
@@ -1815,11 +1865,35 @@ bindClick("mgrLadderBtn", async () => {
 
 bindClick("mgrGiftCapBtn", async () => {
   const cur = await api("/api/operator/members/settings/operator-gift-cap");
-  const maxToman = Number(String(window.prompt("سقف مبلغ هدیه (تومان)", String(cur.maxToman ?? 0))).replace(/,/g, ""));
-  const maxPercent = Number(window.prompt("سقف درصد هدیه", String(cur.maxPercent ?? 0)));
-  await api("/api/operator/members/settings/operator-gift-cap", {
-    method: "PUT",
-    body: JSON.stringify({ maxToman, maxPercent }),
+  await cpForm({
+    title: "سقف هدیه اپراتور (موقت)",
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [
+      { kind: "money", name: "maxToman", label: "سقف مبلغ هدیه (تومان)", value: cur?.maxToman ?? 0 },
+      {
+        kind: "number",
+        name: "maxPercent",
+        label: "سقف درصد هدیه",
+        suffix: "٪",
+        value: cur?.maxPercent ?? 0,
+        min: 0,
+        max: 100,
+        errorMessages: {
+          empty: "درصد را وارد کنید.",
+          format: "عدد درست نیست؛ فقط رقم بنویسید.",
+          tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+          range: "درصد باید بین ۰ و ۱۰۰ باشد.",
+        },
+      },
+    ],
+    onSubmit: async (values) => {
+      await api("/api/operator/members/settings/operator-gift-cap", {
+        method: "PUT",
+        body: JSON.stringify({ maxToman: values.maxToman, maxPercent: values.maxPercent }),
+      });
+      cpToast({ tone: "success", text: "سقف هدیه ذخیره شد." });
+    },
   });
 });
 
