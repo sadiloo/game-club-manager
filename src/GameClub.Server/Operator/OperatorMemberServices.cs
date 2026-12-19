@@ -518,26 +518,15 @@ public sealed partial class OperatorMemberWalletService(
         long? giftToman = ParseOptionalOpeningMoney(body.GiftToman);
         long? debtToman = ParseOptionalOpeningMoney(body.DebtToman);
 
-        if (giftToman is < 0)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_gift", "Opening gift cannot be negative.");
-        }
-
-        if (body.LifetimeHours is not null && body.LevelName is not null)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter play hours or level, not both.");
-        }
-
-        if (realToman is > 0 && debtToman is > 0)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Opening cannot include both real money and debt.");
-        }
+        OpeningBalanceMath.ValidateRequestShape(
+            realToman,
+            giftToman,
+            debtToman,
+            body.LifetimeHours,
+            body.LevelName);
+        var plan = OpeningBalanceMath.ResolveMoneyPlan(realToman, giftToman, debtToman);
 
         var hasMoneyFields = realToman is not null || giftToman is not null || debtToman is not null;
-        if (!hasMoneyFields && body.LifetimeHours is null && body.LevelName is null)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter opening amounts or play hours.");
-        }
 
         await WithMemberWriteLockAsync(customerId, async (_, member, innerCt) =>
         {
@@ -573,43 +562,22 @@ public sealed partial class OperatorMemberWalletService(
                 member.LifetimePlayMinutes = row.MinimumLifetimeHours * 60;
             }
 
-            var realBefore = member.RealToman;
-            var giftBefore = member.GiftToman;
-            long ledgerReal;
-            long ledgerGift = giftToman ?? 0;
-            if (debtToman is long debt && debt > 0)
-            {
-                member.RealToman = MoneyMath.CheckedAdd(realBefore, -debt);
-                ledgerReal = -debt;
-            }
-            else if (realToman is long real)
-            {
-                member.RealToman = MoneyMath.CheckedAdd(realBefore, real);
-                ledgerReal = real;
-            }
-            else
-            {
-                ledgerReal = 0;
-            }
-
-            if (giftToman is long gift)
-            {
-                member.GiftToman = MoneyMath.CheckedAdd(giftBefore, gift);
-            }
+            member.RealToman = MoneyMath.CheckedAdd(member.RealToman, plan.RealDeltaToman);
+            member.GiftToman = MoneyMath.CheckedAdd(member.GiftToman, plan.GiftDeltaToman);
 
             var pocket = MemberWalletMapper.RefreshSpendBasis(MemberWalletMapper.ToPocket(member));
             MemberWalletMapper.ApplyPocket(member, pocket);
             member.HasOpeningBalance = true;
 
-            if (ledgerReal != 0 || ledgerGift != 0)
+            if (plan.WriteLedger)
             {
                 db.WalletLedger.Add(new WalletLedgerEntryEntity
                 {
                     CustomerId = customerId,
                     AtUtc = clock.UtcNow.UtcDateTime,
                     Kind = WalletLedgerKind.OpeningBalance,
-                    RealDeltaToman = ledgerReal,
-                    GiftDeltaToman = ledgerGift,
+                    RealDeltaToman = plan.RealDeltaToman,
+                    GiftDeltaToman = plan.GiftDeltaToman,
                     Label = "مانده‌ی افتتاحیه",
                     ActorUserId = op.UserId,
                 });
