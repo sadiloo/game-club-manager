@@ -149,6 +149,41 @@
     .cp-ladder-card-row .cp-ladder-cell { flex: 1; }
     .cp-ladder-empty { text-align: right; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+    /* S51-17 kiosk passwords */
+    .kioskpw-section { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; max-width: 440px; }
+    .kioskpw-title { margin: 0; font-size: 1.25rem; font-weight: 700; }
+    .kioskpw-body { margin: 0; color: #556173; }
+    .kioskpw-loading { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 1rem; color: #556173; }
+    .kioskpw-loading.hidden, .kioskpw-cards.hidden, .kioskpw-section-error.hidden, .kioskpw-field-err.hidden,
+    .kioskpw-advisory.hidden, .kioskpw-cross.hidden, .kioskpw-result.hidden, .kioskpw-hint.hidden { display: none; }
+    .kioskpw-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #1565c0; border-radius: 50%; display: inline-block; animation: kioskpw-spin 0.8s linear infinite; }
+    @keyframes kioskpw-spin { to { transform: rotate(360deg); } }
+    .kioskpw-cards { display: flex; flex-direction: column; gap: 1rem; }
+    .kioskpw-card { background: #fff; border: 1px solid #C5CEDC; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .kioskpw-card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .kioskpw-card-head h4 { margin: 0; font-size: 1rem; font-weight: 600; }
+    .kioskpw-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 4px 8px; border-radius: 999px; font-size: 0.85rem; }
+    .kioskpw-badge-set { background: #e8f5e9; color: #2e7d32; }
+    .kioskpw-badge-unset { background: #fff3e0; color: #e65100; }
+    .kioskpw-card-desc { margin: 0; font-size: 0.85rem; color: #556173; }
+    .kioskpw-fields { display: flex; flex-direction: column; gap: 1rem; }
+    .kioskpw-field label { font-weight: 500; }
+    .kioskpw-input-row { display: flex; flex-direction: row-reverse; align-items: center; gap: 0; border: 1px solid #67748C; border-radius: 12px; background: #fff; }
+    .kioskpw-input-row input { flex: 1; border: none; padding: 0.65rem 0.75rem; font-size: 1rem; direction: ltr; text-align: left; min-width: 0; background: transparent; }
+    .kioskpw-input-row input:focus { outline: none; }
+    .kioskpw-input-row:focus-within { border-color: #1565c0; box-shadow: 0 0 0 2px #1565c0; }
+    .kioskpw-field:has([aria-invalid="true"]) .kioskpw-input-row { border-color: #C41B40; box-shadow: 0 0 0 2px #C41B40; }
+    .kioskpw-eye { min-width: 44px; min-height: 44px; border: none; background: transparent; cursor: pointer; }
+    .kioskpw-hint { margin: 0.25rem 0 0; font-size: 0.8rem; color: #556173; }
+    .kioskpw-field-err, .kioskpw-inline-error, .kioskpw-danger { color: #C41B40; margin: 0.25rem 0 0; font-size: 0.85rem; }
+    .kioskpw-warn, .kioskpw-advisory.kioskpw-warn, .kioskpw-cross { color: #e65100; margin: 0.25rem 0 0; font-size: 0.85rem; }
+    .kioskpw-save { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #1565c0; color: #fff; font-weight: 500; cursor: pointer; }
+    .kioskpw-save:disabled { background: #90a4ae; cursor: default; }
+    .kioskpw-retry { width: 100%; min-height: 48px; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 8px; background: #f5f5f5; cursor: pointer; }
+    .kioskpw-result { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; margin-top: 0.25rem; }
+    .kioskpw-result-ok { color: #2e7d32; }
+    .kioskpw-result-err { color: #C41B40; }
+    .kioskpw-section-error { display: flex; flex-direction: column; gap: 0.5rem; }
   </style>
 </head>
 <body>
