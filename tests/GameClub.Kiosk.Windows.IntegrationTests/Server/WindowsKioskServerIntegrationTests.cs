@@ -1239,6 +1239,58 @@ public sealed class WindowsIntegrationApplicationFactory : GameClubWebApplicatio
     {
         HarnessPcSpecialBand = GameClub.Server.Testing.PcSpecialBandHarnessSchedule.OptionsForBand("day");
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            // OOP TestHost children inherit the rewritten GAMECLUB_TEST_DATABASE (minted name).
+            // Kill them before base drops that DB — a surviving child's Migrator.Create recreates it.
+            KillTrackedOwnedServersForDbTeardown();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static void KillTrackedOwnedServersForDbTeardown()
+    {
+        foreach (var pid in KioskLiveServerRegistry.GetTrackedProcessIds())
+        {
+            try
+            {
+                var proc = Process.GetProcessById(pid);
+                if (!proc.HasExited)
+                {
+                    KioskLiveServerRegistry.LogServerKill(pid, "factory_dispose_before_db_drop");
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(15_000);
+                }
+            }
+            catch (ArgumentException)
+            {
+                // already gone
+            }
+            catch (InvalidOperationException)
+            {
+                // already gone
+            }
+            finally
+            {
+                try
+                {
+                    var proc = Process.GetProcessById(pid);
+                    if (proc.HasExited)
+                    {
+                        KioskLiveServerRegistry.Unregister(pid);
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    KioskLiveServerRegistry.Unregister(pid);
+                }
+            }
+        }
+    }
 }
 
 [CollectionDefinition("windows-kiosk-server")]

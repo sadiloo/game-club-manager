@@ -25,11 +25,15 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 {
     private static int _nextFactoryId;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, GameClubWebApplicationFactory> LiveFactories = new();
+    private static readonly object ProcessTemplateGate = new();
+    private static string? ProcessLevelTemplateGameClubTestDatabase;
+    private static bool ProcessLevelTemplateCaptured;
 
     private readonly int _factoryId = System.Threading.Interlocked.Increment(ref _nextFactoryId);
     private readonly GameClubPrefixedTestDatabase _ownedDatabase = new();
     private bool _hostStorageInitialized;
     private bool _removedFromLive;
+    private bool _restoredGameClubTestDatabaseEnv;
 
     public GameClubWebApplicationFactory()
     {
@@ -111,6 +115,9 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         GameClubPrefixedTestDatabase.EnsureConnectionAllowed(ConnectionString);
         // ServerApplication prefers GAMECLUB_TEST_DATABASE over ConnectionStrings:Default (src unchanged).
         // Point the env at the minted DB so the host and factory use the same database.
+        // Capture the process-level admin/template first so Dispose can restore it — otherwise a late
+        // Migrate/TestHost against the rewritten env recreates the dropped minted DB (CI leftover race).
+        CaptureProcessLevelTemplateGameClubTestDatabase();
         Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", ConnectionString);
         Environment.SetEnvironmentVariable("GAMECLUB_API_KEY", "dev-key");
         Environment.SetEnvironmentVariable("DeadPc__SweepIntervalSeconds", "1");
@@ -198,10 +205,86 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
                 _removedFromLive = true;
             }
 
-            _ownedDatabase.Dispose();
+            // Stop the host while the minted DB still exists (clean pool shutdown), restore the
+            // process template env, then DROP. Dropping before base.Dispose left GAMECLUB_TEST_DATABASE
+            // pointing at the dropped name; Migrator.Create (Exists → false) then recreated it —
+            // the Kiosk OOP / LiveDatabaseMigration leftover race seen on ubuntu net10.
+            try
+            {
+                base.Dispose(true);
+            }
+            finally
+            {
+                RestoreGameClubTestDatabaseEnvIfOwning();
+                _ownedDatabase.Dispose();
+            }
+
+            return;
         }
 
-        base.Dispose(disposing);
+        base.Dispose(false);
+    }
+
+    private static void CaptureProcessLevelTemplateGameClubTestDatabase()
+    {
+        lock (ProcessTemplateGate)
+        {
+            if (ProcessLevelTemplateCaptured)
+            {
+                return;
+            }
+
+            ProcessLevelTemplateCaptured = true;
+            var raw = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                ProcessLevelTemplateGameClubTestDatabase = raw;
+                return;
+            }
+
+            try
+            {
+                var db = new Npgsql.NpgsqlConnectionStringBuilder(raw).Database;
+                if (!GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(db ?? ""))
+                {
+                    ProcessLevelTemplateGameClubTestDatabase = raw;
+                    return;
+                }
+
+                // Env already rewrote to a minted DB (nested factory): keep host/port as admin template.
+                var admin = new Npgsql.NpgsqlConnectionStringBuilder(raw) { Database = "postgres" };
+                ProcessLevelTemplateGameClubTestDatabase = admin.ConnectionString;
+            }
+            catch (ArgumentException)
+            {
+                ProcessLevelTemplateGameClubTestDatabase = raw;
+            }
+        }
+    }
+
+    private void RestoreGameClubTestDatabaseEnvIfOwning()
+    {
+        if (_restoredGameClubTestDatabaseEnv)
+        {
+            return;
+        }
+
+        _restoredGameClubTestDatabaseEnv = true;
+        if (string.IsNullOrEmpty(ConnectionString))
+        {
+            return;
+        }
+
+        var current = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        if (!string.Equals(current, ConnectionString, StringComparison.Ordinal))
+        {
+            // A newer factory owns the env rewrite; do not clobber it.
+            return;
+        }
+
+        Environment.SetEnvironmentVariable(
+            "GAMECLUB_TEST_DATABASE",
+            ProcessLevelTemplateGameClubTestDatabase);
     }
 
     /// <summary>Drops DBs for factories that tests constructed but never disposed (allow-list cleanup).</summary>

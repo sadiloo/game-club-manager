@@ -1,4 +1,6 @@
 using System.Text;
+using GameClub.Server.Data;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
 
@@ -113,5 +115,81 @@ public sealed class GameClubTestDatabaseRequiredTests
         Assert.True(
             line.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES count=0", StringComparison.Ordinal),
             line);
+    }
+
+    /// <summary>
+    /// Mechanism of the ubuntu net10 leftover race: after DROP, Migrator.Exists is false and
+    /// Migrator.Create recreates the same minted name (EF Core Relational Migrator).
+    /// </summary>
+    [Fact]
+    public void post_drop_migrate_against_minted_cs_recreates_database_mechanism()
+    {
+        var template = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        Assert.False(string.IsNullOrWhiteSpace(template));
+        var adminCs = new NpgsqlConnectionStringBuilder(template!) { Database = "postgres" }.ConnectionString;
+
+        using var database = new GameClubPrefixedTestDatabase();
+        var mintedCs = GameClubPrefixedTestDatabase.ResolveDedicatedConnectionStringOrCreate(database);
+        var mintedName = new NpgsqlConnectionStringBuilder(mintedCs).Database!;
+        Assert.True(GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(mintedName));
+
+        database.Dispose(); // DROP — same moment as factory teardown drop in CI
+
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(mintedCs).Options;
+        using (var db = new AppDbContext(options))
+        {
+            // Orphan OOP TestHost / LiveDatabaseMigration after parent DROP.
+            db.Database.Migrate();
+        }
+
+        try
+        {
+            var leftovers = GameClubPrefixedTestDatabase.ListLeftoverGameClubTestDatabases(adminCs);
+            Assert.Contains(mintedName, leftovers);
+        }
+        finally
+        {
+            // Do not poison the suite leftover gate.
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(mintedCs));
+            using var conn = new NpgsqlConnection(adminCs);
+            conn.Open();
+            using var drop = new NpgsqlCommand($"""DROP DATABASE IF EXISTS "{mintedName}" WITH (FORCE)""", conn);
+            drop.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// GREEN for the factory env-restore fix: Dispose restores the process template so a late
+    /// Migrate against GAMECLUB_TEST_DATABASE cannot recreate the dropped minted DB name.
+    /// </summary>
+    [Fact]
+    public void factory_dispose_restores_template_env_so_post_drop_env_migrate_skips_minted_name()
+    {
+        var template = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        Assert.False(string.IsNullOrWhiteSpace(template));
+        var templateDb = new NpgsqlConnectionStringBuilder(template!).Database;
+        Assert.False(
+            GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(templateDb ?? ""),
+            "test requires admin/template GAMECLUB_TEST_DATABASE, not a minted 12-hex name");
+        var adminCs = new NpgsqlConnectionStringBuilder(template!) { Database = "postgres" }.ConnectionString;
+
+        string mintedName;
+        {
+            using var factory = new GameClubWebApplicationFactory();
+            _ = factory.Services;
+            mintedName = new NpgsqlConnectionStringBuilder(factory.ConnectionString).Database!;
+            Assert.True(GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(mintedName));
+            Assert.Equal(factory.ConnectionString, Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE"));
+        }
+
+        var restoredCs = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        Assert.False(string.IsNullOrWhiteSpace(restoredCs));
+        var restoredDb = new NpgsqlConnectionStringBuilder(restoredCs!).Database;
+        Assert.False(
+            GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(restoredDb ?? ""),
+            "Dispose must restore admin/template env, not leave the dropped minted connection string");
+
+        var leftovers = GameClubPrefixedTestDatabase.ListLeftoverGameClubTestDatabases(adminCs);
+        Assert.DoesNotContain(mintedName, leftovers);
     }
 }
