@@ -4,15 +4,17 @@
 
 **Created**: 2026-12-19
 
-**Status**: Stage 1 draft — `/speckit.specify` + `/speckit.clarify` ONLY. **HARD STOP** before `/speckit.plan`, `/speckit.tasks`, `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR. Clarify questions are unanswered — see `clarify-questions.md`.
+**Status**: Stage 2 — clarifications locked (Q1–Q6 = **A**); `/speckit.plan` + `/speckit.tasks` + `/speckit.analyze` written. **HARD STOP** before `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR. Implement waits for review mutant lock + `APPROVED: implement specs/018-s51-12-15-overtender-writeoff-discount`.
 
-**Input**: S51-12 + S51-15 Stage 1 Brief — bundled Lane 1 money PR (`t1758s6900`) — `/speckit.specify` + `/speckit.clarify` ONLY
+**Input**: S51-12 + S51-15 Stage 2 Brief — Record clarifications + plan + tasks + analyze ONLY (`/cursor/stores/bot/s51-12-15/stage2-plan-tasks.md` sha256 `e50b861019cf35773e30531f385c97fe320e8963bf0914695dfdb23a16cbcac4`)
 
 **Product / copy**: Artifacts English. **ZERO invented Persian copy.** Existing error codes (`payment_invalid`, `stale_preview`) and Extras keys stay as today.
 
-**Base commit**: `0e4941e2cb08e14a3e29c423840c3a083423ae45` (`main`; includes S51-10 + S51-11; verified `git rev-parse HEAD`)
+**Base commit**: `0e4941e2cb08e14a3e29c423840c3a083423ae45` (`main`; includes S51-10 + S51-11)
 
-**Criteria source**: LOCK `/cursor/stores/bot/s51-12-15/criteria.md` (sha256 `3c3b7d734f8d86a948cb359eb3dbe743b09df4aa8bc5cbc57728508c935f2bf7`) — **C1..C12 + MI-01..MI-14**. Do not add, rewrite, or weaken. Open slots → `clarify-questions.md` only.
+**Stage 1 commit**: `ef8f2afcc05b5e3b3aee2f9dad1120a8c3728b3a`
+
+**Criteria source**: LOCK `/cursor/stores/bot/s51-12-15/criteria.md` (sha256 `3c3b7d734f8d86a948cb359eb3dbe743b09df4aa8bc5cbc57728508c935f2bf7`) — **C1..C12 + MI-01..MI-14**. Do not add, rewrite, or weaken.
 
 **Related (read-only)**: Lane 2 (`S51-13 + S51-14`, feature dir `019-*`) owns `wwwroot/operator/**`, member discount-cap API. Spec dirs: `014` = S51-10, `016` = S51-11, this dir `018` = S51-12+S51-15. Rulings O34, O33, O35, O36, O16 (F1+F2), O17 (`t1786u`).
 
@@ -29,7 +31,7 @@ Close the S51-11 deferrals for over-tender cash change and PC overshoot write-of
 5. Member discount on PC overshoot write-off (`ApplyDiscountsToPc = true`, `WriteOffToman > 0`) applies **only** to the collected post-write-off amount — never the pre-write-off gross (`O17`).
 6. **Zero** `wwwroot/operator/**`, **zero** EF migrations, **zero** Lane 2 / manager-settings / `.github/**` overlap.
 
-**Out of scope**: Operator UI wiring (`S51-13`/`S51-14`); discount-cap manager API; kiosk client / Guard; inventing Persian copy; answering clarify questions in this Stage 1 run.
+**Out of scope**: Operator UI wiring (`S51-13`/`S51-14`); discount-cap manager API; kiosk client / Guard; inventing Persian copy; Stage 3 product edits until approved.
 
 ---
 
@@ -116,8 +118,39 @@ Close the S51-11 deferrals for over-tender cash change and PC overshoot write-of
 | **O16 F2** | Rejected allocation Extras carry `collectibleToman`, `roundingToman`, `unroundedPayableToman` | C3, C4 |
 | **O17** (`t1786u`) | Exceptional PC overshoot write-off: member discount applies strictly to collected post-write-off amount, never pre-write-off total | C10, C11 |
 | **File fence** | Lane 1 allow-list above; Lane 2 owns panel UI / discount-cap | Zero path overlap |
+| **Q1 = A** | `nonCash == payable` + positive Cash → `400 payment_invalid` | Never 0-toman cash line; never redundant cash when non-cash covers 100% |
+| **Q2 = A** | Empty-tender GET bill / open on write-off stays exact `15,500` | Preserve `KioskFixR4`; O35 only on explicit all-cash preview/confirm |
+| **Q3 = A** | O17 = balance-exhausted covered-gross | MoneyConsumed 50,000 / Discount 5,556 / WriteOff 44,444 on 100,000 @ 10% |
+| **Q4 = A** | Write-off + `ApplyToWallet=true` + **wallet-only** stays exact | Any Wallet tender on write-off → exact; only pure counter-only rounds (O35) |
+| **Q5 = A** | Billing sets effective cash on `TenderResult`; Server persists as today | No double-trim in `CounterPaymentRecording` |
+| **Q6 = A** | Top-level `changeToman` on session + buffet preview/confirm | Default `0`; keep all existing JSON fields |
 
-**Open for clarify (do not invent answers):** Q1–Q3 from criteria + code-discovered questions in `clarify-questions.md`.
+---
+
+## Clarifications
+
+### Stage 1 roster — locked Stage 2 (**2026-12-20**)
+
+Source: `/cursor/stores/bot/s51-12-15/stage2-plan-tasks.md` sha256 `e50b861019cf35773e30531f385c97fe320e8963bf0914695dfdb23a16cbcac4`.  
+Roster file: `clarify-questions.md` (questions remain for audit; answers live here).
+
+#### BUSINESS — locked by صادق, 2026-12-20
+
+| ID | Answer | Ruling (verbatim intent) |
+| --- | --- | --- |
+| **Q1 = A** | Reject `400 payment_invalid` | Excess Cash when non-cash already equals 100% of payable (e.g. payable `50,000`, tenders `Wallet 50,000 + Cash 5,000`) MUST be **rejected with `400 payment_invalid`**. Never persist a 0-toman `PaymentLineEntity`, and never accept a redundant cash line when non-cash already covers 100% of payable. |
+| **Q2 = A** | Empty-tender stays `15,500` | Empty-tender `GET bill` / `bill/open` on a PC write-off bill stays **exact `15,500`** (preserving `KioskFixR4AcceptanceTests` and O36's member wallet+cash default expectation); explicit all-cash `bill/preview` and `bill/confirm` with `ApplyToWallet = true` round to `20,000` (O35). |
+| **Q3 = A** | Covered-gross formula | Exact arithmetic for `O17` when `ApplyDiscountsToPc = true` and `WriteOffToman > 0` is the **balance-exhausted covered-gross formula**: Gross PC `100,000`, balance `50,000`, level `10%`, grace `0` → `MoneyConsumedToman = 50,000`, `DiscountToman = 5,556` (covered gross `55,556`), `WriteOffToman = 44,444` (`50,000 + 5,556 + 44,444 = 100,000`). Zero discount on written-off overshoot minutes. Conservation holds; update live oracles intentionally — never delete or skip. |
+| **Q4 = A** | Wallet-only write-off exact | Write-off bill + `ApplyToWallet = true` + **wallet-only** tenders (`BalanceOnly`) stays **exact `15,500`** (same as O36: whenever any Wallet tender is present on a write-off bill, stay exact even if `ApplyToWallet = true`; only pure counter-only / all-cash rounds per O35). |
+
+#### TECHNICAL — locked by بن, 2026-12-20
+
+| ID | Answer | Ruling (verbatim intent) |
+| --- | --- | --- |
+| **Q5 = A** | Effective cash in Billing | Billing `PaymentAllocator` / `PaymentSplitter` accept cash over-tender, expose `ChangeToman`, and set accepted cash `TenderResult.AmountToman` to the **effective** collected cash (`cashTendered - changeToman`); Server `CounterPaymentRecording` persists allocation tender amounts as today (no double-trimming) and surfaces `changeToman` on HTTP DTOs. |
+| **Q6 = A** | Top-level `changeToman` | Add top-level `changeToman` (default `0` when exact / under PO-3 lift) to session preview, session confirm JSON, buffet-only preview (matching session shape), and buffet-only confirm projection; omit nothing that exists today. |
+
+Open slots: **none**. No `[NEEDS CLARIFICATION]` remain.
 
 ---
 
@@ -137,8 +170,9 @@ Source: `/cursor/stores/bot/s51-12-15/criteria.md` sha256 `3c3b7d73…935f2bf7`
   - When tenders mix non-cash (`Wallet`, `CardReader`, `CardToCard`) and `Cash`, and `nonCashTotal <= roundedPayable` while `nonCashTotal + cashTotal > roundedPayable`, allocation succeeds (`200 OK`):
     - `changeToman = (nonCashTotal + cashTotal) - roundedPayable`.
     - Non-cash lines are recorded at their exact amounts; effective cash recorded = `cashTotal - changeToman = roundedPayable - nonCashTotal`.
-    - No 0-toman `PaymentLineEntity` is ever persisted (if `nonCashTotal == roundedPayable` and an extra positive `Cash` line is sent, see Q1).
+    - No 0-toman `PaymentLineEntity` is ever persisted. If `nonCashTotal == roundedPayable` and an extra positive `Cash` line is sent → **`400 payment_invalid`** (**Q1 = A**).
   - *Numeric example (`O34` / `M6`):* bill `49,500` → rounded `50,000`, tenders `Wallet 49,000 + Cash 5,000` → `200`, `Invoice == 50,000`, `PaymentLine(Wallet) == 49,000`, `PaymentLine(Cash) == 1,000`, `changeToman == 4,000`.
+  - *Q1 boundary:* payable `50,000`, `Wallet 50,000 + Cash 5,000` → `400 payment_invalid`, zero DB writes.
 
 - **C3 — Non-cash over-tender stays rejected with `400 payment_invalid` + `Extras` (`O34`, `O16 F2`):**
   - Any over-tender where non-cash tenders alone exceed `roundedPayable` — or where no `Cash` tender covers the excess — is rejected with `400 payment_invalid`, `0` DB writes, and `Extras` carrying `collectibleToman` (= `roundedPayable`), `roundingToman`, and `unroundedPayableToman`.
@@ -170,12 +204,14 @@ Source: `/cursor/stores/bot/s51-12-15/criteria.md` sha256 `3c3b7d73…935f2bf7`
     - Preview and confirm both compute `unroundedPayableToman = 15,500`, `roundingToman = 4,500`, `collectibleToman = 20,000` (under `Enabled = true, Step = 5,000, Up`).
     - `preview == confirm`; `Invoice.WriteOffToman` remains unchanged (`>= 1,500`).
     - Over-tender `Cash 25,000` on this `20,000` bill records `Cash 20,000` + `changeToman = 5,000` (`O34` + `O35` composition).
+  - Empty-tender `GET bill` / `bill/open` stays exact `15,500` (**Q2 = A**); does not round.
 
-- **C8 — Write-off bill + `ApplyToWallet = true` + mixed (`Wallet + Cash`) → stays exact (`O36`):**
-  - Same write-off bill (`15,500`) with `ApplyToWallet = true` and mixed tenders `Wallet 500 + Cash 15,000` (wallet + cash):
+- **C8 — Write-off bill + `ApplyToWallet = true` + any Wallet tender → stays exact (`O36` + `Q4 = A`):**
+  - Same write-off bill (`15,500`) with `ApplyToWallet = true` and mixed tenders `Wallet 500 + Cash 15,000` **or wallet-only** (`BalanceOnly`):
     - Preview and confirm both compute `unroundedPayableToman = 15,500`, `roundingToman = 0`, `collectibleToman = 15,500`.
     - Confirming `Wallet 500 + Cash 15,000` succeeds (`200`), `Invoice.CollectibleToman == 15,500`, `changeToman == 0`.
     - Confirming `Wallet 500 + Cash 20,000` applies `O34` against `15,500` → `Invoice == 15,500`, `PaymentLine(Wallet) == 500`, `PaymentLine(Cash) == 15,000`, `changeToman == 5,000`.
+    - Wallet-only tenders on this bill also stay exact `15,500` (**Q4 = A**).
 
 - **C9 — Write-off bill + `ApplyToWallet = false` → never rounded (`O16 F1`):**
   - Same write-off bill (`15,500`) with `ApplyToWallet = false` (whether all-cash, mixed, or wallet-only):
@@ -189,7 +225,7 @@ Source: `/cursor/stores/bot/s51-12-15/criteria.md` sha256 `3c3b7d73…935f2bf7`
     - Member level/birthday discount is computed **only on the collected (non-written-off) portion**, never on the pre-write-off gross total.
     - Non-write-off PC sessions (`WriteOffToman == 0`) keep their exact existing discount behaviour unchanged.
     - Conservation invariant holds strictly: `MoneyConsumedToman + DiscountToman + Grace.WaivedToman + WriteOffToman + OmittedToman + UncoveredToman == Charge.TotalAmountToman`, with every part `>= 0`, and `PcInvoice` line sum == `Invoice.PayableToman == MoneyConsumedToman`.
-    - Exact boundary formula (gross-minus-write-off base vs balance-exhausted covered gross) is locked by Q3.
+    - Exact boundary formula is **Q3 = A** (balance-exhausted covered-gross): e.g. gross `100,000`, balance `50,000`, level `10%`, grace `0` → `MoneyConsumedToman = 50,000`, `DiscountToman = 5,556` (covered gross `55,556`), `WriteOffToman = 44,444`.
 
 - **C11 — End-to-end PC overshoot write-off + member discount consistency across Billing, Preview, Confirm, Invoice, and Reports:**
   - `AccountSettlement.Settle`, `CustomerPlay.Settle`, `MemberBillComposer.Compute`, `GET /api/operator/sessions/{id}/bill`, `bill/preview`, `bill/confirm`, `GET /api/operator/invoices/{number}`, and write-off reporting all report the exact same `DiscountToman`, `WriteOffToman`, and `UnroundedPayableToman`.
@@ -215,24 +251,28 @@ Default rounding policy for rows that round: `Enabled=true`, `StepToman=5_000`, 
 | E6 | **O34** | Bill → 15,000; `CardReader 16,000 + Cash 4,000` | 12,345 | 2,655 | 15,000 | — | **reject** `400` (non-cash > payable) | 0 writes | Extras as E3 | 0 | 0 |
 | E7 | **O34** | Bill → 50,000; `Wallet 55,000` only | 49,500 | 500 | 50,000 | — | **reject** `400` | 0 writes | Extras collectible 50,000 | 0 | 0 |
 | E8 | **O33** | Bill 12,345; `Wallet 14,000` only (PO-3) | 12,345 | 2,655 | 15,000 | 0 | Wallet 15,000 (lifted) | −15,000 | Receipt payments[0]=15,000 | 0 | 0 |
-| E9 | **O33**/C5 | Bill 12,345; `Wallet 14,000 + Cash 1` | 12,345 | 2,655 | 15,000 | — | **no PO-3 lift**; under/over per C2/C4 (not wallet-only) | — | — | 0 | 0 |
-| E10 | **O35** | Write-off bill 15,500; `ApplyToWallet=true`; `Cash 20,000` | 15,500 | 4,500 | 20,000 | 0 | Cash 20,000 | — | WriteOff ≥1,500 unchanged | ≥1,500 | 0 |
+| E9 | **O33**/C5 | Bill 12,345 → 15,000; `Wallet 14,000 + Cash 1` (not wallet-only) | 12,345 | 2,655 | 15,000 | — | **reject** `400` under-tender; **no** PO-3 lift | 0 writes | Extras: collectible 15,000 / rounding 2,655 / unrounded 12,345 | 0 | 0 |
+| E10 | **O35** | Write-off bill 15,500; `ApplyToWallet=true`; `Cash 20,000` (counter-only) | 15,500 | 4,500 | 20,000 | 0 | Cash 20,000 | — | WriteOff ≥1,500 unchanged; preview==confirm | ≥1,500 | 0 |
+| E10b | **Q2=A** | Same write-off bill; empty-tender `GET bill` / open; `ApplyToWallet=true` | 15,500 | 0 | 15,500 | 0 | (no payments yet) | — | Exact; preserves `KioskFixR4` | ≥1,500 | 0 |
 | E11 | **O35+O34** | Same as E10; `Cash 25,000` | 15,500 | 4,500 | 20,000 | 5,000 | Cash 20,000 | — | Collectible 20,000 | ≥1,500 | 0 |
 | E12 | **O36** | Write-off 15,500; `ApplyToWallet=true`; `Wallet 500 + Cash 15,000` | 15,500 | 0 | 15,500 | 0 | Wallet 500; Cash 15,000 | −500 | Exact | ≥1,500 | 0 |
-| E13 | **O36+O34** | Same; `Wallet 500 + Cash 20,000` | 15,500 | 0 | 15,500 | 5,000 | Wallet 500; Cash 15,000 | −500 | Exact collectible | ≥1,500 | 0 |
-| E14 | **O16 F1** | Write-off 15,500; `ApplyToWallet=false`; all-cash / mixed / wallet-only | 15,500 | 0 | 15,500 | 0 (if exact) | matches tenders (effective) | per tenders | preview==confirm | ≥1,500 | 0 |
-| E15 | **O16 F2** | Any rejected under/over (non-cash) | (computed) | (computed) | (rounded payable) | — | **reject** `400` | 0 writes | Extras always present | — | — |
-| E16 | **O17**/Q3 | Gross PC 100,000; balance 50,000; level 10%; grace 0; `WriteOff>0` | — | — | MoneyConsumed + … | — | — | — | Conservation holds | per Q3 | **only on collected base** (formula locked by Q3) |
-| E17 | **O17** | Same session with `WriteOffToman == 0` | — | — | — | — | — | — | Discount behaviour **unchanged** from pre-S51-15 | 0 | existing |
-| E18 | **C6** | Buffet-only bill rounded; `Cash` over-tender | unrounded | delta | collectible | cash−collectible | Cash = collectible | — | preview & confirm both expose `changeToman` | 0 | 0 |
+| E12b | **Q4=A** | Write-off 15,500; `ApplyToWallet=true`; wallet-only `Wallet 15,500` | 15,500 | 0 | 15,500 | 0 | Wallet 15,500 | −15,500 | Exact (any Wallet → no O35 round) | ≥1,500 | 0 |
+| E13 | **O36+O34** | Same as E12; `Wallet 500 + Cash 20,000` | 15,500 | 0 | 15,500 | 5,000 | Wallet 500; Cash 15,000 | −500 | Exact collectible | ≥1,500 | 0 |
+| E14 | **O16 F1** | Write-off 15,500; `ApplyToWallet=false`; all-cash `Cash 15,500` | 15,500 | 0 | 15,500 | 0 | Cash 15,500 | — | preview==confirm; never rounds | ≥1,500 | 0 |
+| E14b | **O16 F1** | Write-off 15,500; `ApplyToWallet=false`; mixed or wallet-only exact tenders | 15,500 | 0 | 15,500 | 0 | matches tenders (effective) | per tenders | preview==confirm | ≥1,500 | 0 |
+| E15 | **O16 F2** | Rejected under/over (non-cash) — same Extras as E3–E7/E9 | (as row) | (as row) | (rounded payable) | — | **reject** `400` | 0 writes | Extras always: collectible / rounding / unrounded | (as row) | (as row) |
+| E15b | **Q1=A** | Payable 50,000; `Wallet 50,000 + Cash 5,000` | 49,500 | 500 | 50,000 | — | **reject** `400` (non-cash already 100%) | 0 writes | Extras collectible 50,000; no 0-toman cash line | 0 | 0 |
+| E16 | **O17**/Q3=A | Gross PC 100,000; balance 50,000; level 10%; grace 0; `WriteOff>0` | 50,000 | 0 | 50,000 | 0 | balance draw / MoneyConsumed 50,000 | −50,000 | Conservation: 50,000+5,556+44,444=100,000 | 44,444 | 5,556 |
+| E17 | **O17** | Same pricing/balance path with `WriteOffToman == 0` (balance covers net) | (existing) | (existing) | (existing) | 0 | (existing) | (existing) | Discount behaviour **unchanged** from pre-S51-15 | 0 | (existing pre-S51-15) |
+| E18 | **C6**/Q6=A | Buffet-only unrounded 12,345 → 15,000; `Cash 20,000` | 12,345 | 2,655 | 15,000 | 5,000 | Cash 15,000 | — | preview + confirm both expose top-level `changeToman` | 0 | 0 |
 
-Rows E9 and E16 remain partially open until clarify answers lock them; do not invent numeric fill-ins in Stage 1.
+All E1–E18 cells are locked (Q1–Q6 = A). Rows E10b / E12b / E14b / E15b are clarifying sub-rows of the same acceptance set (still cite parent criteria).
 
 ---
 
 ## High-level mutant intents (`MI-01..MI-14`)
 
-Concrete mutants locked after `/speckit.plan` (not this stage). Intents from criteria:
+Concrete app-code mutants are locked by **review** after this Stage 2 plan (into `mutants.md` or bot store) **before** `/speckit.implement`. Intents from criteria:
 
 | ID | Surface | Intent |
 | --- | --- | --- |
@@ -287,7 +327,7 @@ Operator tenders card/wallet above payable without cash covering the excess, or 
 
 Member pays wallet-only in the lift band. Line, ledger, and receipt all show rounded payable; `changeToman=0`. Cash present disables lift.
 
-**Independent Test**: E8 (+ regression that cash co-tender does not lift — E9 after clarify).
+**Independent Test**: E8 (+ E9: cash co-tender disables lift → under-tender `400`).
 
 **Acceptance Scenarios**:
 
@@ -323,11 +363,12 @@ Member with `ApplyDiscountsToPc=true` overshoots. Discount applies only to colle
 
 ### Edge Cases
 
-- `nonCash == roundedPayable` + positive Cash → Q1 (reject vs accept+omit 0-cash line).
-- Empty-tender GET bill / bill/open on write-off + `ApplyToWallet=true` → Q2 (stay 15,500 vs round to 20,000).
-- Exact `O17` arithmetic when balance exhausts mid-session → Q3.
-- Wallet-only tenders on write-off + `ApplyToWallet=true` → see clarify (code-discovered).
-- Buffet-only over-tender must mirror session `changeToman` (C6 / E18).
+- `nonCash == roundedPayable` + positive Cash → **Q1 = A** reject `400` (E15b).
+- Empty-tender GET bill / bill/open on write-off + `ApplyToWallet=true` → **Q2 = A** stay `15,500` (E10b).
+- Exact `O17` arithmetic when balance exhausts mid-session → **Q3 = A** covered-gross (E16).
+- Wallet-only tenders on write-off + `ApplyToWallet=true` → **Q4 = A** exact (E12b).
+- Buffet-only over-tender must mirror session `changeToman` (C6 / Q6 = A / E18).
+- Effective cash capped in Billing; Server persists allocation amounts (**Q5 = A**).
 - No 0-toman payment lines; locks + stale preview unchanged (C12).
 
 ---
@@ -371,5 +412,6 @@ Member with `ApplyDiscountsToPc=true` overshoots. Discount applies only to colle
 - Default branch rounding for examples is `Enabled=true`, `Step=5_000`, `Up`, `WalletMin=5_000` unless a row says otherwise.
 - `changeToman` is response-only (not an EF column); effective cash is what is persisted.
 - Lane 2 (`019-*`) does not edit Billing money paths in parallel.
-- Clarify answers (Q1–Q3 + code-discovered) will be recorded into this spec’s Clarifications section in a later turn — **not** answered by the agent in Stage 1.
+- Clarify Q1–Q6 are locked **A** (2026-12-20) and recorded in § Clarifications; DDD table E1–E18 complete.
+- Stage 3 implements only after review mutant lock + `APPROVED: implement specs/018-s51-12-15-overtender-writeoff-discount`.
 )
