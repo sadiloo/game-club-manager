@@ -4,15 +4,15 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft — Stage 1 `/speckit.specify` + `/speckit.clarify` ONLY. Clarify questions are **unanswered**. Do **not** pick options in this file. **HARD STOP** before `/speckit.plan`, `/speckit.tasks`, and `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR.
+**Status**: Clarify locked (Q1–Q7). **Plan + tasks written** — **HARD STOP** before `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** `git push`. Do **not** open, close, or merge any PR. Implement waits for `APPROVED: implement specs/016-s51-17-panel-kiosk-passwords` after review locks concrete mutants.
 
-**Input**: S51-17 Stage 1 Brief — panel page ONLY (Track P, Lane 1); locked ruling `t657u` (no kiosk rule; **NO «رمز فعلی» field on the panel** — tray only).
+**Input**: S51-17 Stage 2 — Record clarify answers + `/speckit.plan` + `/speckit.tasks` + `/speckit.analyze` ONLY
 
-**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.2 §14 / existing `app.js`/`index.html`/`cp-layer.js` / server `message` strings already returned by `KioskCredentialService`. **Invented Persian = defect.** Any missing or ambiguous Persian → `clarify-questions.md` **PERSIAN UI COPY** (do not invent in implement).
+**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.2 §14 / existing `app.js`/`index.html` / server `message` strings already returned by `KioskCredentialService` / § Clarifications (Q1–Q7). **Invented Persian = defect.** **Zero `cp-layer.js` edits** (Q6 A).
 
 **Base commit**: `ed3f35b9556c5864d1236842149de541b4ec9e1e` (`main`, verified `git rev-parse HEAD`)
 
-**Criteria source**: LOCK-1 `/cursor/stores/bot/s51-17/criteria.md` (sha256 `9ddcbb2011e2d667457eb4bee1dae42d57278893cfe59ad0f11ae2ced424fd92`) — C1–C12 below are **verbatim**. Do not add, rewrite, or weaken. Open slots → `clarify-questions.md` only.
+**Criteria source**: LOCK-1 `/cursor/stores/bot/s51-17/criteria.md` (sha256 `9ddcbb2011e2d667457eb4bee1dae42d57278893cfe59ad0f11ae2ced424fd92`) — C1–C12 below are **verbatim**. Do not add, rewrite, or weaken. Open slots filled only by Q1–Q7 below.
 
 **Pinned Ui/Ux**: `/cursor/stores/bot/s51-17/spec-mvp-panel-kiosk-passwords.md` **v2.2** (sha256 `7d63a1a44807315bbda9c6d6efaa4877e1f226b20c8b63fadff5ee83c81d1cb4`) — design, states, a11y, and Persian keys `kioskpw.*` / cited `cp.*`.
 
@@ -63,25 +63,26 @@ Add the Manager/Owner-only in-page section «رمزهای کیوسک» to the op
 
 | Allowed | Notes |
 | --- | --- |
-| `src/GameClub.Server/wwwroot/operator/index.html` | Markup + scoped CSS for the kiosk-passwords section/cards |
-| `src/GameClub.Server/wwwroot/operator/app.js` | Section mount/refresh, GET/PUT wiring, validation, states |
-| `src/GameClub.Server/wwwroot/operator/cp-layer.js` | **ONLY if** a shared helper is genuinely required (see clarify); zero regression to S51-04…07 |
-| `tests/GameClub.Server.Tests/**` | jsdom `Scripts/s51-17-*.mjs` + `NodeScriptRunner` xUnit facts; real-Chromium Playwright E2E |
+| `src/GameClub.Server/wwwroot/operator/index.html` | Scoped CSS only (Q3 A — section built in JS; no chip chrome per Q4 A) |
+| `src/GameClub.Server/wwwroot/operator/app.js` | Dynamic ensure/destroy, GET/PUT, validation, states (Q1–Q5 A) |
+| `tests/GameClub.Server.Tests/**` | jsdom `Scripts/s51-17-*.mjs` + `NodeScriptRunner` xUnit facts; **new** `S51_17_KioskPasswordsPanelE2eTests.cs` (Q7 A) |
 | `specs/016-s51-17-panel-kiosk-passwords/**` | This feature dir |
 
 ### Out of scope (forbidden in implement diff)
 
+- **ZERO** edits to `src/GameClub.Server/wwwroot/operator/cp-layer.js` (**Q6 A**)
 - **ZERO** edits to `src/**/*.cs` (including `KioskInstallerControllers.cs`, `KioskCredentialService.cs`, Billing, Kiosk client, Guard, Shell)
 - EF migrations, `.github/**`, `package*.json`
+- Edits to `OperatorPanelE2eTests.cs` (Q7 A — new E2E file only)
 - Any kiosk/tray «رمز فعلی» UI or kiosk lock/panel-login-lock rules (`t657u`)
-- Figma script work (`13b-kiosk-passwords.js`) — design reference only
+- Figma script work / manager chip row «کاربران»|«رمزهای کیوسک» (Q4 A)
 - Invented Persian copy
-- `/speckit.plan` / `/speckit.tasks` / `/speckit.implement` in this Stage 1 run
+- `/speckit.implement` until `APPROVED: implement specs/016-s51-17-panel-kiosk-passwords`
 
 ### Hard rules for later implement (must remain true in this spec)
 
 - **LOCK-1 C1–C12** are the GO criteria; clarify answers fill open slots only (do not weaken C1–C12).
-- **No «رمز فعلی»** on the panel ( صادق / v2.2 §6.5 / §15).
+- **No «رمز فعلی»** on the panel (صادق / v2.2 §6.5 / §15).
 - **Safe text (anti-SEC-U1 / C9)**: dynamic/server text via `textContent` / `document.createTextNode` only — **zero** untrusted/dynamic strings in `innerHTML`.
 - **Reject-only validation (C4)**: never trim/strip/convert Persian digits; spaces and non `[A-Za-z0-9]` reject.
 - **Secret hygiene (C7)**: passwords never in URL/query, `localStorage`, `sessionStorage`, `console.*`, global `#error`, or DOM error messages.
@@ -90,15 +91,24 @@ Add the Manager/Owner-only in-page section «رمزهای کیوسک» to the op
 
 ---
 
-## GO criteria (LOCK-1 — VERBATIM)
+## GO criteria (LOCK-1 — VERBATIM, with clarify amendments noted)
 
 Source: `/cursor/stores/bot/s51-17/criteria.md` sha256 `9ddcbb2011e2d667457eb4bee1dae42d57278893cfe59ad0f11ae2ced424fd92`
 
-Open technical slots (**do not resolve here**): see `clarify-questions.md` **Q1** (DOM anchor) and **Q2** (`suppressError` / timeout). Additional ambiguities discovered on `ed3f35b9` are listed in the same file.
+**Clarify amendments** (do not weaken C1–C12; only fill open slots):
+
+| Slot | Locked | Effect |
+| --- | --- | --- |
+| C1 mount point | **Q1 A** | `#kioskPasswordsSection` after `#pllIpLocksSection` (else last child of `#managerPanel`); destroy like PLL; GET only when mounted |
+| C2/C6/C8 transport | **Q2 A** + **Q5 A** | `suppressError: true` + `AbortController` @ `PENDING_ACTION_TIMEOUT_MS` on GET/PUT; AbortError→timeout; TypeError→offlinePanel; HTTP→readFail/C8 |
+| C1 DOM lifecycle | **Q3 A** | Dynamic JS ensure/destroy; CSS in `index.html` |
+| C1 chrome | **Q4 A** | Section-only (§5.1); no chip row |
+| Allow-list | **Q6 A** | Zero `cp-layer.js` |
+| C10 E2E home | **Q7 A** | `S51_17_KioskPasswordsPanelE2eTests.cs` only |
 
 ### C1 — Role Visibility & `403` Mid-Session Fallback
 
-- **Manager / Owner:** Sees the «رمزهای کیوسک» section inside the Manager area (placed right after «کاربران» / existing manager subsections per `Q1`), which automatically loads `GET /api/operator/kiosk-credentials`.
+- **Manager / Owner:** Sees the «رمزهای کیوسک» section inside the Manager area (placed right after «کاربران» / existing manager subsections per **Q1 A** — after `#pllIpLocksSection` when present), which automatically loads `GET /api/operator/kiosk-credentials`.
 - **Operator:** Sees **nothing** (no «رمزهای کیوسک» section, no disabled placeholder, no "access denied" banner, and **0** `GET /api/operator/kiosk-credentials` calls on login/refresh).
 - **Mid-session `403` (from `GET` or `PUT`):** Immediately removes cards & inputs, clears any typed passwords from DOM & memory, renders Danger inline error `"فقط مدیر یا مالک می‌تواند رمزهای کیوسک را بسازد یا عوض کند."` (`kioskpw.err.role`), and shows no retry/action button.
 
@@ -150,7 +160,7 @@ Open technical slots (**do not resolve here**): see `clarify-questions.md` **Q1*
 - During `PUT /api/operator/kiosk-credentials/{role}`:
   - Only that card's primary button shows spinner + `"در حال ذخیره…"` (`kioskpw.btn.saving`) with `aria-busy="true"` and disabled state; that card's inputs and eye toggles are disabled; second click cannot fire a duplicate `PUT`.
   - The other card stays enabled and editable.
-- If request exceeds `PENDING_ACTION_TIMEOUT_MS` (15s) or aborts: exits busy state, keeps typed values, shows Danger error `"زمان درخواست تمام شد؛ دوباره تلاش کنید."` (or offline copy per §6.8/§6.10).
+- If request exceeds `PENDING_ACTION_TIMEOUT_MS` (15s) or aborts: exits busy state, keeps typed values, shows Danger error `"زمان درخواست تمام شد؛ دوباره تلاش کنید."` (**Q5 A**: `AbortError` → this timeout string; offline/`TypeError` → `kioskpw.err.offlinePanel` per §6.8/§6.10).
 
 ### C7 — Success (`204 No Content`) & Secret Hygiene
 
@@ -264,7 +274,7 @@ Loading, offline/readFail/retry, PUT error routing, timeout/offline retention of
 
 - All four `managerSet`/`operatorSet` combinations render correct badge/button pairs.
 - Simultaneous field errors on one card; first-invalid focus.
-- `AbortError` / timeout vs offline copy per C6/C8 and Ui/Ux §6.8/§6.10 ([NEEDS CLARIFICATION: Q2 / T5]).
+- `AbortError` / timeout vs offline copy per C6/C8, Ui/Ux §6.8/§6.10, and **Q5 A**.
 - XSS payload in server `message` rendered as text only (C9).
 - English 400/500 `message` → console only / `cp.err.generic` (never password).
 - Desktop ≥768 content max-width 440 (Ui/Ux §4 visual) — cosmetic; behaviour unchanged.
@@ -276,15 +286,15 @@ Loading, offline/readFail/retry, PUT error routing, timeout/offline retention of
 ### Functional Requirements
 
 - **FR-001**: Panel MUST expose Manager/Owner-only section «رمزهای کیوسک» that loads `GET /api/operator/kiosk-credentials` and never mounts or fetches for Operator (C1).
-- **FR-002**: Section placement relative to existing manager subsections MUST follow clarify **Q1** (open).
+- **FR-002**: Section placement MUST follow **Q1 A** (after `#pllIpLocksSection` when present; else last child of `#managerPanel`) with **Q3 A** dynamic ensure/destroy and **Q4 A** section-only chrome (no chip row).
 - **FR-003**: UI MUST implement C2–C8 state machine and copy keys from Ui/Ux v2.2 §14 (and cited `cp.*` / existing timeout string).
 - **FR-004**: Panel MUST NOT include «رمز فعلی», MUST NOT show timestamps, MUST NOT show a replace-confirm dialog (C3).
 - **FR-005**: Client validation MUST be reject-only with the C4 order; repeat password never leaves the client (C4/C7).
 - **FR-006**: PUT payload MUST be exactly `{ newPassword }` for `manager` or `operator` roles (C7).
 - **FR-007**: Mid-session `403` MUST wipe cards/secrets and show `kioskpw.err.role` (C1/C8) — not the raw server forbidden sentence alone as the section chrome.
 - **FR-008**: Dynamic/server strings MUST use safe text APIs only (C9).
-- **FR-009**: GET/PUT calls MUST keep global `#error` clean per clarify **Q2** (open) while showing in-section/in-card errors.
-- **FR-010**: Verification MUST satisfy C10 (jsdom + Playwright; no Skip; no regex-proof tests).
+- **FR-009**: GET/PUT MUST use `api(..., { suppressError: true, signal })` with AbortController @ `PENDING_ACTION_TIMEOUT_MS` (**Q2 A**) and failure classification per **Q5 A**.
+- **FR-010**: Verification MUST satisfy C10 (jsdom + Playwright in `S51_17_KioskPasswordsPanelE2eTests.cs` per **Q7 A**; no Skip; no regex-proof tests). Zero `cp-layer.js` edits (**Q6 A**).
 
 ### Key Entities
 
@@ -352,18 +362,44 @@ Server already returns matching format / must-differ Persian; panel maps per C8.
 
 ## Clarifications
 
-**Status**: **UNANSWERED** — roster in `clarify-questions.md`. Do **not** record answers here until the coordinator supplies locked answers. Agent must not pick A/B/C.
+**Status**: **LOCKED** 2026-12-19 20:06 Tehran. Author: **بن**. Message id: **`ask-jbkrse`**. Answers recorded **verbatim** below. Agent must not alter wording. Roster remains in `clarify-questions.md`.
 
-Open slots referenced by criteria / this spec: **Q1** (DOM anchor), **Q2** (`suppressError` + timeout), plus additional TECHNICAL items discovered on `ed3f35b9` (mount strategy, manager chip chrome, `cp-layer.js` touch, network classification, E2E file home).
+### Q1 = A (DOM anchor)
+
+Mount `<section id="kioskPasswordsSection" aria-labelledby="kioskPasswordsTitle">` inside `#managerPanel` immediately after `#pllIpLocksSection` when present (else append as last child of `#managerPanel`); destroy/remove on non-Manager/Owner like `pllRefreshForRole`; auto-`GET` only when mounted for Manager/Owner.
+
+### Q2 = A (`suppressError` + AbortController timeout)
+
+Every `GET` and `PUT /api/operator/kiosk-credentials` uses `api(..., { suppressError: true, signal })` so global `#error` stays clean; both `PUT` and `GET` use `AbortController` aborted at `PENDING_ACTION_TIMEOUT_MS` (honouring `window.__pendingActionTimeoutMs` override).
+
+### Q3 = A (mount strategy)
+
+Dynamic ensure/destroy (PLL-like): build section in JS on Manager/Owner refresh, `remove()` on Operator / logout / mid-session `403`, CSS in `index.html`.
+
+### Q4 = A (manager chrome)
+
+Section-only (header + body per Ui/Ux v2.2 §5.1); no «کاربران» / «رمزهای کیوسک» chip row in this slice (avoids dead control before `S51-16`).
+
+### Q5 = A (transport failure classification)
+
+Mirror existing panel heuristics: `AbortError` → `cp.err.timeout` («زمان درخواست تمام شد؛ دوباره تلاش کنید.»); `TypeError` / network failure without `status` → `kioskpw.err.offlinePanel`; HTTP non-OK with `status` → `GET` `kioskpw.err.readFail` (except `403` → `kioskpw.err.role`), `PUT` per C8 table.
+
+### Q6 = A (`cp-layer.js`)
+
+Zero `cp-layer.js` edits — implement entirely in `app.js` + `index.html` (smallest Track P blast radius).
+
+### Q7 = A (Playwright E2E home)
+
+New focused Playwright E2E file `tests/GameClub.Server.Tests/S51_17_KioskPasswordsPanelE2eTests.cs` using existing `GameClubWebApplicationFactory` + Playwright patterns (do not expand `OperatorPanelE2eTests.cs`).
 
 ---
 
-## Assumptions (non-criteria; superseded by clarify answers)
+## Assumptions (non-criteria; superseded by clarify answers above)
 
 - Server endpoints on `ed3f35b9` already match Ui/Ux v2.2 API contract; implement will not change them.
 - Feature artifacts live under `specs/016-…` (repo convention), not under `.specify/specs/`.
-- Figma frames / script `13b-kiosk-passwords.js` are design references only for this Track P slice.
-- Existing `s51-02..s51-07` selftests remain green without modification beyond additive wiring if required by the test host.
+- Figma frames / script `13b-kiosk-passwords.js` are design references only for this Track P slice (Q4 A: no live chip chrome).
+- Existing `s51-02..s51-07` selftests remain green without modification beyond additive `s51-17` wiring.
 
 ---
 
@@ -372,6 +408,7 @@ Open slots referenced by criteria / this spec: **Q1** (DOM anchor), **Q2** (`sup
 - Panel page only; no kiosk rule (`t657u`).
 - **No «رمز فعلی»** on the panel (tray only).
 - Zero C# / EF / `.github` / `package*.json` in implement.
+- Zero `cp-layer.js` (Q6 A); new E2E file only (Q7 A).
 - Timestamps hidden in MVP.
 - No replace-confirmation dialog.
 - Operator: no section at all (not a disabled placeholder).

@@ -1,8 +1,8 @@
-# /speckit.clarify — 016-s51-17-panel-kiosk-passwords (unanswered)
+# /speckit.clarify — 016-s51-17-panel-kiosk-passwords
 
 **Feature dir**: `specs/016-s51-17-panel-kiosk-passwords`  
-**Spec**: `spec.md` (draft until answers land in § Clarifications)  
-**Round**: clarify — **do not answer here**. Only صادق answers **BUSINESS** / **PERSIAN UI COPY**; بن answers **TECHNICAL**. Record verbatim answers (msg id + time) into `spec.md` § Clarifications in a later turn.
+**Spec**: `spec.md` § Clarifications — **answers locked** (Q1–Q7 = A; بن, 2026-12-19 20:06 Tehran, `ask-jbkrse`).  
+**Round**: clarify complete. This file remains the question roster; do **not** edit options to “pick” winners here.
 
 LOCK-1 criteria C1–C12 are frozen. These questions only choose details that C1–C12 / Ui/Ux v2.2 leave open. Nothing here adds or weakens a criterion. Agent must not pick an option.
 
