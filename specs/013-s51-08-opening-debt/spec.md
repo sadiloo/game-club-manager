@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft — specify done; clarify questions unanswered (see `clarify-questions.md`). Do **not** plan/tasks/implement until the coordinator writes `APPROVED: implement specs/013-s51-08-opening-debt`.
+**Status**: Clarify locked (Stage-1 Q1–Q3). **Plan written** — do not tasks/implement until the coordinator writes `APPROVED: implement specs/013-s51-08-opening-debt`.
 
-**Input**: KERNEL-SK v1 Checkpoint — S51-08: Member opening debt (server) · Track M (Lane 2) — Stage 1 (`P0` + `P1` + `/speckit.specify` + `/speckit.clarify` questions ONLY, STOP)
+**Input**: KERNEL-SK v1 Checkpoint — S51-08: Member opening debt (server) · Track M (Lane 2) — Stage 2 (`/speckit.clarify` answers + `/speckit.plan` ONLY, STOP before tasks/implement)
 
 **Product / copy**: Artifacts English; operator-visible `message` Persian. Invented Persian = defect. Any new user-visible Persian sentence or copy choice is BUSINESS clarify for صادق (agent must not decide).
 
@@ -131,7 +131,7 @@ Source: `/workspace/briefs/s51-08/criteria.md` sha256 `dcf524104f1eb66aa9aa01508
     - Manager standalone gift (`POST .../wallet/gift`) to a member with `RealToman < 0` → `200 OK`; `GiftToman += gift`, `RealToman` unchanged (gift never pays debt).
     - `ConfirmPendingTopUpAsync`: a C2C top-up accepted at registration adds its gift on confirm even if the member's debt changed meanwhile.
     - `CorrectTopUpAsync`: corrections with `giftDelta > 0` are not blocked by debt.
-  - **Opening debt + opening gift:** gift never reduces real debt (`RealToman = -debt`, `GiftToman = +gift` if Q1 permits; otherwise `400 invalid_opening`).
+  - **Opening debt + opening gift (clarify Q1 = A, locked):** keep allowing legacy debt + gift in the same opening-balance call; gift never reduces real debt (`RealToman = -debt`, `GiftToman = +gift`). Round1/2/3 a6 tests remain intact.
 
 - **C6. Reporting exclusion for opening debt/balance & inclusion of subsequent real top-ups (`O8`):**
   - Opening balance/debt (`WalletLedgerKind.OpeningBalance`) MUST NOT count as money received or gift issued in:
@@ -153,7 +153,7 @@ Source: `/workspace/briefs/s51-08/criteria.md` sha256 `dcf524104f1eb66aa9aa01508
 - **C10. Test proof:**
   - Pure unit tests for every row of the DDD example table, `MaxToman` / strict-JSON boundaries, `ValidateGiftNotBlockedByDebt`, and `ApplyRealTopUp`.
   - Real DB-backed HTTP integration tests for opening debt/zero/negative/contradictory/boundaries, top-up partial/exact/over debt clearance, top-up-with-gift rejection while debt not fully cleared, manager standalone gift exemption (succeeds, debt unchanged), reporting exclusion (shift/daily/monthly/liability) + post-debt real top-up inclusion.
-  - Zero `Skip =`; all existing `WalletLoyaltyFixRound*`, `PackageRemoval*`, and `S51_03_*` tests remain green (except if Q1 intentionally changes opening debt+gift behaviour, in which case only the explicitly ruling-changed tests are updated with citation).
+  - Zero `Skip =`; all existing `WalletLoyaltyFixRound*`, `PackageRemoval*`, and `S51_03_*` tests remain green. Clarify Q1 = A: Round1/2/3 a6 debt+gift opening assertions stay unchanged (no ruling-changed test edits).
 
 ---
 
@@ -179,21 +179,51 @@ Source: `/workspace/briefs/s51-08/criteria.md` sha256 `dcf524104f1eb66aa9aa01508
 
 ---
 
-## Settled clarifications (do not re-ask)
+## Settled prior rulings (LOCK-1 criteria numbering — not Stage-1 clarify Q#)
 
-Traced from LOCK-1 v1.1 + صادق's 2026-11-16 ruling + main behaviour. Recorded here for Stage 3; **not** open questions.
+Traced from LOCK-1 v1.1 + صادق's 2026-11-16 ruling + main behaviour. These are **not** the Stage-1 `clarify-questions.md` IDs.
 
-| ID | Status | Ruling |
+| ID (criteria) | Status | Ruling |
 | --- | --- | --- |
-| **Q2** | Settled = `main` | Top-up with gift that does not fully clear debt (`realToman + amountToman < 0`) → `409 gift_not_allowed_with_debt` whole; full clearance (`>= 0`) → gift allowed in same top-up, into `GiftToman` only. Applies to every role. Confirmed: `ValidateGiftNotBlockedByDebt` at `TopUpCoreAsync:186, 280`. |
-| **Q3** | Settled = exempt | Manager standalone gift is exempt from the debt rule; not blocked when `RealToman < 0`. Confirmed: `IssueGiftCoreAsync` has no debt check. |
+| **Criteria Q2** | Settled = `main` | Top-up with gift that does not fully clear debt (`realToman + amountToman < 0`) → `409 gift_not_allowed_with_debt` whole; full clearance (`>= 0`) → gift allowed in same top-up, into `GiftToman` only. Applies to every role. Confirmed: `ValidateGiftNotBlockedByDebt` at `TopUpCoreAsync:186, 280`. |
+| **Criteria Q3** | Settled = exempt | Manager standalone gift is exempt from the debt rule; not blocked when `RealToman < 0`. Confirmed: `IssueGiftCoreAsync` has no debt check. |
 | **C2C confirm** | Settled = exempt | Judged at registration → `ConfirmPendingTopUpAsync` adds gift on confirm without re-checking debt. |
 | **Top-up correction** | Settled = exempt | `CorrectTopUpAsync`: `giftDelta > 0` not blocked by debt. |
-| **Q4** | Settled (TECHNICAL) | Accept both `debtToman > 0` and `realToman < 0` as negative opening (`RealDeltaToman = -magnitude`); reject `debtToman < 0` and any non-zero `realToman` combined with `debtToman > 0`. |
-| **Q5** | Settled (TECHNICAL) | `debtToman < 0` → `400 invalid_opening` (existing Persian catalog entry). |
-| **Q6** | Settled (TECHNICAL) | `LifetimeHours < 0` → `400 invalid_opening`. (Old Q6 parts adding debt checks to confirm/correct are dropped per 2026-11-16.) |
+| **Criteria Q4** | Settled (TECHNICAL) | Accept both `debtToman > 0` and `realToman < 0` as negative opening (`RealDeltaToman = -magnitude`); reject `debtToman < 0` and any non-zero `realToman` combined with `debtToman > 0`. |
+| **Criteria Q5** | Settled (TECHNICAL) | `debtToman < 0` → `400 invalid_opening` (existing Persian catalog entry). |
+| **Criteria Q6** | Settled (TECHNICAL) | `LifetimeHours < 0` → `400 invalid_opening`. (Old Q6 parts adding debt checks to confirm/correct are dropped per 2026-11-16.) |
 
-Open questions only: see `clarify-questions.md` (must not be answered by the coding agent).
+Stage-1 clarify answers (Q1–Q3 from `clarify-questions.md`): see § Clarifications below (locked).
+
+---
+
+## Clarifications
+
+Recorded from locked answers file `/workspace/briefs/s51-08/clarify-answers.md` (sha256 `9ce621c2fc3a9ea28203456fcc56307775be1c73631aab94dc96bb0df6220b15`), LOCKED 2026-12-19 09:52 Asia/Tehran. Answers below are **verbatim** from that file. Numbering matches `clarify-questions.md` (not LOCK-1 criteria Q2–Q6).
+
+### BUSINESS (صادق)
+
+#### Q1. Opening debt + opening gift in the same initial call
+
+Q1 (BUSINESS, صادق `t1688s6699` 2026-12-19 09:52 Asia/Tehran): **Option A** — Keep allowing legacy debt + gift in the same opening-balance call (`RealToman = -debt`, `GiftToman = +gift`; gift never reduces debt). Existing `WalletLoyaltyFixRound1/2/3Tests` `a6` tests remain intact.
+
+Verbatim ruling: «در موجودی اولیه، ثبت همزمان بدهی و هدیه مجاز بماند (بدهی منفی و هدیه مثبت جدا ذخیره شوند و هدیه بدهی را کم نکند).»
+
+**Locked consequence**: C5 opening debt+gift stays allowed; C10 does **not** rewrite Round1/2/3 a6; pure helper must accept `debtToman > 0` (or `realToman < 0`) together with `giftToman > 0` and emit separate pockets (`RealDelta` negative magnitude, `GiftDelta` positive).
+
+### TECHNICAL (بن)
+
+#### Q2. Pure domain helper placement for opening money resolution (C9)
+
+Q2 (TECHNICAL, بن 2026-12-19 09:52 Asia/Tehran): **Option A** — Place opening-balance validation and signed-debt/ledger-delta resolution in a dedicated pure static helper class under `src/GameClub.Server/Operator/` (sibling to `MemberWalletMapper` / `WalletGiftCapMath`) that takes parsed values and returns accept/reject + ledger deltas, testable without HTTP/DB. `OperatorMemberWalletService.RecordOpeningBalanceAsync` delegates to it and applies EF/ledger persistence.
+
+**Locked consequence**: New file `OpeningBalanceMath.cs` (exact name locked in `plan.md`); controller stays delegation-only; service does not keep money-resolution logic inline.
+
+#### Q3. Check order when opening already exists and the body is also invalid
+
+Q3 (TECHNICAL, بن 2026-12-19 09:52 Asia/Tehran): **Option A** — Validate the request body first (all `C2`/`C3` rejects → `400` before member write lock); only an otherwise-valid body proceeds inside the member write lock to check `HasOpeningBalance` → `409 opening_exists`.
+
+**Locked consequence**: `debtToman < 0`, contradictory real+debt, `LifetimeHours < 0`, empty payload, `giftToman < 0`, hours+level both set, and strict-money rejects all fire **pre-lock** as `400`; a second valid opening hits `409` inside the lock only.
 
 ---
 
@@ -205,7 +235,7 @@ Open questions only: see `clarify-questions.md` (must not be answered by the cod
 | D2 | C2 (invalid / contradictory inputs) |
 | D3 | C3 (MaxToman + strict JSON) |
 | D4 | C4 (top-up pays debt first) |
-| D5 | C5 (gift never pays debt; exemptions; opening gift vs Q1) |
+| D5 | C5 (gift never pays debt; exemptions; opening debt+gift Q1=A) |
 | D6 | C6 (reporting exclusion + post-debt top-up inclusion) |
 | D7 | C7 + C8 (catalog errors + scope guard / zero migration) |
 | D8 | C9 + C10 (DDD/TDD + example-table + HTTP proof) |
@@ -338,11 +368,11 @@ Opening ledger never counts as received money or gift issued; a later real top-u
 
 ### Edge Cases
 
-- Opening debt + opening gift together: behaviour follows **clarify Q1** (keep legacy vs reject); gift never reduces `RealToman` (C5).
+- Opening debt + opening gift together: **clarify Q1 = A** — allowed; gift never reduces `RealToman` (C5).
 - `debtToman = MaxToman` accepted (E7); `MaxToman + 1` rejected (E8).
-- Prior cash then debt opening (existing Round2/3): spendable conservation stays green unless Q1 changes only the debt+gift cases.
+- Prior cash then debt opening (existing Round2/3): spendable conservation stays green; Round a6 debt+gift assertions unchanged (Q1=A).
 - Opening ledger `Label` already Persian (`مانده‌ی افتتاحیه`) — do not invent new copy.
-- Check order when body is invalid **and** opening already exists: see clarify Q3 (TECHNICAL).
+- Invalid body + already opened: **clarify Q3 = A** — `400` from body validation wins before lock; `409 opening_exists` only for otherwise-valid second calls.
 
 ---
 
@@ -354,7 +384,9 @@ Opening ledger never counts as received money or gift issued; a later real top-u
 - **FR-002**: System MUST reject C2 invalid/contradictory inputs with catalog 400 codes and leave DB unchanged (C2, Q4–Q6 settled).
 - **FR-003**: System MUST parse opening money fields via `OperatorStrictMoneyJson.ParseOptionalMoney` with MaxToman bounds (C3).
 - **FR-004**: System MUST keep `ApplyRealTopUp` debt-first behaviour for Cash/CardReader/confirmed C2C (C4).
-- **FR-005**: System MUST keep top-up gift-vs-debt rule and the three 2026-11-16 exemptions unchanged; opening debt+gift follows Q1 (C5).
+- **FR-005**: System MUST keep top-up gift-vs-debt rule and the three 2026-11-16 exemptions unchanged; opening debt+gift **allowed** (clarify Q1=A) with separate pockets (C5).
+- **FR-010**: Opening money validation/resolution MUST live in pure static `OpeningBalanceMath` (clarify Q2=A); `RecordOpeningBalanceAsync` delegates (C9).
+- **FR-011**: All C2/C3 body rejects MUST run before the member write lock; `HasOpeningBalance` → `409` only inside the lock for otherwise-valid bodies (clarify Q3=A).
 - **FR-006**: System MUST exclude `OpeningBalance` from money-received / gift-issued reporting surfaces and include subsequent real top-ups that clear opening debt (C6).
 - **FR-007**: System MUST reuse existing error codes/Persian messages; no invented Persian (C7).
 - **FR-008**: Implement diff MUST obey C8 allow-list; **zero** EF migrations / schema changes.
@@ -371,18 +403,18 @@ Opening ledger never counts as received money or gift issued; a later real top-u
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: Every E1–E15 row has a failing-then-passing pure unit test (and HTTP coverage where C10 requires DB).
-- **SC-002**: Defect A and Defect B are closed; `LifetimeHours < 0` rejected; existing Round/PackageRemoval/S51_03 suites green (Q1-aware for debt+gift tests only).
+- **SC-002**: Defect A and Defect B are closed; `LifetimeHours < 0` rejected; existing Round/PackageRemoval/S51_03 suites green (Round1/2/3 a6 unchanged — Q1=A).
 - **SC-003**: Gap E reporting proof exists and passes.
 - **SC-004**: Implement diff contains zero migrations, zero `wwwroot/operator/**`, zero kiosk/Shell/CI/`package*.json` edits.
-- **SC-005**: Controllers remain delegation-only for opening-balance; domain helpers cover C9.
+- **SC-005**: Controllers remain delegation-only; `OpeningBalanceMath` covers C9 (Q2=A); pre-lock body validation order matches Q3=A.
 
 ---
 
 ## Assumptions
 
 - Base remains `4a944dfc1d137bb1a3319fce2b21f2e35bf42aa9` until Stage 3 starts.
-- Q2/Q3/Q4/Q5/Q6 stay settled as tabulated; only unanswered items in `clarify-questions.md` may change Stage 3 behaviour (notably Q1 for opening debt+gift).
-- Mutants are locked after `plan` and before `implement` (not this run) per LOCK-1 process note.
+- Stage-1 clarify Q1–Q3 are locked (A/A/A). LOCK-1 criteria Q2–Q6 / 2026-11-16 exemptions stay as tabulated.
+- Mutants are locked by **review** from `plan.md` before Stage 3 implement (not this run).
 - S51-07 owns panel opening-debt UI; this slice is server-only.
 
 ---
