@@ -40,6 +40,16 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    /// <summary>S51-06: drive F5 CardToCard via cp-layer (zero <c>page.Dialog</c>).</summary>
+    private static async Task AddC2cPaymentLineViaCpLayerAsync(IPage page, string amount = "80000")
+    {
+        await page.ClickAsync("#addC2cLineBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.FillAsync(".cp-panel [data-cp-field='amountToman'] input", amount);
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+    }
+
     private static string? ParseCommandIdFromPost(string? postData)
     {
         if (string.IsNullOrWhiteSpace(postData))
@@ -157,15 +167,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-E2E']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1270,15 +1274,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R5C2C']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1433,15 +1431,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R5B']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1626,15 +1618,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6C2C']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1741,15 +1727,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6OPP']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1867,15 +1847,9 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", "", "80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6AD']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
@@ -1901,7 +1875,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
 
         await page.ClickAsync(".tile[data-station-id='PC-R6AD2']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
         await page.WaitForSelectorAsync("#pendingC2cList li");
 
