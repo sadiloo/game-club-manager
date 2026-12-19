@@ -1,10 +1,10 @@
-# /speckit.clarify — 014-s51-06-bill-payment-forms (unanswered)
+# /speckit.clarify — 014-s51-06-bill-payment-forms
 
 **Feature dir**: `specs/014-s51-06-bill-payment-forms`  
-**Spec**: `spec.md` (draft until answers land in § Clarifications)  
-**Round**: clarify — **do not answer here**. Only صادق answers **BUSINESS**; بن answers **TECHNICAL**; صادق / Ui/Ux via بن answer **PERSIAN UI COPY**. Record verbatim answers (msg id + time) into `spec.md` § Clarifications in a later turn.
+**Spec**: `spec.md` § Clarifications — **answers locked** (Q1–Q13; see attributions/timestamps there).  
+**Round**: clarify complete. This file remains the question roster; do not edit options to “pick” winners here.
 
-LOCK-1 criteria C1–C13 are frozen. These questions only choose details that C1–C13 leave open. Nothing here adds or weakens a criterion. Agent must not pick an option.
+LOCK-1 criteria C1–C13 are frozen except **C6/C7 money rule** amended by **Q1 B** (`> 0`). Nothing here adds further criteria.
 
 **Sources**: LOCK-1 clarify candidates Q1–Q7 + ambiguities found on `main` `f7cc8b7e` during Stage 1 inspection (`app.js`, `index.html`, `cp-layer.js`, `OperatorPanelE2eTests.cs`, pinned Ui/Ux v2.8).
 

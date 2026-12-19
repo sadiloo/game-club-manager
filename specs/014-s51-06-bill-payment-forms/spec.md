@@ -4,11 +4,11 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft — `/speckit.specify` + `/speckit.clarify` only. **HARD STOP** after clarify. Do **not** run `/speckit.plan`, `/speckit.tasks`, or `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** push or open a PR. Implement waits for `APPROVED: implement specs/014-s51-06-bill-payment-forms` after clarify answers + plan + mutants are locked.
+**Status**: Clarify locked (Q1–Q13). **Plan + tasks written** — **HARD STOP** before `/speckit.implement`. Do **not** edit `src/**` or `tests/**`. Do **not** push or open a PR. Implement waits for `APPROVED: implement specs/014-s51-06-bill-payment-forms` after review locks concrete mutants.
 
-**Input**: Lane 1 Stage 1 — S51-06 Track P bill & payment-line in-page forms (F1, F5, F6, F7, F8): `/speckit.specify` → `/speckit.clarify` ONLY
+**Input**: Lane 1 Stage 2 — S51-06 Track P bill & payment-line forms (F1, F5, F6, F7, F8): record clarify answers + `/speckit.plan` + `/speckit.tasks` ONLY
 
-**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / existing `app.js`/`index.html` / later clarify answers. **Invented Persian = defect.** Any new or ambiguous Persian string → `PERSIAN UI COPY` clarify (agent must not decide).
+**Product / copy**: Artifacts English except operator-visible Persian locked in LOCK-1 / Ui/Ux v2.8 / existing `app.js`/`index.html` / § Clarifications (Q1–Q13). **Invented Persian = defect.**
 
 **Base commit**: `f7cc8b7eb5287cd264bd16b40f2d3999901c924b` (`main`, after PR #96 / S51-05 merge; verified `git rev-parse HEAD`)
 
@@ -18,7 +18,7 @@
 
 **Scope source**: `/workspace/specs/pr51-restart/SPLIT-PROPOSAL.md` line 56 + bound rulings `O6`, `OQ-12`, `OQ-13`, `B2` (void reason) + historical defect pins `U1`, `U9` (preview render loop), `SEC-U1`.
 
-**Related (read-only)**: S51-04 `cp-layer` (`specs/010-s51-04-cp-layer`); S51-05 wallet forms (`specs/012-s51-05-wallet-forms`) already shipped field/`cpPrompt`/`cpPick` primitives on this base. Lane 2 `S51-10` (`GameClub.Billing`) — **zero file overlap**. Mutants deferred to `/workspace/briefs/s51-06/mutants.md` **after `plan` and before `implement`**.
+**Related (read-only)**: S51-04 `cp-layer` (`specs/010-s51-04-cp-layer`); S51-05 wallet forms (`specs/012-s51-05-wallet-forms`) already shipped field/`cpPrompt`/`cpPick` primitives on this base. Lane 2 `S51-10` (`GameClub.Billing`) — **zero file overlap**. Concrete app-code mutants: locked by **review** after this plan and before Stage 3 implement (candidate list lives in `plan.md`).
 
 ---
 
@@ -72,9 +72,11 @@ Replace native `window.prompt` in operator panel flows **F1** (custom service am
 
 ---
 
-## GO criteria (LOCK-1 — VERBATIM)
+## GO criteria (LOCK-1 — VERBATIM, except C6/C7 money rule amended by Q1 B)
 
 Source: `/workspace/briefs/s51-06/criteria.md` sha256 `009a38c1738a2e847257f091b9032d55eabaa8adfbf703e29cb3c864f7f6b4f9`
+
+**Amendment**: clarify **Q1 B** (صادق `t1730s6816`) requires F5 lines `> 0` / `positive: true`. C6 and C7 money rules below supersede the pre-clarify LOCK-1 wording that allowed `0` / `allowZero`.
 
 - **C1 (Zero native dialogs in F1/F5/F6/F7/F8; `cp-layer` chrome):**
   F1, F5 (`promptAmount` removed), F6, F7, and F8 never call `window.prompt`, `window.alert`, or `window.confirm`. All open in `cp-layer` preserving S51-04/S51-05 responsive chrome (`< 600 px` bottom sheet, `>= 600 px` dialog, `390 px`-safe with no horizontal overflow, single active layer, focus trap, Back/history).
@@ -98,15 +100,15 @@ Source: `/workspace/briefs/s51-06/criteria.md` sha256 `009a38c1738a2e847257f091b
   - Non-custom catalog items continue to POST immediately without opening a layer. Post-success refreshes `renderBuffetSale()` (and session `#bill` if visible), no toast.
 
 - **C6 (F5 — Cash / CardReader / Wallet payment lines):**
-  - Opens `cpPrompt` money (`allowZero` / `positive: false`; negative/`-` rejected as format error; server validates line rules at confirm/preview), primary `"افزودن"`, **no `onSubmit`** (local `paymentDraft.push` + `renderPaymentLines()`).
+  - Opens `cpPrompt` money with **`positive: true` / `> 0`** (clarify **Q1 B** — overrides v2.8 §9 F05 «صفر برای یک خط پذیرفته است» for this slice): empty/invalid/`0` rejected inline (`"مبلغ باید عدد صحیح مثبت باشد."` for `0` via locked §11 `cp.err.positive`); negative/`-` rejected as format error; **zero** draft pushes on invalid/`0`. Primary `"افزودن"`, **no `onSubmit`** (local `paymentDraft.push` + `renderPaymentLines()` only after a positive integer).
   - Titles & labels: `"پرداخت نقد"` / `"مبلغ نقد (تومان)"`, `"پرداخت کارتخوان"` / `"مبلغ کارتخوان (تومان)"`, `"پرداخت کیف پول"` / `"مبلغ کیف پول (تومان)"`.
-  - **Prefill remaining (`OQ-12`/`t6`):** computes `remaining = Math.max(0, lastBillCollectibleToman - sum(paymentDraft.amountToman))` from the last rendered bill; if `remaining > 0`, prefills the input with `remaining` (and selects text on initial focus); if `remaining === 0`, leaves input empty; displays helper `"باقی‌مانده: {remaining} تومان"`.
-  - **Wallet line (`OQ-13`):** guards `!linked` with `showError("برای پرداخت کیف پول، عضو را پیوند دهید.")` (no layer); displays the member's available wallet balance in the sheet **without capping** the prefilled remaining or rejecting typed amounts greater than the balance.
+  - **Prefill remaining (`OQ-12`/`t6` / Q4 B / Q8 A / Q9 A):** computes `remaining = Math.max(0, lastBillCollectibleToman - sum(paymentDraft.amountToman))` with `lastBillCollectibleToman` set on every `renderBill`; if `remaining > 0`, prefills the input with `remaining` and passes `selectOnFocus: true`; if `remaining === 0`, leaves input empty and **hides** the helper; when shown, helper is `"باقی‌مانده: {remaining} تومان"` with `{remaining}` in Persian digits + thousands separator `٬`.
+  - **Wallet line (`OQ-13` / Q3 B / Q10 A):** guards `!linked` with `showError("برای پرداخت کیف پول، عضو را پیوند دهید.")` (no layer); on open, `GET /api/operator/members/customers/${linked.id}/wallet` then shows body `"موجودی کیف پول: {spendable} تومان"` (Persian digits + `٬`) under the title and above the amount field **without capping** the prefilled remaining or rejecting typed amounts greater than the balance; on GET failure keep `api()`/`showError` page-level error, do not open the sheet, push zero draft lines.
   - **Out of scope:** spec v2.8 §9 F05 lines 674–689 short-remainder Cash/Debt radio group is NOT implemented in S51-06.
 
 - **C7 (F5 — CardToCard payment line, `O6` card optional):**
   - Opens `cpForm` titled `"پرداخت کارت‌به‌کارت"`, primary `"افزودن"`, **no `onSubmit`** (local draft push).
-  - Fields: (1) money `"مبلغ کارت‌به‌کارت (تومان)"` (same remaining prefill/helper & `>= 0` rule as C6), (2) optional `select` `"کارت مقصد"` (`required: false`, options `id` LTR from init-loaded `destinationCards` — **O6: card is optional on bill payment**, so empty `destinationCards` or blank selection MUST NOT disable primary or block adding the line; omitted/`undefined` when blank), (3) optional `text` `"ارجاع"` (omitted/`undefined` when blank).
+  - Fields: (1) money `"مبلغ کارت‌به‌کارت (تومان)"` (same remaining prefill/helper & **`> 0` / `positive: true`** rule as C6 / Q1 B), (2) optional `select` `"کارت مقصد"` (`required: false`; options `id` LTR from init-loaded `destinationCards`; **Q2 A**: always includes a blank option value `""` labelled **`بدون انتخاب`** (Q12 C), default selection = blank; **Q13 A**: when `destinationCards` is empty, no `emptyText` / empty-state sentence — primary stays enabled; omit/`undefined` `destinationCardId` when blank), (3) optional `text` `"ارجاع"` (omitted/`undefined` when blank).
   - Pushes `{ method: "CardToCard", amountToman, destinationCardId, reference }` to `paymentDraft` and calls `renderPaymentLines()`.
 
 - **C8 (F5 — Zero render/preview network loop — anti-`U9`):**
@@ -222,7 +224,7 @@ Non-empty `select` today always selects first option (`:847`) with no blank opti
 
 | Topic | Pin |
 | --- | --- |
-| F05 single-line `0` | v2.8 §9 F05 «صفر برای یک خط پذیرفته است» + «منتظر تأیید صاحب کار» → **Q1** |
+| F05 single-line `0` | v2.8 §9 F05 allowed `0` («منتظر تأیید صاحب کار»); **Q1 B locked** → UI `> 0` / `cp.err.positive` |
 | F05 C2C card optional vs ت‌۳ «کارت اول از پیش انتخاب» | **O6** optional on bill payment vs v2.8 ت‌۳ first-card default; E2Es pass `""` destination → **Q2** |
 | F05 wallet balance source + Persian line | OQ-13 requires show-without-cap; no locked §11 key for wallet-balance-in-sheet → **Q3** (+ PERSIAN if new sentence) |
 | F05 remaining helper digits / hide-at-zero | §0.2 Persian+`٬` vs ASCII; helper when `remaining === 0` → **Q4** |
@@ -275,21 +277,73 @@ Duration number + amount money prompts; empty defaults; exact F7 error order; PO
 - **F1/F5/F6/F7/F8 locked Persian** already named inside C5–C11 and Ui/Ux §11 (`f01.*`, `f05.title/label/remaining`, `f06.*`, `f07.*`, `f08.*`, §4.2/§4.3 errors) — reuse verbatim; do not invent.
 - **Non-custom catalog lines** still POST immediately (C5).
 - **Server / Billing / Lane 2**: zero edits (C12).
-- **Mutants**: after plan, before implement — not this Stage 1 run.
+- **Mutants**: review locks concrete app-code mutants after this plan and before Stage 3 implement (see `plan.md` candidates).
 
 ---
 
 ## Clarifications
 
-**Status**: unanswered — see `clarify-questions.md`. Agent must **not** pick options. Record verbatim answers (msg id + time) into this section in a later turn after صادق/بن reply.
+**Status**: **LOCKED** 2026-12-19 (Tehran). Answers recorded **verbatim** below. Agent must not alter wording. Roster remains in `clarify-questions.md`.
 
-Open slots: **Q1–Q7** (criteria) plus additional inspection questions in `clarify-questions.md` (Q8+).
+### Q1 (BUSINESS, صادق `t1730s6816`, 2026-12-19 14:23 Tehran) — F5 single-line zero amount
+
+**B)** Enforce **`> 0` (`positive: true`)** on every F5 payment line (Cash, Card, CardToCard, Wallet). Entering `0` is rejected inline in the form using the already-locked §11 `cp.err.positive` string (`مبلغ باید عدد صحیح مثبت باشد.`), pushing 0 draft lines.
+
+*(C6 / C7 updated to match Q1 = B.)*
+
+### Q2 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — F5 C2C optional select shape
+
+**A)** Optional F5 C2C `کارت مقصد` `<select>` always includes a blank/unselected option (value `""`) even when `destinationCards` is non-empty; default selection = blank (`""`); empty list keeps primary enabled and omits `destinationCardId`.
+
+### Q3 (PERSIAN UI COPY, Ui/Ux, 2026-12-19 14:20 Tehran) — F5 wallet balance display
+
+**B)** Exact verbatim string `موجودی کیف پول: {spendable} تومان` (Persian digits + `٬`), placed in **`body`** (under «پرداخت کیف پول» title, above the amount field, so it does not collide with `helper`).
+
+### Q4 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — F5 remaining helper format / visibility
+
+**B)** Format `{n}` in `باقی‌مانده: {n} تومان` with Persian digits + thousands separator `٬`; **hide** the helper when `remaining === 0` (leaving input empty).
+
+### Q5 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — F6 invoice number validation / `{n}`
+
+**A)** Non-empty trimmed string guard on `#invoiceNumber` before opening F6 danger sheet (else `showError("شمارهٔ فاکتور را وارد کنید.")`, no layer); `{n}` in `"باطل کردن فاکتور {n}؟"` formatted with Persian digits when numeric (else safe text).
+
+### Q6 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — Danger-form focus & Enter
+
+**A)** Update both `focusFormInitial` (focus `[data-cp="cancel"]` first when `tone === "danger"`) and `onDocKeyDown` (for `form` + `tone === "danger"`, `Enter` activates primary only when focus is on `[data-cp="primary"]`; `Enter` on cancel/× cancels; `Enter` in `<textarea>` = newline).
+
+### Q7 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — F5 delete duplicate preview
+
+**A)** Remove duplicate `refreshBillPreview()` from `del.onclick` (`app.js:1224`), relying on `renderPaymentLines()`'s single call (0 POSTs when draft becomes empty).
+
+### Q8 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — `lastBillCollectibleToman` tracking
+
+**A)** Store `lastBillCollectibleToman = Number(bill.collectibleToman) || 0` on every `renderBill(bill)`.
+
+### Q9 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — Prefill `selectOnFocus`
+
+**A)** Add optional `selectOnFocus: true` flag in `cp-layer` so initial focus calls `input.select()` once when prefilled; F5 money fields pass it when `remaining > 0`.
+
+### Q10 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — F5 wallet balance source
+
+**A)** GET `/api/operator/members/customers/${linked.id}/wallet` on every F5 wallet open (after `!linked` guard), display `spendableToman` without capping; on GET failure keep existing `api()`/`showError` page-level error, do not open sheet, push 0 draft lines.
+
+### Q11 (TECHNICAL, بن `ask-jielz4`, 2026-12-19 14:24 Tehran) — Server-error map scope
+
+**A)** No new §5.6الف server-error code map in `S51-06`; rely on `api()` + `normalizeLayerError`.
+
+### Q12 (PERSIAN UI COPY, Ui/Ux, 2026-12-19 14:20 Tehran) — Blank C2C option label
+
+**C)** Exact verbatim blank-option label: `بدون انتخاب` (value `""`).
+
+### Q13 (PERSIAN UI COPY, Ui/Ux, 2026-12-19 14:20 Tehran) — Empty `destinationCards` chrome
+
+**A)** No empty-state sentence when `destinationCards` is empty (omit `emptyText` / empty string; primary stays enabled; `destinationCardId` omitted).
 
 ---
 
-## Assumptions (non-criteria; superseded by clarify answers)
+## Assumptions (non-criteria; superseded by clarify answers above)
 
-- S51-04/S51-05 chrome contracts (600 px breakpoint, focus trap, one keydown listener, busy re-push, toast lifetimes, field primitives) remain as merged on `f7cc8b7e` and are not reopened here except the three §1.2 gaps.
-- Server sale/bill/void/prepaid routes stay byte-compatible; this slice only changes operator wwwroot + tests.
-- Buffet-only and session bill targets both feed the same F5 remaining/prefill path via whatever `lastBillCollectible` tracking clarify locks (Q8).
-- All operator-visible Persian for this slice is either locked inside C5–C11 / §11 or recorded after clarify; inventing further copy is a defect.
+- S51-04/S51-05 chrome contracts (600 px breakpoint, focus trap, one keydown listener, busy re-push, toast lifetimes, field primitives) remain as merged on `f7cc8b7e` and are not reopened here except the three §1.2 gaps (+ Q6/Q9 extensions).
+- Server sale/bill/void/prepaid routes stay byte-compatible; this slice only changes operator wwwroot + tests (Q11 A: no new ERROR_MAP).
+- Buffet-only and session bill targets both feed F5 remaining via `lastBillCollectibleToman` on every `renderBill` (Q8 A).
+- All operator-visible Persian for this slice is locked inside C5–C11 / §11 / § Clarifications Q1–Q13; inventing further copy is a defect.
