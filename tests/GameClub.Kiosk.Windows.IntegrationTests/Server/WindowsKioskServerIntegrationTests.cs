@@ -733,7 +733,16 @@ public sealed class WindowsKioskServerIntegrationTests
                 new DateTimeOffset(evidence.SessionStartedAtUtc, TimeSpan.Zero),
                 evidence.CheckpointAtUtc,
                 new DateTimeOffset(poweredSpanEndUtc, TimeSpan.Zero));
-            Assert.Equal(evidence.ExpectedCollectibleToman, evidence.PendingBillCollectibleToman);
+            // S51-11: ExpectedCollectibleToman is the unrounded outage oracle (e.g. 14_667);
+            // pending bill collectible applies Default payment rounding (Step=5_000, Up → 15_000).
+            var unroundedPayableToman = evidence.ExpectedCollectibleToman;
+            var rounded = PaymentRounding.Round(
+                unroundedPayableToman,
+                PaymentRoundingPolicy.Default,
+                PaymentRoundingMode.CounterOnly);
+            Assert.True(unroundedPayableToman > 0, "outage math must yield a positive unrounded payable");
+            Assert.Equal(rounded.RoundedPayableToman, evidence.PendingBillCollectibleToman);
+            Assert.Equal(rounded.RoundingDeltaToman, evidence.PendingBillCollectibleToman - unroundedPayableToman);
         }
         finally
         {

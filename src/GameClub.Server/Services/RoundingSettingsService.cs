@@ -1,4 +1,8 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using GameClub.Billing;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Operator;
@@ -25,6 +29,45 @@ public sealed class RoundingSettingsService(
     /// <summary>O14.1 live payment-time read of the singleton row (not session snapshot).</summary>
     public Task<RoundingSettingsDto> GetLiveAsync(CancellationToken ct = default)
         => GetAsync(ct);
+
+
+    public static PaymentRoundingPolicy ToPaymentRoundingPolicy(RoundingSettingsDto dto)
+        => new(
+            dto.Enabled,
+            dto.StepToman,
+            ParseDirection(dto.Direction),
+            dto.ApplyToWallet,
+            dto.WalletMinBillToman,
+            dto.AllowWalletShortBalanceDebt);
+
+    public static string ComputePreviewToken(
+        RoundingSettingsDto live,
+        string billKind,
+        Guid billId,
+        DateTime frozenAtUtc,
+        long unroundedPayableToman)
+    {
+        var utcFrozen = frozenAtUtc.Kind switch
+        {
+            DateTimeKind.Utc => frozenAtUtc,
+            DateTimeKind.Local => frozenAtUtc.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(frozenAtUtc, DateTimeKind.Utc),
+        };
+        var canonical = string.Concat(
+            "v1\n",
+            "enabled=", live.Enabled ? "true" : "false", "\n",
+            "stepToman=", live.StepToman.ToString(CultureInfo.InvariantCulture), "\n",
+            "direction=", live.Direction, "\n",
+            "applyToWallet=", live.ApplyToWallet ? "true" : "false", "\n",
+            "walletMinBillToman=", live.WalletMinBillToman.ToString(CultureInfo.InvariantCulture), "\n",
+            "allowWalletShortBalanceDebt=", live.AllowWalletShortBalanceDebt ? "true" : "false", "\n",
+            "billKind=", billKind, "\n",
+            "billId=", billId.ToString("D").ToLowerInvariant(), "\n",
+            "frozenAtUtc=", utcFrozen.ToString("O", CultureInfo.InvariantCulture), "\n",
+            "unroundedPayableToman=", unroundedPayableToman.ToString(CultureInfo.InvariantCulture), "\n");
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
+        return Convert.ToHexStringLower(hash);
+    }
 
     public async Task<RoundingSettingsDto> UpdateAsync(JsonElement body, CancellationToken ct = default)
     {
@@ -176,6 +219,21 @@ public sealed class RoundingSettingsService(
         {
             throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
         }
+    }
+
+    private static RoundingDirection ParseDirection(string? direction)
+    {
+        if (direction is not null && direction.Equals("Up", StringComparison.OrdinalIgnoreCase))
+        {
+            return RoundingDirection.Up;
+        }
+
+        if (direction is not null && direction.Equals("Down", StringComparison.OrdinalIgnoreCase))
+        {
+            return RoundingDirection.Down;
+        }
+
+        throw InvalidRounding();
     }
 
     private static ApiException InvalidMoney()

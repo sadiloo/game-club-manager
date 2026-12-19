@@ -564,7 +564,9 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         var bill = await BillAfterStopAsync(op, api, sessionId);
         Assert.Equal(70_000, bill.GetProperty("timeGrossToman").GetInt64());
         Assert.Equal(7_000, bill.GetProperty("levelDiscountToman").GetInt64());
-        Assert.Equal(63_000, bill.GetProperty("collectibleToman").GetInt64());
+        // S51-11: live P_DEF CounterOnly/BalanceOnly rounds 63_000 → 65_000 (step 5_000 Up).
+        Assert.Equal(63_000, bill.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(65_000, bill.GetProperty("collectibleToman").GetInt64());
     }
 
     /// <summary>L-12 variant: 25k wallet depleted mid offline slice (AccountSettlement preview before stop).</summary>

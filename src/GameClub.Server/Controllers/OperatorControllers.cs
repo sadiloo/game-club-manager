@@ -272,7 +272,10 @@ public sealed class OperatorPanelController(
         return Ok(await bills.GetBillDetailAsync(sessionId, ct));
     }
 
-    public sealed record ConfirmRequest(IReadOnlyList<OperatorBillService.PaymentWire> Payments);
+    public sealed record ConfirmRequest(
+        IReadOnlyList<OperatorBillService.PaymentWire> Payments,
+        string? PreviewToken = null,
+        bool SettleShortRemainderAsDebt = false);
 
     public sealed record PrepaidDurationBody(int Minutes);
 
@@ -300,7 +303,12 @@ public sealed class OperatorPanelController(
     [HttpPost("sessions/{sessionId:guid}/bill/confirm")]
     public async Task<IActionResult> ConfirmBill(Guid sessionId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await bills.ConfirmBillAsync(sessionId, body.Payments, ct);
+        var invoice = await bills.ConfirmBillAsync(
+            sessionId,
+            body.Payments,
+            body.PreviewToken,
+            body.SettleShortRemainderAsDebt,
+            ct);
         return Ok(new
         {
             invoice.Number,
@@ -510,7 +518,12 @@ public sealed class OperatorPanelController(
     [HttpPost("buffet-only/{openSaleId:guid}/confirm")]
     public async Task<IActionResult> ConfirmBuffetOnly(Guid openSaleId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await buffetSales.ConfirmBuffetOnlyAsync(openSaleId, body.Payments, ct);
+        var invoice = await buffetSales.ConfirmBuffetOnlyAsync(
+            openSaleId,
+            body.Payments,
+            body.PreviewToken,
+            body.SettleShortRemainderAsDebt,
+            ct);
         return Ok(new
         {
             invoice.Number,
