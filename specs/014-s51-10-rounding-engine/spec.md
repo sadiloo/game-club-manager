@@ -4,9 +4,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Clarify locked (Stage-2 Q1–Q8 = A×8). **Plan + tasks written** — do **not** implement until the coordinator writes `APPROVED: implement specs/014-s51-10-rounding-engine`.
+**Status**: Stage 3 implemented locally — Billing green + 29/29 mutants killed. **HARD STOP before push/PR.**
 
-**Input**: KERNEL-SK v1 Checkpoint — S51-10: One rounding engine (pure `GameClub.Billing` domain) · Track M (Lane 2) — Stage 2 (`/speckit.clarify` answers + `/speckit.plan` + `/speckit.tasks` ONLY, STOP before implement)
+**Input**: KERNEL-SK v1 Checkpoint — S51-10: One rounding engine (pure `GameClub.Billing` domain) · Track M (Lane 2) — Stage 3 (`APPROVED: implement` + verification + mutant proof, STOP before push/PR)
 
 **Product / copy**: Artifacts English. **ZERO invented Persian copy**; any user-visible Persian string choice is BUSINESS (صادق). This slice is pure Billing domain — no new operator-visible strings expected.
 
