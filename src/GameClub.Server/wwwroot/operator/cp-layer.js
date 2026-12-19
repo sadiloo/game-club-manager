@@ -308,13 +308,13 @@
         pickRow.click();
         return;
       }
-      if (active.kind === "confirm" && active.tone === "danger") {
+      if ((active.kind === "confirm" || active.kind === "form") && active.tone === "danger") {
         if (attr("data-cp") === "primary") {
           ev.preventDefault();
           activatePrimary();
           return;
         }
-        // default: if focus on انصراف (initial), cancel — handled above
+        // danger: Enter activates primary only when focus is on primary (Q6 A)
         return;
       }
       if (t && (t.tagName === "INPUT" || t.tagName === "BUTTON" || attr("role") === "radio")) {
@@ -808,20 +808,24 @@
     var ctl = { name: name, kind: kind, wrap: wrap, input: null, empty: false };
 
     if (kind === "select" && (!f.items || !f.items.length)) {
-      if (f.label) {
-        var lab0 = el("div", "cp-field-label");
-        lab0.appendChild(textNode(f.label));
-        wrap.appendChild(lab0);
+      if (required) {
+        if (f.label) {
+          var lab0 = el("div", "cp-field-label");
+          lab0.appendChild(textNode(f.label));
+          wrap.appendChild(lab0);
+        }
+        var empty = el("p", "cp-empty");
+        empty.appendChild(textNode(f.emptyText || ""));
+        wrap.appendChild(empty);
+        fieldsHost.appendChild(wrap);
+        ctl.empty = true;
+        ctl.validate = function () { return { ok: true, value: undefined }; };
+        ctl.showError = function () {};
+        ctl.clearError = function () {};
+        return ctl;
       }
-      var empty = el("p", "cp-empty");
-      empty.appendChild(textNode(f.emptyText || ""));
-      wrap.appendChild(empty);
-      fieldsHost.appendChild(wrap);
-      ctl.empty = true;
-      ctl.validate = function () { return { ok: true, value: undefined }; };
-      ctl.showError = function () {};
-      ctl.clearError = function () {};
-      return ctl;
+      // optional + empty items (S51-06 O6/Q13): usable empty <select>, never disable primary, no .cp-empty
+      f = Object.assign({}, f, { items: [] });
     }
 
     var label = el("label", "cp-field-label", { for: fid });
@@ -841,9 +845,11 @@
       if (f.value != null) input.value = String(f.value);
     } else if (kind === "select") {
       input = el("select", "cp-select", { id: fid, dir: "ltr" });
-      f.items.forEach(function (item, idx) {
+      (f.items || []).forEach(function (item, idx) {
         var opt = el("option", "", { value: String(item.id) });
-        opt.appendChild(textNode(String(item.id)));
+        // N1: blank option uses item.label; non-blank options stay id-only (S51-05 M-07)
+        var optLabel = String(item.id) === "" ? String(item.label != null ? item.label : "") : String(item.id);
+        opt.appendChild(textNode(optLabel));
         if (idx === 0) opt.selected = true;
         input.appendChild(opt);
       });
@@ -871,6 +877,7 @@
     wrap.appendChild(row);
     fieldsHost.appendChild(wrap);
     ctl.input = input;
+    ctl.selectOnFocus = !!f.selectOnFocus;
 
     function describedByDefault() {
       if (helper) input.setAttribute("aria-describedby", helpId);
@@ -909,7 +916,13 @@
         }
         return { ok: true, value: n.value };
       }
-      var v = kind === "select" ? String(raw == null ? "" : raw) : String(raw == null ? "" : raw).trim();
+      if (kind === "select") {
+        var sv = String(raw == null ? "" : raw);
+        if (!required && sv === "") return { ok: true, value: undefined };
+        if (required && sv === "") return { ok: false, message: pickMessage(f, null, "empty") };
+        return { ok: true, value: sv };
+      }
+      var v = String(raw == null ? "" : raw).trim();
       if (required && v === "") return { ok: false, message: pickMessage(f, null, "empty") };
       return { ok: true, value: v };
     };
@@ -1011,6 +1024,7 @@
         if (ctl.empty) st.primaryDisabled = true;
       }
     });
+    st.ctls = ctls;
 
     var foot;
     if (st.emptyOnlyCancel) {
@@ -1053,14 +1067,30 @@
 
   function focusFormInitial(st) {
     if (st.emptyOnlyCancel) {
-      var c = panel.querySelector('[data-cp="cancel"]');
-      if (c) c.focus();
+      var c0 = panel.querySelector('[data-cp="cancel"]');
+      if (c0) c0.focus();
+      return;
+    }
+    // Q6 A: danger forms focus انصراف first
+    if (active && active.tone === "danger") {
+      var cDanger = panel.querySelector('[data-cp="cancel"]');
+      if (cDanger) cDanger.focus();
       return;
     }
     var first = panel.querySelector(
       'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]'
     );
-    if (first) first.focus();
+    if (first) {
+      first.focus();
+      // Q9 A / Gap 3: selectOnFocus on initially focused field
+      if (st.ctls) {
+        st.ctls.forEach(function (c) {
+          if (c.selectOnFocus && c.input === first && typeof first.select === "function") {
+            try { first.select(); } catch (_) {}
+          }
+        });
+      }
+    }
   }
 
   function cpForm(options) {
@@ -1161,7 +1191,14 @@
       suffix: options.suffix,
       errorMessages: options.errorMessages,
       required: options.required,
+      selectOnFocus: options.selectOnFocus,
+      min: options.min,
+      max: options.max,
     };
+    // N2: top-level selectOnFocus forwards into field when callers pass it outside options.field
+    if (options.selectOnFocus != null && field.selectOnFocus == null) {
+      field.selectOnFocus = options.selectOnFocus;
+    }
     field.kind = field.kind || "money";
     field.name = field.name || "value";
     var name = field.name;

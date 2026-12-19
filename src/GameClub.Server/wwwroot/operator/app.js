@@ -7,6 +7,8 @@ let catalog = [];
 let buffetOpenSaleId = null;
 let buffetMode = "session";
 let billTarget = null;
+/** Last bill.collectibleToman from renderBill — F5 remaining prefill (Q8 A). */
+let lastBillCollectibleToman = 0;
 let customerSearchTimer = null;
 let displayedLinkedCustomer = null;
 let walletTopUpCommandId = null;
@@ -158,6 +160,52 @@ function cashTendered() {
   return paymentDraft.filter((l) => l.method === "Cash").reduce((s, l) => s + l.amountToman, 0);
 }
 
+function paymentDraftRemaining() {
+  const sum = paymentDraft.reduce((s, l) => s + (Number(l.amountToman) || 0), 0);
+  return Math.max(0, lastBillCollectibleToman - sum);
+}
+
+function formatFaTomanDisplay(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n ?? "");
+  if (typeof ss14FmtToman === "function") return ss14FmtToman(num);
+  return num.toLocaleString("fa-IR");
+}
+
+function f5MoneyFieldOpts(label) {
+  const remaining = paymentDraftRemaining();
+  const field = {
+    kind: "money",
+    name: "amountToman",
+    label,
+    positive: true,
+  };
+  if (remaining > 0) {
+    field.value = String(remaining);
+    field.selectOnFocus = true;
+    field.helper = `باقی‌مانده: ${formatFaTomanDisplay(remaining)} تومان`;
+  }
+  return field;
+}
+
+function f5C2cCardItems() {
+  const blank = { id: "", label: "بدون انتخاب" };
+  const cards = (destinationCards || []).map((c) => ({ id: c.id }));
+  return [blank, ...cards];
+}
+
+function invoiceTitleDigits(n) {
+  const t = String(n ?? "").trim();
+  if (/^\d+$/.test(t)) {
+    try {
+      return Number(t).toLocaleString("fa-IR");
+    } catch (_) {
+      return t;
+    }
+  }
+  return t;
+}
+
 async function api(path, options = {}) {
   const { background, suppressError, ...fetchOptions } = options;
   const isBackground = background === true;
@@ -240,14 +288,39 @@ function renderBuffetCategories() {
 async function addCatalogLine(item) {
   let body = { catalogItemId: item.id };
   if (item.kind === "ServiceCustom") {
-    const raw = window.prompt("مبلغ (تومان)", "20000");
-    if (raw == null) return;
-    const n = Number(String(raw).replace(/,/g, ""));
-    if (!Number.isInteger(n) || n <= 0) {
-      showError("مبلغ باید عدد صحیح مثبت باشد.");
-      return;
+    const title =
+      item.name != null && String(item.name).trim() !== "" ? String(item.name) : "خدمت دلخواه";
+    const amount = await cpPrompt({
+      title,
+      field: { kind: "money", name: "customAmountToman", label: "مبلغ (تومان)", positive: true },
+      confirmLabel: "افزودن",
+      cancelLabel: "انصراف",
+      onSubmit: async (customAmountToman) => {
+        body = { catalogItemId: item.id, customAmountToman };
+        if (buffetMode === "buffet-only") {
+          await api(`/api/operator/buffet-only/${buffetOpenSaleId}/lines`, {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+        } else {
+          await api(`/api/operator/sessions/${selectedSessionId}/sale/lines`, {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+        }
+      },
+    });
+    if (amount == null) return;
+    await renderBuffetSale();
+    if (
+      buffetMode !== "buffet-only" &&
+      selectedSessionId &&
+      !document.getElementById("bill").classList.contains("hidden")
+    ) {
+      const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill`);
+      renderBill(bill);
     }
-    body.customAmountToman = n;
+    return;
   }
   if (buffetMode === "buffet-only") {
     await api(`/api/operator/buffet-only/${buffetOpenSaleId}/lines`, { method: "POST", body: JSON.stringify(body) });
@@ -1172,6 +1245,7 @@ function renderBill(bill) {
   if (billTarget !== "buffet-only") {
     billTarget = "session";
   }
+  lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
   document.getElementById("bill").classList.remove("hidden");
   const d = document.getElementById("billDetail");
   const segText = (bill.segments || [])
@@ -1221,7 +1295,6 @@ function renderPaymentLines() {
     del.onclick = () => {
       paymentDraft.splice(idx, 1);
       renderPaymentLines();
-      refreshBillPreview().catch(() => {});
     };
     row.appendChild(del);
     box.appendChild(row);
@@ -1447,32 +1520,57 @@ document.getElementById("openBillBtn").onclick = async () => {
   await refreshGrid();
 };
 
-function promptAmount(label) {
-  const v = window.prompt(label, "0");
-  if (v == null) return null;
-  return Number(v.replace(/,/g, ""));
-}
-
-document.getElementById("addCashLineBtn").onclick = () => {
-  const amountToman = promptAmount("مبلغ نقد (تومان)");
-  if (amountToman == null || Number.isNaN(amountToman)) return;
+document.getElementById("addCashLineBtn").onclick = async () => {
+  const amountToman = await cpPrompt({
+    title: "پرداخت نقد",
+    field: f5MoneyFieldOpts("مبلغ نقد (تومان)"),
+    confirmLabel: "افزودن",
+    cancelLabel: "انصراف",
+  });
+  if (amountToman == null) return;
   paymentDraft.push({ method: "Cash", amountToman });
   renderPaymentLines();
 };
 
-document.getElementById("addCardLineBtn").onclick = () => {
-  const amountToman = promptAmount("مبلغ کارتخوان");
-  if (amountToman == null || Number.isNaN(amountToman)) return;
+document.getElementById("addCardLineBtn").onclick = async () => {
+  const amountToman = await cpPrompt({
+    title: "پرداخت کارتخوان",
+    field: f5MoneyFieldOpts("مبلغ کارتخوان (تومان)"),
+    confirmLabel: "افزودن",
+    cancelLabel: "انصراف",
+  });
+  if (amountToman == null) return;
   paymentDraft.push({ method: "CardReader", amountToman });
   renderPaymentLines();
 };
 
-document.getElementById("addC2cLineBtn").onclick = () => {
-  const amountToman = promptAmount("مبلغ کارت‌به‌کارت");
-  if (amountToman == null || Number.isNaN(amountToman)) return;
-  const destinationCardId = window.prompt("کارت مقصد", destinationCards[0]?.id || "") || undefined;
-  const reference = window.prompt("ارجاع", "") || undefined;
-  paymentDraft.push({ method: "CardToCard", amountToman, destinationCardId, reference });
+document.getElementById("addC2cLineBtn").onclick = async () => {
+  const values = await cpForm({
+    title: "پرداخت کارت‌به‌کارت",
+    confirmLabel: "افزودن",
+    cancelLabel: "انصراف",
+    fields: [
+      f5MoneyFieldOpts("مبلغ کارت‌به‌کارت (تومان)"),
+      {
+        kind: "select",
+        name: "destinationCardId",
+        label: "کارت مقصد",
+        required: false,
+        items: f5C2cCardItems(),
+        value: "",
+      },
+      { kind: "text", name: "reference", label: "ارجاع", required: false },
+    ],
+  });
+  if (values == null) return;
+  const line = { method: "CardToCard", amountToman: values.amountToman };
+  if (values.destinationCardId != null && String(values.destinationCardId) !== "") {
+    line.destinationCardId = String(values.destinationCardId);
+  }
+  if (values.reference != null && String(values.reference).trim() !== "") {
+    line.reference = String(values.reference).trim();
+  }
+  paymentDraft.push(line);
   renderPaymentLines();
 };
 
@@ -1483,8 +1581,21 @@ document.getElementById("addWalletLineBtn").onclick = async () => {
     return;
   }
   renderCustomerChip(linked);
-  const amountToman = promptAmount("مبلغ کیف پول");
-  if (amountToman == null || Number.isNaN(amountToman)) return;
+  let wallet;
+  try {
+    wallet = await api(`/api/operator/members/customers/${linked.id}/wallet`);
+  } catch (_) {
+    return;
+  }
+  const spendable = wallet?.spendableToman ?? 0;
+  const amountToman = await cpPrompt({
+    title: "پرداخت کیف پول",
+    body: `موجودی کیف پول: ${formatFaTomanDisplay(spendable)} تومان`,
+    field: f5MoneyFieldOpts("مبلغ کیف پول (تومان)"),
+    confirmLabel: "افزودن",
+    cancelLabel: "انصراف",
+  });
+  if (amountToman == null) return;
   paymentDraft.push({ method: "Wallet", amountToman });
   renderPaymentLines();
 };
@@ -1559,9 +1670,32 @@ document.getElementById("loadInvoiceBtn").onclick = async () => {
 };
 
 document.getElementById("voidInvoiceBtn").onclick = async () => {
-  const n = document.getElementById("invoiceNumber").value;
-  const reason = window.prompt("دلیل باطل", "") || "";
-  await api(`/api/operator/invoices/${n}/void`, { method: "POST", body: JSON.stringify({ reason }) });
+  const n = String(document.getElementById("invoiceNumber").value ?? "").trim();
+  if (!n) {
+    showError("شمارهٔ فاکتور را وارد کنید.");
+    return;
+  }
+  const values = await cpForm({
+    title: `باطل کردن فاکتور ${invoiceTitleDigits(n)}؟`,
+    body: "این فاکتور باطل می‌شود.",
+    tone: "danger",
+    confirmLabel: "باطل کن",
+    cancelLabel: "انصراف",
+    fields: [
+      {
+        kind: "textarea",
+        name: "reason",
+        label: "دلیل باطل",
+        required: true,
+        errorMessages: { empty: "دلیل باطل را وارد کنید." },
+      },
+    ],
+    onSubmit: async (vals) => {
+      const reason = String(vals.reason ?? "").trim();
+      await api(`/api/operator/invoices/${n}/void`, { method: "POST", body: JSON.stringify({ reason }) });
+    },
+  });
+  if (values == null) return;
   document.getElementById("invoiceDetail").textContent = "باطل شد.";
 };
 
@@ -1653,23 +1787,50 @@ setInterval(() => {
 
 bindClick("prepaidDurationBtn", async () => {
   if (!selectedSessionId) return;
-  const minutes = Number(window.prompt("دقیقه", "60"));
-  if (!Number.isFinite(minutes) || minutes <= 0) return;
-  await api(`/api/operator/sessions/${selectedSessionId}/prepaid/duration`, {
-    method: "POST",
-    body: JSON.stringify({ minutes }),
+  const minutes = await cpPrompt({
+    title: "رزرو زمان",
+    field: {
+      kind: "number",
+      name: "minutes",
+      label: "دقیقه",
+      suffix: "دقیقه",
+      min: 1,
+      errorMessages: {
+        empty: "دقیقه را وارد کنید.",
+        format: "عدد درست نیست؛ فقط رقم بنویسید.",
+        tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+        range: "دقیقه باید بیشتر از صفر باشد.",
+        zero: "دقیقه باید بیشتر از صفر باشد.",
+      },
+    },
+    confirmLabel: "ثبت رزرو",
+    cancelLabel: "انصراف",
+    onSubmit: async (mins) => {
+      await api(`/api/operator/sessions/${selectedSessionId}/prepaid/duration`, {
+        method: "POST",
+        body: JSON.stringify({ minutes: mins }),
+      });
+    },
   });
+  if (minutes == null) return;
   await refreshPrepaidStatus();
 });
 
 bindClick("prepaidAmountBtn", async () => {
   if (!selectedSessionId) return;
-  const amountToman = Number(String(window.prompt("مبلغ", "55000")).replace(/,/g, ""));
-  if (!Number.isFinite(amountToman) || amountToman <= 0) return;
-  await api(`/api/operator/sessions/${selectedSessionId}/prepaid/amount`, {
-    method: "POST",
-    body: JSON.stringify({ amountToman }),
+  const amountToman = await cpPrompt({
+    title: "رزرو مبلغ",
+    field: { kind: "money", name: "amountToman", label: "مبلغ (تومان)", positive: true },
+    confirmLabel: "ثبت رزرو",
+    cancelLabel: "انصراف",
+    onSubmit: async (amt) => {
+      await api(`/api/operator/sessions/${selectedSessionId}/prepaid/amount`, {
+        method: "POST",
+        body: JSON.stringify({ amountToman: amt }),
+      });
+    },
   });
+  if (amountToman == null) return;
   await refreshPrepaidStatus();
 });
 
