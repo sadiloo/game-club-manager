@@ -1968,60 +1968,213 @@ bindClick("catalogSaveBtn", async () => {
 bindClick("mgrOpeningBtn", async () => {
   const linked = await resolveLinkedCustomerForWallet();
   if (!linked) return showError("عضو پیوسته نیست.");
-  const realRaw = window.prompt("واقعی (خالی = بدون تغییر)", "");
-  const giftRaw = window.prompt("هدیه (خالی = بدون تغییر)", "");
-  const debtRaw = window.prompt("بدهی (خالی = بدون تغییر)", "");
-  const hoursRaw = window.prompt("ساعت بازی (خالی = بدون تغییر)", "");
-  const body = {};
-  if (realRaw != null && realRaw.trim() !== "") body.realToman = Number(String(realRaw).replace(/,/g, ""));
-  if (giftRaw != null && giftRaw.trim() !== "") body.giftToman = Number(String(giftRaw).replace(/,/g, ""));
-  if (debtRaw != null && debtRaw.trim() !== "") body.debtToman = Number(String(debtRaw).replace(/,/g, ""));
-  if (hoursRaw != null && hoursRaw.trim() !== "") body.lifetimeHours = Number(String(hoursRaw).replace(/,/g, ""));
-  await api(`/api/operator/members/customers/${linked.id}/opening-balance`, {
-    method: "POST",
-    body: JSON.stringify(body),
+  const memberName = linked.name != null ? String(linked.name) : "";
+  await cpForm({
+    title: "مانده افتتاحیه",
+    body: `${memberName}. فقط خانه‌هایی را پر کنید که لازم است.`,
+    confirmLabel: "ثبت مانده",
+    cancelLabel: "انصراف",
+    fields: [
+      { kind: "money", name: "realToman", label: "واقعی (تومان)", required: false },
+      { kind: "money", name: "giftToman", label: "هدیه (تومان)", required: false },
+      {
+        kind: "money",
+        name: "debtToman",
+        label: "بدهی (تومان)",
+        required: false,
+        helper: "بدهی را به صورت عدد مثبت وارد کنید.",
+      },
+      {
+        kind: "number",
+        name: "lifetimeHours",
+        label: "ساعت بازی",
+        suffix: "ساعت",
+        required: false,
+        min: 0,
+        errorMessages: {
+          format: "عدد درست نیست؛ فقط رقم بنویسید.",
+          tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+          range: "عدد درست نیست؛ فقط رقم بنویسید.",
+        },
+      },
+    ],
+    validate: (values) => {
+      const real = values.realToman;
+      const gift = values.giftToman;
+      const debt = values.debtToman;
+      const hours = values.lifetimeHours;
+      // N1 / Q3 A: hasAny after omitting debtToman === 0
+      const hasAny =
+        real != null || gift != null || (debt != null && debt > 0) || hours != null;
+      if (!hasAny) return { _form: "دست‌کم یک خانه را پر کنید." };
+      if (real != null && real > 0 && debt != null && debt > 0) {
+        return { debtToman: "مانده واقعی و بدهی را با هم وارد نکنید." };
+      }
+      return null;
+    },
+    onSubmit: async (values) => {
+      const body = {};
+      if (values.realToman != null) body.realToman = values.realToman;
+      if (values.giftToman != null) body.giftToman = values.giftToman;
+      // Q3 A: omit debtToman when empty or 0; send positive integer when > 0
+      if (values.debtToman != null && values.debtToman > 0) body.debtToman = values.debtToman;
+      if (values.lifetimeHours != null) body.lifetimeHours = values.lifetimeHours;
+      await api(`/api/operator/members/customers/${linked.id}/opening-balance`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      await refreshWalletBalance();
+    },
   });
-  await refreshWalletBalance();
 });
 
 bindClick("mgrFloorBtn", async () => {
-  const raw = window.prompt("سقف نسیه (منفی)", "-50000");
-  await api("/api/operator/members/settings/debt-floor", {
-    method: "PUT",
-    body: JSON.stringify({ floorToman: raw === "" ? null : Number(raw) }),
+  await cpPrompt({
+    title: "سقف نسیه",
+    label: "سقف نسیه (تومان)",
+    helper: "خالی یا ۰ یعنی نسیه ممنوع. فقط برای کنسول و میز.",
+    kind: "money",
+    negative: true,
+    required: false,
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    onSubmit: async (val) => {
+      await api("/api/operator/members/settings/debt-floor", {
+        method: "PUT",
+        body: JSON.stringify({ floorToman: val }),
+      });
+      cpToast({ tone: "success", text: "سقف نسیه ذخیره شد." });
+    },
   });
 });
 
 bindClick("mgrBirthdayBtn", async () => {
-  const percent = Number(window.prompt("درصد تولد", "10"));
-  const windowKind = window.prompt("پنجره (birth_month | day_window | exact_day)", "birth_month");
-  if (!windowKind) return;
-  const windowDays = Number(window.prompt("روزهای پنجره", "1"));
-  const anchor = window.prompt("anchor (on_and_after | around)", "on_and_after");
-  await api("/api/operator/members/settings/birthday", {
-    method: "PUT",
-    body: JSON.stringify({ percent, windowKind, windowDays, anchor }),
+  let cur;
+  try {
+    cur = await api("/api/operator/members/settings/birthday");
+  } catch (e) {
+    return;
+  }
+  const savedDays = cur?.windowDays ?? 1;
+  const savedAnchor = cur?.anchor || "on_and_after";
+  let liveDays = savedDays;
+  let liveAnchor = savedAnchor;
+  await cpForm({
+    title: "تنظیم تولد",
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [
+      {
+        kind: "number",
+        name: "percent",
+        label: "درصد تخفیف تولد",
+        suffix: "٪",
+        value: cur?.percent ?? "",
+        min: 0,
+        max: 100,
+        errorMessages: {
+          empty: "درصد را وارد کنید.",
+          format: "عدد درست نیست؛ فقط رقم بنویسید.",
+          tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+          range: "درصد باید بین ۰ و ۱۰۰ باشد.",
+        },
+      },
+      {
+        kind: "radios",
+        name: "windowKind",
+        label: "بازهٔ تخفیف",
+        value: cur?.windowKind || "birth_month",
+        hideId: true,
+        items: [
+          { id: "birth_month", title: "کل ماه تولد" },
+          { id: "exact_day", title: "فقط روز تولد" },
+          { id: "day_window", title: "چند روز" },
+        ],
+        onChange: (vals) => {
+          if (vals.windowKind === "day_window") {
+            /* restore handled via field values when visible */
+          }
+        },
+      },
+      {
+        kind: "number",
+        name: "windowDays",
+        label: "تعداد روزها",
+        suffix: "روز",
+        value: savedDays,
+        min: 1,
+        visibleWhen: (vals) => vals.windowKind === "day_window",
+        errorMessages: {
+          empty: "دست‌کم ۱ روز.",
+          format: "عدد درست نیست؛ فقط رقم بنویسید.",
+          tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+          range: "دست‌کم ۱ روز.",
+        },
+      },
+      {
+        kind: "radios",
+        name: "anchor",
+        label: "حساب روزها",
+        value: savedAnchor,
+        hideId: true,
+        helper: "مثلاً ۳ روز و «دور روز تولد» یعنی یک روز پیش، روز تولد و یک روز بعد.",
+        visibleWhen: (vals) => vals.windowKind === "day_window",
+        items: [
+          { id: "on_and_after", title: "از روز تولد به بعد" },
+          { id: "around", title: "دور روز تولد (نیمی پیش، نیمی پس)" },
+        ],
+      },
+    ],
+    onSubmit: async (values) => {
+      const windowKind = values.windowKind;
+      let windowDays;
+      let anchor;
+      if (windowKind === "day_window") {
+        windowDays = values.windowDays;
+        anchor = values.anchor;
+        liveDays = windowDays;
+        liveAnchor = anchor;
+      } else {
+        windowDays = liveDays ?? 1;
+        anchor = liveAnchor || "on_and_after";
+      }
+      await api("/api/operator/members/settings/birthday", {
+        method: "PUT",
+        body: JSON.stringify({
+          percent: values.percent,
+          windowKind,
+          windowDays,
+          anchor,
+        }),
+      });
+      cpToast({ tone: "success", text: "تنظیم تولد ذخیره شد." });
+    },
   });
 });
 
 bindClick("mgrCustBirthdayBtn", async () => {
   const linked = await resolveLinkedCustomerForWallet();
   if (!linked) return;
-  const year = Number(window.prompt("سال شمسی", "1380"));
-  const month = Number(window.prompt("ماه", "1"));
-  const day = Number(window.prompt("روز", "1"));
-  await api(`/api/operator/members/customers/${linked.id}/birthday`, {
-    method: "PUT",
-    body: JSON.stringify({ year, month, day }),
+  const memberName = linked.name != null ? String(linked.name) : "";
+  await cpForm({
+    title: "تاریخ تولد عضو",
+    body: memberName,
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [{ kind: "jalaliDate", name: "birth", required: true }],
+    onSubmit: async (values) => {
+      const d = values.birth;
+      await api(`/api/operator/members/customers/${linked.id}/birthday`, {
+        method: "PUT",
+        body: JSON.stringify({ year: d.year, month: d.month, day: d.day }),
+      });
+      cpToast({ tone: "success", text: "تاریخ تولد ذخیره شد." });
+    },
   });
 });
 
 bindClick("mgrLadderBtn", async () => {
-  const cur = await api("/api/operator/members/settings/level-ladder");
-  const raw = window.prompt("جدول سطح‌ها (JSON array)", JSON.stringify(cur));
-  if (raw == null) return;
-  const rows = JSON.parse(raw);
-  await api("/api/operator/members/settings/level-ladder", { method: "PUT", body: JSON.stringify(rows) });
+  await openLevelLadderEditor();
 });
 
 bindClick("mgrGiftCapBtn", async () => {
@@ -2077,11 +2230,505 @@ async function refreshShiftState() {
 }
 
 bindClick("openShiftBtn", async () => {
-  const raw = window.prompt("تنخواه (تومان)", "0");
-  const openingFloatToman = Number(String(raw || "0").replace(/,/g, ""));
-  await api("/api/operator/shift/open", { method: "POST", body: JSON.stringify({ openingFloatToman }) });
-  await refreshShiftState();
+  await cpPrompt({
+    title: "باز کردن شیفت",
+    label: "تنخواه (تومان)",
+    kind: "money",
+    value: "0",
+    required: true,
+    selectOnFocus: true,
+    confirmLabel: "باز کردن شیفت",
+    cancelLabel: "انصراف",
+    onSubmit: async (openingFloatToman) => {
+      await api("/api/operator/shift/open", {
+        method: "POST",
+        body: JSON.stringify({ openingFloatToman }),
+      });
+      await refreshShiftState();
+    },
+  });
 });
+
+function toFaDigits(n) {
+  try {
+    return String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+  } catch (_) {
+    return String(n);
+  }
+}
+
+async function openLevelLadderEditor() {
+  let rows = [];
+  let validateFn = null;
+
+  function lastHours() {
+    if (!rows.length) return 0;
+    const h = rows[rows.length - 1].minimumLifetimeHours;
+    const n = typeof h === "number" ? h : Number(h);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  await cpCustom({
+    title: "جدول سطح‌ها",
+    helper: "هر مشتری بالاترین سطحی را می‌گیرد که به حداقل ساعت بازی‌اش رسیده است.",
+    confirmLabel: "ذخیرهٔ جدول",
+    cancelLabel: "انصراف",
+    wide: true,
+    primaryDisabled: true,
+    onMount: (host) => {
+      const body = host.panelBody;
+
+      function readDomIntoRows() {
+        const nameIns = body.querySelectorAll("[data-ladder-name]");
+        const hourIns = body.querySelectorAll("[data-ladder-hours]");
+        const pctIns = body.querySelectorAll("[data-ladder-pct]");
+        for (let i = 0; i < rows.length; i++) {
+          if (nameIns[i]) rows[i].name = nameIns[i].value;
+          if (hourIns[i]) rows[i].minimumLifetimeHours = hourIns[i].value;
+          if (pctIns[i]) rows[i].discountPercent = pctIns[i].value;
+        }
+      }
+
+      function clearCellErrors() {
+        body.querySelectorAll(".cp-field-error").forEach((e) => e.remove());
+        body.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+        const sum = body.querySelector("[data-ladder-summary]");
+        if (sum) sum.remove();
+      }
+
+      function showCellError(input, msg) {
+        if (!input) return;
+        input.setAttribute("aria-invalid", "true");
+        const box = document.createElement("div");
+        box.className = "cp-field-error";
+        box.textContent = msg;
+        const cell = input.closest(".cp-ladder-cell") || input.parentElement;
+        cell.appendChild(box);
+      }
+
+      function focusNext(inp) {
+        const fields = [...body.querySelectorAll("[data-ladder-name], [data-ladder-hours], [data-ladder-pct]")];
+        const idx = fields.indexOf(inp);
+        if (idx >= 0 && idx < fields.length - 1) fields[idx + 1].focus();
+        else {
+          const add = body.querySelector(".cp-ladder-add");
+          if (add) add.focus();
+        }
+      }
+
+      function makeInput(attrs, value) {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "cp-input";
+        Object.keys(attrs).forEach((k) => inp.setAttribute(k, attrs[k]));
+        inp.value = value;
+        inp.addEventListener("input", () => {
+          const err = inp.parentElement && inp.parentElement.querySelector(".cp-field-error");
+          if (err) err.remove();
+          inp.removeAttribute("aria-invalid");
+          const sum = body.querySelector("[data-ladder-summary]");
+          if (sum) sum.remove();
+        });
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const primary = document.querySelector('.cp-panel:not(.hidden) [data-cp="primary"]');
+            if (primary && !primary.disabled) primary.click();
+            return;
+          }
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            focusNext(inp);
+          }
+        });
+        return inp;
+      }
+
+      function buildRow(row, i, asTable) {
+        const nameVal = row.name != null ? String(row.name) : "";
+        const hoursVal =
+          row.minimumLifetimeHours != null && row.minimumLifetimeHours !== ""
+            ? String(row.minimumLifetimeHours)
+            : "";
+        const pctVal =
+          row.discountPercent != null && row.discountPercent !== ""
+            ? String(row.discountPercent)
+            : "";
+
+        if (asTable) {
+          const tr = document.createElement("tr");
+          tr.className = "cp-ladder-row";
+          const tdName = document.createElement("td");
+          tdName.className = "cp-ladder-cell";
+          tdName.appendChild(
+            makeInput(
+              { "data-ladder-name": String(i), dir: "auto", "aria-label": `نام سطح، سطح ${i + 1}` },
+              nameVal
+            )
+          );
+          const tdH = document.createElement("td");
+          tdH.className = "cp-ladder-cell";
+          tdH.appendChild(
+            makeInput(
+              {
+                "data-ladder-hours": String(i),
+                inputmode: "numeric",
+                dir: "ltr",
+                "aria-label": `حداقل ساعت بازی، سطح ${i + 1}`,
+              },
+              hoursVal
+            )
+          );
+          const tdP = document.createElement("td");
+          tdP.className = "cp-ladder-cell";
+          tdP.appendChild(
+            makeInput(
+              {
+                "data-ladder-pct": String(i),
+                inputmode: "numeric",
+                dir: "ltr",
+                "aria-label": `درصد تخفیف، سطح ${i + 1}`,
+              },
+              pctVal
+            )
+          );
+          const tdDel = document.createElement("td");
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "cp-btn cp-ladder-del";
+          del.textContent = "حذف";
+          del.setAttribute(
+            "aria-label",
+            nameVal ? `حذف سطح ${nameVal}` : `حذف سطح ${toFaDigits(i + 1)}`
+          );
+          del.addEventListener("click", () => {
+            readDomIntoRows();
+            rows.splice(i, 1);
+            renderEditor();
+          });
+          tdDel.appendChild(del);
+          tr.appendChild(tdName);
+          tr.appendChild(tdH);
+          tr.appendChild(tdP);
+          tr.appendChild(tdDel);
+          return tr;
+        }
+
+        const card = document.createElement("div");
+        card.className = "cp-ladder-card";
+        card.setAttribute("role", "group");
+        card.setAttribute("aria-label", `سطح ${toFaDigits(i + 1)}`);
+        const head = document.createElement("div");
+        head.className = "cp-ladder-card-head";
+        const lab = document.createElement("span");
+        lab.className = "cp-field-helper";
+        lab.textContent = `سطح ${toFaDigits(i + 1)}`;
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "cp-btn cp-ladder-del";
+        del.textContent = "حذف";
+        del.addEventListener("click", () => {
+          readDomIntoRows();
+          rows.splice(i, 1);
+          renderEditor();
+        });
+        head.appendChild(lab);
+        head.appendChild(del);
+        card.appendChild(head);
+        const nameCell = document.createElement("div");
+        nameCell.className = "cp-ladder-cell";
+        const nameLab = document.createElement("label");
+        nameLab.className = "cp-field-label";
+        nameLab.textContent = "نام سطح";
+        nameCell.appendChild(nameLab);
+        nameCell.appendChild(makeInput({ "data-ladder-name": String(i), dir: "auto" }, nameVal));
+        card.appendChild(nameCell);
+        const row2 = document.createElement("div");
+        row2.className = "cp-ladder-card-row";
+        const hCell = document.createElement("div");
+        hCell.className = "cp-ladder-cell";
+        const hLab = document.createElement("label");
+        hLab.className = "cp-field-label";
+        hLab.textContent = "حداقل ساعت بازی";
+        hCell.appendChild(hLab);
+        hCell.appendChild(
+          makeInput({ "data-ladder-hours": String(i), inputmode: "numeric", dir: "ltr" }, hoursVal)
+        );
+        const pCell = document.createElement("div");
+        pCell.className = "cp-ladder-cell";
+        const pLab = document.createElement("label");
+        pLab.className = "cp-field-label";
+        pLab.textContent = "درصد تخفیف";
+        pCell.appendChild(pLab);
+        pCell.appendChild(
+          makeInput({ "data-ladder-pct": String(i), inputmode: "numeric", dir: "ltr" }, pctVal)
+        );
+        row2.appendChild(hCell);
+        row2.appendChild(pCell);
+        card.appendChild(row2);
+        return card;
+      }
+
+      function renderEditor() {
+        while (body.firstChild) body.removeChild(body.firstChild);
+        if (!rows.length) {
+          const empty = document.createElement("div");
+          empty.className = "cp-ladder-empty";
+          const t = document.createElement("p");
+          t.textContent = "هنوز سطحی نیست.";
+          const b = document.createElement("p");
+          b.className = "cp-field-helper";
+          b.textContent = "با «افزودن سطح» اولین سطح را بسازید.";
+          empty.appendChild(t);
+          empty.appendChild(b);
+          body.appendChild(empty);
+        } else {
+          const isWide = window.matchMedia && window.matchMedia("(min-width: 768px)").matches;
+          if (isWide) {
+            const table = document.createElement("table");
+            table.className = "cp-ladder-table";
+            const cap = document.createElement("caption");
+            cap.className = "sr-only";
+            cap.textContent = "جدول سطح‌ها";
+            table.appendChild(cap);
+            const thead = document.createElement("thead");
+            const hr = document.createElement("tr");
+            ["نام سطح", "حداقل ساعت بازی", "درصد تخفیف", ""].forEach((h) => {
+              const th = document.createElement("th");
+              th.scope = "col";
+              th.textContent = h;
+              hr.appendChild(th);
+            });
+            thead.appendChild(hr);
+            table.appendChild(thead);
+            const tbody = document.createElement("tbody");
+            rows.forEach((row, i) => tbody.appendChild(buildRow(row, i, true)));
+            table.appendChild(tbody);
+            body.appendChild(table);
+          } else {
+            const list = document.createElement("div");
+            list.className = "cp-ladder-cards";
+            rows.forEach((row, i) => list.appendChild(buildRow(row, i, false)));
+            body.appendChild(list);
+          }
+        }
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "cp-btn cp-btn-cancel cp-ladder-add";
+        add.textContent = "افزودن سطح";
+        add.addEventListener("click", () => {
+          readDomIntoRows();
+          clearCellErrors();
+          const nextH = rows.length ? lastHours() + 1 : 0;
+          rows.push({ name: "", minimumLifetimeHours: nextH, discountPercent: 0 });
+          renderEditor();
+          const names = body.querySelectorAll("[data-ladder-name]");
+          const last = names[names.length - 1];
+          if (last) last.focus();
+        });
+        body.appendChild(add);
+      }
+
+      validateFn = () => {
+        readDomIntoRows();
+        clearCellErrors();
+        if (!rows.length) {
+          const sum = document.createElement("div");
+          sum.className = "cp-server-error";
+          sum.setAttribute("role", "alert");
+          sum.setAttribute("data-ladder-summary", "1");
+          sum.textContent = "دست‌کم یک سطح لازم است.";
+          body.insertBefore(sum, body.firstChild);
+          return null;
+        }
+        const parsed = [];
+        let errCount = 0;
+        let firstBad = null;
+        const nameIns = body.querySelectorAll("[data-ladder-name]");
+        const hourIns = body.querySelectorAll("[data-ladder-hours]");
+        const pctIns = body.querySelectorAll("[data-ladder-pct]");
+
+        for (let i = 0; i < rows.length; i++) {
+          const nameRaw = String(nameIns[i]?.value ?? "");
+          const name = nameRaw.trim();
+          const hoursRaw = String(hourIns[i]?.value ?? "");
+          const pctRaw = String(pctIns[i]?.value ?? "");
+          let hoursOk = null;
+          let pctOk = null;
+
+          if (!name) {
+            showCellError(nameIns[i], "نام سطح را وارد کنید.");
+            errCount++;
+            if (!firstBad) firstBad = nameIns[i];
+          }
+
+          if (String(hoursRaw).trim() === "") {
+            showCellError(hourIns[i], "حداقل ساعت را وارد کنید.");
+            errCount++;
+            if (!firstBad) firstBad = hourIns[i];
+          } else {
+            const hr = cpParseInt(hoursRaw);
+            if (!hr.ok) {
+              showCellError(
+                hourIns[i],
+                hr.reason === "tooLong"
+                  ? "عدد نباید بیشتر از ۱۵ رقم باشد."
+                  : "عدد درست نیست؛ فقط رقم بنویسید."
+              );
+              errCount++;
+              if (!firstBad) firstBad = hourIns[i];
+            } else if (hr.value < 0) {
+              showCellError(hourIns[i], "عدد درست نیست؛ فقط رقم بنویسید.");
+              errCount++;
+              if (!firstBad) firstBad = hourIns[i];
+            } else {
+              hoursOk = hr.value;
+            }
+          }
+
+          if (String(pctRaw).trim() === "") {
+            showCellError(pctIns[i], "درصد را وارد کنید.");
+            errCount++;
+            if (!firstBad) firstBad = pctIns[i];
+          } else {
+            const pr = cpParseInt(pctRaw);
+            if (!pr.ok) {
+              showCellError(
+                pctIns[i],
+                pr.reason === "tooLong"
+                  ? "عدد نباید بیشتر از ۱۵ رقم باشد."
+                  : "عدد درست نیست؛ فقط رقم بنویسید."
+              );
+              errCount++;
+              if (!firstBad) firstBad = pctIns[i];
+            } else if (pr.value < 0 || pr.value > 100) {
+              showCellError(pctIns[i], "درصد باید بین ۰ و ۱۰۰ باشد.");
+              errCount++;
+              if (!firstBad) firstBad = pctIns[i];
+            } else {
+              pctOk = pr.value;
+            }
+          }
+
+          parsed.push({
+            name,
+            hoursOk,
+            pctOk,
+            nameIn: nameIns[i],
+            hourIn: hourIns[i],
+            pctIn: pctIns[i],
+          });
+        }
+
+        const seen = Object.create(null);
+        for (let i = 0; i < parsed.length; i++) {
+          const n = parsed[i].name;
+          if (!n) continue;
+          if (seen[n]) {
+            showCellError(parsed[i].nameIn, "این نام برای سطح دیگری هم آمده است.");
+            errCount++;
+            if (!firstBad) firstBad = parsed[i].nameIn;
+          } else {
+            seen[n] = true;
+          }
+        }
+
+        let prevH = null;
+        for (let i = 0; i < parsed.length; i++) {
+          if (parsed[i].hoursOk == null) continue;
+          if (prevH != null && parsed[i].hoursOk <= prevH) {
+            showCellError(
+              parsed[i].hourIn,
+              `باید از سطح قبلی (${toFaDigits(prevH)} ساعت) بیشتر باشد.`
+            );
+            errCount++;
+            if (!firstBad) firstBad = parsed[i].hourIn;
+          } else {
+            prevH = parsed[i].hoursOk;
+          }
+        }
+
+        if (errCount > 0) {
+          const sum = document.createElement("div");
+          sum.className = "cp-server-error";
+          sum.setAttribute("role", "alert");
+          sum.setAttribute("data-ladder-summary", "1");
+          sum.textContent = `${toFaDigits(errCount)} خانه درست نیست. خانه‌های قرمز را درست کنید.`;
+          body.insertBefore(sum, body.firstChild);
+          if (firstBad) {
+            try {
+              firstBad.focus();
+            } catch (_) {}
+          }
+          return null;
+        }
+
+        return parsed.map((p) => ({
+          name: p.name,
+          minimumLifetimeHours: p.hoursOk,
+          discountPercent: p.pctOk,
+        }));
+      };
+
+      async function loadLadder() {
+        while (body.firstChild) body.removeChild(body.firstChild);
+        const loading = document.createElement("p");
+        loading.className = "cp-field-helper";
+        loading.textContent = "در حال بارگذاری…";
+        body.appendChild(loading);
+        host.setPrimaryDisabled(true);
+        try {
+          const cur = await api("/api/operator/members/settings/level-ladder", {
+            suppressError: true,
+          });
+          rows = Array.isArray(cur)
+            ? cur.map((r) => ({
+                name: r.name != null ? String(r.name) : "",
+                minimumLifetimeHours: r.minimumLifetimeHours,
+                discountPercent: r.discountPercent,
+              }))
+            : [];
+          renderEditor();
+          host.setPrimaryDisabled(false);
+        } catch (_) {
+          while (body.firstChild) body.removeChild(body.firstChild);
+          const err = document.createElement("div");
+          err.className = "cp-server-error";
+          err.setAttribute("role", "alert");
+          err.textContent = "جدول سطح‌ها بارگذاری نشد.";
+          body.appendChild(err);
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "cp-btn cp-btn-cancel";
+          retry.textContent = "تلاش دوباره";
+          retry.addEventListener("click", () => {
+            void loadLadder();
+          });
+          body.appendChild(retry);
+          host.setPrimaryDisabled(true);
+        }
+      }
+
+      void loadLadder();
+    },
+    onSubmit: async () => {
+      const payload = validateFn ? validateFn() : null;
+      if (!payload) {
+        const err = new Error("");
+        err.cpSilent = true;
+        throw err;
+      }
+      await api("/api/operator/members/settings/level-ladder", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      cpToast({ tone: "success", text: "جدول سطح‌ها ذخیره شد." });
+    },
+  });
+}
+
 
 let closeBaseExpectedCash = 0;
 let closeSettleExtraToman = 0;

@@ -158,6 +158,57 @@
     return d >= 1 && d <= dim;
   }
 
+  // N4: Asia/Tehran fixed UTC+3:30 Gregorian→Jalali (no ICU / locale digits)
+  function gregorianToJalali(gy, gm, gd) {
+    var g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    var gy2 = gm > 2 ? gy + 1 : gy;
+    var days = 355666 + 365 * gy + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) +
+      Math.floor((gy2 + 399) / 400) + gd + g_d_m[gm - 1];
+    var jy = -1595 + 33 * Math.floor(days / 12053);
+    days %= 12053;
+    jy += 4 * Math.floor(days / 1461);
+    days %= 1461;
+    if (days > 365) {
+      jy += Math.floor((days - 1) / 365);
+      days = (days - 1) % 365;
+    }
+    var jm, jd;
+    if (days < 186) {
+      jm = 1 + Math.floor(days / 31);
+      jd = 1 + (days % 31);
+    } else {
+      jm = 7 + Math.floor((days - 186) / 30);
+      jd = 1 + ((days - 186) % 30);
+    }
+    return { jy: jy, jm: jm, jd: jd };
+  }
+
+  function cpCurrentJalaliYear() {
+    var now = new Date();
+    var tehranMs = now.getTime() + (3.5 * 60 * 60 * 1000);
+    var d = new Date(tehranMs);
+    var gy = d.getUTCFullYear();
+    var gm = d.getUTCMonth() + 1;
+    var gd = d.getUTCDate();
+    return gregorianToJalali(gy, gm, gd).jy;
+  }
+
+  function cpParseJalaliMonthDay(raw) {
+    if (raw == null) return { ok: false, reason: "empty" };
+    var trimmed = String(raw).trim();
+    if (trimmed === "") return { ok: false, reason: "empty" };
+    var digits = "";
+    for (var i = 0; i < trimmed.length; i++) {
+      var ch = trimmed[i];
+      if (!isDigit(ch)) return { ok: false, reason: "format" };
+      digits += digitToAscii(ch);
+    }
+    if (digits.length < 1 || digits.length > 2) return { ok: false, reason: "format" };
+    var n = Number(digits);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) return { ok: false, reason: "format" };
+    return { ok: true, value: n };
+  }
+
   /* ---------- DOM / controller ---------- */
 
   var root = null;
@@ -315,6 +366,14 @@
           return;
         }
         // danger: Enter activates primary only when focus is on primary (Q6 A)
+        return;
+      }
+      // custom/cpDialog: Enter on inputs is host-owned (F14: next cell / Ctrl+Enter save)
+      if (active.kind === "custom") {
+        if (attr("data-cp") === "primary") {
+          ev.preventDefault();
+          activatePrimary();
+        }
         return;
       }
       if (t && (t.tagName === "INPUT" || t.tagName === "BUTTON" || attr("role") === "radio")) {
@@ -586,6 +645,9 @@
             return Promise.reject(err);
           }
           setBusy(layer, false);
+          if (err && err.cpSilent) {
+            throw err;
+          }
           var msg = err && err.message != null ? err.message : String(err || "");
           if (err && err.name === "AbortError") msg = TIMEOUT_MSG;
           setServerError(msg);
@@ -794,7 +856,22 @@
   }
 
   function isInputKind(kind) {
-    return kind === "money" || kind === "number" || kind === "text" || kind === "textarea" || kind === "select";
+    return kind === "money" || kind === "number" || kind === "text" || kind === "textarea" || kind === "select" || kind === "jalaliDate";
+  }
+
+  function applyFieldVisibility(ctls, values) {
+    ctls.forEach(function (c) {
+      if (typeof c.visibleWhen !== "function") return;
+      var show = !!c.visibleWhen(values);
+      c._visible = show;
+      if (c.wrap) {
+        if (show) c.wrap.classList.remove("cp-field-hidden");
+        else {
+          c.wrap.classList.add("cp-field-hidden");
+          if (typeof c.clearError === "function") c.clearError();
+        }
+      }
+    });
   }
 
   function renderInputField(f, fieldsHost) {
@@ -805,7 +882,94 @@
     var errId = fid + "-err";
     var helpId = fid + "-help";
     var wrap = el("div", "cp-field", { "data-cp-field": name });
-    var ctl = { name: name, kind: kind, wrap: wrap, input: null, empty: false };
+    var ctl = { name: name, kind: kind, wrap: wrap, input: null, empty: false, visibleWhen: f.visibleWhen, _visible: true };
+
+    if (kind === "jalaliDate") {
+      var dateErr = (f.errorMessages && f.errorMessages.invalid) || "تاریخ درست نیست.";
+      var row = el("div", "cp-date-row");
+      var labels = [
+        { key: "year", label: "سال" },
+        { key: "month", label: "ماه" },
+        { key: "day", label: "روز" },
+      ];
+      var inputs = {};
+      labels.forEach(function (L) {
+        var cell = el("div", "cp-date-cell");
+        var lab = el("label", "cp-field-label");
+        lab.appendChild(textNode(L.label));
+        var inp = el("input", "cp-input", {
+          type: "text",
+          inputmode: "numeric",
+          dir: "ltr",
+          autocomplete: "off",
+          "aria-label": L.label,
+        });
+        var v0 = f.value && f.value[L.key];
+        if (v0 != null && v0 !== "") inp.value = String(v0);
+        cell.appendChild(lab);
+        cell.appendChild(inp);
+        row.appendChild(cell);
+        inputs[L.key] = inp;
+      });
+      wrap.appendChild(row);
+      var helperText = f.helper != null ? f.helper : "تاریخ شمسی";
+      var helper = el("div", "cp-field-helper", { id: helpId });
+      helper.appendChild(textNode(helperText));
+      wrap.appendChild(helper);
+      fieldsHost.appendChild(wrap);
+      ctl.input = inputs.year;
+      ctl.inputs = inputs;
+      ctl.clearError = function () {
+        var old = wrap.querySelector(".cp-field-error");
+        if (old) old.parentNode.removeChild(old);
+        Object.keys(inputs).forEach(function (k) {
+          inputs[k].removeAttribute("aria-invalid");
+          inputs[k].removeAttribute("aria-describedby");
+        });
+        helper.setAttribute("id", helpId);
+        Object.keys(inputs).forEach(function (k) {
+          inputs[k].setAttribute("aria-describedby", helpId);
+        });
+      };
+      ctl.showError = function (msg) {
+        ctl.clearError();
+        var box = el("div", "cp-field-error", { id: errId });
+        box.appendChild(textNode(msg));
+        wrap.appendChild(box);
+        Object.keys(inputs).forEach(function (k) {
+          inputs[k].setAttribute("aria-invalid", "true");
+          inputs[k].setAttribute("aria-describedby", errId);
+        });
+      };
+      ctl.validate = function () {
+        var yRaw = inputs.year.value;
+        var mRaw = inputs.month.value;
+        var dRaw = inputs.day.value;
+        if (!required && String(yRaw).trim() === "" && String(mRaw).trim() === "" && String(dRaw).trim() === "") {
+          return { ok: true, value: null };
+        }
+        var y = cpParseInt(yRaw);
+        var m = cpParseJalaliMonthDay(mRaw);
+        var d = cpParseJalaliMonthDay(dRaw);
+        if (!y.ok || !m.ok || !d.ok) return { ok: false, message: dateErr };
+        var year = y.value;
+        var month = m.value;
+        var day = d.value;
+        var maxY = cpCurrentJalaliYear();
+        if (year < 1300 || year > maxY) return { ok: false, message: dateErr };
+        if (!cpJalaliIsValidDate(year, month, day)) return { ok: false, message: dateErr };
+        return { ok: true, value: { year: year, month: month, day: day } };
+      };
+      var onEdit = function () {
+        ctl.clearError();
+        clearServerError();
+      };
+      Object.keys(inputs).forEach(function (k) {
+        inputs[k].addEventListener("input", onEdit);
+        inputs[k].addEventListener("change", onEdit);
+      });
+      return ctl;
+    }
 
     if (kind === "select" && (!f.items || !f.items.length)) {
       if (required) {
@@ -867,7 +1031,12 @@
       input = el("input", "cp-input", { id: fid, type: "text", dir: f.dir || "auto", autocomplete: "off" });
       if (f.value != null) input.value = String(f.value);
     }
-    row.appendChild(input);
+    if (kind === "money" && f.negative) {
+      var neg = el("span", "cp-neg-prefix", { "aria-hidden": "true" });
+      neg.appendChild(textNode("\u2212"));
+      row.appendChild(neg);
+    }
+    if (input) row.appendChild(input);
     var suffix = kind === "money" ? (f.suffix != null ? f.suffix : "تومان") : f.suffix;
     if (suffix) {
       var sfx = el("span", "cp-suffix");
@@ -905,6 +1074,9 @@
         if (!required && String(raw).trim() === "") return { ok: true, value: null };
         var m = cpParseMoney(raw, { positive: !!f.positive });
         if (!m.ok) return { ok: false, message: pickMessage(f, MONEY_MESSAGES, m.reason) };
+        if (f.negative) {
+          return { ok: true, value: m.value > 0 ? -m.value : 0 };
+        }
         return { ok: true, value: m.value };
       }
       if (kind === "number") {
@@ -938,6 +1110,11 @@
   function validateFieldControls(ctls, values) {
     var firstInvalid = null;
     ctls.forEach(function (c) {
+      // N2: skip controls hidden by visibleWhen
+      if (typeof c.visibleWhen === "function" && c._visible === false) {
+        c.clearError();
+        return;
+      }
       var r = c.validate();
       if (!r.ok) {
         c.showError(r.message);
@@ -974,6 +1151,12 @@
 
     (options.fields || []).forEach(function (f) {
       if (f.kind === "radios") {
+        var radioWrap = el("div", "cp-field", { "data-cp-field": f.name || "target" });
+        if (f.label) {
+          var rLab = el("div", "cp-field-label");
+          rLab.appendChild(textNode(f.label));
+          radioWrap.appendChild(rLab);
+        }
         var group = el("div", "cp-radios", { role: "radiogroup" });
         if (!f.items || !f.items.length) {
           var empty = el("p", "cp-empty");
@@ -982,30 +1165,61 @@
           st.emptyOnlyCancel = true;
           return;
         }
-        f.items.forEach(function (item, idx) {
+        var radioName = f.name || "target";
+        var matched = f.value != null && f.items.some(function (it) { return String(it.id) === String(f.value); });
+        f.items.forEach(function (item) {
           var lab = el("label", "cp-radio-row");
           var inp = el("input", "", { type: "radio", name: f.name || "cpRadio", value: String(item.id) });
+          if (matched && String(item.id) === String(f.value)) inp.checked = true;
           inp.addEventListener("change", function () {
-            values[f.name || "target"] = item.id;
+            values[radioName] = item.id;
             var p = panel.querySelector('[data-cp="primary"]');
             if (p) {
               p.disabled = false;
               p.removeAttribute("data-cp-keep-disabled");
             }
             clearServerError();
+            applyFieldVisibility(ctls, values);
+            if (typeof f.onChange === "function") f.onChange(values);
           });
           lab.appendChild(inp);
           var nameSpan = el("span", "cp-radio-name");
           nameSpan.appendChild(textNode(item.title || ""));
           lab.appendChild(nameSpan);
-          var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
-          idSpan.appendChild(textNode(item.subtitle || String(item.id)));
-          lab.appendChild(idSpan);
+          if (!f.hideId) {
+            var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
+            idSpan.appendChild(textNode(item.subtitle || String(item.id)));
+            lab.appendChild(idSpan);
+          }
           group.appendChild(lab);
         });
-        fieldsHost.appendChild(group);
-        st.primaryDisabled = true;
-        values[f.name || "target"] = null;
+        radioWrap.appendChild(group);
+        if (f.helper) {
+          var rHelp = el("div", "cp-field-helper");
+          rHelp.appendChild(textNode(f.helper));
+          radioWrap.appendChild(rHelp);
+        }
+        fieldsHost.appendChild(radioWrap);
+        if (matched) {
+          values[radioName] = f.value;
+        } else {
+          st.primaryDisabled = true;
+          values[radioName] = null;
+        }
+        if (typeof f.visibleWhen === "function") {
+          ctls.push({
+            name: radioName,
+            kind: "radios",
+            wrap: radioWrap,
+            visibleWhen: f.visibleWhen,
+            _visible: true,
+            empty: false,
+            input: group.querySelector("input"),
+            validate: function () { return { ok: true, value: values[radioName] }; },
+            showError: function () {},
+            clearError: function () {},
+          });
+        }
       } else if (f.kind === "checkbox") {
         var lab2 = el("label", "cp-check");
         var inp2 = el("input", "", { type: "checkbox" });
@@ -1025,6 +1239,7 @@
       }
     });
     st.ctls = ctls;
+    applyFieldVisibility(ctls, values);
 
     var foot;
     if (st.emptyOnlyCancel) {
@@ -1044,7 +1259,23 @@
           if (typeof options.validate === "function") {
             var verr = options.validate(values);
             if (verr) {
-              setServerError(verr._form || Object.values(verr)[0] || "");
+              var firstBad = null;
+              Object.keys(verr).forEach(function (k) {
+                if (k === "_form") return;
+                var c = null;
+                for (var i = 0; i < ctls.length; i++) {
+                  if (ctls[i].name === k) { c = ctls[i]; break; }
+                }
+                if (c && typeof c.showError === "function") {
+                  c.showError(verr[k]);
+                  if (!firstBad) firstBad = c.input;
+                }
+              });
+              if (verr._form) setServerError(verr._form);
+              else if (!firstBad) setServerError(Object.values(verr)[0] || "");
+              if (firstBad) {
+                try { firstBad.focus(); } catch (_) {}
+              }
               return;
             }
           }
@@ -1186,6 +1417,7 @@
       kind: options.kind,
       label: options.label,
       positive: options.positive,
+      negative: options.negative,
       value: options.value,
       helper: options.helper,
       suffix: options.suffix,
@@ -1198,6 +1430,10 @@
     // N2: top-level selectOnFocus forwards into field when callers pass it outside options.field
     if (options.selectOnFocus != null && field.selectOnFocus == null) {
       field.selectOnFocus = options.selectOnFocus;
+    }
+    // N3: top-level negative forwards into field
+    if (options.negative != null && field.negative == null) {
+      field.negative = options.negative;
     }
     field.kind = field.kind || "money";
     field.name = field.name || "value";
@@ -1216,6 +1452,103 @@
         : undefined,
     }).then(function (values) {
       return values == null ? null : values[name];
+    });
+  }
+
+  function cpCustom(options) {
+    options = options || {};
+    return new Promise(function (resolve) {
+      enqueueOrRun(function () {
+        ensureDom();
+        dismissErrorToastOnUserAction();
+        var id = "cp" + ++layerSeq;
+        var tone = options.tone || "default";
+        var opener = global.document.activeElement;
+        showChrome("custom", tone);
+        if (options.wide) panel.classList.add("cp-panel-wide");
+        else panel.classList.remove("cp-panel-wide");
+        panel.appendChild(buildHeader(options.title || "", function () {
+          closeActive("cancel");
+        }));
+        if (options.body) {
+          var body = el("p", "cp-body");
+          body.appendChild(textNode(options.body));
+          panel.appendChild(body);
+        }
+        if (options.helper) {
+          var help = el("p", "cp-field-helper");
+          help.appendChild(textNode(options.helper));
+          panel.appendChild(help);
+        }
+        var bodyHost = el("div", "cp-custom-body");
+        panel.appendChild(bodyHost);
+        var layer = {
+          kind: "custom",
+          tone: tone,
+          historyId: id,
+          opener: opener,
+          busy: false,
+          setServerError: setServerError,
+          onClosed: function (reason) {
+            panel.classList.remove("cp-panel-wide");
+            if (typeof options.onClose === "function") options.onClose(reason);
+            resolve(reason === "success" ? true : null);
+          },
+        };
+        active = layer;
+        pushLayerHistory(id);
+        var primaryDisabled = !!options.primaryDisabled;
+        var foot = buildFooter(
+          options.confirmLabel || "تأیید",
+          options.cancelLabel || "انصراف",
+          function () {
+            if (typeof options.onSubmit === "function") {
+              runWithBusy(layer, function () { return options.onSubmit(); }).then(
+                function () {},
+                function () {}
+              );
+            } else {
+              closeActive("success");
+            }
+          },
+          function () { closeActive("cancel"); },
+          { primaryDisabled: primaryDisabled, danger: tone === "danger" }
+        );
+        panel.appendChild(foot);
+        var mountApi = {
+          body: bodyHost,
+          panelBody: bodyHost,
+          setServerError: setServerError,
+          clearServerError: clearServerError,
+          setBusy: function (on) { setBusy(layer, on); },
+          close: function (reason) { closeActive(reason || "cancel"); },
+          closeSuccess: function () { closeActive("success"); },
+          setPrimaryDisabled: function (on) {
+            var p = panel.querySelector('[data-cp="primary"]');
+            if (!p) return;
+            if (on) {
+              p.disabled = true;
+              p.setAttribute("data-cp-keep-disabled", "1");
+            } else {
+              p.removeAttribute("data-cp-keep-disabled");
+              if (!layer.busy) p.disabled = false;
+            }
+          },
+          setPrimaryLabel: function (text) {
+            var p = panel.querySelector('[data-cp="primary"]');
+            if (!p) return;
+            while (p.firstChild) p.removeChild(p.firstChild);
+            p.appendChild(textNode(text || ""));
+          },
+          primaryBtn: function () { return panel.querySelector('[data-cp="primary"]'); },
+          cancelBtn: function () { return panel.querySelector('[data-cp="cancel"]'); },
+        };
+        if (typeof options.onMount === "function") options.onMount(mountApi);
+        var first = panel.querySelector(
+          'input:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]'
+        );
+        if (first) first.focus();
+      });
     });
   }
 
@@ -1367,6 +1700,8 @@
     cpPrompt: cpPrompt,
     cpPick: cpPick,
     cpForm: cpForm,
+    cpCustom: cpCustom,
+    cpDialog: cpCustom,
     cpAlert: cpAlert,
     cpToast: cpToast,
     cpParseMoney: cpParseMoney,
@@ -1374,6 +1709,7 @@
     cpJalaliIsLeapYear: cpJalaliIsLeapYear,
     cpJalaliDaysInMonth: cpJalaliDaysInMonth,
     cpJalaliIsValidDate: cpJalaliIsValidDate,
+    cpCurrentJalaliYear: cpCurrentJalaliYear,
     normalizeLayerError: normalizeLayerError,
     get active() {
       return active
