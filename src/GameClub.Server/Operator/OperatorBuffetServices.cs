@@ -470,13 +470,13 @@ public sealed class OperatorBuffetSaleService(
         }, ct);
     }
 
-    public Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentWire> wires,
         CancellationToken ct)
         => ConfirmBuffetOnlyAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), null, false, ct);
 
-    public Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentWire> wires,
         string? previewToken,
@@ -484,13 +484,13 @@ public sealed class OperatorBuffetSaleService(
         CancellationToken ct)
         => ConfirmBuffetOnlyAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), previewToken, settleShortRemainderAsDebt, ct);
 
-    public Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
         CancellationToken ct)
         => ConfirmBuffetOnlyAsync(openSaleId, payments, null, false, ct);
 
-    public async Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+    public async Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
         string? previewToken,
@@ -536,9 +536,14 @@ public sealed class OperatorBuffetSaleService(
             bill.RoundingToman = amounts.RoundingToman;
             bill.CollectibleToman = amounts.CollectibleToman;
             await db.Entry(sale).Collection(o => o.Lines).Query().Include(l => l.CatalogItem).LoadAsync(innerCt);
+            var changeToman = OperatorBillService.ResolveChangeToman(
+                amounts.Detail?.Allocation,
+                amounts.CollectibleToman,
+                payments,
+                sale.CustomerId);
             var invoice = await closer.FinalizeBuffetOnlyAsync(sale, bill, payments, amounts, innerCt);
             await audit.AppendAsync("buffet_only.confirm", new { openSaleId, invoice.Number, invoice.CollectibleToman }, innerCt);
-            return invoice;
+            return (invoice, changeToman);
         }, ct);
     }
 
@@ -584,6 +589,11 @@ public sealed class OperatorBuffetSaleService(
                 unroundedPayableToman = amounts.UnroundedPayableToman,
                 roundingToman = amounts.RoundingToman,
                 collectibleToman = amounts.CollectibleToman,
+                changeToman = OperatorBillService.ResolveChangeToman(
+                    amounts.Detail?.Allocation,
+                    amounts.CollectibleToman,
+                    payments,
+                    sale.CustomerId),
                 previewToken,
                 shortRemainderToman,
                 allowWalletShortBalanceDebt = live.AllowWalletShortBalanceDebt,

@@ -96,19 +96,32 @@ public sealed class MemberBillComposer
         Invoice invoice;
         var pcWriteOff = pcChargeInvoice is not null
             && pcChargeInvoice.Lines.Any(l => l.Kind == InvoiceLineKind.WriteOff);
-        // Write-off / overshoot rounding owned by S51-12 — keep exact collectible here.
-        var effectivePaymentRounding = pcWriteOff ? PaymentRoundingPolicy.Off : paymentRounding;
+        // O35/O36/O16/Q2/Q4 write-off tender matrix (S51-12).
+        var effectivePaymentRounding = SelectWriteOffPaymentRounding(
+            pcWriteOff,
+            paymentRounding,
+            previewTenders);
         var pcGraceWaivedPlay = pcChargeInvoice is not null
             && pcChargeInvoice.GraceWaivedToman > 0
             && !pcWriteOff;
         if (usingCollect && customerId is Guid cid && member is not null)
         {
             var wallets = new[] { MemberWalletMapper.ToMemberWallet(cid, member) };
+            // O17 / C11: pcChargeInvoice.PayableToman is already net of AccountSettlement member
+            // discount. CollectableTimeLines feed that net as TimeCharges — clear Customer so
+            // InvoiceCalculator does not apply level/birthday a second time (50k → 45k leak).
+            // Buffet/services are unaffected (level % is time-only in InvoiceCalculator).
             var collectRequest = pcGraceWaivedPlay && pcChargeInvoice!.PayableToman == 0
                 ? request with { TimeCharges = [] }
-                : (pcGraceWaivedPlay || pcWriteOff) && pcChargeInvoice is not null
-                    ? request with { TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice) }
-                    : request;
+                : pcWriteOff && pcChargeInvoice is not null
+                    ? request with
+                    {
+                        TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice),
+                        Customer = null,
+                    }
+                    : pcGraceWaivedPlay && pcChargeInvoice is not null
+                        ? request with { TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice) }
+                        : request;
             var pricedForDebt = InvoiceCalculator.Calculate(collectRequest);
             var previewRound = PaymentRounding.RoundForTenders(
                 pricedForDebt.NetBeforeRoundingToman,
@@ -143,7 +156,13 @@ public sealed class MemberBillComposer
         else if (pcChargeInvoice is not null && pcWriteOff)
         {
             var buffetOnly = InvoiceCalculator.Calculate(request with { TimeCharges = [] });
-            invoice = ComposePcOvershootInvoice(pcChargeInvoice, buffetOnly);
+            var composed = ComposePcOvershootInvoice(pcChargeInvoice, buffetOnly);
+            invoice = ApplyPaymentRounding(
+                composed,
+                effectivePaymentRounding,
+                previewTenders,
+                PaymentRoundingMode.CounterOnly,
+                issuedAt);
         }
         else if (pcChargeInvoice is not null && (saleLines.Count > 0 || surchargeToman > 0))
         {
@@ -376,6 +395,41 @@ public sealed class MemberBillComposer
         }
 
         return scaled;
+    }
+
+    /// <summary>
+    /// Write-off rounding matrix: empty tenders → exact (Q2); ApplyToWallet false → exact (O16 F1);
+    /// any Wallet → exact (O36/Q4); CounterOnly + ApplyToWallet → live policy (O35).
+    /// </summary>
+    private static PaymentRoundingPolicy SelectWriteOffPaymentRounding(
+        bool pcWriteOff,
+        PaymentRoundingPolicy paymentRounding,
+        IReadOnlyList<Tender>? previewTenders)
+    {
+        if (!pcWriteOff)
+        {
+            return paymentRounding;
+        }
+
+        if (previewTenders is null
+            || previewTenders.Count == 0
+            || previewTenders.All(t => t.AmountToman <= 0))
+        {
+            return PaymentRoundingPolicy.Off;
+        }
+
+        if (!paymentRounding.ApplyToWallet)
+        {
+            return PaymentRoundingPolicy.Off;
+        }
+
+        var mode = PaymentRounding.ClassifyMode(previewTenders);
+        if (mode is PaymentRoundingMode.BalanceOnly or PaymentRoundingMode.Mixed)
+        {
+            return PaymentRoundingPolicy.Off;
+        }
+
+        return paymentRounding;
     }
 
     private static Invoice ComposePcOvershootInvoice(Invoice play, Invoice addOn)

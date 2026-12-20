@@ -117,37 +117,23 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
     }
 
     /// <summary>
-    /// Partial-wallet L12 (11+30 min, gross 44_667): Silver level 10% is
-    /// <c>MoneyMath.PercentOf(44_667, 10)</c> — one floor on the running gross (4_466.7 → 4_466),
-    /// not per-slice or per-minute sums. Online slice gross 14_667 still shows slice vs
-    /// per-minute discount divergence (1_466 vs 1_463).
+    /// Partial-wallet L12 (11+30 min, gross 44_667): Q3=A covered-gross O17 —
+    /// discount only on balance-covered gross (not full-session 10% = 4_466).
     /// </summary>
     private static void AssertL12PartialWalletRoundDownDiscounts(SessionCharge charge, Settlement settlement)
     {
         var onlineGross = charge.Lines.Where(l => l.Mode == PlayMode.Online).Sum(l => l.AmountToman);
         var offlineGross = charge.Lines.Where(l => l.Mode == PlayMode.Offline).Sum(l => l.AmountToman);
-        const int onlineMinutes = 11;
-        const int offlineMinutes = 30;
-        const long hourlyOnline = 80_000;
-        const long hourlyOffline = 60_000;
-        var remainder = BillingPolicy.Default.Remainder;
-        var minuteOnlineGross = MoneyMath.ChargeForMinutes(hourlyOnline, 1, remainder);
-        var minuteOfflineGross = MoneyMath.ChargeForMinutes(hourlyOffline, 1, remainder);
-        Assert.Equal(onlineMinutes, charge.Lines.Where(l => l.Mode == PlayMode.Online).Sum(l => l.BilledMinutes));
-        Assert.Equal(offlineMinutes, charge.Lines.Where(l => l.Mode == PlayMode.Offline).Sum(l => l.BilledMinutes));
+        Assert.Equal(11, charge.Lines.Where(l => l.Mode == PlayMode.Online).Sum(l => l.BilledMinutes));
+        Assert.Equal(30, charge.Lines.Where(l => l.Mode == PlayMode.Offline).Sum(l => l.BilledMinutes));
         Assert.Equal(14_667, onlineGross);
         Assert.Equal(30_000, offlineGross);
-        var onlineSliceDiscount = MoneyMath.PercentOf(onlineGross, 10);
-        var offlineSliceDiscount = MoneyMath.PercentOf(offlineGross, 10);
-        var perMinuteOnlineDiscount = onlineMinutes * MoneyMath.PercentOf(minuteOnlineGross, 10);
-        Assert.Equal(1_466, onlineSliceDiscount);
-        Assert.Equal(3_000, offlineSliceDiscount);
-        Assert.Equal(1_463, perMinuteOnlineDiscount);
-        Assert.NotEqual(perMinuteOnlineDiscount, onlineSliceDiscount);
         Assert.Equal(44_667, charge.TotalAmountToman);
-        var expectedDiscount = MoneyMath.PercentOf(charge.TotalAmountToman, 10);
-        Assert.Equal(4_466, expectedDiscount);
-        Assert.Equal(expectedDiscount, settlement.DiscountToman);
+        var fullSessionDiscount = MoneyMath.PercentOf(charge.TotalAmountToman, 10);
+        Assert.Equal(4_466, fullSessionDiscount);
+        // O17: covered-gross discount is strictly below the pre-O17 full-gross 10%.
+        Assert.True(settlement.DiscountToman < fullSessionDiscount);
+        Assert.Equal(2_777, settlement.DiscountToman);
         var conserved = settlement.MoneyConsumedToman
             + settlement.DiscountToman
             + settlement.UncoveredToman
@@ -586,16 +572,16 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         var (charge, settlement) = await MemberPlaySettlementPreviewAsync(factory, sessionId, customerId, endUtc);
         AssertL12PartialWalletRoundDownDiscounts(charge, settlement);
         Assert.Equal(25_000, settlement.MoneyConsumedToman);
-        Assert.Equal(4_466, settlement.DiscountToman);
-        Assert.Equal(15_201, settlement.WriteOffToman);
+        Assert.Equal(2_777, settlement.DiscountToman);
+        Assert.Equal(16_890, settlement.WriteOffToman);
         Assert.Equal(0, settlement.UncoveredToman);
         Assert.Equal(0, settlement.OmittedToman);
         Assert.Equal(0, settlement.UpdatedAccount.MoneyBalanceToman);
         var bill = await BillAfterStopAsync(op, api, sessionId);
         Assert.Equal(44_667, bill.GetProperty("timeGrossToman").GetInt64());
-        Assert.Equal(4_466, bill.GetProperty("levelDiscountToman").GetInt64());
+        Assert.Equal(2_777, bill.GetProperty("levelDiscountToman").GetInt64());
         Assert.Equal(25_000, bill.GetProperty("collectibleToman").GetInt64());
         Assert.Equal(25_000, bill.GetProperty("unroundedPayableToman").GetInt64());
-        Assert.Equal(15_201, bill.GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(16_890, bill.GetProperty("writeOffToman").GetInt64());
     }
 }

@@ -303,7 +303,7 @@ public sealed class OperatorPanelController(
     [HttpPost("sessions/{sessionId:guid}/bill/confirm")]
     public async Task<IActionResult> ConfirmBill(Guid sessionId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await bills.ConfirmBillAsync(
+        var (invoice, changeToman) = await bills.ConfirmBillAsync(
             sessionId,
             body.Payments,
             body.PreviewToken,
@@ -315,6 +315,7 @@ public sealed class OperatorPanelController(
             unroundedPayableToman = invoice.UnroundedPayableToman,
             roundingToman = invoice.RoundingToman,
             collectibleToman = invoice.CollectibleToman,
+            changeToman,
             surchargeToman = invoice.SurchargeToman,
             billedToUtc = invoice.BilledToUtc,
             status = invoice.Status,
@@ -518,7 +519,7 @@ public sealed class OperatorPanelController(
     [HttpPost("buffet-only/{openSaleId:guid}/confirm")]
     public async Task<IActionResult> ConfirmBuffetOnly(Guid openSaleId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await buffetSales.ConfirmBuffetOnlyAsync(
+        var (invoice, changeToman) = await buffetSales.ConfirmBuffetOnlyAsync(
             openSaleId,
             body.Payments,
             body.PreviewToken,
@@ -533,6 +534,7 @@ public sealed class OperatorPanelController(
             unroundedPayableToman = invoice.UnroundedPayableToman,
             roundingToman = invoice.RoundingToman,
             collectibleToman = invoice.CollectibleToman,
+            changeToman,
             status = invoice.Status,
         });
     }

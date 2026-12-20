@@ -122,17 +122,17 @@ public sealed class B2BurntAfterGraceTests
     {
         // gross marginals 1333, 1334, 1333; 28% discount is applied to the running (cumulative) line total:
         // net totals 960 / 1921 / 2880, so net marginals 960 / 961 / 959. wallet 1460 (=960+500).
-        // grace 961; m3 pay 500; burnt 959-500=459; consumed 1460.
+        // grace 961; O17 Q3=A writes off remaining minute at gross (not net 459) → burnt 638.
         var start = T.At(2026, 6, 3, 14, 0);
         var play = CustomerPlay.Settle(
             PlayPc(start, start.AddSeconds(180)),
             DiscountWallet(1_460),
             pricing: new CustomerPricing("Titan", 28, null, 0));
         Assert.Equal(961, play.Settlement.Grace!.WaivedToman);
-        Assert.Equal(459, play.Settlement.WriteOffToman);
+        Assert.Equal(638, play.Settlement.WriteOffToman);
         Assert.Equal(1_460, play.Settlement.MoneyConsumedToman);
         Assert.Equal(1_460, play.ChargeInvoice!.PayableToman);
-        Assert.Equal(459, play.Settlement.Alert!.AmountToman);
+        Assert.Equal(638, play.Settlement.Alert!.AmountToman);
         Assert.Equal(0, play.Account.PcMoneyToman);
     }
 }

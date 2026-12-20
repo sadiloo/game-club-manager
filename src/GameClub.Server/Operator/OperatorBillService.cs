@@ -331,6 +331,29 @@ public sealed class OperatorBillService(
 
         await memberContext.ReloadMemberForUpdateAsync(id, ct);
     }
+    /// <summary>Q6: change from allocation when present; else walk-in Split (N1).</summary>
+    public static long ResolveChangeToman(
+        AllocationResult? allocation,
+        long collectibleToman,
+        IReadOnlyList<PaymentInput> payments,
+        Guid? customerId)
+    {
+        // QA FU-2: member allocation path never falls through to Split (walk-in only).
+        if (allocation is not null)
+        {
+            return allocation is { IsValid: true, ChangeToman: > 0 } ? allocation.ChangeToman : 0;
+        }
+
+        if (payments.Count == 0 || collectibleToman < 0)
+        {
+            return 0;
+        }
+
+        var tenders = ToTenders(payments, customerId);
+        var split = PaymentSplitter.Split(collectibleToman, tenders);
+        return split.IsValid ? split.ChangeToman : 0;
+    }
+
     private static List<Tender> ToTenders(IReadOnlyList<PaymentInput> payments, Guid? customerId)
         => payments.Select(p =>
         {
@@ -469,7 +492,11 @@ public sealed class OperatorBillService(
                 && alloc.LiftedTenderToman == allocPayable
                 && tendered >= detail.UnroundedPayableToman
                 && tendered < allocPayable;
-            if (tendered != allocPayable && !isPo3Lift)
+            // N2: valid cash over-tender — tendered == payable + ChangeToman.
+            var isCashOver = alloc.IsValid
+                && alloc.ChangeToman > 0
+                && tendered == allocPayable + alloc.ChangeToman;
+            if (tendered != allocPayable && !isPo3Lift && !isCashOver)
             {
                 throw PaymentInvalid("Tender total does not match payable.", collectibleToman, detail, amounts);
             }
@@ -743,10 +770,10 @@ public sealed class OperatorBillService(
         return await closer.FinalizeFromPendingAsync(session, bill, payments, amounts, ct);
     }
 
-    public Task<InvoiceEntity> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
         => ConfirmBillAsync(sessionId, ParsePaymentWires(wires), null, false, ct);
 
-    public Task<InvoiceEntity> ConfirmBillAsync(
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(
         Guid sessionId,
         IReadOnlyList<PaymentWire> wires,
         string? previewToken,
@@ -754,10 +781,10 @@ public sealed class OperatorBillService(
         CancellationToken ct)
         => ConfirmBillAsync(sessionId, ParsePaymentWires(wires), previewToken, settleShortRemainderAsDebt, ct);
 
-    public Task<InvoiceEntity> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentInput> payments, CancellationToken ct)
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentInput> payments, CancellationToken ct)
         => ConfirmBillAsync(sessionId, payments, null, false, ct);
 
-    public async Task<InvoiceEntity> ConfirmBillAsync(
+    public async Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(
         Guid sessionId,
         IReadOnlyList<PaymentInput> payments,
         string? previewToken,
@@ -804,9 +831,14 @@ public sealed class OperatorBillService(
                 amounts);
             ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, session.CustomerId, amounts);
 
+            var changeToman = ResolveChangeToman(
+                amounts.Detail?.Allocation,
+                amounts.CollectibleToman,
+                payments,
+                session.CustomerId);
             var invoice = await closer.FinalizeFromPendingAsync(session, bill, payments, amounts, innerCt);
             await audit.AppendAsync("bill.confirm", new { sessionId, invoiceNumber = invoice.Number, collectible = invoice.CollectibleToman }, innerCt);
-            return invoice;
+            return (invoice, changeToman);
         }, ct);
     }
 
@@ -961,6 +993,7 @@ public sealed class OperatorBillService(
             unroundedPayableToman = amounts.UnroundedPayableToman,
             roundingToman = amounts.RoundingToman,
             collectibleToman = amounts.CollectibleToman,
+            changeToman = ResolveChangeToman(amounts.Detail?.Allocation, amounts.CollectibleToman, payments, session.CustomerId),
             previewToken,
             shortRemainderToman,
             allowWalletShortBalanceDebt = live.AllowWalletShortBalanceDebt,

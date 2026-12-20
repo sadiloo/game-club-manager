@@ -383,7 +383,11 @@ public sealed class SessionCloser(
             StopReason = bill.StopReason,
             CustomerId = customerId,
         };
-        foreach (var line in CounterPaymentRecording.BuildPaymentLines(payments, amounts.Detail?.Allocation, customerId))
+        foreach (var line in CounterPaymentRecording.BuildPaymentLines(
+            payments,
+            amounts.Detail?.Allocation,
+            customerId,
+            amounts.CollectibleToman))
         {
             invoice.PaymentLines.Add(line);
         }

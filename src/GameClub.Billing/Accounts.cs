@@ -467,6 +467,10 @@ public static class AccountSettlement
             }
         }
 
+        // PcInvoice requires moneyGross - grace - discount - writeOff == moneyConsumed.
+        // O17 leaves write-off gross outside DiscountLedger.All; folding writeOff here keeps the identity.
+        // Do not add omitted: omitted minutes are not on the invoice time line (same as pricedDiscount.All).
+        var invoicedTimeToman = moneyConsumed + discountToman + grace.Waived + writeOff;
         return new Settlement(
             charge.TotalAmountToman,
             moneyConsumed,
@@ -479,7 +483,7 @@ public static class AccountSettlement
             alert,
             report,
             omitted,
-            pricedDiscount.All);
+            invoicedTimeToman);
     }
 
     private static void EnsureNonNegativeSettlement(
@@ -889,13 +893,106 @@ public static class AccountSettlement
             return addedGross;
         }
 
+        // O17 Q3=A: spend balance on covered gross only; write off the rest at gross (no DiscountLedger commit).
+        // Shared by the early (!grace) path and both GraceMinuteEnabled overshoot tails.
+        // Local copies: CS1628 forbids capturing ref parameters in a local function.
+        long o17Balance = balance;
+        long o17Consumed = consumed;
+        long o17WriteOff = writeOff;
+        long o17Drawn = drawnGross;
+        void ApplyCoveredGrossWriteOff(long fromLocal, long restCount)
+        {
+            if (restCount <= 0)
+            {
+                return;
+            }
+
+            if (discount.IsTrivial)
+            {
+                var restNet = NetOf(fromLocal, restCount);
+                var payRest = o17Balance > 0 ? Math.Min(o17Balance, restNet) : 0;
+                o17Balance -= payRest;
+                o17Consumed += payRest;
+                o17WriteOff += restNet - payRest;
+                o17Drawn += CommitRange(fromLocal, restCount);
+                return;
+            }
+
+            long local = fromLocal;
+            var endLocal = fromLocal + restCount;
+            while (local < endLocal && o17Balance > 0)
+            {
+                var oneGross = MinuteGross(minuteBase + local);
+                var oneNet = NetOf(local, 1);
+                if (o17Balance >= oneNet)
+                {
+                    o17Balance -= oneNet;
+                    o17Consumed += oneNet;
+                    o17Drawn += CommitRange(local, 1);
+                    local++;
+                    continue;
+                }
+
+                long lo = 0;
+                long hi = oneGross;
+                while (lo < hi)
+                {
+                    var mid = (lo + hi + 1) / 2;
+                    if (discount.Marginal(mid, Instant(minuteBase + local), groupId) <= o17Balance)
+                    {
+                        lo = mid;
+                    }
+                    else
+                    {
+                        hi = mid - 1;
+                    }
+                }
+
+                if (lo > 0)
+                {
+                    var partialNet = discount.Marginal(lo, Instant(minuteBase + local), groupId);
+                    discount.Commit(lo, Instant(minuteBase + local), groupId);
+                    o17Drawn += lo;
+                    o17Balance -= partialNet;
+                    o17Consumed += partialNet;
+                }
+
+                o17WriteOff += oneGross - lo;
+                local++;
+                break;
+            }
+
+            for (long i = local; i < endLocal; i++)
+            {
+                o17WriteOff += MinuteGross(minuteBase + i);
+            }
+        }
+
         if (unpaidMinutes <= 0 || !grace.Enabled || grace.Used || grace.Stopped || hourlyRate <= 0)
         {
             var netDue = unpaidMinutes > 0 ? NetOf(0, unpaidMinutes) : discount.Marginal(moneyDue, at, groupId);
             var pay = balance > 0 ? Math.Min(balance, netDue) : 0;
+            var shortfall = netDue - pay;
+            if (shortfall > 0
+                && activeSeconds > 0
+                && !grace.UncoveredShortfall
+                && unpaidMinutes > 0
+                && !discount.IsTrivial)
+            {
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(0, unpaidMinutes);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
+                return;
+            }
+
             balance -= pay;
             consumed += pay;
-            var shortfall = netDue - pay;
             if (grace.UncoveredShortfall)
             {
                 uncovered += shortfall;
@@ -995,14 +1092,17 @@ public static class AccountSettlement
             drawnGross += CommitRange(taken, 1);
             var covered = taken + 1;
             var restCount = unpaidMinutes - covered;
-            var restNet = NetOf(covered, restCount);
             if (activeSeconds > (playedBeforeMinutes + covered) * 60L && restCount > 0)
             {
-                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
-                balance -= pay;
-                consumed += pay;
-                writeOff += restNet - pay;
-                drawnGross += CommitRange(covered, restCount);
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(covered, restCount);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
             }
             else
             {
@@ -1052,14 +1152,17 @@ public static class AccountSettlement
         if (taken < unpaidMinutes)
         {
             var restCount = unpaidMinutes - taken;
-            var restNet = NetOf(taken, restCount);
             if (activeSeconds > (playedBeforeMinutes + taken) * 60L && restCount > 0)
             {
-                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
-                balance -= pay;
-                consumed += pay;
-                writeOff += restNet - pay;
-                drawnGross += CommitRange(taken, restCount);
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(taken, restCount);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
             }
             else
             {
