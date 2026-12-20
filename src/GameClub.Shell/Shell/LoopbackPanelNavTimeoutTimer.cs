@@ -16,32 +16,32 @@ internal interface IPanelNavTimeoutScheduler
 /// </summary>
 internal sealed class LoopbackPanelNavTimeoutTimer
 {
-    internal delegate bool TryGetOldestPendingLoopbackNavigation(DateTime utcNow, out TimeSpan age, out ulong navigationId);
+    internal delegate bool TryGetOldestPendingLoopbackNavigation(long nowTimestamp, out TimeSpan age, out ulong navigationId);
 
     private static readonly TimeSpan MinimumRearm = TimeSpan.FromMilliseconds(1);
 
     private readonly IPanelNavTimeoutScheduler _scheduler;
-    private readonly Func<DateTime> _utcNow;
+    private readonly Func<long> _nowTimestamp;
     private readonly Func<bool> _isClosed;
-    private readonly Func<bool> _isCycleConsumed;
-    private readonly Func<DateTime, bool> _tryConfirmTimedOut;
+    private readonly Func<ulong, bool> _isNavigationConsumed;
+    private readonly Func<long, bool> _tryConfirmTimedOut;
     private readonly TryGetOldestPendingLoopbackNavigation _tryGetOldestPending;
     private readonly Action<string, string> _log;
     private IDisposable? _armed;
 
     public LoopbackPanelNavTimeoutTimer(
         IPanelNavTimeoutScheduler scheduler,
-        Func<DateTime> utcNow,
+        Func<long> nowTimestamp,
         Func<bool> isClosed,
-        Func<bool> isCycleConsumed,
-        Func<DateTime, bool> tryConfirmTimedOut,
+        Func<ulong, bool> isNavigationConsumed,
+        Func<long, bool> tryConfirmTimedOut,
         TryGetOldestPendingLoopbackNavigation tryGetOldestPending,
         Action<string, string> log)
     {
         _scheduler = scheduler;
-        _utcNow = utcNow;
+        _nowTimestamp = nowTimestamp;
         _isClosed = isClosed;
-        _isCycleConsumed = isCycleConsumed;
+        _isNavigationConsumed = isNavigationConsumed;
         _tryConfirmTimedOut = tryConfirmTimedOut;
         _tryGetOldestPending = tryGetOldestPending;
         _log = log;
@@ -49,7 +49,11 @@ internal sealed class LoopbackPanelNavTimeoutTimer
 
     public bool IsArmed => _armed is not null;
 
-    public void Arm(ulong navigationId) => ArmCore(navigationId, PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, rearm: false);
+    public void Arm(ulong navigationId) =>
+        ArmCore(navigationId, PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, rearm: false);
+
+    public void ArmDue(ulong navigationId, TimeSpan dueIn, bool rearm) =>
+        ArmCore(navigationId, dueIn, rearm);
 
     public void Cancel(string reason = "cancel")
     {
@@ -91,19 +95,22 @@ internal sealed class LoopbackPanelNavTimeoutTimer
             return;
         }
 
-        if (_isCycleConsumed())
+        var nowTimestamp = _nowTimestamp();
+        // Per-nav consumed applies only to an already-confirmed id still visible as oldest (AC-5 / G3).
+        // Checked before tryConfirm so a global-consumed mutant cannot confirm a survivor.
+        if (_tryGetOldestPending(nowTimestamp, out _, out var oldestId)
+            && _isNavigationConsumed(oldestId))
         {
             _log("panel-nav-timeout-skip", "reason=cycleConsumed");
             return;
         }
 
-        var utcNow = _utcNow();
-        if (_tryConfirmTimedOut(utcNow))
+        if (_tryConfirmTimedOut(nowTimestamp))
         {
             return;
         }
 
-        if (!_tryGetOldestPending(utcNow, out var age, out var navigationId))
+        if (!_tryGetOldestPending(nowTimestamp, out var age, out var navigationId))
         {
             _log("panel-nav-timeout-skip", "reason=no-pending");
             return;
