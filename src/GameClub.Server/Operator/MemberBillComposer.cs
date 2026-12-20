@@ -107,11 +107,21 @@ public sealed class MemberBillComposer
         if (usingCollect && customerId is Guid cid && member is not null)
         {
             var wallets = new[] { MemberWalletMapper.ToMemberWallet(cid, member) };
+            // O17 / C11: pcChargeInvoice.PayableToman is already net of AccountSettlement member
+            // discount. CollectableTimeLines feed that net as TimeCharges — clear Customer so
+            // InvoiceCalculator does not apply level/birthday a second time (50k → 45k leak).
+            // Buffet/services are unaffected (level % is time-only in InvoiceCalculator).
             var collectRequest = pcGraceWaivedPlay && pcChargeInvoice!.PayableToman == 0
                 ? request with { TimeCharges = [] }
-                : (pcGraceWaivedPlay || pcWriteOff) && pcChargeInvoice is not null
-                    ? request with { TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice) }
-                    : request;
+                : pcWriteOff && pcChargeInvoice is not null
+                    ? request with
+                    {
+                        TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice),
+                        Customer = null,
+                    }
+                    : pcGraceWaivedPlay && pcChargeInvoice is not null
+                        ? request with { TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice) }
+                        : request;
             var pricedForDebt = InvoiceCalculator.Calculate(collectRequest);
             var previewRound = PaymentRounding.RoundForTenders(
                 pricedForDebt.NetBeforeRoundingToman,

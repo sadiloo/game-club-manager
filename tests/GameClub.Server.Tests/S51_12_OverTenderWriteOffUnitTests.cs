@@ -15,15 +15,67 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
     private static readonly BranchRatesSnapshot Rates =
         new(PilotSeed.CreateCard(), PilotSeed.CounterRounding);
 
-    private static BranchMemberSettingsEntity Settings()
+    private static BranchMemberSettingsEntity Settings(bool applyDiscountsToPc = false)
         => new()
         {
             GraceMinuteEnabled = false,
-            ApplyDiscountsToPc = false,
+            ApplyDiscountsToPc = applyDiscountsToPc,
+            LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default),
         };
 
-    private static CustomerMemberEntity Member(Guid id, long realToman)
-        => new() { CustomerId = id, RealToman = realToman, BasisRealToman = realToman };
+    private static CustomerMemberEntity Member(Guid id, long realToman, long lifetimePlayMinutes = 0)
+        => new()
+        {
+            CustomerId = id,
+            RealToman = realToman,
+            BasisRealToman = realToman,
+            LifetimePlayMinutes = lifetimePlayMinutes,
+        };
+
+    /// <summary>PC overshoot: gross 100_000 (50 min @ 120k/h), balance 50_000, O17 → disc 5_555 / wo 44_445.</summary>
+    private static SessionCharge O17Gross100kCharge()
+    {
+        var start = TehranTime.At(2026, 6, 3, 14, 0);
+        var end = start.AddMinutes(50);
+        return new SessionCharge(
+            "s-o17",
+            [
+                new PricedSlice(
+                    "a",
+                    "PC-1",
+                    PilotSeed.PcNormalGroupId,
+                    PlayMode.Online,
+                    1,
+                    start,
+                    end,
+                    50 * 60,
+                    50,
+                    120_000,
+                    RateSource.BaseTariff,
+                    null,
+                    100_000),
+            ],
+            50 * 60,
+            50,
+            100_000);
+    }
+
+    private static MemberBillResult ComputeO17WriteOff(
+        Guid customerId,
+        IReadOnlyList<Tender>? tenders,
+        IReadOnlyList<OpenSaleLineEntity>? saleLines = null)
+        => MemberBillComposer.Compute(
+            O17Gross100kCharge(),
+            Rates,
+            saleLines ?? [],
+            surchargeToman: 0,
+            billedToUtc: TehranTime.At(2026, 6, 3, 14, 50).UtcDateTime,
+            customerId,
+            Member(customerId, realToman: 50_000, lifetimePlayMinutes: 6_000),
+            Settings(applyDiscountsToPc: true),
+            StationKind.Pc,
+            PDef,
+            previewTenders: tenders);
 
     private static OpenSaleLineEntity ServiceLine(long amountToman)
         => new()
@@ -92,6 +144,67 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
     private static OperatorBillService CreateBillServiceForValidate()
         => (OperatorBillService)System.Runtime.CompilerServices.RuntimeHelpers
             .GetUninitializedObject(typeof(OperatorBillService));
+
+    /// <summary>
+    /// R5 B-1 / C11: O17 PC payable is already net of member discount — wallet/mixed preview must
+    /// not re-apply the 10% level (50_000 → 45_000 leak). GET(empty) == wallet == mixed.
+    /// </summary>
+    [Fact]
+    public void e16_c11_o17_writeoff_wallet_and_mixed_tenders_keep_50000_no_double_discount()
+    {
+        var customerId = Guid.Parse("a51a0016-0000-0000-0000-000000000016");
+        var empty = ComputeO17WriteOff(customerId, tenders: null);
+        Assert.Contains(empty.InvoicePreview.Lines, l => l.Kind == InvoiceLineKind.WriteOff);
+        Assert.Equal(50_000, empty.CollectibleToman);
+        Assert.Equal(5_555, empty.DiscountToman);
+        Assert.Equal(44_445, empty.PlaySettlement!.WriteOffToman);
+        Assert.Equal(
+            100_000,
+            empty.CollectibleToman + empty.DiscountToman + empty.PlaySettlement.WriteOffToman);
+
+        var walletOnly = ComputeO17WriteOff(
+            customerId,
+            [new Tender(PaymentMethod.Wallet, 50_000, customerId.ToString())]);
+        Assert.Equal(50_000, walletOnly.CollectibleToman);
+        Assert.Equal(5_555, walletOnly.DiscountToman);
+        Assert.Equal(44_445, walletOnly.PlaySettlement!.WriteOffToman);
+        Assert.Equal(0, walletOnly.Allocation!.ChangeToman);
+        Assert.Equal(
+            100_000,
+            walletOnly.CollectibleToman + walletOnly.DiscountToman + walletOnly.PlaySettlement.WriteOffToman);
+
+        var mixedExact = ComputeO17WriteOff(
+            customerId,
+            [
+                new Tender(PaymentMethod.Wallet, 30_000, customerId.ToString()),
+                new Tender(PaymentMethod.Cash, 20_000),
+            ]);
+        Assert.Equal(50_000, mixedExact.CollectibleToman);
+        Assert.Equal(5_555, mixedExact.DiscountToman);
+        Assert.Equal(0, mixedExact.Allocation!.ChangeToman);
+
+        var mixedOver = ComputeO17WriteOff(
+            customerId,
+            [
+                new Tender(PaymentMethod.Wallet, 30_000, customerId.ToString()),
+                new Tender(PaymentMethod.Cash, 25_000),
+            ]);
+        Assert.Equal(50_000, mixedOver.CollectibleToman);
+        Assert.Equal(5_555, mixedOver.DiscountToman);
+        Assert.Equal(5_000, mixedOver.Allocation!.ChangeToman);
+
+        // Buffet add-on stays payable on top; O17 PC slice still not double-discounted.
+        var withBuffet = ComputeO17WriteOff(
+            customerId,
+            [
+                new Tender(PaymentMethod.Wallet, 50_000, customerId.ToString()),
+                new Tender(PaymentMethod.Cash, 15_000),
+            ],
+            saleLines: [ServiceLine(15_000)]);
+        Assert.Equal(65_000, withBuffet.CollectibleToman);
+        Assert.Equal(5_555, withBuffet.DiscountToman);
+        Assert.Equal(44_445, withBuffet.PlaySettlement!.WriteOffToman);
+    }
 
     [Fact]
     public void e10_m09_writeoff_all_cash_apply_to_wallet_rounds_to_20000()
