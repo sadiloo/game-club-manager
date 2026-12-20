@@ -380,7 +380,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         {
             var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""UPDATE rate_lines SET "HourlyToman" = 120000 WHERE "GroupId" = {PilotSeed.PcNormalGroupId} AND "PlayerCount" = 1""");
+                $"""UPDATE rate_lines SET "HourlyToman" = 120000 WHERE "GroupId" = {PilotSeed.PcNormalGroupId}""");
             var settings = await db.BranchMemberSettings.SingleAsync();
             settings.ApplyDiscountsToPc = true;
             settings.GraceMinuteEnabled = true; // login needs estimate minutes; disable after login
