@@ -1,4 +1,10 @@
+using GameClub.Server.Data;
 using GameClub.Server.Kiosk;
+using GameClub.Server.Time;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GameClub.Server.Tests;
 
@@ -52,5 +58,45 @@ public sealed class KioskLastSeenConnectivityTests
         var lastSeen = t0.AddSeconds(50);
         var now = t0.AddSeconds(55);
         Assert.True(KioskLastSeenConnectivity.IsConnected(lastSeen, now, startClock.ProcessStartedUtc));
+    }
+
+    /// <summary>
+    /// M-04: exercises <see cref="ServerApplication"/> DI registration without replacing
+    /// <see cref="IKioskServerProcessStartClock"/> (only <see cref="IClock"/> is faked).
+    /// </summary>
+    [Fact]
+    public void m04_server_application_registers_process_start_clock_as_singleton()
+    {
+        var fakeClock = new TestMutableClock(new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero));
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = "Development",
+        });
+        ServerApplication.ConfigureBuilder(builder);
+        // RunAsync normally registers AppDbContext; stub it so Build() validates without Postgres.
+        builder.Services.AddDbContext<AppDbContext>(options =>
+            options.UseNpgsql("Host=127.0.0.1;Database=gameclub_test_m04_di_unused;Username=x;Password=x"));
+        builder.Services.RemoveAll<IClock>();
+        builder.Services.AddSingleton<IClock>(fakeClock);
+
+        using var app = builder.Build();
+
+        IKioskServerProcessStartClock clock1;
+        DateTime started1;
+        using (var scope1 = app.Services.CreateScope())
+        {
+            clock1 = scope1.ServiceProvider.GetRequiredService<IKioskServerProcessStartClock>();
+            started1 = clock1.ProcessStartedUtc;
+            Assert.Equal(fakeClock.UtcNow.UtcDateTime, started1);
+        }
+
+        fakeClock.SetUtc(fakeClock.UtcNow.AddSeconds(60));
+
+        using (var scope2 = app.Services.CreateScope())
+        {
+            var clock2 = scope2.ServiceProvider.GetRequiredService<IKioskServerProcessStartClock>();
+            Assert.True(ReferenceEquals(clock1, clock2));
+            Assert.Equal(started1, clock2.ProcessStartedUtc);
+        }
     }
 }

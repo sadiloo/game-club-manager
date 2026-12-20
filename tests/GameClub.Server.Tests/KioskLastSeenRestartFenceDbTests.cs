@@ -57,6 +57,12 @@ public sealed class KioskLastSeenRestartFenceDbTests(Pr52R4HttpLastSeenWebApplic
 
         const string stationId = "PC-M05";
         var api = factory.CreateClientWithKey();
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        // Seed offline rates so on=false reaches IsKioskConnectedAsync (not 409 offline_rate_missing).
+        (await mgr.PutAsJsonAsync(
+            $"/api/operator/pc-rates/{PilotSeed.PcNormalGroupId}",
+            new { onlineDay = 80_000L, onlineNight = 100_000L, offlineDay = 60_000L, offlineNight = 80_000L }))
+            .EnsureSuccessStatusCode();
         await S3TestHelpers.RegisterPc(api, stationId, PilotSeed.PcNormalGroupId);
         var (deviceId, _, _) = await PairDeviceAsync(stationId);
 
@@ -70,19 +76,45 @@ public sealed class KioskLastSeenRestartFenceDbTests(Pr52R4HttpLastSeenWebApplic
 
         factory.Clock.SetUtc(start.AddSeconds(3));
         var sessionId = await S3TestHelpers.StartSession(api, stationId);
+        var op = await factory.CreateOperatorClientAsync();
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var rv = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Sessions
                 .Where(s => s.Id == sessionId)
                 .Select(s => s.RowVersion)
                 .SingleAsync();
-            var op = await factory.CreateOperatorClientAsync();
             var toggle = await op.PostAsJsonAsync(
                 $"/api/operator/sessions/{sessionId}/internet",
                 new { on = false, expectedVersion = rv, commandId = Guid.NewGuid() });
             toggle.EnsureSuccessStatusCode();
             var body = await toggle.Content.ReadFromJsonAsync<JsonElement>();
+            // LastSeen < ProcessStartedUtc even within wall 15 s → not connected (kills M-05 raw 15 s).
             Assert.False(body.GetProperty("kioskConnected").GetBoolean());
+        }
+
+        // Post-start heartbeat contact: LastSeen ≥ ProcessStartedUtc within 15 s → connected.
+        factory.Clock.SetUtc(start.AddSeconds(4));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var device = await db.KioskDevices.SingleAsync(d => d.Id == deviceId);
+            device.LastSeenUtc = factory.Clock.UtcNow.UtcDateTime;
+            await db.SaveChangesAsync();
+        }
+
+        factory.Clock.SetUtc(start.AddSeconds(5));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var rv = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Sessions
+                .Where(s => s.Id == sessionId)
+                .Select(s => s.RowVersion)
+                .SingleAsync();
+            var toggle = await op.PostAsJsonAsync(
+                $"/api/operator/sessions/{sessionId}/internet",
+                new { on = false, expectedVersion = rv, commandId = Guid.NewGuid() });
+            toggle.EnsureSuccessStatusCode();
+            var body = await toggle.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(body.GetProperty("kioskConnected").GetBoolean());
         }
     }
 
