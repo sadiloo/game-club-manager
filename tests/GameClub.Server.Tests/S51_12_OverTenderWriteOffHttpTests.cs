@@ -478,6 +478,14 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         Assert.Equal(44_445, inv.GetProperty("writeOffToman").GetInt64());
         Assert.Equal(50_000, inv.GetProperty("unroundedPayableToman").GetInt64());
 
+        // Daily income aggregates closed shifts (same pattern as B2BurntAfterGraceServerTests).
+        (await op.PostAsJsonAsync("/api/operator/shift/close", new
+        {
+            workingDay = new { year = 2026, month = 6, day = 3 },
+            actualCashToman = 0L,
+            actualCardReaderToman = 0L,
+        })).EnsureSuccessStatusCode();
+
         var daily = await mgr.GetFromJsonAsync<JsonElement>(
             "/api/operator/reports/income/daily?year=2026&month=6&day=3");
         Assert.Equal(44_445, daily.GetProperty("writeOffTotalToman").GetInt64());
