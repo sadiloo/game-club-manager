@@ -11,6 +11,14 @@ let buffetMode = "session";
 let billTarget = null;
 /** Last bill.collectibleToman from renderBill — F5 remaining prefill (Q8 A). */
 let lastBillCollectibleToman = 0;
+/** S51-13: latest preview token + short-remainder controls. */
+let lastPreviewToken = null;
+let settleShortRemainderAsDebt = false;
+let lastShortRemainderToman = 0;
+let lastAllowWalletShortBalanceDebt = false;
+let confirmBillInFlight = false;
+/** When true, renderPaymentLines must not POST /bill/preview (anti-U9). */
+let billRenderFromPreview = false;
 let customerSearchTimer = null;
 let displayedLinkedCustomer = null;
 let walletTopUpCommandId = null;
@@ -76,6 +84,75 @@ function ensureWalletCorrectCommandIdForDraft(draftKey) {
 function resetBuffetOnlyContext() {
   buffetMode = "session";
   buffetOpenSaleId = null;
+  // N1: never leak a prior debt choice into a new bill.
+  settleShortRemainderAsDebt = false;
+  lastPreviewToken = null;
+  lastShortRemainderToman = 0;
+  lastAllowWalletShortBalanceDebt = false;
+}
+
+const STALE_PREVIEW_WARN = "تنظیمات گرد کردن عوض شده؛ پیش‌نمایش را دوباره بگیرید.";
+const F11_HELP_SHORT = "خالی یا ۰ یعنی نسیه ممنوع. فقط برای کنسول و میز.";
+
+const F20_COPY = {
+  title: "رند کردن مبلغ",
+  enabled: "رند کردن مبلغ فاکتور",
+  enabledHelp: "اگر روشن باشد، مبلغ قابل دریافت رند می‌شود.",
+  step: "گام رند کردن (تومان)",
+  stepHelp: "مبلغ به مضرب این عدد رند می‌شود، مثلاً ۵٬۰۰۰.",
+  direction: "جهت رند کردن",
+  directionHelp: "رو به بالا مبلغ را بیشتر می‌کند و رو به پایین کمتر.",
+  up: "رو به بالا",
+  down: "رو به پایین",
+  wallet: "رند کردن پرداخت از کیف پول",
+  walletHelp: "اگر خاموش باشد، پرداخت از کیف پول رند نمی‌شود.",
+  walletBelow: "رند نکردن پرداخت کیف پول کمتر از (تومان)",
+  walletBelowHelp: "پرداخت از کیف پول کمتر از این مبلغ رند نمی‌شود.",
+  debt: "ثبت باقی‌مانده به‌صورت نسیه",
+  debtHelp: "اگر موجودی کیف پول کم باشد، اپراتور باقی‌مانده را نقد یا نسیه می‌گیرد. اگر خاموش باشد، باقی‌مانده فقط نقد است.",
+  saved: "تنظیم رند کردن ذخیره شد.",
+};
+
+const CAP_COPY = {
+  title: "سقف مجموع تخفیف",
+  label: "حداکثر درصد تخفیف",
+  helper: "سقف جمع تخفیف سطح و تولد؛ عددی از ۰ تا ۱۰۰.",
+  empty: "درصد را وارد کنید.",
+  format: "عدد درست نیست؛ فقط رقم بنویسید.",
+  tooLong: "عدد نباید بیشتر از ۱۵ رقم باشد.",
+  range: "درصد باید بین ۰ و ۱۰۰ باشد.",
+  saved: "سقف مجموع تخفیف ذخیره شد.",
+};
+
+function clearBillStalePreviewWarn() {
+  const el = document.getElementById("billStalePreviewWarn");
+  if (!el) return;
+  el.textContent = "";
+  el.classList.add("hidden");
+}
+
+function showBillStalePreviewWarn(text) {
+  const el = document.getElementById("billStalePreviewWarn");
+  if (!el) return;
+  el.textContent = text || STALE_PREVIEW_WARN;
+  el.classList.remove("hidden");
+}
+
+function storeBillPreviewMeta(bill) {
+  if (!bill || typeof bill !== "object") return;
+  if (bill.previewToken != null && String(bill.previewToken) !== "") {
+    lastPreviewToken = String(bill.previewToken);
+  }
+  const shortRem = Number(bill.shortRemainderToman);
+  lastShortRemainderToman = Number.isFinite(shortRem) ? shortRem : 0;
+  lastAllowWalletShortBalanceDebt = bill.allowWalletShortBalanceDebt === true;
+  // N1: reset debt choice when remainder gone or debt not allowed.
+  if (lastShortRemainderToman <= 0 || !lastAllowWalletShortBalanceDebt) {
+    settleShortRemainderAsDebt = false;
+  }
+  if (bill.collectibleToman != null) {
+    lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
+  }
 }
 
 function isBuffetBillVisible() {
@@ -224,10 +301,11 @@ async function api(path, options = {}) {
   if (!res.ok) {
     let msg = text;
     let code;
+    let body = null;
     try {
-      const j = JSON.parse(text);
-      code = j.code;
-      msg = j.message || j.code || text;
+      body = JSON.parse(text);
+      code = body.code;
+      msg = body.message || body.code || text;
     } catch (_) {}
     if (res.status === 409 && code === "not_pending") {
       msg = "این مورد قبلاً انجام شده است. صفحه را تازه کنید.";
@@ -239,6 +317,13 @@ async function api(path, options = {}) {
     const err = new Error(msg);
     err.status = res.status;
     err.code = code;
+    err.body = body;
+    if (body && typeof body === "object") {
+      if (body.previewToken != null) err.previewToken = body.previewToken;
+      if (body.collectibleToman != null) err.collectibleToman = body.collectibleToman;
+      if (body.roundingToman != null) err.roundingToman = body.roundingToman;
+      if (body.unroundedPayableToman != null) err.unroundedPayableToman = body.unroundedPayableToman;
+    }
     throw err;
   }
   if (res.status === 204 || !text) return null;
@@ -338,11 +423,20 @@ async function addCatalogLine(item) {
 }
 
 function renderBuffetOnlyCheckoutBill(sale) {
-  const b = sale?.bill;
+  // Preview POST for buffet-only may return the bill fields on the root or under .bill.
+  const b = sale?.bill && typeof sale.bill === "object" ? { ...sale.bill } : sale && typeof sale === "object" ? { ...sale } : null;
   if (!b) {
     return;
   }
   billTarget = "buffet-only";
+  // Prefer root-level preview meta when present (POST …/bill/preview shape).
+  if (sale && sale.previewToken != null && b.previewToken == null) b.previewToken = sale.previewToken;
+  if (sale && sale.shortRemainderToman != null && b.shortRemainderToman == null) {
+    b.shortRemainderToman = sale.shortRemainderToman;
+  }
+  if (sale && sale.allowWalletShortBalanceDebt != null && b.allowWalletShortBalanceDebt == null) {
+    b.allowWalletShortBalanceDebt = sale.allowWalletShortBalanceDebt;
+  }
   renderBill({
     collectibleToman: b.collectibleToman ?? 0,
     unroundedPayableToman: b.unroundedPayableToman ?? 0,
@@ -350,9 +444,12 @@ function renderBuffetOnlyCheckoutBill(sale) {
     timeGrossToman: b.timeGrossToman ?? 0,
     buffetGrossToman: b.buffetGrossToman ?? 0,
     servicesGrossToman: b.servicesGrossToman ?? 0,
-    saleLines: sale.lines ?? [],
+    previewToken: b.previewToken,
+    shortRemainderToman: b.shortRemainderToman,
+    allowWalletShortBalanceDebt: b.allowWalletShortBalanceDebt,
+    saleLines: sale.lines ?? b.saleLines ?? [],
     segments: [],
-    linkedCustomer: sale.linkedCustomer,
+    linkedCustomer: sale.linkedCustomer ?? b.linkedCustomer,
   });
 }
 
@@ -486,7 +583,12 @@ async function refreshBillPreview() {
         method: "POST",
         body: JSON.stringify({ payments }),
       });
-      renderBuffetOnlyCheckoutBill(res);
+      billRenderFromPreview = true;
+      try {
+        renderBuffetOnlyCheckoutBill(res);
+      } finally {
+        billRenderFromPreview = false;
+      }
       return;
     }
     if (selectedSessionId) {
@@ -494,7 +596,12 @@ async function refreshBillPreview() {
         method: "POST",
         body: JSON.stringify({ payments }),
       });
-      renderBill(bill);
+      billRenderFromPreview = true;
+      try {
+        renderBill(bill);
+      } finally {
+        billRenderFromPreview = false;
+      }
     }
   } catch (_) {}
 }
@@ -1254,7 +1361,7 @@ function renderBill(bill) {
   if (billTarget !== "buffet-only") {
     billTarget = "session";
   }
-  lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
+  storeBillPreviewMeta(bill);
   document.getElementById("bill").classList.remove("hidden");
   const d = document.getElementById("billDetail");
   const segText = (bill.segments || [])
@@ -1289,26 +1396,93 @@ function renderBill(bill) {
     changeEl.textContent =
       collect > 0 && cash > 0 ? `نقد ${cash}؛ باقی‌مانده ${Math.max(0, cash - collect)}` : "";
   }
+  // C4 / U9: never call refreshBillPreview from renderBill. Rebuild remainder radios only.
+  renderPaymentLines({ preview: false });
 }
 
-function renderPaymentLines() {
+function renderShortRemainderGroup(host) {
+  const wrap = document.createElement("div");
+  wrap.className = "short-remainder";
+  wrap.setAttribute("data-short-remainder", "1");
+  const label = document.createElement("p");
+  label.className = "short-remainder-label";
+  label.textContent = `باقی‌مانده: ${formatFaTomanDisplay(lastShortRemainderToman)} تومان`;
+  wrap.appendChild(label);
+  const radios = document.createElement("div");
+  radios.className = "short-remainder-radios";
+  radios.setAttribute("role", "radiogroup");
+  const cashId = "shortRemCash";
+  const debtId = "shortRemDebt";
+  const mk = (id, title, value, checked, disabled) => {
+    const lab = document.createElement("label");
+    const inp = document.createElement("input");
+    inp.type = "radio";
+    inp.name = "shortRemainderChoice";
+    inp.id = id;
+    inp.value = value;
+    inp.checked = checked;
+    if (disabled) {
+      inp.disabled = true;
+      inp.setAttribute("aria-disabled", "true");
+      lab.setAttribute("aria-disabled", "true");
+    }
+    inp.addEventListener("change", () => {
+      if (!inp.checked) return;
+      settleShortRemainderAsDebt = value === "debt";
+      // Radio flip must not loop preview (C4); local state only.
+    });
+    lab.appendChild(inp);
+    lab.appendChild(document.createTextNode(title));
+    return lab;
+  };
+  const debtDisabled = !lastAllowWalletShortBalanceDebt;
+  const cashChecked = !settleShortRemainderAsDebt || debtDisabled;
+  if (debtDisabled) settleShortRemainderAsDebt = false;
+  radios.appendChild(mk(cashId, "پرداخت نقد", "cash", cashChecked, false));
+  radios.appendChild(mk(debtId, "نسیه", "debt", !cashChecked && !debtDisabled, debtDisabled));
+  wrap.appendChild(radios);
+  if (debtDisabled) {
+    const help = document.createElement("p");
+    help.className = "short-remainder-help";
+    help.textContent = F11_HELP_SHORT;
+    wrap.appendChild(help);
+  }
+  host.appendChild(wrap);
+}
+
+function renderPaymentLines(opts) {
+  const doPreview = !opts || opts.preview !== false;
   const box = document.getElementById("paymentLines");
   box.replaceChildren();
+  let hasWallet = false;
   paymentDraft.forEach((line, idx) => {
     const row = document.createElement("div");
     row.className = "pay-line";
-    row.textContent = `${line.method} ${line.amountToman}`;
+    const main = document.createElement("div");
+    main.className = "pay-line-main";
+    main.appendChild(document.createTextNode(`${line.method} ${line.amountToman}`));
     const del = document.createElement("button");
     del.type = "button";
     del.textContent = "حذف";
     del.onclick = () => {
       paymentDraft.splice(idx, 1);
-      renderPaymentLines();
+      if (line.method === "Wallet") settleShortRemainderAsDebt = false;
+      renderPaymentLines({ preview: true });
     };
-    row.appendChild(del);
+    main.appendChild(del);
+    row.appendChild(main);
+    if (line.method === "Wallet") {
+      hasWallet = true;
+      if (lastShortRemainderToman > 0) {
+        renderShortRemainderGroup(row);
+      }
+    }
     box.appendChild(row);
   });
-  if (paymentDraft.length > 0) {
+  if (!hasWallet || lastShortRemainderToman <= 0) {
+    settleShortRemainderAsDebt = false;
+  }
+  if (doPreview && !billRenderFromPreview && paymentDraft.length > 0) {
     refreshBillPreview().catch(() => {});
   }
 }
@@ -1318,9 +1492,15 @@ async function openBillScreen(sessionId) {
   resetBuffetOnlyContext();
   billTarget = "session";
   paymentDraft = [];
+  settleShortRemainderAsDebt = false;
+  clearBillStalePreviewWarn();
   const bill = await api(`/api/operator/sessions/${sessionId}/bill`);
-  renderBill(bill);
-  renderPaymentLines();
+  billRenderFromPreview = true;
+  try {
+    renderBill(bill);
+  } finally {
+    billRenderFromPreview = false;
+  }
 }
 
 async function onTileClick(t) {
@@ -1522,10 +1702,16 @@ document.getElementById("playerCountBtn").onclick = async () => {
 document.getElementById("openBillBtn").onclick = async () => {
   resetBuffetOnlyContext();
   billTarget = "session";
+  settleShortRemainderAsDebt = false;
+  clearBillStalePreviewWarn();
   const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill/open`, { method: "POST" });
-  renderBill(bill);
   paymentDraft = [];
-  renderPaymentLines();
+  billRenderFromPreview = true;
+  try {
+    renderBill(bill);
+  } finally {
+    billRenderFromPreview = false;
+  }
   await refreshGrid();
 };
 
@@ -1617,37 +1803,144 @@ document.getElementById("surchargeBtn").onclick = async () => {
   renderBill(bill);
 };
 
-document.getElementById("confirmBtn").onclick = async () => {
-  let collectible;
-  let payments = paymentDraft;
-  if (billTarget === "buffet-only" && buffetOpenSaleId) {
-    const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`);
-    collectible = detail.bill?.collectibleToman ?? 0;
-    if (collectible === 0 && !payments.length) payments = [];
-    else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
-    await api(`/api/operator/buffet-only/${buffetOpenSaleId}/confirm`, {
-      method: "POST",
-      body: JSON.stringify({ payments }),
-    });
-    buffetOpenSaleId = null;
-    billTarget = null;
-    document.getElementById("buffetPanel").classList.add("hidden");
-  } else {
-    const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill`);
-    collectible = bill.collectibleToman;
-    if (collectible === 0) payments = [];
-    else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
-    await api(`/api/operator/sessions/${selectedSessionId}/bill/confirm`, {
-      method: "POST",
-      body: JSON.stringify({ payments }),
-    });
+async function handleStalePreview409(err) {
+  showBillStalePreviewWarn(STALE_PREVIEW_WARN);
+  if (err && err.collectibleToman != null) {
+    lastBillCollectibleToman = Number(err.collectibleToman) || 0;
   }
-  selectedSessionId = null;
-  billTarget = null;
-  document.getElementById("bill").classList.add("hidden");
-  await refreshGrid();
-  await refreshLowStock();
-  await refreshPendingC2c();
+  if (err && err.previewToken != null && String(err.previewToken) !== "") {
+    lastPreviewToken = String(err.previewToken);
+  }
+  const d = document.getElementById("billDetail");
+  if (d && err && (err.collectibleToman != null || err.unroundedPayableToman != null)) {
+    const prev = d.textContent || "";
+    const lines = prev.split("\n");
+    const moneyLine = `جمع ${err.unroundedPayableToman ?? "?"} + رند ${err.roundingToman ?? "?"} = ${err.collectibleToman ?? "?"}`;
+    if (lines.length) {
+      // Replace the "جمع …" line if present; otherwise append.
+      let replaced = false;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith("جمع ")) {
+          lines[i] = moneyLine;
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) lines.push(moneyLine);
+      d.textContent = lines.join("\n");
+    } else {
+      d.textContent = moneyLine;
+    }
+  }
+  // T5 A: exactly one preview refresh to restore short-remainder controls; keep warn visible (N2).
+  if (paymentDraft.length > 0) {
+    await refreshBillPreview();
+  }
+}
+
+async function confirmBillPayments() {
+  if (confirmBillInFlight) return;
+  confirmBillInFlight = true;
+  const btn = document.getElementById("confirmBtn");
+  if (btn) btn.disabled = true;
+  try {
+    let collectible;
+    let payments = paymentDraft.slice();
+    const bodyBase = () => ({
+      payments,
+      previewToken: lastPreviewToken,
+      settleShortRemainderAsDebt: !!settleShortRemainderAsDebt,
+    });
+    if (billTarget === "buffet-only" && buffetOpenSaleId) {
+      // B-1: when lastPreviewToken is already set from open/preview, do not refresh
+      // via GET (live rounding would overwrite token/collectible and silent-confirm).
+      collectible = lastBillCollectibleToman ?? 0;
+      if (lastPreviewToken == null) {
+        try {
+          const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`, { suppressError: true });
+          collectible = detail.bill?.collectibleToman ?? lastBillCollectibleToman ?? 0;
+          if (detail?.bill?.collectibleToman != null) {
+            lastBillCollectibleToman = Number(detail.bill.collectibleToman) || 0;
+          }
+          if (detail?.bill?.previewToken != null && String(detail.bill.previewToken) !== "") {
+            lastPreviewToken = String(detail.bill.previewToken);
+          }
+        } catch (_) {
+          collectible = lastBillCollectibleToman ?? 0;
+        }
+      }
+      if (collectible === 0 && !payments.length) payments = [];
+      else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
+      try {
+        await api(`/api/operator/buffet-only/${buffetOpenSaleId}/confirm`, {
+          method: "POST",
+          suppressError: true,
+          body: JSON.stringify(bodyBase()),
+        });
+      } catch (e) {
+        if (e && e.status === 409 && e.code === "stale_preview") {
+          await handleStalePreview409(e);
+          return;
+        }
+        showError(String(e && e.message ? e.message : e) || "کار انجام نشد. دوباره تلاش کنید.");
+        return;
+      }
+      buffetOpenSaleId = null;
+      billTarget = null;
+      document.getElementById("buffetPanel").classList.add("hidden");
+    } else {
+      collectible = lastBillCollectibleToman;
+      // B-1: only fall back to GET /bill when no previewed token yet. A live GET
+      // recomputes under current rounding and would overwrite lastPreviewToken,
+      // silently confirming after a mid-open Manager rounding change (no 409).
+      if (lastPreviewToken == null) {
+        try {
+          const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill`, { suppressError: true });
+          if (bill && bill.collectibleToman != null) {
+            collectible = bill.collectibleToman;
+            lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
+          }
+          // Do not storeBillPreviewMeta here — GET /bill has no payment draft, so
+          // shortRemainderToman is often 0 and would wipe settleShortRemainderAsDebt (N1).
+          if (bill && bill.previewToken != null && String(bill.previewToken) !== "") {
+            lastPreviewToken = String(bill.previewToken);
+          }
+        } catch (_) {}
+      }
+      if (collectible === 0) payments = [];
+      else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
+      try {
+        await api(`/api/operator/sessions/${selectedSessionId}/bill/confirm`, {
+          method: "POST",
+          suppressError: true,
+          body: JSON.stringify(bodyBase()),
+        });
+      } catch (e) {
+        if (e && e.status === 409 && e.code === "stale_preview") {
+          await handleStalePreview409(e);
+          return;
+        }
+        showError(String(e && e.message ? e.message : e) || "کار انجام نشد. دوباره تلاش کنید.");
+        return;
+      }
+    }
+    selectedSessionId = null;
+    billTarget = null;
+    settleShortRemainderAsDebt = false;
+    lastPreviewToken = null;
+    clearBillStalePreviewWarn();
+    document.getElementById("bill").classList.add("hidden");
+    await refreshGrid();
+    await refreshLowStock();
+    await refreshPendingC2c();
+  } finally {
+    confirmBillInFlight = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.getElementById("confirmBtn").onclick = async () => {
+  await confirmBillPayments();
 };
 
 document.getElementById("cancelBillBtn").onclick = async () => {
@@ -2053,6 +2346,201 @@ bindClick("mgrFloorBtn", async () => {
         body: JSON.stringify({ floorToman: val }),
       });
       cpToast({ tone: "success", text: "سقف نسیه ذخیره شد." });
+    },
+  });
+});
+
+function f20FindCheck(panel, labelText) {
+  return [...panel.querySelectorAll("label.cp-check")].find((lab) => {
+    const t = (lab.textContent || "").trim();
+    return t === labelText;
+  }) || null;
+}
+
+function f20SetControlDisabled(wrap, on) {
+  if (!wrap) return;
+  const nodes = wrap.querySelectorAll("input, select, textarea, button");
+  nodes.forEach((inp) => {
+    inp.disabled = !!on;
+    if (on) inp.setAttribute("aria-disabled", "true");
+    else inp.removeAttribute("aria-disabled");
+  });
+  if (on) wrap.setAttribute("aria-disabled", "true");
+  else wrap.removeAttribute("aria-disabled");
+}
+
+function f20EnsureCheckHelper(lab, helpText) {
+  if (!lab || !helpText) return;
+  let help = lab.nextElementSibling;
+  if (!help || !help.classList || !help.classList.contains("cp-field-helper")) {
+    help = document.createElement("div");
+    help.className = "cp-field-helper";
+    help.textContent = helpText;
+    lab.insertAdjacentElement("afterend", help);
+  } else {
+    help.textContent = helpText;
+  }
+}
+
+function f20BindDeps(panel) {
+  if (!panel) return;
+  const enabledLab = f20FindCheck(panel, F20_COPY.enabled);
+  const walletLab = f20FindCheck(panel, F20_COPY.wallet);
+  const debtLab = f20FindCheck(panel, F20_COPY.debt);
+  const stepWrap = panel.querySelector('[data-cp-field="stepToman"]');
+  const dirWrap = panel.querySelector('[data-cp-field="direction"]');
+  const walletMinWrap = panel.querySelector('[data-cp-field="walletMinBillToman"]');
+  f20EnsureCheckHelper(enabledLab, F20_COPY.enabledHelp);
+  f20EnsureCheckHelper(walletLab, F20_COPY.walletHelp);
+  f20EnsureCheckHelper(debtLab, F20_COPY.debtHelp);
+  const enabledInp = enabledLab ? enabledLab.querySelector('input[type="checkbox"]') : null;
+  const walletInp = walletLab ? walletLab.querySelector('input[type="checkbox"]') : null;
+  const apply = () => {
+    const en = !!(enabledInp && enabledInp.checked);
+    const applyWallet = !!(walletInp && walletInp.checked);
+    f20SetControlDisabled(stepWrap, !en);
+    f20SetControlDisabled(dirWrap, !en);
+    f20SetControlDisabled(walletLab, !en);
+    f20SetControlDisabled(walletMinWrap, !en || !applyWallet);
+    // Field 6 (debt) stays enabled regardless of 1–5.
+    f20SetControlDisabled(debtLab, false);
+  };
+  if (enabledInp) enabledInp.addEventListener("change", apply);
+  if (walletInp) walletInp.addEventListener("change", apply);
+  apply();
+}
+
+bindClick("mgrRoundingBtn", async () => {
+  if (currentRole !== "Manager" && currentRole !== "Owner") return;
+  let cur;
+  try {
+    cur = await api("/api/operator/settings/rounding");
+  } catch (_) {
+    return;
+  }
+  const moneyErr = {
+    empty: "مبلغ را وارد کنید.",
+    format: "مبلغ درست نیست؛ فقط رقم بنویسید.",
+    leadingZero: "مبلغ نباید با صفر شروع شود.",
+    tooLong: "مبلغ نباید بیشتر از ۱۵ رقم باشد.",
+    zero: "مبلغ باید عدد صحیح مثبت باشد.",
+  };
+  await cpForm({
+    title: F20_COPY.title,
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [
+      {
+        kind: "checkbox",
+        name: "enabled",
+        label: F20_COPY.enabled,
+        value: cur?.enabled === true,
+      },
+      {
+        kind: "money",
+        name: "stepToman",
+        label: F20_COPY.step,
+        helper: F20_COPY.stepHelp,
+        value: cur?.stepToman ?? 5000,
+        positive: true,
+        errorMessages: moneyErr,
+      },
+      {
+        kind: "radios",
+        name: "direction",
+        label: F20_COPY.direction,
+        helper: F20_COPY.directionHelp,
+        value: cur?.direction === "Down" ? "Down" : "Up",
+        hideId: true,
+        items: [
+          { id: "Up", title: F20_COPY.up },
+          { id: "Down", title: F20_COPY.down },
+        ],
+      },
+      {
+        kind: "checkbox",
+        name: "applyToWallet",
+        label: F20_COPY.wallet,
+        value: cur?.applyToWallet !== false,
+      },
+      {
+        kind: "money",
+        name: "walletMinBillToman",
+        label: F20_COPY.walletBelow,
+        helper: F20_COPY.walletBelowHelp,
+        value: cur?.walletMinBillToman ?? 0,
+        required: false,
+        errorMessages: moneyErr,
+      },
+      {
+        kind: "checkbox",
+        name: "allowWalletShortBalanceDebt",
+        label: F20_COPY.debt,
+        value: cur?.allowWalletShortBalanceDebt === true,
+      },
+    ],
+    attachApi: () => {
+      const panel = document.querySelector(".cp-panel:not(.hidden)");
+      f20BindDeps(panel);
+    },
+    onSubmit: async (values) => {
+      const body = {
+        enabled: !!values.enabled,
+        stepToman: Number(values.stepToman),
+        direction: values.direction === "Down" ? "Down" : "Up",
+        applyToWallet: !!values.applyToWallet,
+        walletMinBillToman: Number(values.walletMinBillToman ?? 0),
+        allowWalletShortBalanceDebt: !!values.allowWalletShortBalanceDebt,
+      };
+      await api("/api/operator/settings/rounding", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      });
+      cpToast({ tone: "success", text: F20_COPY.saved });
+    },
+  });
+});
+
+bindClick("mgrDiscountCapBtn", async () => {
+  if (currentRole !== "Manager" && currentRole !== "Owner") return;
+  let cur;
+  try {
+    cur = await api("/api/operator/members/settings/discount-cap");
+  } catch (_) {
+    return;
+  }
+  await cpForm({
+    title: CAP_COPY.title,
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [
+      {
+        kind: "number",
+        name: "maxCombinedPercent",
+        label: CAP_COPY.label,
+        helper: CAP_COPY.helper,
+        suffix: "٪",
+        value: cur?.maxCombinedPercent ?? 100,
+        min: 0,
+        max: 100,
+        errorMessages: {
+          empty: CAP_COPY.empty,
+          format: CAP_COPY.format,
+          tooLong: CAP_COPY.tooLong,
+          range: CAP_COPY.range,
+        },
+      },
+    ],
+    onSubmit: async (values) => {
+      const n = Number(values.maxCombinedPercent);
+      if (!Number.isInteger(n) || n < 0 || n > 100) {
+        throw new Error(CAP_COPY.range);
+      }
+      await api("/api/operator/members/settings/discount-cap", {
+        method: "PUT",
+        body: JSON.stringify({ maxCombinedPercent: n }),
+      });
+      cpToast({ tone: "success", text: CAP_COPY.saved });
     },
   });
 });

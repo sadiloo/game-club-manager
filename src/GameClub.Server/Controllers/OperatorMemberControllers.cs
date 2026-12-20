@@ -151,7 +151,7 @@ public sealed class OperatorMemberController(
         return NoContent();
     }
 
-    public sealed record DiscountCapBody(int MaxCombinedPercent);
+    public sealed record DiscountCapBody(JsonElement MaxCombinedPercent);
 
     [HttpGet("settings/discount-cap")]
     public async Task<IActionResult> GetDiscountCap(CancellationToken ct)

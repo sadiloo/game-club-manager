@@ -22,7 +22,17 @@
     #error { color: #b00020; white-space: pre-wrap; }
     #mgrFreeIdleErr { color: #b00020; }
     #billDetail { font-size: 0.9rem; white-space: pre-wrap; }
-    .pay-line { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.25rem 0; }
+    .pay-line { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.25rem 0; align-items: flex-start; }
+    .pay-line-main { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; width: 100%; }
+    .short-remainder { width: 100%; margin: 0.25rem 0 0.5rem; padding: 0.5rem; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+    .short-remainder-label { margin: 0 0 0.35rem; font-size: 0.9rem; }
+    .short-remainder-radios { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    .short-remainder-radios label { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; margin: 0; cursor: pointer; }
+    .short-remainder-help { margin: 0.35rem 0 0; font-size: 0.85rem; color: #555; }
+    .bill-stale-preview-warn { color: #bf360c; background: #fff3e0; border: 1px solid #e65100; padding: 0.5rem 0.75rem; border-radius: 8px; margin: 0.35rem 0; }
+    .bill-stale-preview-warn.hidden { display: none; }
+    .cp-check[aria-disabled="true"], .cp-field[aria-disabled="true"] { opacity: 0.55; }
+    .cp-check[aria-disabled="true"] input, .cp-field[aria-disabled="true"] input { pointer-events: none; }
     label { display: block; margin: 0.25rem 0; }
     section.panel { border: 1px solid #ddd; padding: 0.75rem; margin: 0.75rem 0; border-radius: 8px; }
     #buffetPanel .categories { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -330,6 +340,8 @@
       <button id="mgrFloorBtn" type="button">سقف نسیه</button>
       <button id="mgrLadderBtn" type="button">جدول سطح‌ها</button>
       <button id="mgrBirthdayBtn" type="button">تنظیم تولد</button>
+      <button id="mgrRoundingBtn" type="button">رند کردن مبلغ</button>
+      <button id="mgrDiscountCapBtn" type="button">سقف مجموع تخفیف</button>
       <button id="mgrCustBirthdayBtn" type="button">تاریخ تولد عضو</button>
       <button id="mgrGiftCapBtn" type="button">سقف هدیه اپراتور (موقت)</button>
       <button id="mgrCorrectionsBtn" type="button">اصلاح‌های شارژ (موقت)</button>
@@ -347,6 +359,7 @@
       <div id="billDetail"></div>
       <div id="billSaleLines"></div>
       <p id="cashChange"></p>
+      <p id="billStalePreviewWarn" class="bill-stale-preview-warn hidden" role="alert"></p>
       <div id="paymentLines"></div>
       <button id="addCashLineBtn" type="button">نقد</button>
       <button id="addCardLineBtn" type="button">کارتخوان</button>
