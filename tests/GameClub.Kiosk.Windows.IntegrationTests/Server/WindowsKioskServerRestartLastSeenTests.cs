@@ -267,7 +267,7 @@ public sealed class WindowsKioskServerRestartLastSeenTests
             Assert.True(ackTicks != 0, "phase B: expected ≥1 post-restart heartbeat ack without re-pair");
             var ackAt = new DateTime(ackTicks, DateTimeKind.Utc);
             var ackMs = (ackAt - connectedAt).TotalMilliseconds;
-            const double ac4AckBoundMs = 2500;
+            const double ac4AckBoundMs = 2000;
             Assert.True(
                 ackMs >= 0 && ackMs <= ac4AckBoundMs,
                 $"phase B: ack−connected must be ≤ {ac4AckBoundMs} ms (got {ackMs:F1} ms); kill M-18 if M-09 kick reverted");

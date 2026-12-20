@@ -387,6 +387,8 @@ internal static class S3TestHelpers
     {
         factory.SimulatedRemoteIpAddress = null;
         factory.DeadPcBackgroundSweepEnabled = false;
+        // Prevent ProcessStartedUtc leakage across tests that share a collection factory.
+        factory.ProcessStartClock.ProcessStartedUtc = DateTime.MinValue;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.ExecuteSqlRawAsync(TruncateSql);

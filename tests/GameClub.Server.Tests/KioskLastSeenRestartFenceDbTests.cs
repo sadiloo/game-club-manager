@@ -11,7 +11,17 @@ namespace GameClub.Server.Tests;
 /// <summary>DB-backed killers for M-04..M-08 (audited line-by-line; run on ubuntu net10 CI).</summary>
 [Collection("pr52-r4-http-lastseen")]
 public sealed class KioskLastSeenRestartFenceDbTests(Pr52R4HttpLastSeenWebApplicationFactory factory)
+    : IAsyncLifetime
 {
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync()
+    {
+        // Do not leave ProcessStartedUtc = 2026-12-20 for later classes in this collection.
+        factory.ProcessStartClock.ProcessStartedUtc = DateTime.MinValue;
+        return Task.CompletedTask;
+    }
+
     [Fact]
     public async Task m04_singleton_process_start_keeps_post_start_last_seen_connected()
     {
