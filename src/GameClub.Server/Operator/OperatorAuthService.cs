@@ -267,7 +267,10 @@ public sealed class OperatorUserService(
     IClock clock)
 {
     public async Task<IReadOnlyList<OperatorUserEntity>> ListAsync(CancellationToken ct)
-        => await db.OperatorUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
+    {
+        RequireManager();
+        return await db.OperatorUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
+    }
 
     public IReadOnlyList<OperatorUserListRow> ListWithLockState(IReadOnlyList<OperatorUserEntity> users)
     {
