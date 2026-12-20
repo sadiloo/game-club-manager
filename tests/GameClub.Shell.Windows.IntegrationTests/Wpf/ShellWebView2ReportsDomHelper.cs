@@ -266,15 +266,61 @@ internal static class ShellWebView2ReportsDomHelper
 """;
     }
 
-    internal static string BuildOperatorFetchStatusScript(string path)
+    /// <summary>
+    /// Starts a same-origin fetch and stores completion on <c>window.__gcmFetchResult</c>.
+    /// <see cref="CoreWebView2.ExecuteScriptAsync"/> does not await Promises (R2-2) — poll the window slot.
+    /// </summary>
+    internal static string BuildOperatorFetchStartScript(string path)
     {
         var pathJson = JsonSerializer.Serialize(path);
         return $@"
-(async () => {{
-  const resp = await fetch({pathJson}, {{ credentials: 'same-origin' }});
-  return JSON.stringify({{ status: resp.status }});
+(() => {{
+  window.__gcmFetchResult = {{ done: false }};
+  fetch({pathJson}, {{ credentials: 'same-origin' }})
+    .then((r) => {{ window.__gcmFetchResult = {{ done: true, status: r.status }}; }})
+    .catch((e) => {{ window.__gcmFetchResult = {{ done: true, error: String(e) }}; }});
+  return 'started';
 }})()
 ";
+    }
+
+    internal static string BuildOperatorFetchResultSnapshotScript()
+    {
+        return """
+(() => {
+  const r = window.__gcmFetchResult;
+  if (!r) return JSON.stringify({ done: false, missing: true });
+  return JSON.stringify(r);
+})()
+""";
+    }
+
+    internal static async Task<JsonDocument> FetchStatusViaWindowPollAsync(
+        CoreWebView2 core,
+        string path,
+        TimeSpan timeout)
+    {
+        await core.ExecuteScriptAsync(BuildOperatorFetchStartScript(path)).ConfigureAwait(true);
+        await PollUntilAsync(
+                async () =>
+                {
+                    using var snap = await EvalJsonAsync(core, BuildOperatorFetchResultSnapshotScript())
+                        .ConfigureAwait(true);
+                    return snap.RootElement.TryGetProperty("done", out var done) && done.GetBoolean();
+                },
+                timeout,
+                "fetch status poll timed out for " + path)
+            .ConfigureAwait(true);
+
+        var result = await EvalJsonAsync(core, BuildOperatorFetchResultSnapshotScript()).ConfigureAwait(true);
+        if (result.RootElement.TryGetProperty("error", out var err)
+            && err.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(err.GetString()))
+        {
+            throw new InvalidOperationException("fetch error: " + err.GetString());
+        }
+
+        return result;
     }
 }
 #endif

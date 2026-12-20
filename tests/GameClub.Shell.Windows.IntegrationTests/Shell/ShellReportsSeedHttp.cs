@@ -49,13 +49,24 @@ internal static class ShellReportsSeedHttp
 
     internal sealed record JalaliDay(int Year, int Month, int Day);
 
+    internal sealed record ServerSettingsSnapshot(
+        bool ShiftsEnabled,
+        long GiftCapMaxToman,
+        int GiftCapMaxPercent);
+
     internal sealed record SeedContext(
         WorkingDay IsolatedWorkingDay,
         JalaliDay IsolatedJalali,
         JalaliDay EmptyJalaliMonth,
         string DestinationCardId,
         string StationIdHint,
-        long PendingCardToCardToman);
+        long PendingCardToCardToman,
+        ServerSettingsSnapshot PriorSettings);
+
+    /// <summary>Close-preview expected cash = bill cash + wallet cash top-up (opening float 0).</summary>
+    internal static long ExpectedCashExpectedToman => BillCashToman + WalletCashTopUpToman;
+
+    internal static long ExpectedCardReaderExpectedToman => BillCardReaderToman;
 
     public static void EnsureServerReachable()
     {
@@ -71,6 +82,53 @@ internal static class ShellReportsSeedHttp
 
     public static async Task<string> LoginOperatorAsync()
         => await LoginAsync("operator", "1111").ConfigureAwait(false);
+
+    public static async Task<ServerSettingsSnapshot> SnapshotSettingsAsync()
+    {
+        var manager = await LoginManagerAsync().ConfigureAwait(false);
+        using var state = await GetJsonAuthedAsync("/api/operator/shift/state", manager).ConfigureAwait(false);
+        var shiftsEnabled = state.RootElement.GetProperty("shiftsEnabled").GetBoolean();
+        using var gift = await GetJsonAuthedAsync("/api/operator/members/settings/operator-gift-cap", manager)
+            .ConfigureAwait(false);
+        return new ServerSettingsSnapshot(
+            shiftsEnabled,
+            gift.RootElement.GetProperty("maxToman").GetInt64(),
+            gift.RootElement.GetProperty("maxPercent").GetInt32());
+    }
+
+    public static async Task RestoreSettingsAsync(ServerSettingsSnapshot prior)
+    {
+        var manager = await LoginManagerAsync().ConfigureAwait(false);
+        var op = await LoginOperatorAsync().ConfigureAwait(false);
+
+        await PutJsonAsync(
+                "/api/operator/members/settings/operator-gift-cap",
+                manager,
+                new { maxToman = prior.GiftCapMaxToman, maxPercent = prior.GiftCapMaxPercent })
+            .ConfigureAwait(false);
+
+        await PutJsonAsync(
+                "/api/operator/shift/settings",
+                manager,
+                new { shiftsEnabled = prior.ShiftsEnabled })
+            .ConfigureAwait(false);
+
+        // If shifts stay enabled, leave a fresh open shift so later money ops avoid 409 no_open_shift (R2-6).
+        if (prior.ShiftsEnabled)
+        {
+            try
+            {
+                await DiscardOpenShiftIfAnyAsync(op).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                // No open shift / already closed — continue to open.
+            }
+
+            await PostJsonAsync("/api/operator/shift/open", op, new { openingFloatToman = 0 })
+                .ConfigureAwait(false);
+        }
+    }
 
     public static async Task<JsonDocument> GetJsonAuthedAsync(string path, string cookie)
     {
@@ -97,6 +155,7 @@ internal static class ShellReportsSeedHttp
     public static async Task<SeedContext> SeedReportsFixtureAsync()
     {
         EnsureServerReachable();
+        var prior = await SnapshotSettingsAsync().ConfigureAwait(false);
         var manager = await LoginManagerAsync().ConfigureAwait(false);
         var op = await LoginOperatorAsync().ConfigureAwait(false);
 
@@ -135,7 +194,8 @@ internal static class ShellReportsSeedHttp
             emptyMonth,
             cardId,
             "wv2-rep",
-            BillC2cPendingToman);
+            BillC2cPendingToman,
+            prior);
     }
 
     public static async Task<JsonDocument> GetClosePreviewAsync(string operatorCookie)

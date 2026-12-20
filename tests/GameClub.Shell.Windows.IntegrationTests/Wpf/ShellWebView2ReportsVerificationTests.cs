@@ -31,8 +31,9 @@ public sealed class ShellWebView2ReportsVerificationTests
             MainWindow? window = null;
             try
             {
-                window = await CreateWindowWithProbeAsync().ConfigureAwait(true);
-                var core = await ReadyCoreAsync(window).ConfigureAwait(true);
+                var ready = await CreateReadyWindowWithProbeAsync().ConfigureAwait(true);
+                window = ready.Window;
+                var core = ready.Core;
 
                 await ShellWebView2ReportsDomHelper.LoginAsync(core, "manager", "1234", TimeSpan.FromSeconds(30))
                     .ConfigureAwait(true);
@@ -42,9 +43,6 @@ public sealed class ShellWebView2ReportsVerificationTests
                 {
                     AssertManagerReportsPanelVisible(mgrPanel.RootElement);
                 }
-
-                // Re-login as operator in a fresh document navigation would be heavy; use HTTP cookie for
-                // API 403 ground truth and a second window pass for DOM hidden panel.
             }
             finally
             {
@@ -57,8 +55,9 @@ public sealed class ShellWebView2ReportsVerificationTests
             MainWindow? window = null;
             try
             {
-                window = await CreateWindowWithProbeAsync().ConfigureAwait(true);
-                var core = await ReadyCoreAsync(window).ConfigureAwait(true);
+                var ready = await CreateReadyWindowWithProbeAsync().ConfigureAwait(true);
+                window = ready.Window;
+                var core = ready.Core;
 
                 await ShellWebView2ReportsDomHelper.LoginAsync(core, "operator", "1111", TimeSpan.FromSeconds(30))
                     .ConfigureAwait(true);
@@ -69,15 +68,19 @@ public sealed class ShellWebView2ReportsVerificationTests
                     AssertOperatorReportsPanelHidden(opPanel.RootElement);
                 }
 
-                // AC-1 HTTP 403 from Operator WebView2 session (page fetch with cookies).
+                // AC-1 HTTP 403 from Operator WebView2 session (R2-2 window-poll fetch).
                 var dailyPath = "/api/operator/reports/income/daily?year=2038&month=6&day=15";
                 var monthlyPath = "/api/operator/reports/income/monthly-days?year=1410&month=1";
-                using (var dailyStatus = await EvalFetchStatusAsync(core, dailyPath).ConfigureAwait(true))
+                using (var dailyStatus = await ShellWebView2ReportsDomHelper.FetchStatusViaWindowPollAsync(
+                               core, dailyPath, TimeSpan.FromSeconds(30))
+                           .ConfigureAwait(true))
                 {
                     Assert.Equal(403, dailyStatus.RootElement.GetProperty("status").GetInt32());
                 }
 
-                using (var monthlyStatus = await EvalFetchStatusAsync(core, monthlyPath).ConfigureAwait(true))
+                using (var monthlyStatus = await ShellWebView2ReportsDomHelper.FetchStatusViaWindowPollAsync(
+                               core, monthlyPath, TimeSpan.FromSeconds(30))
+                           .ConfigureAwait(true))
                 {
                     Assert.Equal(403, monthlyStatus.RootElement.GetProperty("status").GetInt32());
                 }
@@ -95,21 +98,22 @@ public sealed class ShellWebView2ReportsVerificationTests
         ShellWebView2ReportsDomHelper.EnsureWebView2RuntimePresent();
         ShellReportsSeedHttp.EnsureServerReachable();
 
-        // ADJ-1(a): seed bills + gift while period open (HTTP).
+        // ADJ-1(a) + R2-6 snapshot: seed bills + gift while period open (HTTP).
         var seedTask = ShellReportsSeedHttp.SeedReportsFixtureAsync();
         seedTask.GetAwaiter().GetResult();
         var seed = seedTask.Result;
         var seeded = ShellReportsSeedHttp.ExpectedSeededIncome;
+        var prior = seed.PriorSettings;
 
         _fixture.RunAsync(async () =>
         {
             MainWindow? window = null;
             try
             {
-                window = await CreateWindowWithProbeAsync().ConfigureAwait(true);
-                var core = await ReadyCoreAsync(window).ConfigureAwait(true);
+                var ready = await CreateReadyWindowWithProbeAsync().ConfigureAwait(true);
+                window = ready.Window;
+                var core = ready.Core;
 
-                // Manager session for reports + close preview UI.
                 await ShellWebView2ReportsDomHelper.LoginAsync(core, "manager", "1234", TimeSpan.FromSeconds(30))
                     .ConfigureAwait(true);
 
@@ -146,7 +150,7 @@ public sealed class ShellWebView2ReportsVerificationTests
                         .ConfigureAwait(true);
                 }
 
-                // ADJ-1(c): close onto isolated working day (HTTP; ADJ-2 carry; ADJ-7 pending stays pending).
+                // ADJ-1(c): close onto isolated working day.
                 await ShellReportsSeedHttp.CloseShiftStampingWorkingDayAsync(opCookie, seed.IsolatedWorkingDay)
                     .ConfigureAwait(true);
 
@@ -157,7 +161,7 @@ public sealed class ShellWebView2ReportsVerificationTests
                         managerCookie, seed.IsolatedJalali.Year, seed.IsolatedJalali.Month)
                     .ConfigureAwait(true);
 
-                // ADJ-1(d): AC-2 daily DOM parity (seed + API).
+                // ADJ-1(d): AC-2 daily DOM parity (seed + API) + breakdowns (R2-4).
                 await ShellWebView2ReportsDomHelper.SetJalaliInputsAndClickAsync(
                         core,
                         seed.IsolatedJalali.Year,
@@ -166,9 +170,10 @@ public sealed class ShellWebView2ReportsVerificationTests
                         "dailyIncomeBtn")
                     .ConfigureAwait(true);
                 await WaitForIncomeSummaryAsync(core, "ستون‌های درآمد").ConfigureAwait(true);
-                await AssertDailyDomParityAsync(core, seeded, dailyApi.RootElement).ConfigureAwait(true);
+                await AssertDailyDomParityAsync(core, seeded, dailyApi.RootElement, seed.DestinationCardId)
+                    .ConfigureAwait(true);
 
-                // AC-3 monthly + empty-month switch (ADJ-5 polling).
+                // AC-3 monthly + empty-month switch (R2-5 zero totals).
                 await ShellWebView2ReportsDomHelper.SetJalaliInputsAndClickAsync(
                         core,
                         seed.IsolatedJalali.Year,
@@ -181,7 +186,6 @@ public sealed class ShellWebView2ReportsVerificationTests
                 await AssertMonthlyDomParityAsync(core, seeded, monthlyApi.RootElement, seededDayLabel)
                     .ConfigureAwait(true);
 
-                // Empty month switch — poll until content reflects empty month (sequence guard).
                 var emptyMarker = $"{seed.EmptyJalaliMonth.Year}/{seed.EmptyJalaliMonth.Month}/";
                 await ShellWebView2ReportsDomHelper.SetJalaliInputsAndClickAsync(
                         core,
@@ -227,6 +231,13 @@ public sealed class ShellWebView2ReportsVerificationTests
                         "empty-month monthly table did not replace seeded month rows")
                     .ConfigureAwait(true);
 
+                using (var emptyApi = await ShellReportsSeedHttp.GetMonthlyDaysAsync(
+                               managerCookie, seed.EmptyJalaliMonth.Year, seed.EmptyJalaliMonth.Month)
+                           .ConfigureAwait(true))
+                {
+                    await AssertEmptyMonthZeroTotalsAsync(core, emptyApi.RootElement).ConfigureAwait(true);
+                }
+
                 // Switch back to seeded month.
                 await ShellWebView2ReportsDomHelper.SetJalaliInputsAndClickAsync(
                         core,
@@ -239,7 +250,7 @@ public sealed class ShellWebView2ReportsVerificationTests
                 await AssertMonthlyDomParityAsync(core, seeded, monthlyApi.RootElement, seededDayLabel)
                     .ConfigureAwait(true);
 
-                // AC-5: fa/rtl + probe counters (ADJ-3 wrapped dialogs).
+                // AC-5: fa/rtl + probe counters + all tables rtl/mojibake (R2-4).
                 using (var probe = await ShellWebView2ReportsDomHelper.EvalJsonAsync(
                                core, ShellWebView2ReportsOracle.BuildProbeSnapshotScript())
                            .ConfigureAwait(true))
@@ -249,10 +260,26 @@ public sealed class ShellWebView2ReportsVerificationTests
                     Assert.Equal("rtl", probe.RootElement.GetProperty("dir").GetString());
                     Assert.True(string.IsNullOrWhiteSpace(probe.RootElement.GetProperty("errorText").GetString()));
                 }
+
+                using (var finalSnap = await ShellWebView2ReportsDomHelper.EvalJsonAsync(
+                               core, ShellWebView2ReportsDomHelper.BuildReportsOutSnapshotScript())
+                           .ConfigureAwait(true))
+                {
+                    ShellWebView2ReportsOracle.AssertAllTablesRtlNoMojibake(finalSnap.RootElement);
+                }
             }
             finally
             {
                 window?.Close();
+                // R2-6: restore shiftsEnabled + gift cap (and re-open shift if needed).
+                try
+                {
+                    ShellReportsSeedHttp.RestoreSettingsAsync(prior).GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException("R2-6 restore settings failed: " + ex.Message, ex);
+                }
             }
         }, TimeSpan.FromMinutes(5));
     }
@@ -260,7 +287,6 @@ public sealed class ShellWebView2ReportsVerificationTests
     [Fact]
     public void webview2_reports_oracle_parse_and_parity_helpers_accept_seed_echo()
     {
-        // Pure oracle coverage (also used by Linux G2 RED demo harness).
         Assert.Equal(10_000, ShellWebView2ReportsOracle.ParseFormattedToman("10,000"));
         Assert.Equal(0, ShellWebView2ReportsOracle.ParseFormattedToman("—"));
         var seeded = ShellReportsSeedHttp.ExpectedSeededIncome;
@@ -288,41 +314,46 @@ public sealed class ShellWebView2ReportsVerificationTests
             cells);
     }
 
-    private static async Task<MainWindow> CreateWindowWithProbeAsync()
+    /// <summary>
+    /// R2-1: never block STA with GetResult inside AfterWirePanelWebViewForTests.
+    /// Start AddScriptToExecuteOnDocumentCreatedAsync, await it after Show, reload /operator/, verify probe.
+    /// </summary>
+    private static async Task<(MainWindow Window, CoreWebView2 Core)> CreateReadyWindowWithProbeAsync()
     {
         var window = new MainWindow();
-        var probeInstalled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? installTask = null;
         window.AfterWirePanelWebViewForTests = core =>
         {
-            try
-            {
-                // ConfigureAwait(false): avoid STA deadlock while installing document-created probe
-                // before the first NavigatePanel (ADJ-3 / AC-5).
-                ShellWebView2ReportsDomHelper.InstallDocumentCreatedProbeAsync(core)
-                    .ConfigureAwait(false)
-                    .GetAwaiter()
-                    .GetResult();
-                probeInstalled.TrySetResult(true);
-            }
-            catch (Exception ex)
-            {
-                probeInstalled.TrySetException(ex);
-            }
+            // Fire-and-capture only — do not GetResult on the STA pump (R2-1).
+            installTask = ShellWebView2ReportsDomHelper.InstallDocumentCreatedProbeAsync(core);
         };
         window.Show();
-        await probeInstalled.Task.ConfigureAwait(true);
-        return window;
-    }
 
-    private static async Task<CoreWebView2> ReadyCoreAsync(MainWindow window)
-    {
         var wv = await ShellWebView2ReportsDomHelper.WaitForPanelWebViewAsync(window, TimeSpan.FromSeconds(60))
             .ConfigureAwait(true);
         var core = wv.CoreWebView2
             ?? throw new InvalidOperationException("Panel CoreWebView2 is null");
+
+        if (installTask is null)
+        {
+            throw new InvalidOperationException("document-created probe install was not started");
+        }
+
+        await installTask.ConfigureAwait(true);
+
+        // Reload so the document-created probe runs on the operator page before login.
+        core.Reload();
         await ShellWebView2ReportsDomHelper.WaitForOperatorDocumentAsync(core, TimeSpan.FromSeconds(60))
             .ConfigureAwait(true);
-        return core;
+
+        using (var probe = await ShellWebView2ReportsDomHelper.EvalJsonAsync(
+                       core, ShellWebView2ReportsOracle.BuildProbeSnapshotScript())
+                   .ConfigureAwait(true))
+        {
+            ShellWebView2ReportsOracle.AssertProbeHealthy(probe.RootElement);
+        }
+
+        return (window, core);
     }
 
     private static void AssertManagerReportsPanelVisible(JsonElement panel)
@@ -346,15 +377,6 @@ public sealed class ShellWebView2ReportsVerificationTests
             "operator #reportsPanel must remain hidden");
     }
 
-    private static async Task<JsonDocument> EvalFetchStatusAsync(CoreWebView2 core, string path)
-    {
-        // ExecuteScriptAsync awaits returned promises from async scripts.
-        var raw = ShellWebView2ReportsDomHelper.UnquoteWebViewScriptString(
-            await core.ExecuteScriptAsync(ShellWebView2ReportsDomHelper.BuildOperatorFetchStatusScript(path))
-                .ConfigureAwait(true));
-        return JsonDocument.Parse(raw);
-    }
-
     private static async Task AssertClosePreviewDomMatchesApiAndSeed(
         CoreWebView2 core,
         JsonElement previewApi,
@@ -372,6 +394,28 @@ public sealed class ShellWebView2ReportsVerificationTests
         Assert.True(lines.ContainsKey("closePreviewReceivedCaption"));
 
         var expected = previewApi.GetProperty("expected");
+        var received = previewApi.GetProperty("received");
+
+        // R2-3: cash / card-reader expected + received vs seed + API + DOM.
+        var cashExpectedApi = expected.GetProperty("cashExpected").GetInt64();
+        var cardReaderExpectedApi = expected.GetProperty("cardReaderExpected").GetInt64();
+        var cashReceivedApi = received.GetProperty("cashReceived").GetInt64();
+        var cardReaderReceivedApi = received.GetProperty("cardReaderReceived").GetInt64();
+
+        Assert.Equal(ShellReportsSeedHttp.ExpectedCashExpectedToman, cashExpectedApi);
+        Assert.Equal(ShellReportsSeedHttp.ExpectedCardReaderExpectedToman, cardReaderExpectedApi);
+        Assert.Equal(seeded.ReceivedCashToman, cashReceivedApi);
+        Assert.Equal(seeded.ReceivedCardReaderToman, cardReaderReceivedApi);
+        Assert.Equal(cashExpectedApi, cashReceivedApi);
+        Assert.Equal(cardReaderExpectedApi, cardReaderReceivedApi);
+
+        var cashFmt = cashExpectedApi.ToString("N0", CultureInfo.InvariantCulture);
+        var cardFmt = cardReaderExpectedApi.ToString("N0", CultureInfo.InvariantCulture);
+        Assert.Contains("نقد " + cashFmt, lines["closePreviewPreviewLine"], StringComparison.Ordinal);
+        Assert.Contains("کارت‌خوان " + cardFmt, lines["closePreviewPreviewLine"], StringComparison.Ordinal);
+        Assert.Contains("نقد " + cashFmt, lines["closePreviewReceivedCaption"], StringComparison.Ordinal);
+        Assert.Contains("کارتخوان " + cardFmt, lines["closePreviewReceivedCaption"], StringComparison.Ordinal);
+
         var pendingApi = expected.GetProperty("cardToCardPending").GetInt64();
         Assert.Equal(seeded.PendingCardToCardToman, pendingApi);
         Assert.Contains(
@@ -387,6 +431,15 @@ public sealed class ShellWebView2ReportsVerificationTests
             lines["closePreviewReceivedCaption"],
             StringComparison.Ordinal);
 
+        // Gift must not inflate cash/card received (API + seed).
+        Assert.Equal(seeded.ReceivedCashToman, cashReceivedApi);
+        Assert.Equal(seeded.ReceivedCardReaderToman, cardReaderReceivedApi);
+        Assert.NotEqual(cashReceivedApi + giftApi, cashReceivedApi);
+        Assert.DoesNotContain(
+            "نقد " + (cashReceivedApi + giftApi).ToString("N0", CultureInfo.InvariantCulture),
+            lines["closePreviewReceivedCaption"],
+            StringComparison.Ordinal);
+
         var confirmed = expected.GetProperty("cardToCardConfirmedExpected").GetInt64();
         Assert.Equal(seeded.ReceivedCardToCardToman, confirmed);
         Assert.Contains(
@@ -394,7 +447,6 @@ public sealed class ShellWebView2ReportsVerificationTests
             lines["closePreviewPreviewLine"],
             StringComparison.Ordinal);
 
-        // Pending must stay excluded from confirmed caption amount.
         Assert.DoesNotContain(
             "کارت‌به‌کارت تأییدشده " + pendingApi.ToString("N0", CultureInfo.InvariantCulture),
             lines["closePreviewPreviewLine"],
@@ -472,7 +524,8 @@ public sealed class ShellWebView2ReportsVerificationTests
     private static async Task AssertDailyDomParityAsync(
         CoreWebView2 core,
         ShellWebView2ReportsOracle.SeededIncomeAmounts seeded,
-        JsonElement dailyApi)
+        JsonElement dailyApi,
+        string destinationCardId)
     {
         using var snap = await ShellWebView2ReportsDomHelper.EvalJsonAsync(
                 core, ShellWebView2ReportsDomHelper.BuildReportsOutSnapshotScript())
@@ -493,14 +546,8 @@ public sealed class ShellWebView2ReportsVerificationTests
         ShellWebView2ReportsOracle.AssertNoMojibake(headers.Concat(cells));
         ShellWebView2ReportsOracle.AssertSummaryParity(seeded, dailyApi, headers, cells);
 
-        foreach (var requiredTitle in new[] { "بر اساس ایستگاه", "بر اساس اپراتور", "کارت مقصد" })
-        {
-            Assert.Contains(
-                snap.RootElement.GetProperty("tables").EnumerateArray(),
-                t => string.Equals(t.GetProperty("title").GetString(), requiredTitle, StringComparison.Ordinal));
-        }
-
-        Assert.Equal("rtl", summary.Value.GetProperty("dir").GetString());
+        ShellWebView2ReportsOracle.AssertAllTablesRtlNoMojibake(snap.RootElement);
+        ShellWebView2ReportsOracle.AssertBreakdownParity(seeded, destinationCardId, dailyApi, snap.RootElement);
     }
 
     private static async Task AssertMonthlyDomParityAsync(
@@ -513,7 +560,6 @@ public sealed class ShellWebView2ReportsVerificationTests
                 core, ShellWebView2ReportsDomHelper.BuildReportsOutSnapshotScript())
             .ConfigureAwait(true);
 
-        // Summary table vs monthlyIncome
         JsonElement? summary = null;
         foreach (var table in snap.RootElement.GetProperty("tables").EnumerateArray())
         {
@@ -568,7 +614,6 @@ public sealed class ShellWebView2ReportsVerificationTests
             domCells,
             seededDayLabel);
 
-        // جمع totals row
         JsonElement? totalDom = null;
         foreach (var row in month.GetProperty("rows").EnumerateArray())
         {
@@ -585,6 +630,56 @@ public sealed class ShellWebView2ReportsVerificationTests
         ShellWebView2ReportsOracle.AssertMonthDayRowParity(
             seeded,
             totalApi,
+            headers,
+            totalCells,
+            "جمع");
+    }
+
+    private static async Task AssertEmptyMonthZeroTotalsAsync(CoreWebView2 core, JsonElement emptyMonthApi)
+    {
+        using var snap = await ShellWebView2ReportsDomHelper.EvalJsonAsync(
+                core, ShellWebView2ReportsDomHelper.BuildReportsOutSnapshotScript())
+            .ConfigureAwait(true);
+
+        JsonElement? summary = null;
+        foreach (var table in snap.RootElement.GetProperty("tables").EnumerateArray())
+        {
+            if (string.Equals(table.GetProperty("title").GetString(), "ستون‌های درآمد", StringComparison.Ordinal))
+            {
+                summary = table;
+                break;
+            }
+        }
+
+        Assert.True(summary.HasValue, "empty-month summary table missing");
+        var monthlyIncome = emptyMonthApi.GetProperty("monthlyIncome");
+        var summaryHeaders = summary.Value.GetProperty("headers").EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+        var summaryCells = summary.Value.GetProperty("rows")[0].EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+        ShellWebView2ReportsOracle.AssertSummaryParity(
+            ShellWebView2ReportsOracle.ZeroAmounts,
+            monthlyIncome,
+            summaryHeaders,
+            summaryCells);
+
+        var month = snap.RootElement.GetProperty("month");
+        Assert.Equal(JsonValueKind.Object, month.ValueKind);
+        var headers = month.GetProperty("headers").EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+
+        JsonElement? totalDom = null;
+        foreach (var row in month.GetProperty("rows").EnumerateArray())
+        {
+            if (string.Equals(row[0].GetString(), "جمع", StringComparison.Ordinal))
+            {
+                totalDom = row;
+                break;
+            }
+        }
+
+        Assert.True(totalDom.HasValue, "empty-month DOM missing جمع row");
+        var totalCells = totalDom.Value.EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+        ShellWebView2ReportsOracle.AssertMonthDayRowParity(
+            ShellWebView2ReportsOracle.ZeroAmounts,
+            emptyMonthApi.GetProperty("total"),
             headers,
             totalCells,
             "جمع");

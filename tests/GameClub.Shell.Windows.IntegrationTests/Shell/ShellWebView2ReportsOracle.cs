@@ -244,6 +244,136 @@ internal static class ShellWebView2ReportsOracle
         }
     }
 
+    internal static SeededIncomeAmounts ZeroAmounts { get; } =
+        new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary>
+    /// Assert every rendered report table has <c>dir=rtl</c> and no mojibake in headers/cells (R2-4 / AC-5).
+    /// </summary>
+    internal static void AssertAllTablesRtlNoMojibake(JsonElement reportsOutSnap)
+    {
+        if (reportsOutSnap.GetProperty("missing").GetBoolean())
+        {
+            throw new InvalidOperationException("ORACLE_REPORTS_OUT_MISSING");
+        }
+
+        foreach (var table in reportsOutSnap.GetProperty("tables").EnumerateArray())
+        {
+            if (!string.Equals(table.GetProperty("dir").GetString(), "rtl", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"ORACLE_TABLE_NOT_RTL title={table.GetProperty("title").GetString()}");
+            }
+
+            var headers = table.GetProperty("headers").EnumerateArray().Select(x => x.GetString() ?? "");
+            var cells = table.GetProperty("rows").EnumerateArray()
+                .SelectMany(r => r.EnumerateArray().Select(c => c.GetString() ?? ""));
+            AssertNoMojibake(headers.Concat(cells));
+        }
+
+        if (reportsOutSnap.TryGetProperty("month", out var month)
+            && month.ValueKind == JsonValueKind.Object)
+        {
+            if (!string.Equals(month.GetProperty("dir").GetString(), "rtl", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("ORACLE_MONTH_TABLE_NOT_RTL");
+            }
+
+            var headers = month.GetProperty("headers").EnumerateArray().Select(x => x.GetString() ?? "");
+            var cells = month.GetProperty("rows").EnumerateArray()
+                .SelectMany(r => r.EnumerateArray().Select(c => c.GetString() ?? ""));
+            AssertNoMojibake(headers.Concat(cells));
+        }
+    }
+
+    /// <summary>
+    /// Destination-card + operator breakdown parity against seed and daily API (R2-4).
+    /// </summary>
+    internal static void AssertBreakdownParity(
+        SeededIncomeAmounts seeded,
+        string destinationCardId,
+        JsonElement dailyApi,
+        JsonElement reportsOutSnap)
+    {
+        JsonElement? destTable = null;
+        JsonElement? opTable = null;
+        foreach (var table in reportsOutSnap.GetProperty("tables").EnumerateArray())
+        {
+            var title = table.GetProperty("title").GetString() ?? "";
+            if (title == "کارت مقصد")
+            {
+                destTable = table;
+            }
+            else if (title == "بر اساس اپراتور")
+            {
+                opTable = table;
+            }
+        }
+
+        if (destTable is null)
+        {
+            throw new InvalidOperationException("ORACLE_DEST_TABLE_MISSING");
+        }
+
+        if (opTable is null)
+        {
+            throw new InvalidOperationException("ORACLE_OPERATOR_TABLE_MISSING");
+        }
+
+        long? destDom = null;
+        foreach (var row in destTable.Value.GetProperty("rows").EnumerateArray())
+        {
+            var id = row[0].GetString() ?? "";
+            if (string.Equals(id, destinationCardId, StringComparison.Ordinal))
+            {
+                destDom = ParseFormattedToman(row[1].GetString());
+                break;
+            }
+        }
+
+        if (destDom is null)
+        {
+            throw new InvalidOperationException("ORACLE_DEST_ROW_MISSING card=" + destinationCardId);
+        }
+
+        long? destApi = null;
+        foreach (var row in dailyApi.GetProperty("destinationCards").EnumerateArray())
+        {
+            if (string.Equals(row.GetProperty("destinationCardId").GetString(), destinationCardId, StringComparison.Ordinal))
+            {
+                destApi = row.GetProperty("totalToman").GetInt64();
+                break;
+            }
+        }
+
+        if (destApi is null)
+        {
+            throw new InvalidOperationException("ORACLE_DEST_API_MISSING card=" + destinationCardId);
+        }
+
+        EnsureExactParity(seeded.ReceivedCardToCardToman, destApi.Value, destDom.Value, "destinationCards");
+
+        long opDomSum = 0;
+        foreach (var row in opTable.Value.GetProperty("rows").EnumerateArray())
+        {
+            var label = row[0].GetString() ?? "";
+            if (label == "—")
+            {
+                continue;
+            }
+
+            opDomSum = CheckedAdd(opDomSum, ParseFormattedToman(row[1].GetString()));
+        }
+
+        long opApiSum = 0;
+        foreach (var row in dailyApi.GetProperty("byOperator").EnumerateArray())
+        {
+            opApiSum = CheckedAdd(opApiSum, row.GetProperty("receivedMoneyToman").GetInt64());
+        }
+
+        EnsureExactParity(seeded.ReceivedMoneyToman, opApiSum, opDomSum, "byOperator.total");
+    }
+
     internal static void AssertProbeHealthy(JsonElement probe)
     {
         if (!probe.TryGetProperty("exists", out var exists) || !exists.GetBoolean())
