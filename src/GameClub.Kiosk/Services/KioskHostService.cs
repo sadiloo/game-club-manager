@@ -113,6 +113,7 @@ public sealed class KioskHostService : IAsyncDisposable
         _runtime = new KioskRuntime(() => CreateHttpClient());
         _runtime.HeartbeatAcknowledged += OnHeartbeatAcknowledged;
         _runtime.HeartbeatTransportFailed += OnHeartbeatTransportFailed;
+        _runtime.HeartbeatFailureRecorded += OnHeartbeatFailureRecorded;
         _runtime.ConnectionStatusChanged += OnRuntimeConnectionStatus;
         _http.DefaultRequestHeaders.Add("User-Agent", "CheckpointKiosk/1.0");
         _uiTick.Tick += (_, _) => OnUiTick();
@@ -692,6 +693,29 @@ public sealed class KioskHostService : IAsyncDisposable
         }
 
         _orchestrator.EnqueuePoweredSegmentOnDisconnect(_sessionId, _runtime.ClientMonotonicMs);
+    }
+
+    private void OnHeartbeatFailureRecorded(int consecutiveFailures)
+    {
+        _ = consecutiveFailures;
+        try
+        {
+            _shell.Dispatcher.Invoke(() =>
+            {
+                try
+                {
+                    RefreshStationStatusText();
+                }
+                catch
+                {
+                    // UI status subscribers must not break the heartbeat loop.
+                }
+            });
+        }
+        catch
+        {
+            // Dispatcher may be shutting down/disposed during teardown.
+        }
     }
 
     private void OnRuntimeConnectionStatus(KioskTransportPhase phase, string detail)

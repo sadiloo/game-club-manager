@@ -40,6 +40,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     private int _consecutiveHeartbeatFailures;
     private long? _lastSuccessfulHeartbeatAckMonotonicMs;
     private int _heartbeatInvokeInFlight;
+    private int _heartbeatKickPending;
     private readonly GuardInternetClient _guardInternet = new();
     private readonly InternetOfferMonotonicGate _internetOfferGate = new();
     private readonly object _internetApplyGate = new();
@@ -69,6 +70,9 @@ public sealed class KioskRuntime : IAsyncDisposable
     public event Action<KioskHeartbeatAck>? HeartbeatAcknowledged;
 
     public event Action? HeartbeatTransportFailed;
+
+    /// <summary>Raised after each consecutive heartbeat failure increment (disconnected or Invoke error).</summary>
+    public event Action<int>? HeartbeatFailureRecorded;
 
     public event Action<KioskTransportPhase, string>? ConnectionStatusChanged;
 
@@ -113,6 +117,12 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     /// <summary>Optional test seam for the heartbeat interval delay only (not lifecycle backoff).</summary>
     internal Func<TimeSpan, CancellationToken, Task>? TestHeartbeatIntervalDelayAsync { get; set; }
+
+    /// <summary>Test seam: invoked after Invoke ends, before the interval CTS is published. Null by default.</summary>
+    internal Action? TestHeartbeatDelayBeforePublishHook { get; set; }
+
+    /// <summary>Test seam: invoked after latch set / CTS read, before Cancel. Null by default.</summary>
+    internal Action<CancellationTokenSource?>? TestHeartbeatKickBeforeCancelHook { get; set; }
 
     internal Func<int, TimeSpan>? TestBackoffPolicy { get; set; }
 
@@ -289,9 +299,13 @@ public sealed class KioskRuntime : IAsyncDisposable
             return;
         }
 
+        // Dekker half: latch first, then read/cancel (S51-K3 FU-1).
+        Interlocked.Exchange(ref _heartbeatKickPending, 1);
+        var cts = Volatile.Read(ref _heartbeatIntervalCts);
+        TestHeartbeatKickBeforeCancelHook?.Invoke(cts);
         try
         {
-            _heartbeatIntervalCts?.Cancel();
+            cts?.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -322,6 +336,7 @@ public sealed class KioskRuntime : IAsyncDisposable
         _heartbeatIntervalCts?.Cancel();
         _heartbeatIntervalCts?.Dispose();
         _heartbeatIntervalCts = null;
+        Interlocked.Exchange(ref _heartbeatKickPending, 0);
         _heartbeatCts = new CancellationTokenSource();
         _stopped = false;
         _internetApplyCts?.Cancel();
@@ -482,6 +497,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                 else
                 {
                     _consecutiveHeartbeatFailures++;
+                    HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                     SignalTransportDownIfNeeded();
                 }
             }
@@ -489,6 +505,7 @@ public sealed class KioskRuntime : IAsyncDisposable
             {
                 Interlocked.Exchange(ref _heartbeatInvokeInFlight, 0);
                 _consecutiveHeartbeatFailures++;
+                HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                 try
                 {
                     await _queue!.EnqueueAsync(Guid.NewGuid(), "heartbeat_error", ex.Message, DateTime.UtcNow, ct);
@@ -511,23 +528,42 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     private async Task DelayHeartbeatIntervalAsync(CancellationToken ct)
     {
-        _heartbeatIntervalCts?.Dispose();
-        _heartbeatIntervalCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var intervalToken = _heartbeatIntervalCts.Token;
+        TestHeartbeatDelayBeforePublishHook?.Invoke();
+
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var previous = Interlocked.Exchange(ref _heartbeatIntervalCts, linked);
+        previous?.Dispose();
+        var intervalToken = linked.Token;
         try
         {
+            // Dekker half: publish CTS, then consume latch (fast path skips delay).
+            if (Interlocked.Exchange(ref _heartbeatKickPending, 0) != 0)
+            {
+                // Non-capturing yield: never resume on DispatcherSynchronizationContext (WPF).
+                await Task.Run(() => { }).ConfigureAwait(false);
+                return;
+            }
+
             // Do not reuse TestDelayAsync (lifecycle backoff); CompletedTask there must not spin the heartbeat loop.
             var delay = TestHeartbeatIntervalDelayAsync ?? DefaultHeartbeatDelayAsync;
             await delay(TestHeartbeatInterval, intervalToken).ConfigureAwait(false);
+
+            // Kick-cancel may be swallowed by a test delay seam; still clear so the same kick cannot spin.
+            if (intervalToken.IsCancellationRequested)
+            {
+                Interlocked.Exchange(ref _heartbeatKickPending, 0);
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && intervalToken.IsCancellationRequested)
         {
-            // Connected kick cancelled the interval — continue promptly.
+            // Connected kick cancelled the interval — continue promptly; clear latch so the same kick cannot spin.
+            Interlocked.Exchange(ref _heartbeatKickPending, 0);
         }
         finally
         {
-            _heartbeatIntervalCts?.Dispose();
-            _heartbeatIntervalCts = null;
+            // ADJ-4: dispose only this call's CTS; clear field only if it still holds that instance.
+            linked.Dispose();
+            Interlocked.CompareExchange(ref _heartbeatIntervalCts, null, linked);
         }
     }
 
