@@ -50,9 +50,8 @@ public partial class MainWindow : Window
     private readonly HashSet<ulong> _blockedNavigationIds = new();
     private readonly PanelNavigationPendingRegistry _panelNavigationPending = new();
     private readonly PanelTrackedCompletedNavigation _trackedCompletedNavigation = new();
-    private readonly HashSet<ulong> _loopbackPanelNavigationTimedOutIds = new();
-    private bool _probeOkPanelNavTimeoutCycleConsumed;
-    private LoopbackPanelNavTimeoutTimer? _loopbackPanelNavTimeoutTimer;
+    private readonly IMonotonicClock _panelNavMonotonicClock = new StopwatchMonotonicClock();
+    private LoopbackPanelNavTimeoutCoordinator? _loopbackPanelNavTimeout;
     private DispatcherTimer? _healthyPanelProbeTimer;
     private int _healthyProbeConsecutiveFailures;
     private Task? _exhaustedRecoveryRetryTask;
@@ -110,7 +109,7 @@ public partial class MainWindow : Window
 
     internal int PanelNavigationPendingCountForTests => _panelNavigationPending.PendingCount;
 
-    internal bool LoopbackPanelNavTimeoutArmedForTests => _loopbackPanelNavTimeoutTimer?.IsArmed == true;
+    internal bool LoopbackPanelNavTimeoutArmedForTests => LoopbackPanelNavTimeout.IsArmed;
 
     /// <summary>Test-only: fires for every NavigationCompleted (including after close), before product handling.</summary>
     internal Action<ulong, bool, CoreWebView2WebErrorStatus, int>? NavigationCompletedObservedForTests { get; set; }
@@ -377,7 +376,7 @@ public partial class MainWindow : Window
             "mark-closed-source",
             $"source={FormatUriForLog(PanelWebView?.Source?.ToString())}");
         _closed = true;
-        CancelLoopbackPanelNavTimeoutTimer("tests-mark-closed");
+        LoopbackPanelNavTimeout.MarkClosed();
         CancelHealthyPanelProbeTimer("tests-mark-closed");
     }
 
@@ -505,7 +504,7 @@ public partial class MainWindow : Window
         _lastNavigationUri = args.Uri;
         LogOfflineTrace("nav-starting", $"id={args.NavigationId} uri={FormatUriForLog(args.Uri)}");
         _trackedCompletedNavigation.BeginNavigation(args.NavigationId);
-        _panelNavigationPending.RecordNavigationStarting(args.NavigationId, args.Uri, DateTime.UtcNow);
+        LoopbackPanelNavTimeout.RecordNavigationStarting(args.NavigationId, args.Uri);
         _navigationStartingCount++;
         if (_allowOfflineDataNav
             && args.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase))
@@ -547,7 +546,7 @@ public partial class MainWindow : Window
 
         if (IsLoopbackPanelTarget(args.Uri))
         {
-            ArmLoopbackPanelNavTimeoutTimer(args.NavigationId);
+            LoopbackPanelNavTimeout.OnLoopbackNavigationStarting(args.NavigationId, args.Uri);
         }
 
         if (ShellBlankRaceDiagnostics.Enabled)
@@ -593,23 +592,20 @@ public partial class MainWindow : Window
 
         if (!_panelNavigationPending.TryTakeNavigationCompleted(e.NavigationId, out var startUri))
         {
-            var timedOut = _loopbackPanelNavigationTimedOutIds.Contains(e.NavigationId);
+            var timedOut = LoopbackPanelNavTimeout.WasTimedOut(e.NavigationId);
             LogOfflineTrace(
                 "nav-completed-orphan",
                 $"id={e.NavigationId} IsSuccess={e.IsSuccess} webError={e.WebErrorStatus} http={e.HttpStatusCode} timedOut={timedOut}");
+            LoopbackPanelNavTimeout.OnOrphanCompletion(e.NavigationId);
             return;
         }
 
         _navigationCompletedHandledCount++;
-        if (_panelNavigationPending.PendingCount == 0)
-        {
-            _probeOkPanelNavTimeoutCycleConsumed = false;
-        }
 
         var loopbackPanel = IsLoopbackPanelTarget(startUri);
         if (loopbackPanel)
         {
-            CancelLoopbackPanelNavTimeoutTimer();
+            LoopbackPanelNavTimeout.OnTrackedLoopbackCompleted(e.NavigationId, startUri);
         }
 
         if (_blockedNavigationIds.Remove(e.NavigationId))
@@ -722,7 +718,8 @@ public partial class MainWindow : Window
                     "nav-completed-panel-ok",
                     $"webError={e.WebErrorStatus} http={e.HttpStatusCode} startUri={FormatUriForLog(startUri)}");
                 _healthyProbeConsecutiveFailures = 0;
-                _loopbackPanelNavigationTimedOutIds.Clear();
+                LoopbackPanelNavTimeout.ClearTimedOutIds();
+                LoopbackPanelNavTimeout.Cancel("panel-ok");
                 ArmHealthyPanelProbeTimer();
                 return;
             }
@@ -818,30 +815,32 @@ public partial class MainWindow : Window
         _ = TryHealthyRunningPanelProbeCoreAsync();
     }
 
-    private LoopbackPanelNavTimeoutTimer LoopbackPanelNavTimeout =>
-        _loopbackPanelNavTimeoutTimer ??= new LoopbackPanelNavTimeoutTimer(
+    private LoopbackPanelNavTimeoutCoordinator LoopbackPanelNavTimeout =>
+        _loopbackPanelNavTimeout ??= new LoopbackPanelNavTimeoutCoordinator(
+            _panelNavMonotonicClock,
+            _panelNavigationPending,
             new DispatcherPanelNavTimeoutScheduler(),
-            () => DateTime.UtcNow,
-            () => _closed,
-            () => _probeOkPanelNavTimeoutCycleConsumed,
-            utcNow => TryConfirmTimedOutLoopbackPanelNavigation(utcNow, fromTimer: true),
-            (DateTime utcNow, out TimeSpan age, out ulong navigationId) =>
-                _panelNavigationPending.TryGetOldestPendingLoopbackPanelNavigation(
-                    IsLoopbackPanelTarget,
-                    utcNow,
-                    out age,
-                    out navigationId),
+            IsLoopbackPanelTarget,
+            OnLoopbackPanelNavigationTimedOut,
             LogOfflineTrace);
 
-    private void ArmLoopbackPanelNavTimeoutTimer(ulong navigationId)
+    private void OnLoopbackPanelNavigationTimedOut(ulong navigationId, TimeSpan age, bool fromTimer)
     {
-        LoopbackPanelNavTimeout.Cancel("rearm");
-        _probeOkPanelNavTimeoutCycleConsumed = false;
-        LoopbackPanelNavTimeout.Arm(navigationId);
-    }
+        LogOfflineTrace(
+            "panel-nav-timeout",
+            $"pendingId={navigationId} ageSec={age.TotalSeconds:F1} offlineShown={_offlineShown} loadFailing={_runningPanelLoadFailing} fromTimer={fromTimer}");
+        if (ShellBlankRaceDiagnostics.Enabled)
+        {
+            ShellBlankRaceDiagnostics.LogPanelNavTimeout(
+                navigationId,
+                age.TotalSeconds,
+                _offlineShown,
+                _runningPanelLoadFailing,
+                CurrentPanelUriForTrace());
+        }
 
-    private void CancelLoopbackPanelNavTimeoutTimer(string reason = "cancel") =>
-        _loopbackPanelNavTimeoutTimer?.Cancel(reason);
+        HandleRunningPanelNavigationFailure();
+    }
 
     /// <summary>Production <see cref="IPanelNavTimeoutScheduler"/>: a one-shot DispatcherTimer on the UI thread.</summary>
     private sealed class DispatcherPanelNavTimeoutScheduler : IPanelNavTimeoutScheduler
@@ -869,51 +868,6 @@ public partial class MainWindow : Window
 
             private void OnTick(object? sender, EventArgs e) => _onFire();
         }
-    }
-
-    private bool TryConfirmTimedOutLoopbackPanelNavigation(DateTime utcNow, bool fromTimer)
-    {
-        var deadline = PendingLoopbackPanelNavigationTimeoutPolicy.Deadline;
-        if (!_panelNavigationPending.TryGetOldestPendingLoopbackPanelNavigation(
-                IsLoopbackPanelTarget,
-                utcNow,
-                out var age,
-                out var navigationId))
-        {
-            return false;
-        }
-
-        if (!PendingLoopbackPanelNavigationExpiryPolicy.HasReachedDeadline(age, deadline))
-        {
-            return false;
-        }
-
-        if (!_loopbackPanelNavigationTimedOutIds.Add(navigationId))
-        {
-            _panelNavigationPending.TryRemovePendingLoopbackNavigation(navigationId);
-            LogOfflineTrace(
-                "panel-nav-timeout-skip",
-                $"reason=already-confirmed pendingId={navigationId}");
-            return fromTimer;
-        }
-
-        _panelNavigationPending.TryRemovePendingLoopbackNavigation(navigationId);
-        LogOfflineTrace(
-            "panel-nav-timeout",
-            $"pendingId={navigationId} ageSec={age.TotalSeconds:F1} offlineShown={_offlineShown} loadFailing={_runningPanelLoadFailing} fromTimer={fromTimer}");
-        if (ShellBlankRaceDiagnostics.Enabled)
-        {
-            ShellBlankRaceDiagnostics.LogPanelNavTimeout(
-                navigationId,
-                age.TotalSeconds,
-                _offlineShown,
-                _runningPanelLoadFailing,
-                CurrentPanelUriForTrace());
-        }
-
-        _probeOkPanelNavTimeoutCycleConsumed = true;
-        HandleRunningPanelNavigationFailure();
-        return true;
     }
 
     private void ArmHealthyPanelProbeTimer()
@@ -1756,16 +1710,13 @@ public partial class MainWindow : Window
             PanelProbeNavigateGeneration.Invalidate();
         }
 
-        var utcNow = DateTime.UtcNow;
         var deadline = PendingLoopbackPanelNavigationTimeoutPolicy.Deadline;
-        if (TryConfirmTimedOutLoopbackPanelNavigation(utcNow, fromTimer: false))
+        if (LoopbackPanelNavTimeout.TryConfirmDue(fromTimer: false))
         {
             return false;
         }
 
-        var hasPending = _panelNavigationPending.TryGetOldestPendingLoopbackPanelNavigation(
-            IsLoopbackPanelTarget,
-            utcNow,
+        var hasPending = LoopbackPanelNavTimeout.TryGetOldestPendingLoopback(
             out var oldestAge,
             out var oldestId);
         var pendingCount = _panelNavigationPending.PendingCount;
@@ -2172,7 +2123,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
-        CancelLoopbackPanelNavTimeoutTimer("window-closed");
+        LoopbackPanelNavTimeout.MarkClosed();
         CancelHealthyPanelProbeTimer("window-closed");
         _allowOfflineDataNav = false;
         if (_webViewEnvironment is not null)
