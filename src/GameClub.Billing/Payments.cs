@@ -988,7 +988,10 @@ public static class PaymentAllocator
                 continue;
             }
 
-            var budgetLeft = roundedPayable - balanceApplied;
+            // Mixed (BA-1 B): wallet/PC draws against unrounded exact; counter absorbs rounding delta.
+            // BalanceOnly / CounterOnly: budget against rounded payable (BalanceOnly is always exact).
+            var balanceCap = mode == PaymentRoundingMode.Mixed ? exact : roundedPayable;
+            var budgetLeft = balanceCap - balanceApplied;
             if (budgetLeft < 0)
             {
                 budgetLeft = 0;
@@ -1269,7 +1272,29 @@ public static class PaymentAllocator
         }
 
         var counterExact = MoneyMath.CheckedAdd(counterTime, counterOther);
-        var counterDue = roundedPayable - balanceApplied;
+        // ADJ-3 / BA-1 B: when whole-bill Direction=Down yields roundedWhole < walletExact, clamp
+        // counter at 0 and lift PayableToman to walletExact (never alter the wallet draw).
+        // Also covers wallet-only confirm after a Mixed Down preview (ClassifyMode → BalanceOnly).
+        var payableOut = roundedPayable;
+        var roundingOut = roundingDelta;
+        if (balanceApplied > 0
+            && rounding.Enabled
+            && rounding.Direction == RoundingDirection.Down)
+        {
+            var wholeBillDown = PaymentRounding.Round(exact, rounding, PaymentRoundingMode.Mixed);
+            if (balanceApplied > wholeBillDown.RoundedPayableToman)
+            {
+                payableOut = balanceApplied;
+                roundingOut = balanceApplied - exact;
+            }
+        }
+        else if (mode == PaymentRoundingMode.Mixed && balanceApplied > roundedPayable)
+        {
+            payableOut = balanceApplied;
+            roundingOut = balanceApplied - exact;
+        }
+
+        var counterDue = payableOut - balanceApplied;
         if (counterDue < 0)
         {
             counterDue = 0;
@@ -1323,7 +1348,7 @@ public static class PaymentAllocator
                 $"Counter tenders {counterTendered} toman against rounded remainder {counterDue}."));
         }
 
-        if (walletOnly && roundedPayable > exact)
+        if (walletOnly && payableOut > exact)
         {
             for (var i = 0; i < tenders.Count; i++)
             {
@@ -1348,13 +1373,14 @@ public static class PaymentAllocator
                 }
             }
 
-            // E7: wallet-only above rounded payable (and above unrounded) is over-tender — reject.
+            // E7: wallet-only above payable (and above unrounded) is over-tender — reject.
             // Direction.Down can leave tender==exact while roundedPayable < exact; that stays valid.
-            if (walletTendered > roundedPayable && walletTendered > exact && liftedTenderToman == 0)
+            // ADJ-3 clamp may raise payableOut to walletExact above roundedPayable.
+            if (walletTendered > payableOut && walletTendered > exact && liftedTenderToman == 0)
             {
                 errors.Add(new PaymentError(
                     PaymentErrors.SumMismatch,
-                    $"Wallet tender {walletTendered} exceeds rounded payable {roundedPayable}."));
+                    $"Wallet tender {walletTendered} exceeds payable {payableOut}."));
             }
         }
 
@@ -1379,8 +1405,8 @@ public static class PaymentAllocator
             exact,
             balanceApplied,
             counterExact,
-            roundingDelta,
-            roundedPayable,
+            roundingOut,
+            payableOut,
             counterByLine,
             shares,
             tenderList,

@@ -228,6 +228,10 @@ public sealed class MemberBillComposer
         var issuedAt = TehranTime.Ensure(DateTimeOffset.UtcNow);
         var request = new InvoiceRequest([], buffet, services, pricing, null, discountPolicy, RoundingPolicy.Off, issuedAt);
 
+        // AC-3 / MI-3: buffet-only bills are never payment-rounded (even all-cash / Enabled).
+        var buffetRounding = PaymentRoundingPolicy.Off;
+        _ = paymentRounding;
+
         AllocationResult? allocation = null;
         Invoice invoice;
         var usingCollect = previewTenders is { Count: > 0 } && customerId is not null && member is not null;
@@ -237,18 +241,18 @@ public sealed class MemberBillComposer
             var pricedForDebt = InvoiceCalculator.Calculate(request);
             var previewRound = PaymentRounding.RoundForTenders(
                 pricedForDebt.NetBeforeRoundingToman,
-                paymentRounding,
+                buffetRounding,
                 previewTenders!);
             var hasRoundingUplift = previewRound.RoundedPayableToman > pricedForDebt.NetBeforeRoundingToman;
             var debt = WalletShortRemainderSupport.ResolveEffectiveWalletDebtPolicy(
                 settings,
-                paymentRounding,
+                buffetRounding,
                 settleShortRemainderAsDebt,
                 hasRoundingUplift);
             var (collected, alloc) = InvoiceCalculator.Collect(
                 request,
                 previewTenders!,
-                paymentRounding,
+                buffetRounding,
                 wallets,
                 debt);
             invoice = collected;
@@ -259,7 +263,7 @@ public sealed class MemberBillComposer
             var unroundedInvoice = InvoiceCalculator.Calculate(request);
             invoice = ApplyPaymentRounding(
                 unroundedInvoice,
-                paymentRounding,
+                buffetRounding,
                 previewTenders,
                 PaymentRoundingMode.CounterOnly,
                 issuedAt);

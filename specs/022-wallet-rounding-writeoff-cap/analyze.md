@@ -1,4 +1,4 @@
-# /speckit.analyze — Wallet-Rounding Removal + PC Overshoot Write-Off Cap (`specs/021-wallet-rounding-writeoff-cap`)
+# /speckit.analyze — Wallet-Rounding Removal + PC Overshoot Write-Off Cap (`specs/022-wallet-rounding-writeoff-cap`)
 
 **Date:** 2026-12-20  
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`; criteria sha256 `e3875e31fc1a2054fd346765acaef53d5b947029c82964024a0152b1295b044f`; ui-ux-copy sha256 `68e966b1fe5ffe8139d0f5c6f073712146432d9d6210816d989cb445c6383c47`  
@@ -8,7 +8,7 @@
 
 ## Executive summary
 
-Spec ↔ plan ↔ tasks are consistent. Gates **G1..G5**, acceptance **AC-1..AC-12**, DDD examples **E1–E18**, and mutant intents **MI-1..MI-14** are fully mapped. Locked BA-1/BA-2 appear in Clarifications, algorithms, oracles, and RED/GREEN tasks. Target file fence honors zero PR #112 overlap, forbids `ServerApplication.cs` / `GameClubWebApplicationFactory.cs`, and caps EF migrations at **1** after `011S51RoundingSettings`. All Persian strings cited are verbatim from `ui-ux-copy.md`. TDD (red first) and DDD (thin controllers) are mandatory in plan and tasks. **No CRITICAL** findings. **No blockers** for the Stage 1 deliverable set. Stage 3 still waits on review mutant lock + `APPROVED: implement specs/021-wallet-rounding-writeoff-cap`.
+Spec ↔ plan ↔ tasks are consistent. Gates **G1..G5**, acceptance **AC-1..AC-12**, DDD examples **E1–E18**, and mutant intents **MI-1..MI-14** are fully mapped. Locked BA-1/BA-2 appear in Clarifications, algorithms, oracles, and RED/GREEN tasks. Target file fence honors zero PR #112 overlap, forbids `ServerApplication.cs` / `GameClubWebApplicationFactory.cs`, and caps EF migrations at **1** after `011S51RoundingSettings`. All Persian strings cited are verbatim from `ui-ux-copy.md`. TDD (red first) and DDD (thin controllers) are mandatory in plan and tasks. **No CRITICAL** findings. **No blockers** for the Stage 1 deliverable set. Stage 3 still waits on review mutant lock + `APPROVED: implement specs/022-wallet-rounding-writeoff-cap`.
 
 ## Severity rubric
 
@@ -109,7 +109,7 @@ No invented Persian detected in Stage 1 artifacts.
 
 ## Analyze sign-off
 
-**READY FOR IMPLEMENT GATE:** pending review mutant lock + `APPROVED: implement specs/021-wallet-rounding-writeoff-cap` only.  
+**READY FOR IMPLEMENT GATE:** pending review mutant lock + `APPROVED: implement specs/022-wallet-rounding-writeoff-cap` only.  
 **BLOCKED:** none.  
 **HARD STOP** before `/speckit.implement` / push / PR.  
 **Stage 1 confirmation:** zero `src/**` / `tests/**` edits; no push; no PR.

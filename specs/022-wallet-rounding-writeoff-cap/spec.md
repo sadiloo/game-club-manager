@@ -1,6 +1,6 @@
 # Feature Specification: Wallet-Rounding Removal + PC Overshoot Write-Off Cap (Lane 1)
 
-**Feature Branch**: `cursor/wallet-rounding-writeoff-cap` (git); SpecKit dir `specs/021-wallet-rounding-writeoff-cap`
+**Feature Branch**: `cursor/wallet-rounding-writeoff-cap` (git); SpecKit dir `specs/022-wallet-rounding-writeoff-cap`
 
 **Created**: 2026-12-20
 
@@ -38,7 +38,7 @@
 | Base SHA | **PASS** — `git rev-parse HEAD` = `47950599925036ab7707057bb370c47029346888`; branch `cursor/wallet-rounding-writeoff-cap` |
 | Criteria LOCK | **PASS** — sha256 `e3875e31fc1a2054fd346765acaef53d5b947029c82964024a0152b1295b044f` |
 | Ui/Ux LOCK | **PASS** — sha256 `68e966b1fe5ffe8139d0f5c6f073712146432d9d6210816d989cb445c6383c47` |
-| Feature dir | **PASS** — NEW `specs/021-wallet-rounding-writeoff-cap` (max before = `020-*`) |
+| Feature dir | **PASS** — NEW `specs/022-wallet-rounding-writeoff-cap` (max before = `020-*`) |
 | `.specify/` present | **PASS** — present (no edits this run) |
 | Goal already met? | **NO** — see ground-truth gap table below |
 
@@ -87,7 +87,7 @@
 | `src/GameClub.Server/wwwroot/operator/styles.css` | Only if needed for card spacing parity |
 | `tests/GameClub.Billing.Tests/**` | New AC/MI tests; **PackageRemoval\*** untouched/passing |
 | `tests/GameClub.Server.Tests/**` | New HTTP/UI tests — **excluding** `GameClubWebApplicationFactory.cs` |
-| `specs/021-wallet-rounding-writeoff-cap/**` | This feature dir |
+| `specs/022-wallet-rounding-writeoff-cap/**` | This feature dir |
 
 ### Strictly forbidden (zero overlap with PR #112 `S51-K3` & out-of-scope)
 

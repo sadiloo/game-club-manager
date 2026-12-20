@@ -716,6 +716,69 @@ public sealed partial class OperatorMemberWalletService(
         return new { maxCombinedPercent = settings.MaxCombinedDiscountPercent };
     }
 
+    public async Task<object> GetPcOvershootWriteOffCapAsync(CancellationToken ct)
+    {
+        EnsureManager();
+        var settings = await members.LoadSettingsAsync(ct);
+        return new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+    }
+
+    public async Task UpdatePcOvershootWriteOffCapAsync(JsonElement body, CancellationToken ct)
+    {
+        EnsureManager();
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+        }
+
+        if (!body.TryGetProperty("enabled", out var enabledEl))
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+        }
+
+        var enabled = OperatorStrictMoneyJson.ParseStrictBool(enabledEl);
+        var settings = await db.BranchMemberSettings.FirstAsync(ct);
+        var before = new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+
+        long capToman = settings.PcOvershootWriteOffCapToman;
+        if (enabled)
+        {
+            if (!body.TryGetProperty("capToman", out var capEl))
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+            }
+
+            capToman = OperatorStrictMoneyJson.ParseMoney(capEl);
+            if (capToman < 0)
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+            }
+        }
+        // AC-6 / MI-11: when enabled=false, skip cap validation and preserve stored capToman.
+
+        settings.PcOvershootWriteOffEnabled = enabled;
+        if (enabled)
+        {
+            settings.PcOvershootWriteOffCapToman = capToman;
+        }
+
+        var after = new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+        await audit.AppendAsync("settings.pc_writeoff_cap", new { before, after }, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task SetCustomerBirthdayAsync(Guid customerId, int year, int month, int day, CancellationToken ct)
     {
         EnsureManager();

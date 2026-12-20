@@ -18,6 +18,9 @@ public sealed class S51_11_MemberBillComposerUnitTests
             GraceMinuteEnabled = grace,
             WalletDebtFloorToman = debtFloor,
             ApplyDiscountsToPc = false,
+            // ADJ-2: Cap=0 disables write-off; keep legacy full write-off for overshoot cases.
+            PcOvershootWriteOffEnabled = true,
+            PcOvershootWriteOffCapToman = 1_000_000_000,
         };
 
     private static CustomerMemberEntity Member(Guid id, long realToman)
@@ -96,7 +99,7 @@ public sealed class S51_11_MemberBillComposerUnitTests
     }
 
     [Fact]
-    public void m06_pc_member_no_tender_raw_17k_collectible_20k()
+    public void m06_pc_member_no_tender_raw_17k_stays_exact_lane1_ac1()
     {
         var customerId = Guid.Parse("dddddddd-0000-0000-0000-000000000006");
         var result = MemberBillComposer.Compute(
@@ -112,8 +115,8 @@ public sealed class S51_11_MemberBillComposerUnitTests
             PDef,
             previewTenders: null);
         Assert.Equal(17_000, result.UnroundedPayableToman);
-        Assert.Equal(20_000, result.CollectibleToman);
-        Assert.Equal(3_000, result.RoundingToman);
+        Assert.Equal(17_000, result.CollectibleToman);
+        Assert.Equal(0, result.RoundingToman);
     }
 
     [Fact]
@@ -165,14 +168,14 @@ public sealed class S51_11_MemberBillComposerUnitTests
     }
 
     [Fact]
-    public void m09_compute_buffet_only_apply_to_wallet_false_w1k_cash14k_raw_12k_collect_15k()
+    public void m09_compute_buffet_only_never_rounds_lane1_ac3()
     {
         var customerId = Guid.Parse("ffffffff-0000-0000-0000-000000000009");
         var policy = new PaymentRoundingPolicy(
             true,
             5_000,
             RoundingDirection.Up,
-            ApplyToWallet: false,
+            ApplyToWallet: true,
             WalletMinBillToman: 5_000,
             AllowWalletShortBalanceDebt: true);
         var tenders = new Tender[]
@@ -189,8 +192,8 @@ public sealed class S51_11_MemberBillComposerUnitTests
             policy,
             tenders);
         Assert.Equal(12_000, result.UnroundedPayableToman);
-        Assert.Equal(15_000, result.CollectibleToman);
-        Assert.Equal(3_000, result.RoundingToman);
+        Assert.Equal(12_000, result.CollectibleToman);
+        Assert.Equal(0, result.RoundingToman);
     }
 
     [Fact]
@@ -210,10 +213,11 @@ public sealed class S51_11_MemberBillComposerUnitTests
             PDef,
             tenders,
             settleShortRemainderAsDebt: false);
+        // Lane 1 AC-3: buffet-only never rounds — short-remainder uplift from rounding is gone.
         Assert.Equal(49_500, result.UnroundedPayableToman);
-        Assert.Equal(50_000, result.CollectibleToman);
+        Assert.Equal(49_500, result.CollectibleToman);
         Assert.NotNull(result.Allocation);
-        Assert.Equal(300, result.Allocation!.ShortRemainderToman);
-        Assert.Equal(300, WalletShortRemainderSupport.GetShortRemainderToman(result));
+        Assert.Equal(0, result.Allocation!.ShortRemainderToman);
+        Assert.Equal(0, WalletShortRemainderSupport.GetShortRemainderToman(result));
     }
 }

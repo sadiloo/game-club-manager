@@ -2,9 +2,9 @@
 
 **Branch**: `cursor/wallet-rounding-writeoff-cap` | **Date**: 2026-12-20 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `specs/021-wallet-rounding-writeoff-cap/spec.md` (LOCKED G1–G5 + AC-1..AC-12 + MI-1..MI-14; **BA-1 = B**, **BA-2 = A**; **0 open ambiguities**).
+**Input**: Feature specification from `specs/022-wallet-rounding-writeoff-cap/spec.md` (LOCKED G1–G5 + AC-1..AC-12 + MI-1..MI-14; **BA-1 = B**, **BA-2 = A**; **0 open ambiguities**).
 
-**Plan + tasks + analyze stage.** Do **not** run `/speckit.implement` or edit `src/**` / `tests/**` until review locks concrete mutants **and** the coordinator writes `APPROVED: implement specs/021-wallet-rounding-writeoff-cap`.
+**Plan + tasks + analyze stage.** Do **not** run `/speckit.implement` or edit `src/**` / `tests/**` until review locks concrete mutants **and** the coordinator writes `APPROVED: implement specs/022-wallet-rounding-writeoff-cap`.
 
 **Base**: `main` `47950599925036ab7707057bb370c47029346888`. File:line citations are for that tree.
 
@@ -90,7 +90,7 @@ Remove wallet rounding end-to-end (engine never rounds `BalanceOnly`; Mixed foll
 
 | Path | Notes |
 | --- | --- |
-| `specs/021-wallet-rounding-writeoff-cap/**` | Stage 1 artifacts only this run |
+| `specs/022-wallet-rounding-writeoff-cap/**` | Stage 1 artifacts only this run |
 
 ### Hard forbids (zero edits)
 
@@ -271,7 +271,7 @@ Proposed concrete mutants (review finalizes before Stage 3):
 ## Project structure (documentation)
 
 ```text
-specs/021-wallet-rounding-writeoff-cap/
+specs/022-wallet-rounding-writeoff-cap/
 ├── spec.md
 ├── plan.md
 ├── tasks.md

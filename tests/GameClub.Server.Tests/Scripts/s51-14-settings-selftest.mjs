@@ -145,15 +145,17 @@ function baseHandler(extra) {
 
 console.log("s51-14-settings selftest start");
 
-/* T2.1 button order after birthday */
+/* T2.1 button order after birthday (Lane 1 inserts write-off between rounding and discount-cap) */
 {
   const win = boot(baseHandler());
   const bday = win.document.getElementById("mgrBirthdayBtn");
   const round = win.document.getElementById("mgrRoundingBtn");
+  const writeOff = win.document.getElementById("mgrPcWriteOffCapBtn");
   const cap = win.document.getElementById("mgrDiscountCapBtn");
-  assert(!!bday && !!round && !!cap, "T2.1 buttons present");
+  assert(!!bday && !!round && !!writeOff && !!cap, "T2.1 buttons present");
   assert(bday.nextElementSibling === round, "T2.1 rounding after birthday");
-  assert(round.nextElementSibling === cap, "T2.1 cap after rounding");
+  assert(round.nextElementSibling === writeOff, "T2.1 writeoff after rounding");
+  assert(writeOff.nextElementSibling === cap, "T2.1 discount-cap after writeoff");
   assert(round.textContent === "رند کردن مبلغ", "T2.1 rounding label");
   assert(cap.textContent === "سقف مجموع تخفیف", "T2.1 cap label");
 }
@@ -200,6 +202,7 @@ console.log("s51-14-settings selftest start");
     assert(Object.prototype.hasOwnProperty.call(body, k), "T2.3 / M-10 key " + k);
   }
   assert(typeof body.stepToman === "number", "T2.3 / M-10 stepToman number");
+  assert(body.applyToWallet === false, "Lane 1 forces applyToWallet false");
   assert(typeof body.walletMinBillToman === "number", "T2.3 / M-10 walletMin number");
   assert(body.direction === "Down", "T2.3 / M-11 PascalCase Down");
   await until(() => !layerOpen(win), "F20 closed");
@@ -209,7 +212,7 @@ console.log("s51-14-settings selftest start");
   );
 }
 
-/* T2.4 / M-12 f20BindDeps */
+/* T2.4 f20BindDeps (Lane 1: wallet/debt rows removed) */
 {
   const win = boot(
     baseHandler((req) => {
@@ -221,26 +224,26 @@ console.log("s51-14-settings selftest start");
   clickBtn(win, "mgrRoundingBtn");
   await until(() => layerOpen(win), "F20 open deps");
   const enabled = findCheck(win, "رند کردن مبلغ فاکتور").querySelector("input");
-  const debt = findCheck(win, "ثبت باقی‌مانده به‌صورت نسیه").querySelector("input");
   const step = fieldInput(win, "گام رند کردن (تومان)");
-  const walletMin = fieldInput(win, "رند نکردن پرداخت کیف پول کمتر از (تومان)");
   const dirRadios = $$(win, 'input[type="radio"][name="direction"]');
   enabled.checked = false;
   enabled.dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle(20);
   assert(step.disabled, "T2.4 step disabled when enabled off");
   assert(dirRadios.every((r) => r.disabled), "T2.4 direction disabled");
-  assert(walletMin.disabled, "T2.4 walletMin disabled when enabled off");
-  assert(!debt.disabled, "T2.4 / M-12 debt stays enabled");
-  enabled.checked = true;
-  enabled.dispatchEvent(new win.Event("change", { bubbles: true }));
-  await settle(20);
-  const wallet = findCheck(win, "رند کردن پرداخت از کیف پول").querySelector("input");
-  wallet.checked = false;
-  wallet.dispatchEvent(new win.Event("change", { bubbles: true }));
-  await settle(20);
-  assert(walletMin.disabled, "T2.4 walletMin disabled when applyToWallet off");
-  assert(!debt.disabled, "T2.4 debt still enabled");
+  assert(
+    !findCheck(win, "رند کردن پرداخت از کیف پول"),
+    "T2.4 wallet row removed"
+  );
+  assert(
+    !findCheck(win, "ثبت باقی‌مانده به‌صورت نسیه"),
+    "T2.4 debt row removed"
+  );
+  const help = $$(win, ".cp-field-helper").map((h) => h.textContent).join("\n");
+  assert(
+    help.includes("فقط روی پرداخت‌های پیشخوان اعمال می‌شود؛ شامل کیف پول و فروش فقط بوفه نمی‌شود."),
+    "T2.4 locked helper"
+  );
   click(win, '[data-cp="cancel"]');
   await until(() => !layerOpen(win), "closed");
 }

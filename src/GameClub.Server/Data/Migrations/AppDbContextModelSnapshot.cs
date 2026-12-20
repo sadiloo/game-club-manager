@@ -105,6 +105,12 @@ namespace GameClub.Server.Data.Migrations
                     b.Property<bool>("GraceMinuteEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<long>("PcOvershootWriteOffCapToman")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("PcOvershootWriteOffEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("LevelLadderJson")
                         .IsRequired()
                         .HasColumnType("text");

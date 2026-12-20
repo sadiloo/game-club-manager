@@ -179,28 +179,29 @@ public class S51_10_PaymentRoundingTests
     }
 
     [Fact]
-    public void c5_balance_equal_wallet_min_rounds_m13_e9()
+    public void c5_balance_equal_wallet_min_never_rounds_lane1_ac1()
     {
+        // Lane 1 AC-1: BalanceOnly never rounds (was S51-10 wallet-min round).
         var r = PaymentRounding.Round(5_000, With(step: 10_000, walletMin: 5_000), PaymentRoundingMode.BalanceOnly);
-        Assert.Equal(10_000, r.RoundedPayableToman);
-        Assert.Equal(5_000, r.RoundingDeltaToman);
+        Assert.Equal(5_000, r.RoundedPayableToman);
+        Assert.Equal(0, r.RoundingDeltaToman);
     }
 
     [Fact]
-    public void c5_dynamic_wallet_min_not_hardcoded_m14_e11_e12()
+    public void c5_dynamic_wallet_min_ignored_for_balance_only_lane1_ac1()
     {
         Assert.Equal(6_000, PaymentRounding.Round(6_000, With(walletMin: 10_000), PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
-        Assert.Equal(5_000, PaymentRounding.Round(4_000, With(walletMin: 3_000), PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
+        Assert.Equal(4_000, PaymentRounding.Round(4_000, With(walletMin: 3_000), PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
     }
 
     [Fact]
-    public void c6_mixed_under_wallet_min_exact_m15_e17_e18_q2()
+    public void c6_mixed_under_wallet_min_still_rounds_lane1_ac5()
     {
-        Assert.Equal(4_000, PaymentRounding.Round(4_000, PDef, PaymentRoundingMode.Mixed).RoundedPayableToman);
-        Assert.Equal(3_000, PaymentRounding.Round(3_000, PDef, PaymentRoundingMode.Mixed).RoundedPayableToman);
-        // Q2: Down under threshold stays exact (never 0)
+        // Lane 1 AC-5: Mixed rounds whenever Enabled (WalletMin no longer gates).
+        Assert.Equal(5_000, PaymentRounding.Round(4_000, PDef, PaymentRoundingMode.Mixed).RoundedPayableToman);
+        Assert.Equal(5_000, PaymentRounding.Round(3_000, PDef, PaymentRoundingMode.Mixed).RoundedPayableToman);
         Assert.Equal(
-            4_000,
+            0,
             PaymentRounding.Round(4_000, With(dir: RoundingDirection.Down), PaymentRoundingMode.Mixed).RoundedPayableToman);
         Assert.Equal(
             4_000,
@@ -243,17 +244,17 @@ public class S51_10_PaymentRoundingTests
     }
 
     [Fact]
-    public void wallet_min_zero_rounds_positive_balance_bills()
+    public void wallet_min_zero_balance_only_stays_exact_lane1_ac1()
     {
         var p = With(walletMin: 0);
-        Assert.Equal(5_000, PaymentRounding.Round(1, p, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
+        Assert.Equal(1, PaymentRounding.Round(1, p, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
     }
 
     [Fact]
-    public void e4_e7_e10_balance_round_table()
+    public void e4_e7_e10_balance_never_rounds_lane1_ac1()
     {
-        Assert.Equal(50_000, PaymentRounding.Round(49_500, PDef, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
+        Assert.Equal(49_500, PaymentRounding.Round(49_500, PDef, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
         Assert.Equal(4_999, PaymentRounding.Round(4_999, PDef, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
-        Assert.Equal(10_000, PaymentRounding.Round(5_001, PDef, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
+        Assert.Equal(5_001, PaymentRounding.Round(5_001, PDef, PaymentRoundingMode.BalanceOnly).RoundedPayableToman);
     }
 }

@@ -85,48 +85,49 @@ public class S51_10_UnifiedAllocationTests
     }
 
     [Fact]
-    public void e4_e5_full_wallet_rounds_m21()
+    public void e4_e5_full_wallet_exact_lane1_ac1()
     {
-        var e4 = Pay(49_500, [new Tender(PaymentMethod.Wallet, 50_000, "m")], walletBal: 100_000);
+        // Lane 1 AC-1: BalanceOnly never rounds / never PO-3 lifts.
+        var e4 = Pay(49_500, [new Tender(PaymentMethod.Wallet, 49_500, "m")], walletBal: 100_000);
         Assert.True(e4.IsValid);
-        Assert.Equal(50_000, e4.PayableToman);
-        Assert.Equal(50_000, e4.BalanceAppliedToman);
-        Assert.Equal(500, e4.RoundingToman);
+        Assert.Equal(49_500, e4.PayableToman);
+        Assert.Equal(49_500, e4.BalanceAppliedToman);
+        Assert.Equal(0, e4.RoundingToman);
         Assert.Equal(0, e4.LiftedTenderToman);
 
-        var e5 = Pay(91_667, [new Tender(PaymentMethod.Wallet, 95_000, "m")], walletBal: 100_000);
+        var e5 = Pay(91_667, [new Tender(PaymentMethod.Wallet, 91_667, "m")], walletBal: 100_000);
         Assert.True(e5.IsValid);
-        Assert.Equal(95_000, e5.PayableToman);
-        Assert.Equal(95_000, e5.BalanceAppliedToman);
+        Assert.Equal(91_667, e5.PayableToman);
+        Assert.Equal(91_667, e5.BalanceAppliedToman);
     }
 
     [Fact]
-    public void e6_pc_balance_follows_wallet_round()
+    public void e6_pc_balance_exact_lane1_ac1()
     {
         var e6 = Pay(
             49_500,
-            [new Tender(PaymentMethod.PcBalance, 50_000)],
+            [new Tender(PaymentMethod.PcBalance, 49_500)],
             pcLine: true,
             pcPocket: new WalletPocket(100_000, 0));
         Assert.True(e6.IsValid);
-        Assert.Equal(50_000, e6.PayableToman);
-        Assert.Equal(50_000, e6.BalanceAppliedToman);
+        Assert.Equal(49_500, e6.PayableToman);
+        Assert.Equal(49_500, e6.BalanceAppliedToman);
     }
 
     [Fact]
-    public void e7_e14_balance_threshold_and_apply_wallet()
+    public void e7_e14_balance_never_rounds_lane1_ac1()
     {
         Assert.Equal(4_999, Pay(4_999, [new Tender(PaymentMethod.Wallet, 4_999, "m")]).PayableToman);
         Assert.Equal(
             4_999,
             Pay(4_999, [new Tender(PaymentMethod.PcBalance, 4_999)], pcLine: true, pcPocket: new WalletPocket(4_999, 0)).PayableToman);
 
-        var e9 = Pay(5_000, [new Tender(PaymentMethod.Wallet, 10_000, "m")], With(step: 10_000, walletMin: 5_000));
-        Assert.Equal(10_000, e9.PayableToman);
+        var e9 = Pay(5_000, [new Tender(PaymentMethod.Wallet, 5_000, "m")], With(step: 10_000, walletMin: 5_000));
+        Assert.Equal(5_000, e9.PayableToman);
 
-        Assert.Equal(10_000, Pay(5_001, [new Tender(PaymentMethod.Wallet, 10_000, "m")]).PayableToman);
+        Assert.Equal(5_001, Pay(5_001, [new Tender(PaymentMethod.Wallet, 5_001, "m")]).PayableToman);
         Assert.Equal(6_000, Pay(6_000, [new Tender(PaymentMethod.Wallet, 6_000, "m")], With(walletMin: 10_000)).PayableToman);
-        Assert.Equal(5_000, Pay(4_000, [new Tender(PaymentMethod.Wallet, 5_000, "m")], With(walletMin: 3_000)).PayableToman);
+        Assert.Equal(4_000, Pay(4_000, [new Tender(PaymentMethod.Wallet, 4_000, "m")], With(walletMin: 3_000)).PayableToman);
 
         Assert.Equal(
             49_500,
@@ -159,17 +160,18 @@ public class S51_10_UnifiedAllocationTests
     }
 
     [Fact]
-    public void e17_e21_mixed_under_threshold()
+    public void e17_e21_mixed_rounds_even_under_old_wallet_min_lane1_ac5()
     {
+        // Lane 1 AC-5: Mixed rounds whenever Enabled (WalletMin ignored).
         Assert.Equal(
-            3_000,
-            Pay(3_000, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 2_000)], walletBal: 1_000).PayableToman);
+            5_000,
+            Pay(3_000, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 4_000)], walletBal: 1_000).PayableToman);
         Assert.Equal(
-            4_000,
-            Pay(4_000, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 3_000)], walletBal: 1_000).PayableToman);
+            5_000,
+            Pay(4_000, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 4_000)], walletBal: 1_000).PayableToman);
         Assert.Equal(
-            4_999,
-            Pay(4_999, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 3_999)], With(applyWallet: false), walletBal: 1_000).PayableToman);
+            5_000,
+            Pay(4_999, [new Tender(PaymentMethod.Wallet, 1_000, "m"), new Tender(PaymentMethod.Cash, 4_000)], With(applyWallet: false), walletBal: 1_000).PayableToman);
 
         var e20 = Pay(
             5_000,
@@ -184,51 +186,51 @@ public class S51_10_UnifiedAllocationTests
             With(walletMin: 10_000),
             pcLine: true,
             pcPocket: new WalletPocket(2_000, 0));
-        Assert.Equal(6_000, e21.PayableToman);
-        Assert.Equal(0, e21.RoundingToman);
+        Assert.Equal(10_000, e21.PayableToman);
+        Assert.Equal(4_000, e21.RoundingToman);
     }
 
     [Fact]
-    public void e22_e23_po3_wallet_only_lift_m23()
+    public void e22_e23_po3_wallet_lift_gone_lane1_ac1()
     {
         var e22 = Pay(49_500, [new Tender(PaymentMethod.Wallet, 49_500, "m")], walletBal: 100_000);
         Assert.True(e22.IsValid, string.Join(";", e22.Errors.Select(e => e.Message)));
-        Assert.Equal(50_000, e22.PayableToman);
-        Assert.Equal(50_000, e22.BalanceAppliedToman);
-        Assert.Equal(50_000, e22.LiftedTenderToman);
+        Assert.Equal(49_500, e22.PayableToman);
+        Assert.Equal(49_500, e22.BalanceAppliedToman);
+        Assert.Equal(0, e22.LiftedTenderToman);
         Assert.Equal(0, e22.ShortRemainderToman);
 
+        // Wallet tender above exact unrounded with no rounding → over-tender reject (E7).
         var e23 = Pay(12_345, [new Tender(PaymentMethod.Wallet, 14_000, "m")], walletBal: 100_000);
-        Assert.True(e23.IsValid);
-        Assert.Equal(15_000, e23.PayableToman);
-        Assert.Equal(15_000, e23.BalanceAppliedToman);
-        Assert.Equal(15_000, e23.LiftedTenderToman);
+        Assert.False(e23.IsValid);
+        Assert.Equal(12_345, e23.PayableToman);
+        Assert.Equal(0, e23.LiftedTenderToman);
     }
 
     [Fact]
-    public void e24_tender_below_raw_not_lifted_m24()
+    public void e24_tender_below_raw_rejected_exact_payable_lane1()
     {
         var e24 = Pay(49_500, [new Tender(PaymentMethod.Wallet, 49_499, "m")], walletBal: 100_000);
         Assert.False(e24.IsValid);
         Assert.Equal(0, e24.LiftedTenderToman);
         Assert.Equal(0, e24.ShortRemainderToman);
-        Assert.Equal(50_000, e24.PayableToman);
-        Assert.Equal(500, e24.RoundingToman);
+        Assert.Equal(49_500, e24.PayableToman);
+        Assert.Equal(0, e24.RoundingToman);
     }
 
     [Fact]
-    public void e25_short_balance_draws_full_spendable_m26_b2()
+    public void e25_short_balance_no_rounding_uplift_debt_lane1_ac1()
     {
-        // tender in PO-3 band; S=49_700 < 50_000 → draw full S (not min(tender,S))
+        // No PO-3 band when BalanceOnly stays exact — short spendable under-tenders.
         var withTenderAtRaw = Pay(
             49_500,
             [new Tender(PaymentMethod.Wallet, 49_500, "m")],
             walletBal: 49_700,
             debt: DebtPolicy.None);
-        Assert.False(withTenderAtRaw.IsValid);
-        Assert.Equal(49_700, withTenderAtRaw.BalanceAppliedToman);
-        Assert.Equal(300, withTenderAtRaw.ShortRemainderToman);
-        Assert.Equal(50_000, withTenderAtRaw.PayableToman);
+        Assert.True(withTenderAtRaw.IsValid);
+        Assert.Equal(49_500, withTenderAtRaw.BalanceAppliedToman);
+        Assert.Equal(0, withTenderAtRaw.ShortRemainderToman);
+        Assert.Equal(49_500, withTenderAtRaw.PayableToman);
 
         var withTenderAbove = Pay(
             49_500,
@@ -236,8 +238,7 @@ public class S51_10_UnifiedAllocationTests
             walletBal: 49_700,
             debt: DebtPolicy.None);
         Assert.False(withTenderAbove.IsValid);
-        Assert.Equal(49_700, withTenderAbove.BalanceAppliedToman);
-        Assert.Equal(300, withTenderAbove.ShortRemainderToman);
+        Assert.Equal(0, withTenderAbove.LiftedTenderToman);
     }
 
     [Fact]
@@ -253,35 +254,36 @@ public class S51_10_UnifiedAllocationTests
     }
 
     [Fact]
-    public void m22_down_caps_wallet_draw_at_rounded_payable()
+    public void m22_down_wallet_only_clamps_payable_to_wallet_lane1_adj3()
     {
+        // BalanceOnly never rounds; ADJ-3 Down clamp vs whole-bill Down → payable = wallet draw.
         var a = Pay(
             49_500,
             [new Tender(PaymentMethod.Wallet, 49_500, "m")],
             With(dir: RoundingDirection.Down),
             walletBal: 100_000);
         Assert.True(a.IsValid);
-        Assert.Equal(45_000, a.PayableToman);
-        Assert.Equal(45_000, a.BalanceAppliedToman);
+        Assert.Equal(49_500, a.PayableToman);
+        Assert.Equal(49_500, a.BalanceAppliedToman);
         Assert.True(a.BalanceAppliedToman <= a.PayableToman);
     }
 
     [Fact]
-    public void m25_pc_balance_only_does_not_po3_lift_q6()
+    public void m25_pc_balance_only_exact_lane1_ac1()
     {
         var a = Pay(
             49_500,
             [new Tender(PaymentMethod.PcBalance, 49_500)],
             pcLine: true,
             pcPocket: new WalletPocket(100_000, 0));
-        Assert.False(a.IsValid);
+        Assert.True(a.IsValid);
         Assert.Equal(0, a.LiftedTenderToman);
-        Assert.Equal(50_000, a.PayableToman);
+        Assert.Equal(49_500, a.PayableToman);
         Assert.Equal(49_500, a.BalanceAppliedToman);
     }
 
     [Fact]
-    public void m27_q8_debt_room_enables_lift()
+    public void m27_q8_debt_no_lift_when_balance_exact_lane1()
     {
         var a = Pay(
             49_500,
@@ -289,9 +291,9 @@ public class S51_10_UnifiedAllocationTests
             walletBal: 49_700,
             debt: DebtPolicy.Limited(1_000));
         Assert.True(a.IsValid, string.Join(";", a.Errors.Select(e => e.Message)));
-        Assert.Equal(50_000, a.LiftedTenderToman);
+        Assert.Equal(0, a.LiftedTenderToman);
         Assert.Equal(0, a.ShortRemainderToman);
-        Assert.Equal(50_000, a.BalanceAppliedToman);
+        Assert.Equal(49_500, a.BalanceAppliedToman);
     }
 
     [Fact]
@@ -347,8 +349,8 @@ public class S51_10_UnifiedAllocationTests
             DebtPolicy.None,
             new WalletPocket(100_000, 0));
         Assert.Equal(0, a.LiftedTenderToman);
-        // 49_500 → 50_000 rounded; without lift, balance may be short of payable
-        Assert.Equal(50_000, a.PayableToman);
+        // Lane 1 AC-1: BalanceOnly stays exact — no rounding uplift.
+        Assert.Equal(49_500, a.PayableToman);
     }
 
     [Fact]

@@ -97,20 +97,28 @@ const F11_HELP_SHORT = "خالی یا ۰ یعنی نسیه ممنوع. فقط ب
 const F20_COPY = {
   title: "رند کردن مبلغ",
   enabled: "رند کردن مبلغ فاکتور",
-  enabledHelp: "اگر روشن باشد، مبلغ قابل دریافت رند می‌شود.",
+  enabledHelp: "فقط روی پرداخت‌های پیشخوان اعمال می‌شود؛ شامل کیف پول و فروش فقط بوفه نمی‌شود.",
   step: "گام رند کردن (تومان)",
   stepHelp: "مبلغ به مضرب این عدد رند می‌شود، مثلاً ۵٬۰۰۰.",
   direction: "جهت رند کردن",
   directionHelp: "رو به بالا مبلغ را بیشتر می‌کند و رو به پایین کمتر.",
   up: "رو به بالا",
   down: "رو به پایین",
-  wallet: "رند کردن پرداخت از کیف پول",
-  walletHelp: "اگر خاموش باشد، پرداخت از کیف پول رند نمی‌شود.",
-  walletBelow: "رند نکردن پرداخت کیف پول کمتر از (تومان)",
-  walletBelowHelp: "پرداخت از کیف پول کمتر از این مبلغ رند نمی‌شود.",
-  debt: "ثبت باقی‌مانده به‌صورت نسیه",
-  debtHelp: "اگر موجودی کیف پول کم باشد، اپراتور باقی‌مانده را نقد یا نسیه می‌گیرد. اگر خاموش باشد، باقی‌مانده فقط نقد است.",
   saved: "تنظیم رند کردن ذخیره شد.",
+};
+
+const PC_WRITEOFF_COPY = {
+  title: "بخشش اضافه‌زمان PC",
+  enabled: "فعال بودن بخشش اضافه‌زمان",
+  enabledHelp: "اگر خاموش باشد، کل هزینهٔ اضافه‌زمان PC در فاکتور حساب می‌شود.",
+  cap: "سقف بخشش (تومان)",
+  capHelp: "مقدار ۰ به‌معنای خاموش بودن نیست؛ یعنی ۰ تومان بخشیده می‌شود و کل اضافه‌زمان حساب می‌شود. اگر مثلاً ۵٬۰۰۰ باشد و اضافه‌زمان ۷٬۰۰۰ تومان شود، ۵٬۰۰۰ بخشیده و فقط ۲٬۰۰۰ تومان در فاکتور می‌آید.",
+  saved: "تنظیم بخشش اضافه‌زمان PC ذخیره شد.",
+  errRequired: "مبلغ را وارد کنید.",
+  errFormat: "مبلغ درست نیست؛ فقط رقم بنویسید.",
+  errLeadingZero: "مبلغ نباید با صفر شروع شود.",
+  errTooLong: "مبلغ نباید بیشتر از ۱۵ رقم باشد.",
+  errGeneric: "کار انجام نشد. دوباره تلاش کنید.",
 };
 
 const CAP_COPY = {
@@ -2385,28 +2393,30 @@ function f20EnsureCheckHelper(lab, helpText) {
 function f20BindDeps(panel) {
   if (!panel) return;
   const enabledLab = f20FindCheck(panel, F20_COPY.enabled);
-  const walletLab = f20FindCheck(panel, F20_COPY.wallet);
-  const debtLab = f20FindCheck(panel, F20_COPY.debt);
   const stepWrap = panel.querySelector('[data-cp-field="stepToman"]');
   const dirWrap = panel.querySelector('[data-cp-field="direction"]');
-  const walletMinWrap = panel.querySelector('[data-cp-field="walletMinBillToman"]');
   f20EnsureCheckHelper(enabledLab, F20_COPY.enabledHelp);
-  f20EnsureCheckHelper(walletLab, F20_COPY.walletHelp);
-  f20EnsureCheckHelper(debtLab, F20_COPY.debtHelp);
   const enabledInp = enabledLab ? enabledLab.querySelector('input[type="checkbox"]') : null;
-  const walletInp = walletLab ? walletLab.querySelector('input[type="checkbox"]') : null;
   const apply = () => {
     const en = !!(enabledInp && enabledInp.checked);
-    const applyWallet = !!(walletInp && walletInp.checked);
     f20SetControlDisabled(stepWrap, !en);
     f20SetControlDisabled(dirWrap, !en);
-    f20SetControlDisabled(walletLab, !en);
-    f20SetControlDisabled(walletMinWrap, !en || !applyWallet);
-    // Field 6 (debt) stays enabled regardless of 1–5.
-    f20SetControlDisabled(debtLab, false);
   };
   if (enabledInp) enabledInp.addEventListener("change", apply);
-  if (walletInp) walletInp.addEventListener("change", apply);
+  apply();
+}
+
+function pcWriteOffBindDeps(panel) {
+  if (!panel) return;
+  const enabledLab = f20FindCheck(panel, PC_WRITEOFF_COPY.enabled);
+  const capWrap = panel.querySelector('[data-cp-field="capToman"]');
+  f20EnsureCheckHelper(enabledLab, PC_WRITEOFF_COPY.enabledHelp);
+  const enabledInp = enabledLab ? enabledLab.querySelector('input[type="checkbox"]') : null;
+  const apply = () => {
+    const en = !!(enabledInp && enabledInp.checked);
+    f20SetControlDisabled(capWrap, !en);
+  };
+  if (enabledInp) enabledInp.addEventListener("change", apply);
   apply();
 }
 
@@ -2457,27 +2467,6 @@ bindClick("mgrRoundingBtn", async () => {
           { id: "Down", title: F20_COPY.down },
         ],
       },
-      {
-        kind: "checkbox",
-        name: "applyToWallet",
-        label: F20_COPY.wallet,
-        value: cur?.applyToWallet !== false,
-      },
-      {
-        kind: "money",
-        name: "walletMinBillToman",
-        label: F20_COPY.walletBelow,
-        helper: F20_COPY.walletBelowHelp,
-        value: cur?.walletMinBillToman ?? 0,
-        required: false,
-        errorMessages: moneyErr,
-      },
-      {
-        kind: "checkbox",
-        name: "allowWalletShortBalanceDebt",
-        label: F20_COPY.debt,
-        value: cur?.allowWalletShortBalanceDebt === true,
-      },
     ],
     attachApi: () => {
       const panel = document.querySelector(".cp-panel:not(.hidden)");
@@ -2488,15 +2477,73 @@ bindClick("mgrRoundingBtn", async () => {
         enabled: !!values.enabled,
         stepToman: Number(values.stepToman),
         direction: values.direction === "Down" ? "Down" : "Up",
-        applyToWallet: !!values.applyToWallet,
-        walletMinBillToman: Number(values.walletMinBillToman ?? 0),
-        allowWalletShortBalanceDebt: !!values.allowWalletShortBalanceDebt,
+        applyToWallet: false,
+        walletMinBillToman: Number(cur?.walletMinBillToman ?? 0),
+        allowWalletShortBalanceDebt: !!cur?.allowWalletShortBalanceDebt,
       };
       await api("/api/operator/settings/rounding", {
         method: "PUT",
         body: JSON.stringify(body),
       });
       cpToast({ tone: "success", text: F20_COPY.saved });
+    },
+  });
+});
+
+bindClick("mgrPcWriteOffCapBtn", async () => {
+  if (currentRole !== "Manager" && currentRole !== "Owner") return;
+  let cur;
+  try {
+    cur = await api("/api/operator/members/settings/pc-writeoff-cap");
+  } catch (_) {
+    return;
+  }
+  const moneyErr = {
+    empty: PC_WRITEOFF_COPY.errRequired,
+    format: PC_WRITEOFF_COPY.errFormat,
+    leadingZero: PC_WRITEOFF_COPY.errLeadingZero,
+    tooLong: PC_WRITEOFF_COPY.errTooLong,
+  };
+  await cpForm({
+    title: PC_WRITEOFF_COPY.title,
+    confirmLabel: "ذخیره",
+    cancelLabel: "انصراف",
+    fields: [
+      {
+        kind: "checkbox",
+        name: "enabled",
+        label: PC_WRITEOFF_COPY.enabled,
+        value: cur?.enabled !== false,
+      },
+      {
+        kind: "money",
+        name: "capToman",
+        label: PC_WRITEOFF_COPY.cap,
+        helper: PC_WRITEOFF_COPY.capHelp,
+        value: cur?.capToman ?? 0,
+        required: true,
+        errorMessages: moneyErr,
+      },
+    ],
+    attachApi: () => {
+      const panel = document.querySelector(".cp-panel:not(.hidden)");
+      pcWriteOffBindDeps(panel);
+    },
+    onSubmit: async (values) => {
+      const enabled = !!values.enabled;
+      const body = enabled
+        ? { enabled: true, capToman: Number(values.capToman ?? 0) }
+        : { enabled: false, capToman: Number(cur?.capToman ?? 0) };
+      try {
+        await api("/api/operator/members/settings/pc-writeoff-cap", {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+        cpToast({ tone: "success", text: PC_WRITEOFF_COPY.saved });
+      } catch (_) {
+        cpToast({ tone: "danger", text: PC_WRITEOFF_COPY.errGeneric });
+        throw _;
+      }
     },
   });
 });

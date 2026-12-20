@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (+ `mutants.md` once review locks M-01..M-14)  
 **Branch**: `cursor/wallet-rounding-writeoff-cap`  
-**Feature dir**: `specs/021-wallet-rounding-writeoff-cap`  
+**Feature dir**: `specs/022-wallet-rounding-writeoff-cap`  
 **Rule**: **TDD** — RED tests first, then GREEN. **DDD** — money/write-off/rounding in `GameClub.Billing` + Server services; **zero** business logic in controllers. Never weaken/skip/delete tests. **PackageRemoval\*** untouched and passing. **Target file fence** respected (zero PR #112 overlap; no `ServerApplication.cs`; no `GameClubWebApplicationFactory.cs`; ≤1 migration after `011S51RoundingSettings`). **Persian** only from `ui-ux-copy.md` verbatim.
 
 **Clarify**: **0 open ambiguities** (`BA-1 = Option B`, `BA-2 = Option A` locked).
@@ -25,7 +25,7 @@
 ## Phase 0 — Pre-implement gate
 
 - [ ] T000 Confirm **review** locked concrete mutants (`mutants.md` / bot store) from [plan.md](./plan.md) § Verification
-- [ ] T001 Confirm coordinator wrote `APPROVED: implement specs/021-wallet-rounding-writeoff-cap`
+- [ ] T001 Confirm coordinator wrote `APPROVED: implement specs/022-wallet-rounding-writeoff-cap`
 - [ ] T002 Confirm branch tip descends from `47950599925036ab7707057bb370c47029346888` (rebase only if coordinator asks)
 - [ ] T003 [P] Re-read allow-list / hard forbids in `plan.md`; working tree has **no** accidental `src/**` / `tests/**` edits from Stage 1
 

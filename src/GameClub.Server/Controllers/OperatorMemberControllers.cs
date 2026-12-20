@@ -164,6 +164,17 @@ public sealed class OperatorMemberController(
         return NoContent();
     }
 
+    [HttpGet("settings/pc-writeoff-cap")]
+    public async Task<IActionResult> GetPcWriteOffCap(CancellationToken ct)
+        => Ok(await wallet.GetPcOvershootWriteOffCapAsync(ct));
+
+    [HttpPut("settings/pc-writeoff-cap")]
+    public async Task<IActionResult> PutPcWriteOffCap([FromBody] JsonElement body, CancellationToken ct)
+    {
+        await wallet.UpdatePcOvershootWriteOffCapAsync(body, ct);
+        return NoContent();
+    }
+
     public sealed record CustomerBirthdayBody(int Year, int Month, int Day);
 
     [HttpPut("customers/{customerId:guid}/birthday")]

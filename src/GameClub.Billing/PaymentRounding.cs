@@ -127,11 +127,14 @@ public static class PaymentRounding
             return new PaymentRoundingResult(0, 0, mode);
         }
 
+        // AC-1: BalanceOnly (Wallet / PcBalance) is never rounded.
+        // AC-5: Mixed rounds whenever Enabled (WalletMin no longer gates Mixed).
+        // AC-2: CounterOnly still rounds whenever Enabled.
         var shouldRound = mode switch
         {
             PaymentRoundingMode.CounterOnly => true,
-            PaymentRoundingMode.BalanceOnly => policy.ApplyToWallet && rawBillToman >= policy.WalletMinBillToman,
-            PaymentRoundingMode.Mixed => rawBillToman >= policy.WalletMinBillToman,
+            PaymentRoundingMode.BalanceOnly => false,
+            PaymentRoundingMode.Mixed => true,
             _ => true,
         };
 
