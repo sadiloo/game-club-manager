@@ -114,6 +114,65 @@ internal static class ShellWebView2ReportsDomHelper
             .ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// R4: wipe shared WebView2 profile cookies/storage so the next navigation shows a logged-out login screen.
+    /// </summary>
+    internal static async Task ClearBrowserSessionAsync(CoreWebView2 core)
+    {
+        core.CookieManager.DeleteAllCookies();
+        await core.ExecuteScriptAsync(
+                @"(() => {
+  try { localStorage.clear(); } catch (e) {}
+  try { sessionStorage.clear(); } catch (e) {}
+  return 'cleared';
+})()")
+            .ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Post-login ready when <c>#app</c> is visible, <c>#login</c> is hidden, server status chip is populated
+    /// (runs after <c>refreshCafeSettingsUi</c>), and <c>#reportsPanel</c> matches Manager vs Operator role.
+    /// </summary>
+    internal static string BuildLoginHydratedSnapshotScript(string username)
+    {
+        var userJson = JsonSerializer.Serialize(username);
+        return $@"
+(() => {{
+  const expectMgr = {userJson} === 'manager';
+  const app = document.getElementById('app');
+  const login = document.getElementById('login');
+  const chip = document.getElementById('serverStatusChip');
+  const reports = document.getElementById('reportsPanel');
+  if (!app || !login || !reports) {{
+    return JSON.stringify({{ ready: false, reason: 'missing-dom' }});
+  }}
+  if (app.classList.contains('hidden')) {{
+    return JSON.stringify({{ ready: false, reason: 'app-hidden' }});
+  }}
+  if (!login.classList.contains('hidden')) {{
+    return JSON.stringify({{ ready: false, reason: 'login-visible' }});
+  }}
+  const chipText = ((chip && chip.textContent) || '').trim();
+  if (!chipText) {{
+    return JSON.stringify({{ ready: false, reason: 'chip-empty' }});
+  }}
+  const reportsHidden = reports.classList.contains('hidden');
+  if (expectMgr && reportsHidden) {{
+    return JSON.stringify({{ ready: false, reason: 'reports-still-hidden' }});
+  }}
+  if (!expectMgr && !reportsHidden) {{
+    return JSON.stringify({{ ready: false, reason: 'reports-still-visible' }});
+  }}
+  return JSON.stringify({{
+    ready: true,
+    reason: 'ok',
+    reportsHidden,
+    chipText,
+  }});
+}})()
+";
+    }
+
     internal static async Task LoginAsync(CoreWebView2 core, string username, string pin, TimeSpan timeout)
     {
         var userJson = JsonSerializer.Serialize(username);
@@ -131,25 +190,24 @@ internal static class ShellWebView2ReportsDomHelper
             .ConfigureAwait(true);
 
         var deadline = DateTime.UtcNow.Add(timeout);
+        string lastReason = "not-polled";
         while (DateTime.UtcNow < deadline)
         {
-            var state = UnquoteWebViewScriptString(
-                await core.ExecuteScriptAsync(
-                        @"(() => {
-  const app = document.getElementById('app');
-  if (!app) return 'no-app';
-  return app.classList.contains('hidden') ? 'hidden' : 'visible';
-})()")
-                    .ConfigureAwait(true));
-            if (state == "visible")
+            using var snap = await EvalJsonAsync(core, BuildLoginHydratedSnapshotScript(username))
+                .ConfigureAwait(true);
+            if (snap.RootElement.TryGetProperty("ready", out var ready) && ready.GetBoolean())
             {
                 return;
             }
 
+            lastReason = snap.RootElement.TryGetProperty("reason", out var reason)
+                ? reason.GetString() ?? "unknown"
+                : "unknown";
             await Task.Delay(50).ConfigureAwait(true);
         }
 
-        throw new InvalidOperationException($"Login as {username} did not reveal #app");
+        throw new InvalidOperationException(
+            $"Login as {username} did not finish role UI hydration (last={lastReason})");
     }
 
     internal static async Task<JsonDocument> EvalJsonAsync(CoreWebView2 core, string iifeReturningJsonString)

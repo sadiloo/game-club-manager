@@ -381,6 +381,9 @@ public sealed class ShellWebView2ReportsVerificationTests
         await ShellWebView2ReportsDomHelper.WaitForOperatorDocumentAsync(core, TimeSpan.FromSeconds(60))
             .ConfigureAwait(true);
 
+        // R4: clear shared WebView2 cookies/storage before reload so login starts logged-out.
+        await ShellWebView2ReportsDomHelper.ClearBrowserSessionAsync(core).ConfigureAwait(true);
+
         // R3-2 step 3: Reload only after initial /operator/, await NavigationCompleted, then re-wait.
         var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnNavCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
