@@ -3,9 +3,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.ServiceProcess;
 using System.Text.Json;
 using System.Threading.Tasks;
 using GameClub.Shell;
+using GameClub.Shell.Shell;
+using GameClub.Shell.Windows.IntegrationTests.Seams;
 using GameClub.Shell.Windows.IntegrationTests.Shell;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
@@ -47,9 +50,11 @@ public sealed class ShellWebView2ReportsVerificationTests
             finally
             {
                 window?.Close();
+                RestoreLiveServerSeams();
             }
         }, TimeSpan.FromMinutes(2));
 
+        // Manager window closed above; open a fresh Operator session for AC-1 hide + 403 checks.
         _fixture.RunAsync(async () =>
         {
             MainWindow? window = null;
@@ -88,6 +93,7 @@ public sealed class ShellWebView2ReportsVerificationTests
             finally
             {
                 window?.Close();
+                RestoreLiveServerSeams();
             }
         }, TimeSpan.FromMinutes(2));
     }
@@ -271,6 +277,7 @@ public sealed class ShellWebView2ReportsVerificationTests
             finally
             {
                 window?.Close();
+                RestoreLiveServerSeams();
                 // R2-6: restore shiftsEnabled + gift cap (and re-open shift if needed).
                 try
                 {
@@ -315,11 +322,40 @@ public sealed class ShellWebView2ReportsVerificationTests
     }
 
     /// <summary>
+    /// R3-1: fake service=Running + panel URI → live TestHost (no HTTP stubs for /operator/ or reports).
+    /// </summary>
+    private static void InstallLiveServerSeams()
+    {
+        FakeShellSeams.Install();
+        FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+        FakeShellSeams.Http.Answers = true;
+        FakeShellSeams.Http.OperatorPageOk = true;
+        // Probe the real TestHost operator page (do not leave FakeHttpSeam stubbing panel probes).
+        ShellSeams.HttpProbe = new ProductionHttpProbeSeam();
+        var origin = ShellReportsSeedHttp.ServerBaseUrl;
+        ShellSeams.PanelOriginOverride = origin;
+        ShellSeams.PanelNavigationUrlOverride = origin + "/operator/";
+        ShellSeams.HttpProbeUrlOverride = origin + "/operator/";
+    }
+
+    /// <summary>
+    /// R3-1: restore production seams so later windows-shell-sta tests are unaffected.
+    /// </summary>
+    private static void RestoreLiveServerSeams()
+    {
+        FakeShellSeams.RestoreProduction();
+        FakeShellSeams.ResetHarnessStatics();
+    }
+
+    /// <summary>
     /// R2-1: never block STA with GetResult inside AfterWirePanelWebViewForTests.
-    /// Start AddScriptToExecuteOnDocumentCreatedAsync, await it after Show, reload /operator/, verify probe.
+    /// R3-1/R3-2: wire FakeShellSeams to live TestHost; wait for initial /operator/ before Reload;
+    /// await NavigationCompleted on Reload, then wait for operator document + probe.
     /// </summary>
     private static async Task<(MainWindow Window, CoreWebView2 Core)> CreateReadyWindowWithProbeAsync()
     {
+        InstallLiveServerSeams();
+
         var window = new MainWindow();
         Task? installTask = null;
         window.AfterWirePanelWebViewForTests = core =>
@@ -341,8 +377,38 @@ public sealed class ShellWebView2ReportsVerificationTests
 
         await installTask.ConfigureAwait(true);
 
-        // Reload so the document-created probe runs on the operator page before login.
-        core.Reload();
+        // R3-2 step 2: wait for MainWindow's real initial navigation to /operator/ (not data:).
+        await ShellWebView2ReportsDomHelper.WaitForOperatorDocumentAsync(core, TimeSpan.FromSeconds(60))
+            .ConfigureAwait(true);
+
+        // R3-2 step 3: Reload only after initial /operator/, await NavigationCompleted, then re-wait.
+        var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnNavCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            navDone.TrySetResult(e.IsSuccess);
+        }
+
+        core.NavigationCompleted += OnNavCompleted;
+        try
+        {
+            core.Reload();
+            var finished = await Task.WhenAny(navDone.Task, Task.Delay(TimeSpan.FromSeconds(60)))
+                .ConfigureAwait(true);
+            if (finished != navDone.Task)
+            {
+                throw new InvalidOperationException("Reload NavigationCompleted timed out after 60s");
+            }
+
+            if (!await navDone.Task.ConfigureAwait(true))
+            {
+                throw new InvalidOperationException("Reload NavigationCompleted reported IsSuccess=false");
+            }
+        }
+        finally
+        {
+            core.NavigationCompleted -= OnNavCompleted;
+        }
+
         await ShellWebView2ReportsDomHelper.WaitForOperatorDocumentAsync(core, TimeSpan.FromSeconds(60))
             .ConfigureAwait(true);
 

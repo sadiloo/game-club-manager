@@ -39,8 +39,15 @@ internal static class ShellReportsSeedHttp
             ReceivedCardToCardToman: BillC2cConfirmedToman,
             PendingCardToCardToman: BillC2cPendingToman);
 
-    private static string BaseUrl =>
+    /// <summary>
+    /// Live <c>GameClub.Server.TestHost</c> origin (same as CI <c>CHECKPOINT_SERVER_URL</c>).
+    /// Used by WebView2 reports tests to point <see cref="GameClub.Shell.Shell.ShellSeams"/> panel overrides
+    /// at the real server — never stub <c>/operator/</c> or reports HTTP.
+    /// </summary>
+    internal static string ServerBaseUrl =>
         (Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_URL") ?? "http://127.0.0.1:5000").TrimEnd('/');
+
+    private static string BaseUrl => ServerBaseUrl;
 
     private static string ApiKey =>
         Environment.GetEnvironmentVariable("GAMECLUB_API_KEY") ?? "ci-test-key";

@@ -65,28 +65,46 @@ internal static class ShellWebView2ReportsDomHelper
     internal static async Task WaitForOperatorDocumentAsync(CoreWebView2 core, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
+        var lastHref = "";
+        var lastReadyState = "";
         while (DateTime.UtcNow < deadline)
         {
-            var loc = UnquoteWebViewScriptString(
-                await core.ExecuteScriptAsync("location.pathname + '|' + document.readyState")
+            var snap = UnquoteWebViewScriptString(
+                await core.ExecuteScriptAsync(
+                        "JSON.stringify({href: location.href || '', path: location.pathname || '', ready: document.readyState || ''})")
                     .ConfigureAwait(true));
-            if (loc.StartsWith("/operator/", StringComparison.OrdinalIgnoreCase)
-                && loc.EndsWith("|complete", StringComparison.Ordinal))
+            try
             {
-                var hasLogin = UnquoteWebViewScriptString(
-                    await core.ExecuteScriptAsync(
-                            "document.getElementById('loginBtn') ? '1' : (document.getElementById('app') ? '1' : '0')")
-                        .ConfigureAwait(true));
-                if (hasLogin == "1")
+                using var doc = JsonDocument.Parse(snap);
+                lastHref = doc.RootElement.GetProperty("href").GetString() ?? "";
+                lastReadyState = doc.RootElement.GetProperty("ready").GetString() ?? "";
+                var path = doc.RootElement.GetProperty("path").GetString() ?? "";
+                if (path.StartsWith("/operator/", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(lastReadyState, "complete", StringComparison.Ordinal))
                 {
-                    return;
+                    var hasLogin = UnquoteWebViewScriptString(
+                        await core.ExecuteScriptAsync(
+                                "document.getElementById('loginBtn') ? '1' : (document.getElementById('app') ? '1' : '0')")
+                            .ConfigureAwait(true));
+                    if (hasLogin == "1")
+                    {
+                        return;
+                    }
                 }
+            }
+            catch (JsonException)
+            {
+                lastHref = snap;
+                lastReadyState = "";
             }
 
             await Task.Delay(50).ConfigureAwait(true);
         }
 
-        throw new InvalidOperationException("Operator document did not become ready");
+        throw new InvalidOperationException(
+            "Operator document did not become ready"
+            + " href=" + lastHref
+            + " readyState=" + lastReadyState);
     }
 
     internal static async Task InstallDocumentCreatedProbeAsync(CoreWebView2 core)
