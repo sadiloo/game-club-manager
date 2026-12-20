@@ -130,10 +130,22 @@ public sealed class KioskHeartbeatPendingKickLatchTests
         await WaitTcs(beforePublishEntered.Task, 5000, "expected before-publish hold for Dekker window");
 
         ArmOneShotBeforeCancelHold(runtime, beforeCancelEntered, releaseBeforeCancel, TimeSpan.FromSeconds(8));
+        // R1-B1: snapshot delayEntryCount at prompted Invoke start; hold handler until asserts finish
+        // so the loop cannot re-park and bump delayEntryCount before the test thread observes it.
+        var delayCountAtPromptedInvoke = -1;
+        var assertGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.HeartbeatHandler = async _ =>
         {
+            Interlocked.Exchange(ref delayCountAtPromptedInvoke, Volatile.Read(ref delayEntryCount));
             nextInvokeStarted.TrySetResult(true);
             releaseBeforeCancel.Set(); // ADJ-2: release held kick on next Invoke start
+            var hold = assertGate.Task;
+            var winner = await Task.WhenAny(hold, Task.Delay(8000));
+            if (!ReferenceEquals(winner, hold) || hold.Status != TaskStatus.RanToCompletion)
+            {
+                throw new TimeoutException("ac2 assert gate hold timed out.");
+            }
+
             return new KioskHeartbeatAck { SessionStatus = "Locked" };
         };
 
@@ -150,8 +162,9 @@ public sealed class KioskHeartbeatPendingKickLatchTests
         // Next Invoke must start with zero intervening delay entries (fast path).
         await WaitTcs(nextInvokeStarted.Task, 5000, "expected next Invoke via latch fast path");
         Assert.Equal(invokesBefore + 1, transport.HeartbeatCallCount);
-        Assert.Equal(delaysWhileHeld, Volatile.Read(ref delayEntryCount));
+        Assert.Equal(delaysWhileHeld, Volatile.Read(ref delayCountAtPromptedInvoke));
         Assert.False(delayEnteredAfterPublish.Task.IsCompleted);
+        assertGate.TrySetResult(true);
 
         await WaitTcsOrTimeout(kickTask, 5000, "kick Task.Run must finish after release");
         await runtime.StopAsync();
