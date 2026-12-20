@@ -20,13 +20,13 @@ public sealed class S51_11_RoundingHelpersUnitTests
     private const string StalePreviewPersian = "تنظیمات گرد کردن عوض شده؛ پیش‌نمایش را دوباره بگیرید.";
 
     [Fact]
-    public void m01_to_payment_rounding_policy_maps_enabled_apply_wallet_min()
+    public void m01_to_payment_rounding_policy_forces_apply_to_wallet_false_lane1()
     {
         var policy = RoundingSettingsService.ToPaymentRoundingPolicy(PDef);
         Assert.True(policy.Enabled);
         Assert.Equal(5_000, policy.StepToman);
         Assert.Equal(RoundingDirection.Up, policy.Direction);
-        Assert.True(policy.ApplyToWallet);
+        Assert.False(policy.ApplyToWallet);
         Assert.Equal(5_000, policy.WalletMinBillToman);
         Assert.True(policy.AllowWalletShortBalanceDebt);
     }

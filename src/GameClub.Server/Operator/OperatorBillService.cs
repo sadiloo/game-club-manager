@@ -813,12 +813,15 @@ public sealed class OperatorBillService(
                 settleShortRemainderAsDebt,
                 live,
                 innerCt);
+            var writeOffSettings = await memberContext.LoadSettingsAsync(innerCt);
             var currentToken = RoundingSettingsService.ComputePreviewToken(
                 live,
                 "session",
                 bill.Id,
                 bill.FrozenAtUtc,
-                amounts.UnroundedPayableToman);
+                amounts.UnroundedPayableToman,
+                writeOffSettings.PcOvershootWriteOffEnabled,
+                writeOffSettings.PcOvershootWriteOffCapToman);
             if (previewToken is not null
                 && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
             {
@@ -963,12 +966,15 @@ public sealed class OperatorBillService(
             false,
             live,
             ct);
+        var writeOffSettings = await memberContext.LoadSettingsAsync(ct);
         var previewToken = RoundingSettingsService.ComputePreviewToken(
             live,
             "session",
             bill.Id,
             bill.FrozenAtUtc,
-            amounts.UnroundedPayableToman);
+            amounts.UnroundedPayableToman,
+            writeOffSettings.PcOvershootWriteOffEnabled,
+            writeOffSettings.PcOvershootWriteOffCapToman);
         var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         var charge = await billing.BuildChargeAsync(session, bill.FrozenAtUtc, ct);
         var snapshot = session.RateCardSnapshotId != 0

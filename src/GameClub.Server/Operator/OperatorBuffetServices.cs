@@ -515,12 +515,15 @@ public sealed class OperatorBuffetSaleService(
                 settleShortRemainderAsDebt,
                 live,
                 innerCt);
+            var writeOffSettings = await db.BranchMemberSettings.AsNoTracking().FirstOrDefaultAsync(innerCt);
             var currentToken = RoundingSettingsService.ComputePreviewToken(
                 live,
                 "buffet",
                 bill.Id,
                 bill.FrozenAtUtc,
-                amounts.UnroundedPayableToman);
+                amounts.UnroundedPayableToman,
+                writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
+                writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
             if (previewToken is not null
                 && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
             {
@@ -572,12 +575,15 @@ public sealed class OperatorBuffetSaleService(
             p.AmountToman,
             OperatorPaymentMethods.Parse(p.Method) == PaymentMethod.Wallet ? sale.CustomerId?.ToString() : null)).ToList();
         var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, tenders, false, live, ct);
+        var writeOffSettings = await db.BranchMemberSettings.AsNoTracking().FirstOrDefaultAsync(ct);
         var previewToken = RoundingSettingsService.ComputePreviewToken(
             live,
             "buffet",
             bill.Id,
             bill.FrozenAtUtc,
-            amounts.UnroundedPayableToman);
+            amounts.UnroundedPayableToman,
+            writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
+            writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
         var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         return new
         {

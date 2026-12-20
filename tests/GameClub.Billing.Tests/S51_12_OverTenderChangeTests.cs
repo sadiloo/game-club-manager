@@ -91,14 +91,19 @@ public sealed class S51_12_OverTenderChangeTests
     }
 
     [Fact]
-    public void e15b_m05_allocate_q1_wallet_covers_plus_cash_rejected()
+    public void e15b_m05_allocate_q1_mixed_wallet_exact_cash_absorbs_uplift_lane1_ba1()
     {
+        // Lane 1 BA-1: Mixed wallet budget is exact; cash absorbs rounding uplift (O34).
+        // Old Q1 "wallet covers 100% + cash" no longer applies when BalanceOnly rounding is gone.
         var alloc = Allocate(
             49_500,
             [new Tender(PaymentMethod.Wallet, 50_000, "m"), new Tender(PaymentMethod.Cash, 5_000)],
             walletBal: 100_000);
-        Assert.False(alloc.IsValid);
-        Assert.Equal(0, alloc.ChangeToman);
+        Assert.True(alloc.IsValid);
+        Assert.Equal(50_000, alloc.PayableToman);
+        Assert.Equal(49_500, alloc.Tenders.Single(t => t.Method == PaymentMethod.Wallet).AmountToman);
+        Assert.Equal(500, alloc.Tenders.Single(t => t.Method == PaymentMethod.Cash).AmountToman);
+        Assert.Equal(4_500, alloc.ChangeToman);
     }
 
     [Fact]
@@ -112,16 +117,16 @@ public sealed class S51_12_OverTenderChangeTests
     }
 
     [Fact]
-    public void e8_po3_wallet_lift_change_zero()
+    public void e8_po3_wallet_lift_gone_over_tender_rejected_lane1_ac1()
     {
+        // Lane 1 AC-1: BalanceOnly stays exact — tender above exact is over-tender reject (no PO-3 lift).
         var alloc = Allocate(
             12_345,
             [new Tender(PaymentMethod.Wallet, 14_000, "m")],
             walletBal: 100_000);
-        Assert.True(alloc.IsValid);
-        Assert.Equal(15_000, alloc.PayableToman);
-        Assert.Equal(15_000, alloc.LiftedTenderToman);
+        Assert.False(alloc.IsValid);
+        Assert.Equal(12_345, alloc.PayableToman);
+        Assert.Equal(0, alloc.LiftedTenderToman);
         Assert.Equal(0, alloc.ChangeToman);
-        Assert.Equal(15_000, alloc.Tenders.Single(t => t.Method == PaymentMethod.Wallet).AmountToman);
     }
 }

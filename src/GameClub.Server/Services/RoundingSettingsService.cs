@@ -36,7 +36,8 @@ public sealed class RoundingSettingsService(
             dto.Enabled,
             dto.StepToman,
             ParseDirection(dto.Direction),
-            dto.ApplyToWallet,
+            // AC-4 / MI-4 / M-05: never enable wallet rounding even if DTO/DB says ApplyToWallet=true.
+            ApplyToWallet: false,
             dto.WalletMinBillToman,
             dto.AllowWalletShortBalanceDebt);
 
@@ -45,7 +46,9 @@ public sealed class RoundingSettingsService(
         string billKind,
         Guid billId,
         DateTime frozenAtUtc,
-        long unroundedPayableToman)
+        long unroundedPayableToman,
+        bool? pcOvershootWriteOffEnabled = null,
+        long? pcOvershootWriteOffCapToman = null)
     {
         var utcFrozen = frozenAtUtc.Kind switch
         {
@@ -61,6 +64,12 @@ public sealed class RoundingSettingsService(
             "applyToWallet=", live.ApplyToWallet ? "true" : "false", "\n",
             "walletMinBillToman=", live.WalletMinBillToman.ToString(CultureInfo.InvariantCulture), "\n",
             "allowWalletShortBalanceDebt=", live.AllowWalletShortBalanceDebt ? "true" : "false", "\n",
+            "pcOvershootWriteOffEnabled=",
+            (pcOvershootWriteOffEnabled ?? false) ? "true" : "false",
+            "\n",
+            "pcOvershootWriteOffCapToman=",
+            (pcOvershootWriteOffCapToman ?? 0).ToString(CultureInfo.InvariantCulture),
+            "\n",
             "billKind=", billKind, "\n",
             "billId=", billId.ToString("D").ToLowerInvariant(), "\n",
             "frozenAtUtc=", utcFrozen.ToString("O", CultureInfo.InvariantCulture), "\n",
@@ -77,6 +86,10 @@ public sealed class RoundingSettingsService(
         var row = await EnsureRowAsync(ct);
         var before = MapAsStored(row);
 
+        // R1-B4 / AC-4: normalize before IsNoOp so legacy applyToWallet:true PUTs are no-ops
+        // against the stored ApplyToWallet=false row (no duplicate audit).
+        parsed = parsed with { ApplyToWallet = false };
+
         if (IsNoOp(row, parsed))
         {
             return before;
@@ -85,7 +98,7 @@ public sealed class RoundingSettingsService(
         row.Enabled = parsed.Enabled;
         row.StepToman = parsed.StepToman;
         row.Direction = parsed.Direction;
-        row.ApplyToWallet = parsed.ApplyToWallet;
+        row.ApplyToWallet = false;
         row.WalletMinBillToman = parsed.WalletMinBillToman;
         row.AllowWalletShortBalanceDebt = parsed.AllowWalletShortBalanceDebt;
 

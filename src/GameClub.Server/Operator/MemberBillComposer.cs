@@ -96,14 +96,17 @@ public sealed class MemberBillComposer
         Invoice invoice;
         var pcWriteOff = pcChargeInvoice is not null
             && pcChargeInvoice.Lines.Any(l => l.Kind == InvoiceLineKind.WriteOff);
+        // R1-B1: cap=0 / enabled=false still bill BilledOvershootExcessToman — treat as overshoot path.
+        var pcOvershootBilled = pcWriteOff
+            || (playSettlement is { BilledOvershootExcessToman: > 0 });
         // O35/O36/O16/Q2/Q4 write-off tender matrix (S51-12).
         var effectivePaymentRounding = SelectWriteOffPaymentRounding(
-            pcWriteOff,
+            pcOvershootBilled,
             paymentRounding,
             previewTenders);
         var pcGraceWaivedPlay = pcChargeInvoice is not null
             && pcChargeInvoice.GraceWaivedToman > 0
-            && !pcWriteOff;
+            && !pcOvershootBilled;
         if (usingCollect && customerId is Guid cid && member is not null)
         {
             var wallets = new[] { MemberWalletMapper.ToMemberWallet(cid, member) };
@@ -113,7 +116,7 @@ public sealed class MemberBillComposer
             // Buffet/services are unaffected (level % is time-only in InvoiceCalculator).
             var collectRequest = pcGraceWaivedPlay && pcChargeInvoice!.PayableToman == 0
                 ? request with { TimeCharges = [] }
-                : pcWriteOff && pcChargeInvoice is not null
+                : pcOvershootBilled && pcChargeInvoice is not null
                     ? request with
                     {
                         TimeCharges = CollectableTimeLines(timeLines, pcChargeInvoice),
@@ -139,7 +142,7 @@ public sealed class MemberBillComposer
                 effectivePaymentRounding,
                 wallets,
                 debt);
-            invoice = pcWriteOff && pcChargeInvoice is not null
+            invoice = pcOvershootBilled && pcChargeInvoice is not null
                 ? ComposePcOvershootInvoice(pcChargeInvoice, collected)
                 : collected;
             allocation = alloc;
@@ -150,10 +153,10 @@ public sealed class MemberBillComposer
                 pcChargeInvoice,
                 effectivePaymentRounding,
                 previewTenders,
-                PaymentRoundingMode.BalanceOnly,
+                pcOvershootBilled ? PaymentRoundingMode.CounterOnly : PaymentRoundingMode.BalanceOnly,
                 issuedAt);
         }
-        else if (pcChargeInvoice is not null && pcWriteOff)
+        else if (pcChargeInvoice is not null && pcOvershootBilled)
         {
             var buffetOnly = InvoiceCalculator.Calculate(request with { TimeCharges = [] });
             var composed = ComposePcOvershootInvoice(pcChargeInvoice, buffetOnly);
@@ -228,6 +231,10 @@ public sealed class MemberBillComposer
         var issuedAt = TehranTime.Ensure(DateTimeOffset.UtcNow);
         var request = new InvoiceRequest([], buffet, services, pricing, null, discountPolicy, RoundingPolicy.Off, issuedAt);
 
+        // AC-3 / MI-3: buffet-only bills are never payment-rounded (even all-cash / Enabled).
+        var buffetRounding = PaymentRoundingPolicy.Off;
+        _ = paymentRounding;
+
         AllocationResult? allocation = null;
         Invoice invoice;
         var usingCollect = previewTenders is { Count: > 0 } && customerId is not null && member is not null;
@@ -237,18 +244,18 @@ public sealed class MemberBillComposer
             var pricedForDebt = InvoiceCalculator.Calculate(request);
             var previewRound = PaymentRounding.RoundForTenders(
                 pricedForDebt.NetBeforeRoundingToman,
-                paymentRounding,
+                buffetRounding,
                 previewTenders!);
             var hasRoundingUplift = previewRound.RoundedPayableToman > pricedForDebt.NetBeforeRoundingToman;
             var debt = WalletShortRemainderSupport.ResolveEffectiveWalletDebtPolicy(
                 settings,
-                paymentRounding,
+                buffetRounding,
                 settleShortRemainderAsDebt,
                 hasRoundingUplift);
             var (collected, alloc) = InvoiceCalculator.Collect(
                 request,
                 previewTenders!,
-                paymentRounding,
+                buffetRounding,
                 wallets,
                 debt);
             invoice = collected;
@@ -259,7 +266,7 @@ public sealed class MemberBillComposer
             var unroundedInvoice = InvoiceCalculator.Calculate(request);
             invoice = ApplyPaymentRounding(
                 unroundedInvoice,
-                paymentRounding,
+                buffetRounding,
                 previewTenders,
                 PaymentRoundingMode.CounterOnly,
                 issuedAt);

@@ -21,6 +21,9 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
             GraceMinuteEnabled = false,
             ApplyDiscountsToPc = applyDiscountsToPc,
             LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default),
+            // ADJ-2: branch default Cap=0 means no write-off; legacy full write-off needs a high cap.
+            PcOvershootWriteOffEnabled = true,
+            PcOvershootWriteOffCapToman = 1_000_000_000,
         };
 
     private static CustomerMemberEntity Member(Guid id, long realToman, long lifetimePlayMinutes = 0)
@@ -146,28 +149,28 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
             .GetUninitializedObject(typeof(OperatorBillService));
 
     /// <summary>
-    /// R5 B-1 / C11: O17 PC payable is already net of member discount — wallet/mixed preview must
-    /// not re-apply the 10% level (50_000 → 45_000 leak). GET(empty) == wallet == mixed.
+    /// Lane 1 BA-2 A + high-cap full write-off: discount on post-write-off collectible gross
+    /// (50_000 × 10% = 5_000 → net 45_000). Composer must not double-apply level on collect.
     /// </summary>
     [Fact]
-    public void e16_c11_o17_writeoff_wallet_and_mixed_tenders_keep_50000_no_double_discount()
+    public void e16_c11_o17_writeoff_wallet_and_mixed_tenders_ba2_no_double_discount()
     {
         var customerId = Guid.Parse("a51a0016-0000-0000-0000-000000000016");
         var empty = ComputeO17WriteOff(customerId, tenders: null);
         Assert.Contains(empty.InvoicePreview.Lines, l => l.Kind == InvoiceLineKind.WriteOff);
-        Assert.Equal(50_000, empty.CollectibleToman);
-        Assert.Equal(5_555, empty.DiscountToman);
-        Assert.Equal(44_445, empty.PlaySettlement!.WriteOffToman);
+        Assert.Equal(45_000, empty.CollectibleToman);
+        Assert.Equal(5_000, empty.DiscountToman);
+        Assert.Equal(50_000, empty.PlaySettlement!.WriteOffToman);
         Assert.Equal(
             100_000,
             empty.CollectibleToman + empty.DiscountToman + empty.PlaySettlement.WriteOffToman);
 
         var walletOnly = ComputeO17WriteOff(
             customerId,
-            [new Tender(PaymentMethod.Wallet, 50_000, customerId.ToString())]);
-        Assert.Equal(50_000, walletOnly.CollectibleToman);
-        Assert.Equal(5_555, walletOnly.DiscountToman);
-        Assert.Equal(44_445, walletOnly.PlaySettlement!.WriteOffToman);
+            [new Tender(PaymentMethod.Wallet, 45_000, customerId.ToString())]);
+        Assert.Equal(45_000, walletOnly.CollectibleToman);
+        Assert.Equal(5_000, walletOnly.DiscountToman);
+        Assert.Equal(50_000, walletOnly.PlaySettlement!.WriteOffToman);
         Assert.Equal(0, walletOnly.Allocation!.ChangeToman);
         Assert.Equal(
             100_000,
@@ -177,33 +180,33 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
             customerId,
             [
                 new Tender(PaymentMethod.Wallet, 30_000, customerId.ToString()),
-                new Tender(PaymentMethod.Cash, 20_000),
+                new Tender(PaymentMethod.Cash, 15_000),
             ]);
-        Assert.Equal(50_000, mixedExact.CollectibleToman);
-        Assert.Equal(5_555, mixedExact.DiscountToman);
+        Assert.Equal(45_000, mixedExact.CollectibleToman);
+        Assert.Equal(5_000, mixedExact.DiscountToman);
         Assert.Equal(0, mixedExact.Allocation!.ChangeToman);
 
         var mixedOver = ComputeO17WriteOff(
             customerId,
             [
                 new Tender(PaymentMethod.Wallet, 30_000, customerId.ToString()),
-                new Tender(PaymentMethod.Cash, 25_000),
+                new Tender(PaymentMethod.Cash, 20_000),
             ]);
-        Assert.Equal(50_000, mixedOver.CollectibleToman);
-        Assert.Equal(5_555, mixedOver.DiscountToman);
+        Assert.Equal(45_000, mixedOver.CollectibleToman);
+        Assert.Equal(5_000, mixedOver.DiscountToman);
         Assert.Equal(5_000, mixedOver.Allocation!.ChangeToman);
 
-        // Buffet add-on stays payable on top; O17 PC slice still not double-discounted.
+        // Buffet add-on stays payable on top; PC slice still not double-discounted.
         var withBuffet = ComputeO17WriteOff(
             customerId,
             [
-                new Tender(PaymentMethod.Wallet, 50_000, customerId.ToString()),
+                new Tender(PaymentMethod.Wallet, 45_000, customerId.ToString()),
                 new Tender(PaymentMethod.Cash, 15_000),
             ],
             saleLines: [ServiceLine(15_000)]);
-        Assert.Equal(65_000, withBuffet.CollectibleToman);
-        Assert.Equal(5_555, withBuffet.DiscountToman);
-        Assert.Equal(44_445, withBuffet.PlaySettlement!.WriteOffToman);
+        Assert.Equal(60_000, withBuffet.CollectibleToman);
+        Assert.Equal(5_000, withBuffet.DiscountToman);
+        Assert.Equal(50_000, withBuffet.PlaySettlement!.WriteOffToman);
     }
 
     [Fact]

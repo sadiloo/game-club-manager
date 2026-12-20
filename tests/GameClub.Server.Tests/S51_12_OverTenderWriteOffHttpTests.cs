@@ -100,7 +100,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         Assert.True(bill.GetProperty("writeOffToman").GetInt64() >= 1_500);
     }
 
-    /// <summary>M-15/M-16 overshoot all-cash: preview+confirm changeToman + effective cash line.</summary>
+    /// <summary>M-15/M-16 overshoot all-cash: AC-4 ApplyToWallet=false → O16 exact (no 15.5k→20k round).</summary>
     [Fact]
     public async Task e10_e11_m15_m16_overshoot_all_cash_preview_confirm_rounds_20000_change_5000()
     {
@@ -109,19 +109,19 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         var preview = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/preview", payments);
         preview.EnsureSuccessStatusCode();
         var body = await preview.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(20_000, body.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(5_000, body.GetProperty("changeToman").GetInt64());
+        Assert.Equal(15_500, body.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(9_500, body.GetProperty("changeToman").GetInt64());
 
         var confirm = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm", payments);
         confirm.EnsureSuccessStatusCode();
         var confirmBody = await confirm.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(20_000, confirmBody.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(5_000, confirmBody.GetProperty("changeToman").GetInt64());
+        Assert.Equal(15_500, confirmBody.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(9_500, confirmBody.GetProperty("changeToman").GetInt64());
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var inv = await db.Invoices.Include(i => i.PaymentLines).OrderByDescending(i => i.Number).FirstAsync();
-        Assert.Equal(20_000, inv.CollectibleToman);
-        Assert.Equal(20_000, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
+        Assert.Equal(15_500, inv.CollectibleToman);
+        Assert.Equal(15_500, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         Assert.Equal(15_000, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
     }
 
-    /// <summary>M-15/M-16 member mixed: W49_000 + C5_000 on 50_000 → change 4_000, cash line 1_000.</summary>
+    /// <summary>M-15/M-16 member mixed buffet: AC-3 exact 49_500; W49_000 + C5_000 → change 4_500, cash line 500.</summary>
     [Fact]
     public async Task e2_m15_m16_member_mixed_wallet_cash_over_change_4000_cash_line_1000()
     {
@@ -196,22 +196,22 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         };
         var (openSaleId, preview) = await BuffetPreviewAsync(op, 49_500, payments, customerId);
         var bill = preview.GetProperty("bill");
-        Assert.Equal(50_000, bill.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(4_000, bill.GetProperty("changeToman").GetInt64());
+        Assert.Equal(49_500, bill.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(4_500, bill.GetProperty("changeToman").GetInt64());
 
         var confirm = await op.PostAsJsonAsync(
             $"/api/operator/buffet-only/{openSaleId}/confirm",
             new { payments });
         confirm.EnsureSuccessStatusCode();
         var confirmBody = await confirm.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(50_000, confirmBody.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(4_000, confirmBody.GetProperty("changeToman").GetInt64());
+        Assert.Equal(49_500, confirmBody.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(4_500, confirmBody.GetProperty("changeToman").GetInt64());
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var inv = await db.Invoices.Include(i => i.PaymentLines).OrderByDescending(i => i.Number).FirstAsync();
-        Assert.Equal(50_000, inv.CollectibleToman);
+        Assert.Equal(49_500, inv.CollectibleToman);
         Assert.Equal(49_000, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Wallet).AmountToman);
-        Assert.Equal(1_000, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
+        Assert.Equal(500, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
     }
 
     /// <summary>M-17: non-cash over + Q1 → 400 payment_invalid + Extras + 0 invoices.</summary>
@@ -239,7 +239,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             await AssertZeroInvoicesAsync();
         }
 
-        // Member W49_000 + CardReader 5_000 on 50_000 (raw 49_500 → +500 rounding).
+        // Member W49_000 + CardReader 5_000 on exact buffet 49_500 (AC-3: no wallet/buffet rounding).
         {
             var customerId = await CreateCustomerAsync(op, "09125121701");
             await TopUpAsync(op, customerId, 49_000);
@@ -255,13 +255,13 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
             var err = await confirm.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("payment_invalid", err.GetProperty("code").GetString());
-            Assert.Equal(50_000, err.GetProperty("collectibleToman").GetInt64());
-            Assert.Equal(500, err.GetProperty("roundingToman").GetInt64());
+            Assert.Equal(49_500, err.GetProperty("collectibleToman").GetInt64());
+            Assert.Equal(0, err.GetProperty("roundingToman").GetInt64());
             Assert.Equal(49_500, err.GetProperty("unroundedPayableToman").GetInt64());
             await AssertZeroInvoicesAsync();
         }
 
-        // Q1: non-cash covers 100% + extra Cash > 0 (same rounded bill extras).
+        // Q1: non-cash covers 100% + extra Cash > 0 (AC-3 exact buffet extras).
         {
             var customerId = await CreateCustomerAsync(op, "09125121702");
             await TopUpAsync(op, customerId, 50_000);
@@ -277,8 +277,8 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
             var err = await confirm.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("payment_invalid", err.GetProperty("code").GetString());
-            Assert.Equal(50_000, err.GetProperty("collectibleToman").GetInt64());
-            Assert.Equal(500, err.GetProperty("roundingToman").GetInt64());
+            Assert.Equal(49_500, err.GetProperty("collectibleToman").GetInt64());
+            Assert.Equal(0, err.GetProperty("roundingToman").GetInt64());
             Assert.Equal(49_500, err.GetProperty("unroundedPayableToman").GetInt64());
             await AssertZeroInvoicesAsync();
         }
@@ -309,7 +309,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         Assert.Equal(15_000, inv.PaymentLines.Single(l => l.Method == PaymentMethod.Cash).AmountToman);
     }
 
-    /// <summary>M-19 E8: O33 wallet-only lift → receipt 15_000, ledger −15_000, change 0.</summary>
+    /// <summary>M-19 E8: AC-1/AC-3 — no PO-3 wallet lift; buffet wallet-only stays exact 12_345.</summary>
     [Fact]
     public async Task e8_m19_o33_wallet_only_lift_receipt_and_ledger_15000_change_0()
     {
@@ -319,30 +319,30 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         await PutRoundingAsync(mgr);
         var customerId = await CreateCustomerAsync(op, "09125121908");
         await TopUpAsync(op, customerId, 20_000);
-        // Raw 12_345 → collectible 15_000 under P_DEF; wallet tender 14_000 lifts to 15_000 (O33).
-        var payments = new object[] { new { method = "Wallet", amountToman = 14_000L } };
+        // Raw 12_345 stays exact; wallet tender must match (PO-3 lift removed).
+        var payments = new object[] { new { method = "Wallet", amountToman = 12_345L } };
         var (openSaleId, preview) = await BuffetPreviewAsync(op, 12_345, payments, customerId);
-        Assert.Equal(15_000, preview.GetProperty("bill").GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(12_345, preview.GetProperty("bill").GetProperty("collectibleToman").GetInt64());
 
         var confirm = await op.PostAsJsonAsync(
             $"/api/operator/buffet-only/{openSaleId}/confirm",
             new { payments });
         confirm.EnsureSuccessStatusCode();
         var confirmBody = await confirm.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(15_000, confirmBody.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(12_345, confirmBody.GetProperty("collectibleToman").GetInt64());
         Assert.Equal(0, confirmBody.GetProperty("changeToman").GetInt64());
         var number = confirmBody.GetProperty("number").GetInt64();
 
         var inv = await op.GetFromJsonAsync<JsonElement>($"/api/operator/invoices/{number}");
-        Assert.Equal(15_000, inv.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(15_000, inv.GetProperty("payments")[0].GetProperty("amountToman").GetInt64());
+        Assert.Equal(12_345, inv.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(12_345, inv.GetProperty("payments")[0].GetProperty("amountToman").GetInt64());
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var spend = await db.WalletLedger
             .Where(e => e.CustomerId == customerId && e.Kind == WalletLedgerKind.InvoiceSpend)
             .ToListAsync();
-        Assert.Equal(-15_000, spend.Sum(e => e.RealDeltaToman + e.GiftDeltaToman));
+        Assert.Equal(-12_345, spend.Sum(e => e.RealDeltaToman + e.GiftDeltaToman));
     }
 
     /// <summary>M-19 E9: wallet lift + Cash present → 400 (PO-3 only when Cash absent).</summary>
@@ -384,6 +384,8 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             var settings = await db.BranchMemberSettings.SingleAsync();
             settings.ApplyDiscountsToPc = true;
             settings.GraceMinuteEnabled = true; // login needs estimate minutes; disable after login
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             settings.LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default);
             await db.SaveChangesAsync();
 
@@ -434,6 +436,8 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             var dbGrace = graceScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var settings = await dbGrace.BranchMemberSettings.SingleAsync();
             settings.GraceMinuteEnabled = false;
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             await dbGrace.SaveChangesAsync();
         }
 
@@ -453,30 +457,30 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         await op.PostAsync($"/api/operator/sessions/{sessionId}/force-logout", null);
 
         var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
-        // Integer-floor O17: 5_555 / 44_445 (not floating 5_556 / 44_444).
-        Assert.Equal(5_555, bill.GetProperty("levelDiscountToman").GetInt64());
-        Assert.Equal(44_445, bill.GetProperty("writeOffToman").GetInt64());
-        Assert.Equal(50_000, bill.GetProperty("unroundedPayableToman").GetInt64());
+        // BA-2 Option A + high cap: write-off full natural overshoot 50k; discount 10% of collectible gross 50k.
+        Assert.Equal(5_000, bill.GetProperty("levelDiscountToman").GetInt64());
+        Assert.Equal(50_000, bill.GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(45_000, bill.GetProperty("unroundedPayableToman").GetInt64());
 
         var preview = await op.PostAsJsonAsync(
             $"/api/operator/sessions/{sessionId}/bill/preview",
-            new { payments = new[] { new { method = "Wallet", amountToman = 50_000L } } });
+            new { payments = new[] { new { method = "Wallet", amountToman = 45_000L } } });
         preview.EnsureSuccessStatusCode();
         var previewBody = await preview.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(5_555, previewBody.GetProperty("levelDiscountToman").GetInt64());
-        Assert.Equal(44_445, previewBody.GetProperty("writeOffToman").GetInt64());
-        Assert.Equal(50_000, previewBody.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(5_000, previewBody.GetProperty("levelDiscountToman").GetInt64());
+        Assert.Equal(50_000, previewBody.GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(45_000, previewBody.GetProperty("unroundedPayableToman").GetInt64());
 
         var confirm = await op.PostAsJsonAsync(
             $"/api/operator/sessions/{sessionId}/bill/confirm",
-            new { payments = new[] { new { method = "Wallet", amountToman = 50_000L } } });
+            new { payments = new[] { new { method = "Wallet", amountToman = 45_000L } } });
         confirm.EnsureSuccessStatusCode();
         var number = (await confirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("number").GetInt64();
 
         var inv = await op.GetFromJsonAsync<JsonElement>($"/api/operator/invoices/{number}");
-        Assert.Equal(5_555, inv.GetProperty("levelDiscountToman").GetInt64());
-        Assert.Equal(44_445, inv.GetProperty("writeOffToman").GetInt64());
-        Assert.Equal(50_000, inv.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(5_000, inv.GetProperty("levelDiscountToman").GetInt64());
+        Assert.Equal(50_000, inv.GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(45_000, inv.GetProperty("unroundedPayableToman").GetInt64());
 
         // Daily income aggregates closed shifts (same pattern as B2BurntAfterGraceServerTests).
         (await op.PostAsJsonAsync("/api/operator/shift/close", new
@@ -488,8 +492,8 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
 
         var daily = await mgr.GetFromJsonAsync<JsonElement>(
             "/api/operator/reports/income/daily?year=2026&month=6&day=3");
-        Assert.Equal(44_445, daily.GetProperty("writeOffTotalToman").GetInt64());
-        Assert.Equal(44_445, daily.GetProperty("writeOffs")[0].GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(50_000, daily.GetProperty("writeOffTotalToman").GetInt64());
+        Assert.Equal(50_000, daily.GetProperty("writeOffs")[0].GetProperty("writeOffToman").GetInt64());
         Assert.Equal(number, daily.GetProperty("writeOffs")[0].GetProperty("invoiceNumber").GetInt64());
     }
 
@@ -533,6 +537,8 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             var dbGrace = graceScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var settings = await dbGrace.BranchMemberSettings.SingleAsync();
             settings.GraceMinuteEnabled = false;
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             await dbGrace.SaveChangesAsync();
         }
 

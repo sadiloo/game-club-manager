@@ -18,6 +18,9 @@ public sealed class S51_11_MemberBillComposerUnitTests
             GraceMinuteEnabled = grace,
             WalletDebtFloorToman = debtFloor,
             ApplyDiscountsToPc = false,
+            // ADJ-2: Cap=0 disables write-off; keep legacy full write-off for overshoot cases.
+            PcOvershootWriteOffEnabled = true,
+            PcOvershootWriteOffCapToman = 1_000_000_000,
         };
 
     private static CustomerMemberEntity Member(Guid id, long realToman)
@@ -96,7 +99,7 @@ public sealed class S51_11_MemberBillComposerUnitTests
     }
 
     [Fact]
-    public void m06_pc_member_no_tender_raw_17k_collectible_20k()
+    public void m06_pc_member_no_tender_raw_17k_stays_exact_lane1_ac1()
     {
         var customerId = Guid.Parse("dddddddd-0000-0000-0000-000000000006");
         var result = MemberBillComposer.Compute(
@@ -112,8 +115,8 @@ public sealed class S51_11_MemberBillComposerUnitTests
             PDef,
             previewTenders: null);
         Assert.Equal(17_000, result.UnroundedPayableToman);
-        Assert.Equal(20_000, result.CollectibleToman);
-        Assert.Equal(3_000, result.RoundingToman);
+        Assert.Equal(17_000, result.CollectibleToman);
+        Assert.Equal(0, result.RoundingToman);
     }
 
     [Fact]
@@ -165,14 +168,14 @@ public sealed class S51_11_MemberBillComposerUnitTests
     }
 
     [Fact]
-    public void m09_compute_buffet_only_apply_to_wallet_false_w1k_cash14k_raw_12k_collect_15k()
+    public void m09_compute_buffet_only_never_rounds_lane1_ac3()
     {
         var customerId = Guid.Parse("ffffffff-0000-0000-0000-000000000009");
         var policy = new PaymentRoundingPolicy(
             true,
             5_000,
             RoundingDirection.Up,
-            ApplyToWallet: false,
+            ApplyToWallet: true,
             WalletMinBillToman: 5_000,
             AllowWalletShortBalanceDebt: true);
         var tenders = new Tender[]
@@ -189,8 +192,8 @@ public sealed class S51_11_MemberBillComposerUnitTests
             policy,
             tenders);
         Assert.Equal(12_000, result.UnroundedPayableToman);
-        Assert.Equal(15_000, result.CollectibleToman);
-        Assert.Equal(3_000, result.RoundingToman);
+        Assert.Equal(12_000, result.CollectibleToman);
+        Assert.Equal(0, result.RoundingToman);
     }
 
     [Fact]
@@ -210,10 +213,61 @@ public sealed class S51_11_MemberBillComposerUnitTests
             PDef,
             tenders,
             settleShortRemainderAsDebt: false);
+        // Lane 1 AC-3: buffet-only never rounds — short-remainder uplift from rounding is gone.
         Assert.Equal(49_500, result.UnroundedPayableToman);
-        Assert.Equal(50_000, result.CollectibleToman);
+        Assert.Equal(49_500, result.CollectibleToman);
         Assert.NotNull(result.Allocation);
-        Assert.Equal(300, result.Allocation!.ShortRemainderToman);
-        Assert.Equal(300, WalletShortRemainderSupport.GetShortRemainderToman(result));
+        Assert.Equal(0, result.Allocation!.ShortRemainderToman);
+        Assert.Equal(0, WalletShortRemainderSupport.GetShortRemainderToman(result));
+    }
+
+    /// <summary>R1-B1: Cap=0 (WriteOff=0) still bills BilledOvershootExcessToman on collect path.</summary>
+    [Fact]
+    public void r1b1_cap_zero_still_surfaces_billed_overshoot_excess_on_collect()
+    {
+        var customerId = Guid.Parse("b1b1b1b1-0000-0000-0000-0000000000b1");
+        var settings = new BranchMemberSettingsEntity
+        {
+            GraceMinuteEnabled = false,
+            ApplyDiscountsToPc = true,
+            LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default),
+            PcOvershootWriteOffEnabled = true,
+            PcOvershootWriteOffCapToman = 0,
+        };
+        var member = new CustomerMemberEntity
+        {
+            CustomerId = customerId,
+            RealToman = 50_000,
+            BasisRealToman = 50_000,
+            LifetimePlayMinutes = 6_000,
+        };
+        var tenders = new Tender[]
+        {
+            new(PaymentMethod.Wallet, 50_000, customerId.ToString()),
+            new(PaymentMethod.Cash, 40_000),
+        };
+        var result = MemberBillComposer.Compute(
+            PcCharge(100_000, 50),
+            RatesWithLegacyRounding,
+            [],
+            surchargeToman: 0,
+            billedToUtc: TehranTime.At(2026, 6, 3, 14, 50).UtcDateTime,
+            customerId,
+            member,
+            settings,
+            StationKind.Pc,
+            PDef with { ApplyToWallet = false },
+            previewTenders: tenders);
+        Assert.NotNull(result.PlaySettlement);
+        Assert.Equal(0, result.PlaySettlement!.WriteOffToman);
+        Assert.Equal(40_000, result.PlaySettlement.BilledOvershootExcessToman);
+        Assert.Equal(10_000, result.PlaySettlement.DiscountToman);
+        Assert.Equal(90_000, result.UnroundedPayableToman);
+        Assert.Equal(90_000, result.CollectibleToman);
+        // ComposePcOvershoot path (Customer=null) — must not re-apply level onto MoneyDraws (45k leak).
+        Assert.Equal(90_000, result.InvoicePreview.PayableToman);
+        Assert.NotNull(result.Allocation);
+        Assert.True(result.Allocation!.IsValid);
+        Assert.Equal(50_000, result.Allocation.BalanceAppliedToman);
     }
 }

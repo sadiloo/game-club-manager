@@ -57,6 +57,12 @@ public sealed class BranchMemberSettingsEntity
     public bool ApplyDiscountsToPc { get; set; }
 
     public bool GraceMinuteEnabled { get; set; } = true;
+
+    /// <summary>AC-6: when true, PC overshoot write-off is capped at <see cref="PcOvershootWriteOffCapToman"/>.</summary>
+    public bool PcOvershootWriteOffEnabled { get; set; } = true;
+
+    /// <summary>AC-6/AC-8: default 0 means 0 Toman written off (not unlimited). Unlimited only when Billing Settle gets null.</summary>
+    public long PcOvershootWriteOffCapToman { get; set; }
 }
 
 public sealed class CustomerMemberEntity
