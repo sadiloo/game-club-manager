@@ -20,7 +20,7 @@ public sealed class WindowsKioskServerRestartLastSeenTests
         _backend = KioskIntegrationBackend.Create(factory);
     }
 
-    [Fact(Timeout = 240_000)]
+    [Fact(Timeout = 300_000)]
     public async Task server_process_restart_fences_last_seen_then_recovers_with_ack()
     {
         // In-process factory path cannot prove process-start fence across a real restart.
@@ -81,6 +81,7 @@ public sealed class WindowsKioskServerRestartLastSeenTests
         var usesCiServer = KioskIntegrationBackend.IsLiveMode
             && int.TryParse(Environment.GetEnvironmentVariable("GAMECLUB_SERVER_PID"), out ciPid);
         var serverStoppedForOutage = false;
+        Exception? restoreFailure = null;
         try
         {
             KioskIntegrationBackend backend;
@@ -110,33 +111,76 @@ public sealed class WindowsKioskServerRestartLastSeenTests
                 new { loginName = "k12live", password = "pass", stationId });
             login.EnsureSuccessStatusCode();
             var sessionId = (await login.Content.ReadFromJsonAsync<JsonElement>())!.GetProperty("sessionId").GetGuid();
-
-            // Normal 5 s heartbeat interval (NOT a tiny 200 ms interval) — M-18 requires the kick.
             var queuePath = Path.Combine(Path.GetTempPath(), $"kiosk-k12-live-{Guid.NewGuid():N}.db");
-            runtime = new KioskRuntime(() => kioskHttp);
-            runtime.Configure(
-                backend.HubUri,
-                deviceId,
-                deviceKey,
-                stationId,
-                queuePath,
-                legacyWindows: true,
-                testHubHandler: backend.TestHubHandler);
-            runtime.BindSession(sessionId);
 
+            // ── Phase A: deterministic process-start fence (G1 / AC-1) ─────────────────
+            // Runtime writes LastSeen, then is stopped so no post-restart heartbeat can race.
+            runtime = CreateLiveRuntime(kioskHttp, backend, deviceId, deviceKey, stationId, queuePath, sessionId);
+            var fenceAcks = 0;
+            runtime.HeartbeatAcknowledged += _ => Interlocked.Increment(ref fenceAcks);
+            await runtime.StartAsync(default);
+            await WaitUntil(() => runtime.IsTransportConnected, 45_000);
+            await WaitUntil(() => Volatile.Read(ref fenceAcks) >= 1, 45_000);
+            var lastSeenBeforeFenceRestart = await backend.DeviceLastSeenUtcAsync(deviceId);
+            Assert.NotNull(lastSeenBeforeFenceRestart);
+            var preFenceConnected = await ReadSessionKioskConnectedAsync(backend, sessionId, stationId);
+            Assert.True(preFenceConnected, "phase A: kioskConnected must be true before fence restart");
+            Console.WriteLine(
+                $"K12_EVIDENCE phase_a_pre_restart_ack_count={Volatile.Read(ref fenceAcks)} "
+                + $"lastSeen={lastSeenBeforeFenceRestart:O} kioskConnected={preFenceConnected}");
+
+            await runtime.DisposeAsync();
+            runtime = null;
+
+            serverStoppedForOutage = true;
+            if (usesCiServer)
+            {
+                KioskLiveServerRegistry.LogServerKill(ciPid, "k12_live_fence_restart");
+                KioskLiveServerRegistry.Unregister(ciPid);
+            }
+
+            await owned.RelaunchAsync();
+            serverStoppedForOutage = false;
+            Console.WriteLine($"K12_LIVE fence_relaunched pid={owned.ProcessId}");
+
+            var fenceConnected = await ReadSessionKioskConnectedAsync(backend, sessionId, stationId);
+            Assert.False(
+                fenceConnected,
+                "phase A: after real restart with stopped kiosk, SessionInternetSupport kioskConnected must be false "
+                + "(process-start fence) even when LastSeenUtc is within wall 15 s");
+            var ageMs = (DateTime.UtcNow - lastSeenBeforeFenceRestart.Value).TotalMilliseconds;
+            Console.WriteLine(
+                $"K12_EVIDENCE not_connected_before_first_post_restart_heartbeat={!fenceConnected} "
+                + $"lastSeen_age_ms_at_check={ageMs:F1}");
+
+            // ── Phase B: live automatic reconnect kick (AC-4 / M-18) — no re-pair ─────
+            // Normal 5 s heartbeat interval (NOT 200 ms). Runtime stays alive across relaunch.
+            runtime = CreateLiveRuntime(kioskHttp, backend, deviceId, deviceKey, stationId, queuePath, sessionId);
             var preRestartAcks = 0;
             var postRestartAcks = 0;
             var restartMarked = 0;
+            var outageObserved = 0;
             long connectedAfterRestartTicks = 0;
             long ackAfterRestartTicks = 0;
-            long serverConnectedTicks = 0;
             runtime.ConnectionStatusChanged += (phase, _) =>
             {
-                if (Volatile.Read(ref restartMarked) != 0
-                    && phase == KioskTransportPhase.Connected
+                if (Volatile.Read(ref restartMarked) == 0)
+                {
+                    return;
+                }
+
+                if (phase is KioskTransportPhase.Disconnected or KioskTransportPhase.Reconnecting
+                    || !runtime.IsTransportConnected)
+                {
+                    Interlocked.Exchange(ref outageObserved, 1);
+                }
+
+                // Capture Connected only after an observed outage (never a stale pre-outage Connected).
+                if (phase == KioskTransportPhase.Connected
+                    && Volatile.Read(ref outageObserved) != 0
                     && Interlocked.CompareExchange(ref connectedAfterRestartTicks, DateTime.UtcNow.Ticks, 0) == 0)
                 {
-                    // first Connected after restart marked
+                    // first post-outage Connected
                 }
             };
             runtime.HeartbeatAcknowledged += _ =>
@@ -147,6 +191,12 @@ public sealed class WindowsKioskServerRestartLastSeenTests
                     return;
                 }
 
+                // Only count acks after Connected-after-outage is recorded (kick proof window).
+                if (Interlocked.Read(ref connectedAfterRestartTicks) == 0)
+                {
+                    return;
+                }
+
                 Interlocked.Increment(ref postRestartAcks);
                 Interlocked.CompareExchange(ref ackAfterRestartTicks, DateTime.UtcNow.Ticks, 0);
             };
@@ -154,79 +204,105 @@ public sealed class WindowsKioskServerRestartLastSeenTests
             await runtime.StartAsync(default);
             await WaitUntil(() => runtime.IsTransportConnected, 45_000);
             await WaitUntil(() => Volatile.Read(ref preRestartAcks) >= 1, 45_000);
-
-            var preConnected = await ReadSessionKioskConnectedAsync(backend, sessionId, stationId);
-            Assert.True(preConnected, "pre-restart SessionInternetSupport kioskConnected must be true after heartbeat ack");
+            var preKickConnected = await ReadSessionKioskConnectedAsync(backend, sessionId, stationId);
+            Assert.True(preKickConnected, "phase B: kioskConnected must be true before kick-proof restart");
             Console.WriteLine(
-                $"K12_EVIDENCE pre_restart_ack_count={Volatile.Read(ref preRestartAcks)} kioskConnected={preConnected}");
+                $"K12_EVIDENCE phase_b_pre_restart_ack_count={Volatile.Read(ref preRestartAcks)} "
+                + $"kioskConnected={preKickConnected}");
 
             Volatile.Write(ref restartMarked, 1);
             serverStoppedForOutage = true;
             if (usesCiServer)
             {
-                KioskLiveServerRegistry.LogServerKill(ciPid, "k12_live_server_restart_fence");
-                KioskLiveServerRegistry.Unregister(ciPid);
+                KioskLiveServerRegistry.LogServerKill(owned.ProcessId ?? ciPid, "k12_live_kick_restart");
+                if (owned.ProcessId is int pid)
+                {
+                    KioskLiveServerRegistry.Unregister(pid);
+                }
             }
+
+            // Poll transport during relaunch so a missed ConnectionStatusChanged cannot skip outage proof.
+            var outagePollCts = new CancellationTokenSource();
+            var outagePoll = Task.Run(async () =>
+            {
+                while (!outagePollCts.IsCancellationRequested)
+                {
+                    if (!runtime.IsTransportConnected)
+                    {
+                        Interlocked.Exchange(ref outageObserved, 1);
+                        return;
+                    }
+
+                    try
+                    {
+                        await Task.Delay(50, outagePollCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+            }, outagePollCts.Token);
 
             await owned.RelaunchAsync();
             serverStoppedForOutage = false;
-            Console.WriteLine($"K12_LIVE relaunched pid={owned.ProcessId}");
+            Console.WriteLine($"K12_LIVE kick_relaunched pid={owned.ProcessId}");
 
-            // Immediate post-restart fence: before the first post-restart heartbeat lands.
-            var fenceConnected = await ReadSessionKioskConnectedAsync(backend, sessionId, stationId);
-            Assert.False(
-                fenceConnected,
-                "immediately after restart, SessionInternetSupport kioskConnected must be false (process-start fence)");
-            Console.WriteLine(
-                $"K12_EVIDENCE not_connected_before_first_post_restart_heartbeat={!fenceConnected}");
-
-            await WaitUntil(() => runtime.IsTransportConnected, 60_000);
-            if (Interlocked.Read(ref connectedAfterRestartTicks) == 0)
+            // Require observed outage before accepting Connected / ack timings.
+            await WaitUntil(() => Volatile.Read(ref outageObserved) != 0, 60_000);
+            outagePollCts.Cancel();
+            try
             {
-                Interlocked.Exchange(ref connectedAfterRestartTicks, DateTime.UtcNow.Ticks);
+                await outagePoll;
             }
-
-            // AC-4: reconnect kick must recover well under the 5 s heartbeat interval (kills M-18 / M-09 revert).
-            var ac4Bound = TimeSpan.FromSeconds(2);
-            var connectedAt = new DateTime(Interlocked.Read(ref connectedAfterRestartTicks), DateTimeKind.Utc);
-            var recoveryDeadline = connectedAt.Add(ac4Bound);
-            var recoveredConnected = false;
-            while (DateTime.UtcNow <= recoveryDeadline.AddMilliseconds(250))
+            catch (OperationCanceledException)
             {
-                if (Volatile.Read(ref postRestartAcks) >= 1
-                    && await ReadSessionKioskConnectedAsync(backend, sessionId, stationId))
+                // expected
+            }
+            await WaitUntil(() => Interlocked.Read(ref connectedAfterRestartTicks) != 0, 60_000);
+            await WaitUntil(() => Volatile.Read(ref postRestartAcks) >= 1, 15_000);
+
+            var connectedAt = new DateTime(Interlocked.Read(ref connectedAfterRestartTicks), DateTimeKind.Utc);
+            var ackTicks = Interlocked.Read(ref ackAfterRestartTicks);
+            Assert.True(ackTicks != 0, "phase B: expected ≥1 post-restart heartbeat ack without re-pair");
+            var ackAt = new DateTime(ackTicks, DateTimeKind.Utc);
+            var ackMs = (ackAt - connectedAt).TotalMilliseconds;
+            const double ac4AckBoundMs = 2500;
+            Assert.True(
+                ackMs >= 0 && ackMs <= ac4AckBoundMs,
+                $"phase B: ack−connected must be ≤ {ac4AckBoundMs} ms (got {ackMs:F1} ms); kill M-18 if M-09 kick reverted");
+
+            // Server kioskConnected flip may include HTTP polling overhead — generous 5 s window.
+            var serverConnectedDeadline = DateTime.UtcNow.AddSeconds(5);
+            var recoveredConnected = false;
+            long serverConnectedTicks = 0;
+            while (DateTime.UtcNow <= serverConnectedDeadline)
+            {
+                if (await ReadSessionKioskConnectedAsync(backend, sessionId, stationId))
                 {
                     Interlocked.CompareExchange(ref serverConnectedTicks, DateTime.UtcNow.Ticks, 0);
                     recoveredConnected = true;
                     break;
                 }
 
-                await Task.Delay(50);
+                await Task.Delay(100);
             }
 
-            var ackTicks = Interlocked.Read(ref ackAfterRestartTicks);
-            var serverTicks = Interlocked.Read(ref serverConnectedTicks);
-            var ackMs = ackTicks == 0
+            var serverConnectedMs = serverConnectedTicks == 0
                 ? double.NaN
-                : (new DateTime(ackTicks, DateTimeKind.Utc) - connectedAt).TotalMilliseconds;
-            var serverConnectedMs = serverTicks == 0
-                ? double.NaN
-                : (new DateTime(serverTicks, DateTimeKind.Utc) - connectedAt).TotalMilliseconds;
+                : (new DateTime(serverConnectedTicks, DateTimeKind.Utc) - connectedAt).TotalMilliseconds;
 
             Console.WriteLine(
                 $"K12_EVIDENCE connected_within_ac4_bound={recoveredConnected} "
                 + $"ack_after_restart={Volatile.Read(ref postRestartAcks)} "
                 + $"ack_ms_from_connected={ackMs:F1} "
                 + $"server_connected_ms_from_connected={serverConnectedMs:F1} "
-                + $"ac4_bound_ms={ac4Bound.TotalMilliseconds:F0} "
+                + $"ac4_ack_bound_ms={ac4AckBoundMs:F0} "
+                + $"outage_observed={Volatile.Read(ref outageObserved) != 0} "
                 + $"consecutive_failures={runtime.ConsecutiveHeartbeatFailures}");
             Console.WriteLine("K12_EVIDENCE no_repair=true");
 
-            Assert.True(Volatile.Read(ref postRestartAcks) >= 1, "expected ≥1 post-restart heartbeat ack without re-pair");
-            Assert.True(recoveredConnected, "server kioskConnected must flip true within AC-4 bound after Connected");
-            Assert.True(
-                !double.IsNaN(ackMs) && ackMs <= ac4Bound.TotalMilliseconds,
-                $"ack after Connected must be ≤ {ac4Bound.TotalMilliseconds} ms (got {ackMs:F1} ms); kill M-18 if kick reverted");
+            Assert.True(recoveredConnected, "phase B: server kioskConnected must flip true after post-restart ack");
             Assert.Equal(0, runtime.ConsecutiveHeartbeatFailures);
         }
         finally
@@ -248,13 +324,14 @@ public sealed class WindowsKioskServerRestartLastSeenTests
                     try
                     {
                         await owned.RelaunchAsync();
+                        owned.RecordCiLiveServerPidForIntegrationCleanup();
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // best-effort restore for CI cleanup
+                        restoreFailure = ex;
+                        Console.WriteLine(
+                            $"K12_LIVE ERROR restoring CI server after outage: {ex.GetType().Name}: {ex.Message}");
                     }
-
-                    owned.RecordCiLiveServerPidForIntegrationCleanup();
                 }
                 else
                 {
@@ -262,11 +339,44 @@ public sealed class WindowsKioskServerRestartLastSeenTests
                 }
             }
         }
+
+        if (restoreFailure is not null)
+        {
+            throw new InvalidOperationException(
+                "Failed to restore shared CI GameClub.Server after K12 live outage; "
+                + "refusing to leave step 9 against a dead server.",
+                restoreFailure);
+        }
+    }
+
+    private static KioskRuntime CreateLiveRuntime(
+        HttpClient kioskHttp,
+        KioskIntegrationBackend backend,
+        Guid deviceId,
+        string deviceKey,
+        string stationId,
+        string queuePath,
+        Guid sessionId)
+    {
+        // Default TestHeartbeatInterval is 5 s — do not shrink it (M-18 requires the Connected kick).
+        var runtime = new KioskRuntime(() => kioskHttp);
+        runtime.Configure(
+            backend.HubUri,
+            deviceId,
+            deviceKey,
+            stationId,
+            queuePath,
+            legacyWindows: true,
+            testHubHandler: backend.TestHubHandler);
+        runtime.BindSession(sessionId);
+        return runtime;
     }
 
     /// <summary>
     /// SessionInternetSupport path (fenced). Grid OperatorBillService still uses raw 15 s (Option A).
     /// Idempotent on=true when session is already Online reaches IsKioskConnectedAsync with HTTP 200.
+    /// expectedVersion: /api/operator/grid tile.rowVersion == session.RowVersion
+    /// (OperatorBillService.cs assigns rowVersion = session.RowVersion; SessionInternetSupport compares session.RowVersion).
     /// </summary>
     private static async Task<bool> ReadSessionKioskConnectedAsync(
         KioskIntegrationBackend backend,

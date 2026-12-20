@@ -37,7 +37,9 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
     public GameClubWebApplicationFactory()
     {
-        ProcessStartClock = new MutableKioskServerProcessStartClock(Clock.UtcNow.UtcDateTime);
+        // Default MinValue so non-restart tests are never fenced by real wall-clock process start
+        // (tests that need a restart fence set ProcessStartedUtc explicitly).
+        ProcessStartClock = new MutableKioskServerProcessStartClock(DateTime.MinValue);
         LiveFactories[_factoryId] = this;
     }
 
