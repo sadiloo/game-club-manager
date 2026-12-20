@@ -722,60 +722,95 @@ public sealed class KioskHeartbeatPendingKickLatchTests
     [Fact(Timeout = 20_000)]
     public async Task latch_fast_path_does_not_resume_on_captured_synchronization_context()
     {
-        // R3: non-capturing yield — Task.Yield would Post to this SC; Task.Run+ConfigureAwait(false) must not.
+        // R3-B1 / R4: install CountingSynchronizationContext on the heartbeat LOOP thread
+        // (inside before-publish hook) so DelayHeartbeatIntervalAsync's fast-path await sees it.
+        // Task.Yield would Post (PostCount > 0); Task.Run+ConfigureAwait(false) must leave PostCount == 0.
         var transport = new FakeKioskHubTransport();
         var delayEntryCount = 0;
         var beforePublishEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseBeforePublish = new ManualResetEventSlim(false);
-        var previous = SynchronizationContext.Current;
         var counting = new CountingSynchronizationContext();
-        SynchronizationContext.SetSynchronizationContext(counting);
+        var installPhase = 0; // 0=idle, 1=SC installed awaiting fast path, 2=done
+        SynchronizationContext? loopPrevious = null;
+
+        void TryRestoreLoopScIfPresent()
+        {
+            if (SynchronizationContext.Current == counting)
+            {
+                SynchronizationContext.SetSynchronizationContext(loopPrevious);
+            }
+        }
+
+        var runtime = NewRuntime(transport);
+        runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(60);
+        runtime.TestHeartbeatIntervalDelayAsync = async (_, ct) =>
+        {
+            Interlocked.Increment(ref delayEntryCount);
+            try
+            {
+                await Task.Delay(60_000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        };
+
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await WaitUntil(() => Volatile.Read(ref delayEntryCount) >= 1, 5000);
+
+        // Before-publish on the loop thread: install SC and keep it through the fast-path await.
+        // Next before-publish (after prompted Invoke) restores SC on the loop path.
+        runtime.TestHeartbeatDelayBeforePublishHook = () =>
+        {
+            if (Interlocked.CompareExchange(ref installPhase, 1, 0) == 0)
+            {
+                loopPrevious = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(counting);
+                beforePublishEntered.TrySetResult(true);
+                if (!releaseBeforePublish.Wait(TimeSpan.FromSeconds(8)))
+                {
+                    TryRestoreLoopScIfPresent();
+                    Interlocked.Exchange(ref installPhase, 2);
+                    throw new TimeoutException("TestHeartbeatDelayBeforePublishHook hold timed out.");
+                }
+
+                // SC stays current for the latch fast-path await that follows this hook.
+                return;
+            }
+
+            // Later Delay entry: restore if this thread still carries the counting SC.
+            TryRestoreLoopScIfPresent();
+            Interlocked.Exchange(ref installPhase, 2);
+        };
+
+        runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
+        await WaitTcs(beforePublishEntered.Task, 5000, "before-publish hold");
+        Assert.Equal(1, Volatile.Read(ref installPhase));
+
+        var postsAtPromptedInvokeEntry = -1;
+        transport.HeartbeatHandler = _ =>
+        {
+            Interlocked.Exchange(ref postsAtPromptedInvokeEntry, counting.PostCount);
+            TryRestoreLoopScIfPresent();
+            return Task.FromResult(new KioskHeartbeatAck { SessionStatus = "Locked" });
+        };
+
+        var before = transport.HeartbeatCallCount;
+        runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
+        releaseBeforePublish.Set();
         try
         {
-            var runtime = NewRuntime(transport);
-            runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(60);
-            runtime.TestHeartbeatIntervalDelayAsync = async (_, ct) =>
-            {
-                Interlocked.Increment(ref delayEntryCount);
-                try
-                {
-                    await Task.Delay(60_000, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-            };
-
-            await runtime.StartAsync(default);
-            await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
-            await WaitUntil(() => Volatile.Read(ref delayEntryCount) >= 1, 5000);
-
-            ArmOneShotBeforePublishHold(runtime, beforePublishEntered, releaseBeforePublish, TimeSpan.FromSeconds(8));
-            runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
-            await WaitTcs(beforePublishEntered.Task, 5000, "before-publish hold");
-
-            var postsAtPromptedInvokeEntry = -1;
-            transport.HeartbeatHandler = _ =>
-            {
-                // Entered after fast-path yield returns and before InvokeAsync completes (no SC Post yet).
-                Interlocked.Exchange(ref postsAtPromptedInvokeEntry, counting.PostCount);
-                return Task.FromResult(new KioskHeartbeatAck { SessionStatus = "Locked" });
-            };
-
-            var postsBeforeFastPath = counting.PostCount;
-            var before = transport.HeartbeatCallCount;
-            runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
-            releaseBeforePublish.Set();
             await WaitUntil(() => transport.HeartbeatCallCount > before, 5000);
-
             Assert.True(Volatile.Read(ref postsAtPromptedInvokeEntry) >= 0, "prompted Invoke did not enter handler");
-            Assert.Equal(postsBeforeFastPath, Volatile.Read(ref postsAtPromptedInvokeEntry));
-            await runtime.StopAsync();
-            await runtime.DisposeAsync();
+            Assert.Equal(0, Volatile.Read(ref postsAtPromptedInvokeEntry));
         }
         finally
         {
-            SynchronizationContext.SetSynchronizationContext(previous);
+            await runtime.StopAsync();
+            await runtime.DisposeAsync();
+            TryRestoreLoopScIfPresent();
+            Interlocked.Exchange(ref installPhase, 2);
         }
     }
 
