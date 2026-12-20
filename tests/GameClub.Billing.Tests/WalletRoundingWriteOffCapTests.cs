@@ -92,8 +92,9 @@ public sealed class WalletRoundingWriteOffCapTests
     }
 
     [Fact]
-    public void m03_ac5_adj3_mixed_down_clamp_payable_equals_wallet()
+    public void m03_r1b3_balance_only_down_short_wallet_rejected_no_forgive()
     {
+        // R1-B3: Cash 0 → BalanceOnly; Direction=Down must NOT forgive short wallet (AC-1).
         var policy = With(dir: RoundingDirection.Down, step: 5_000);
         var lines = new PayableLine[] { new("t", false, true, 12_000) };
         var wallets = new[] { new MemberWallet("m", 50_000, 0) };
@@ -102,12 +103,38 @@ public sealed class WalletRoundingWriteOffCapTests
             [new Tender(PaymentMethod.Wallet, 11_000, "m"), new Tender(PaymentMethod.Cash, 0)],
             policy,
             wallets);
-        Assert.True(a.IsValid);
-        Assert.Equal(11_000, a.BalanceAppliedToman);
-        Assert.Equal(11_000, a.PayableToman);
-        Assert.Equal(-1_000, a.RoundingToman);
-        Assert.Equal(0, a.ChangeToman);
-        Assert.DoesNotContain(a.Tenders, t => t.Method == PaymentMethod.Cash && t.AmountToman > 0);
+        Assert.False(a.IsValid);
+        Assert.Equal(12_000, a.PayableToman);
+        Assert.Equal(0, a.RoundingToman);
+    }
+
+    [Fact]
+    public void m03_adj3_mixed_down_clamp_payable_equals_wallet_counter_zero()
+    {
+        // True Mixed (positive cash) + Down: walletExact > roundedWhole → lift payable, counterDue=0.
+        // Cash tender equal to 0 effective: tender exactly the pre-clamp counter leftover is trimmed.
+        var policy = With(dir: RoundingDirection.Down, step: 5_000);
+        var lines = new PayableLine[] { new("t", false, true, 12_000) };
+        var wallets = new[] { new MemberWallet("m", 50_000, 0) };
+        // rounded Down = 10_000; wallet 8_000 → counterDue 2_000 (no lift). Keep a Mixed lift case:
+        // wallet 11_000 > 10_000 → payableOut 11_000, counterDue 0; any positive cash is Q1-rejected.
+        var rejected = PaymentAllocator.Allocate(
+            lines,
+            [new Tender(PaymentMethod.Wallet, 11_000, "m"), new Tender(PaymentMethod.Cash, 5_000)],
+            policy,
+            wallets);
+        Assert.False(rejected.IsValid);
+
+        // Mixed Down without lift: wallet under rounded, cash covers remainder.
+        var ok = PaymentAllocator.Allocate(
+            lines,
+            [new Tender(PaymentMethod.Wallet, 6_000, "m"), new Tender(PaymentMethod.Cash, 4_000)],
+            policy,
+            wallets);
+        Assert.True(ok.IsValid, string.Join(";", ok.Errors.Select(e => e.Message)));
+        Assert.Equal(10_000, ok.PayableToman);
+        Assert.Equal(6_000, ok.BalanceAppliedToman);
+        Assert.Equal(-2_000, ok.RoundingToman);
     }
 
     [Fact]
@@ -179,7 +206,9 @@ public sealed class WalletRoundingWriteOffCapTests
             discount: null,
             pcOvershootWriteOff: new PcOvershootWriteOffCap(true, 5_000));
         Assert.Equal(5_000, settled.WriteOffToman);
-        Assert.True(settled.BilledOvershootExcessToman > 0);
+        // Flat overshoot session: afterGrace 100k − balance 50k → natural 50k; cap 5k → excess 45k.
+        Assert.Equal(45_000, settled.BilledOvershootExcessToman);
+        Assert.Equal(50_000, settled.MoneyConsumedToman);
         Assert.Equal(
             charge.TotalAmountToman,
             settled.MoneyConsumedToman
@@ -189,6 +218,56 @@ public sealed class WalletRoundingWriteOffCapTests
                 + settled.WriteOffToman
                 + settled.OmittedToman
                 + settled.UncoveredToman);
+    }
+
+    [Fact]
+    public void r1b2_discounted_net_covered_by_wallet_no_spurious_writeoff()
+    {
+        // gross 100k, 10% → net 90k, balance 95k, cap 5k → WriteOff MUST be 0.
+        var charge = FlatGross(100_000);
+        var settled = AccountSettlement.Settle(
+            charge,
+            new PcAccount("m", 95_000),
+            graceMinuteEnabled: false,
+            discount: new SessionDiscount(LevelPercent: 10),
+            pcOvershootWriteOff: new PcOvershootWriteOffCap(true, 5_000));
+        Assert.Equal(0, settled.WriteOffToman);
+        Assert.Equal(0, settled.BilledOvershootExcessToman);
+        Assert.Equal(10_000, settled.DiscountToman);
+        Assert.Equal(90_000, settled.MoneyConsumedToman);
+        Assert.Equal(5_000, settled.UpdatedAccount.MoneyBalanceToman);
+    }
+
+    [Fact]
+    public void r1b2_multi_line_session_preserves_per_line_discount_groups()
+    {
+        var start = T.At(2026, 6, 3, 14, 0);
+        var mid = start.AddMinutes(25);
+        var end = start.AddMinutes(50);
+        // Two 50k slices (different groups) totaling 100k; balance 50k; 10%; cap 5k → BA-2 A.
+        var charge = new SessionCharge(
+            "s-ml",
+            [
+                new PricedSlice(
+                    "a", "PC-1", "g-online", PlayMode.Online, 1, start, mid, 25 * 60, 25, 120_000,
+                    RateSource.BaseTariff, null, 50_000),
+                new PricedSlice(
+                    "b", "PC-1", "g-offline", PlayMode.Offline, 1, mid, end, 25 * 60, 25, 120_000,
+                    RateSource.BaseTariff, null, 50_000),
+            ],
+            50 * 60,
+            50,
+            100_000);
+        var settled = AccountSettlement.Settle(
+            charge,
+            new PcAccount("m", 50_000),
+            graceMinuteEnabled: false,
+            discount: new SessionDiscount(LevelPercent: 10),
+            pcOvershootWriteOff: new PcOvershootWriteOffCap(true, 5_000));
+        Assert.Equal(5_000, settled.WriteOffToman);
+        Assert.Equal(9_500, settled.DiscountToman);
+        Assert.Equal(50_000, settled.MoneyConsumedToman);
+        Assert.Equal(35_500, settled.BilledOvershootExcessToman);
     }
 
     [Fact]

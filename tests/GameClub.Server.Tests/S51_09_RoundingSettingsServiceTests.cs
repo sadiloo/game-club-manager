@@ -31,7 +31,8 @@ public sealed class S51_09_RoundingSettingsServiceTests(GameClubWebApplicationFa
         row.Enabled = true;
         row.StepToman = 5_000;
         row.Direction = "Up";
-        row.ApplyToWallet = true;
+        // AC-4 / Lane 1: stored ApplyToWallet is always false.
+        row.ApplyToWallet = false;
         row.WalletMinBillToman = 5_000;
         row.AllowWalletShortBalanceDebt = true;
         await db.SaveChangesAsync();
@@ -72,7 +73,7 @@ public sealed class S51_09_RoundingSettingsServiceTests(GameClubWebApplicationFa
             Assert.True(dto.Enabled);
             Assert.Equal(5_000, dto.StepToman);
             Assert.Equal("Up", dto.Direction);
-            Assert.True(dto.ApplyToWallet);
+            Assert.False(dto.ApplyToWallet);
             Assert.Equal(5_000, dto.WalletMinBillToman);
             Assert.True(dto.AllowWalletShortBalanceDebt);
         }

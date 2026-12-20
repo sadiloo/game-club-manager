@@ -11,7 +11,7 @@ namespace GameClub.Server.Tests;
 public sealed class S51_09_RoundingSettingsMigrationTests(GameClubWebApplicationFactory factory)
 {
     private const string PreMigration = "20261216201505_008S51ShowErrorCode";
-    private const string ThisMigration = "20261218221559_011S51RoundingSettings";
+    private const string ThisMigration = "20261220140000_PcOvershootWriteOffCap";
 
     private static async Task EnsureLatestAsync(AppDbContext db)
         => await db.Database.MigrateAsync();

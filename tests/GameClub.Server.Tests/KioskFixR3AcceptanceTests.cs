@@ -185,6 +185,9 @@ public sealed class KioskFixR3AcceptanceTests(GameClubWebApplicationFactory fact
             var customer = new CustomerEntity { Id = Guid.NewGuid(), Name = "Over", Mobile = "09126666660", CreatedAtUtc = DateTime.UtcNow };
             db0.Customers.Add(customer);
             db0.CustomerMembers.Add(new CustomerMemberEntity { CustomerId = customer.Id, RealToman = 500 });
+            var settings = await db0.BranchMemberSettings.SingleAsync();
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             await db0.SaveChangesAsync();
             await setup.ServiceProvider.GetRequiredService<KioskCustomerAuthService>().SetCredentialAsync(customer.Id, "over", "pass", default);
         }

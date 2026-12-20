@@ -87,13 +87,18 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         var discount = settings.ApplyDiscountsToPc && charge.Lines.Count > 0 && pricing is not null
             ? new SessionDiscount(LevelPercent: pricing.LevelPercent, ValidFrom: charge.Lines[0].Start)
             : SessionDiscount.Empty;
+        // Mirror CustomerAccounts: non-null CapToman applies BA-2 A / branch cap (ADJ-2).
+        PcOvershootWriteOffCap? writeOffCap = walletSettings.PcOvershootWriteOffCapToman is long capToman
+            ? new PcOvershootWriteOffCap(walletSettings.PcOvershootWriteOffEnabled, capToman)
+            : null;
         var settlement = AccountSettlement.Settle(
             charge,
             new PcAccount(member.CustomerId.ToString(), spendable),
             BillingPolicy.Default,
             walletSettings.GraceMinuteEnabled && !inDebt,
             discount,
-            shortfallIsUncovered: inDebt);
+            shortfallIsUncovered: inDebt,
+            writeOffCap);
         return (charge, settlement);
     }
 
@@ -117,8 +122,8 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
     }
 
     /// <summary>
-    /// Partial-wallet L12 (11+30 min, gross 44_667): Q3=A covered-gross O17 —
-    /// discount only on balance-covered gross (not full-session 10% = 4_466).
+    /// Partial-wallet L12 (11+30 min, gross 44_667): BA-2 Option A with high cap —
+    /// discount on post-write-off collectible gross (25_000 → 2_500), not legacy O17 2_777.
     /// </summary>
     private static void AssertL12PartialWalletRoundDownDiscounts(SessionCharge charge, Settlement settlement)
     {
@@ -131,14 +136,15 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         Assert.Equal(44_667, charge.TotalAmountToman);
         var fullSessionDiscount = MoneyMath.PercentOf(charge.TotalAmountToman, 10);
         Assert.Equal(4_466, fullSessionDiscount);
-        // O17: covered-gross discount is strictly below the pre-O17 full-gross 10%.
+        // BA-2 A: discount on collectible gross after full write-off of natural overshoot.
         Assert.True(settlement.DiscountToman < fullSessionDiscount);
-        Assert.Equal(2_777, settlement.DiscountToman);
+        Assert.Equal(2_500, settlement.DiscountToman);
         var conserved = settlement.MoneyConsumedToman
             + settlement.DiscountToman
             + settlement.UncoveredToman
             + settlement.OmittedToman
             + settlement.WriteOffToman
+            + settlement.BilledOvershootExcessToman
             + (settlement.Grace?.WaivedToman ?? 0);
         Assert.Equal(charge.TotalAmountToman, conserved);
     }
@@ -506,6 +512,9 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
             var settings = await db.BranchMemberSettings.SingleAsync();
             settings.ApplyDiscountsToPc = true;
             settings.GraceMinuteEnabled = graceMinuteEnabled;
+            // ADJ-2 default Cap=0 would zero write-off; L12 partial-wallet oracle needs high cap.
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             settings.LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default);
             await db.SaveChangesAsync();
         }
@@ -550,9 +559,9 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         var bill = await BillAfterStopAsync(op, api, sessionId);
         Assert.Equal(70_000, bill.GetProperty("timeGrossToman").GetInt64());
         Assert.Equal(7_000, bill.GetProperty("levelDiscountToman").GetInt64());
-        // S51-11: live P_DEF CounterOnly/BalanceOnly rounds 63_000 → 65_000 (step 5_000 Up).
+        // Lane 1 AC-1: BalanceOnly GET (no counter tenders) stays exact — no 63k→65k lift.
         Assert.Equal(63_000, bill.GetProperty("unroundedPayableToman").GetInt64());
-        Assert.Equal(65_000, bill.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(63_000, bill.GetProperty("collectibleToman").GetInt64());
     }
 
     /// <summary>L-12 variant: 25k wallet depleted mid offline slice (AccountSettlement preview before stop).</summary>
@@ -571,17 +580,18 @@ public sealed class PcInternetBillOracleTests(GameClubWebApplicationFactory fact
         var endUtc = factory.Clock.UtcNow.UtcDateTime;
         var (charge, settlement) = await MemberPlaySettlementPreviewAsync(factory, sessionId, customerId, endUtc);
         AssertL12PartialWalletRoundDownDiscounts(charge, settlement);
-        Assert.Equal(25_000, settlement.MoneyConsumedToman);
-        Assert.Equal(2_777, settlement.DiscountToman);
-        Assert.Equal(16_890, settlement.WriteOffToman);
+        Assert.Equal(22_500, settlement.MoneyConsumedToman);
+        Assert.Equal(2_500, settlement.DiscountToman);
+        Assert.Equal(19_667, settlement.WriteOffToman);
+        Assert.Equal(0, settlement.BilledOvershootExcessToman);
         Assert.Equal(0, settlement.UncoveredToman);
         Assert.Equal(0, settlement.OmittedToman);
-        Assert.Equal(0, settlement.UpdatedAccount.MoneyBalanceToman);
+        Assert.Equal(2_500, settlement.UpdatedAccount.MoneyBalanceToman);
         var bill = await BillAfterStopAsync(op, api, sessionId);
         Assert.Equal(44_667, bill.GetProperty("timeGrossToman").GetInt64());
-        Assert.Equal(2_777, bill.GetProperty("levelDiscountToman").GetInt64());
-        Assert.Equal(25_000, bill.GetProperty("collectibleToman").GetInt64());
-        Assert.Equal(25_000, bill.GetProperty("unroundedPayableToman").GetInt64());
-        Assert.Equal(16_890, bill.GetProperty("writeOffToman").GetInt64());
+        Assert.Equal(2_500, bill.GetProperty("levelDiscountToman").GetInt64());
+        Assert.Equal(22_500, bill.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(22_500, bill.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(19_667, bill.GetProperty("writeOffToman").GetInt64());
     }
 }

@@ -134,7 +134,8 @@ public sealed class S51_13_14_PaymentAndSettingsE2eTests(GameClubWebApplicationF
         var page = await LoginAsAsync(mgr, "manager", "1234");
 
         await page.WaitForSelectorAsync("#managerPanel:not(.hidden)");
-        Assert.True(await page.Locator("#mgrBirthdayBtn + #mgrRoundingBtn + #mgrDiscountCapBtn").CountAsync() > 0);
+        // Lane 1: write-off cap card sits between rounding and discount-cap.
+        Assert.True(await page.Locator("#mgrBirthdayBtn + #mgrRoundingBtn + #mgrPcWriteOffCapBtn + #mgrDiscountCapBtn").CountAsync() > 0);
 
         await page.ClickAsync("#mgrRoundingBtn");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
@@ -197,65 +198,29 @@ public sealed class S51_13_14_PaymentAndSettingsE2eTests(GameClubWebApplicationF
             customAmountToman = 49_500L,
         })).EnsureSuccessStatusCode();
         (await op.PostAsync($"/api/operator/buffet-only/{openSaleId}/checkout", null)).EnsureSuccessStatusCode();
+        // Lane 1 AC-3: buffet-only stays exact — no PO-3 / short-remainder uplift to 50_000.
         var previewRes = await op.PostAsJsonAsync(
             $"/api/operator/buffet-only/{openSaleId}/bill/preview",
-            new { payments = new[] { new { method = "Wallet", amountToman = 50_000L } } });
+            new { payments = new[] { new { method = "Wallet", amountToman = 49_500L } } });
         previewRes.EnsureSuccessStatusCode();
         var preview = await previewRes.Content.ReadFromJsonAsync<JsonElement>();
         var bill = preview.GetProperty("bill");
-        Assert.Equal(300, bill.GetProperty("shortRemainderToman").GetInt64());
+        Assert.Equal(0, bill.GetProperty("shortRemainderToman").GetInt64());
+        Assert.Equal(49_500, bill.GetProperty("collectibleToman").GetInt64());
         Assert.True(bill.GetProperty("allowWalletShortBalanceDebt").GetBoolean());
         var token = bill.GetProperty("previewToken").GetString();
         Assert.False(string.IsNullOrWhiteSpace(token));
 
-        var page = await LoginAsAsync(op, "operator", "1111");
-        await page.EvaluateAsync(
-            @"({ openSaleId, token }) => {
-                buffetMode = 'buffet-only';
-                buffetOpenSaleId = openSaleId;
-                billTarget = 'buffet-only';
-                paymentDraft = [{ method: 'Wallet', amountToman: 49700 }];
-                lastBillCollectibleToman = 50000;
-                lastPreviewToken = token;
-                lastShortRemainderToman = 300;
-                lastAllowWalletShortBalanceDebt = true;
-                settleShortRemainderAsDebt = false;
-                billRenderFromPreview = true;
-                renderBill({
-                  collectibleToman: 50000,
-                  unroundedPayableToman: 49500,
-                  roundingToman: 500,
-                  timeGrossToman: 0,
-                  buffetGrossToman: 49500,
-                  servicesGrossToman: 0,
-                  saleLines: [],
-                  segments: [],
-                  previewToken: token,
-                  shortRemainderToman: 300,
-                  allowWalletShortBalanceDebt: true,
-                });
-                billRenderFromPreview = false;
-            }",
-            new { openSaleId = openSaleId.ToString(), token });
-
-        await page.WaitForSelectorAsync("[data-short-remainder]");
-        Assert.Contains("پرداخت نقد", await page.Locator("[data-short-remainder]").InnerTextAsync());
-        Assert.True(await page.Locator("#shortRemCash").IsCheckedAsync());
-        await page.Locator("#shortRemDebt").CheckAsync();
-        Assert.True(await page.EvaluateAsync<bool>("() => settleShortRemainderAsDebt === true"));
-
-        // Confirm with debt settlement against real API (routed via page client cookies).
         var confirm = await op.PostAsJsonAsync(
             $"/api/operator/buffet-only/{openSaleId}/confirm",
             new
             {
-                payments = new[] { new { method = "Wallet", amountToman = 50_000L } },
+                payments = new[] { new { method = "Wallet", amountToman = 49_500L } },
                 previewToken = token,
-                settleShortRemainderAsDebt = true,
             });
         Assert.True(confirm.IsSuccessStatusCode, $"confirm status {(int)confirm.StatusCode}");
         var wallet = await op.GetFromJsonAsync<JsonElement>($"/api/operator/members/customers/{customerId}/wallet");
-        Assert.Equal(-300, wallet.GetProperty("realToman").GetInt64() + wallet.GetProperty("giftToman").GetInt64());
+        Assert.Equal(200, wallet.GetProperty("realToman").GetInt64() + wallet.GetProperty("giftToman").GetInt64());
     }
 
     [Fact]

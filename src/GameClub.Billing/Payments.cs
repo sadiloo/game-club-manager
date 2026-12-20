@@ -1277,7 +1277,9 @@ public static class PaymentAllocator
         // Also covers wallet-only confirm after a Mixed Down preview (ClassifyMode → BalanceOnly).
         var payableOut = roundedPayable;
         var roundingOut = roundingDelta;
-        if (balanceApplied > 0
+        // R1-B3 / ADJ-3: Down clamp is Mixed-only (never forgive short BalanceOnly wallet).
+        if (mode == PaymentRoundingMode.Mixed
+            && balanceApplied > 0
             && rounding.Enabled
             && rounding.Direction == RoundingDirection.Down)
         {

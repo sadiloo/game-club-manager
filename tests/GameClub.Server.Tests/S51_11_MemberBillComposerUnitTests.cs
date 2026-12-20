@@ -220,4 +220,54 @@ public sealed class S51_11_MemberBillComposerUnitTests
         Assert.Equal(0, result.Allocation!.ShortRemainderToman);
         Assert.Equal(0, WalletShortRemainderSupport.GetShortRemainderToman(result));
     }
+
+    /// <summary>R1-B1: Cap=0 (WriteOff=0) still bills BilledOvershootExcessToman on collect path.</summary>
+    [Fact]
+    public void r1b1_cap_zero_still_surfaces_billed_overshoot_excess_on_collect()
+    {
+        var customerId = Guid.Parse("b1b1b1b1-0000-0000-0000-0000000000b1");
+        var settings = new BranchMemberSettingsEntity
+        {
+            GraceMinuteEnabled = false,
+            ApplyDiscountsToPc = true,
+            LevelLadderJson = MemberSettingsMapper.SerializeLadder(LevelLadder.Default),
+            PcOvershootWriteOffEnabled = true,
+            PcOvershootWriteOffCapToman = 0,
+        };
+        var member = new CustomerMemberEntity
+        {
+            CustomerId = customerId,
+            RealToman = 50_000,
+            BasisRealToman = 50_000,
+            LifetimePlayMinutes = 6_000,
+        };
+        var tenders = new Tender[]
+        {
+            new(PaymentMethod.Wallet, 50_000, customerId.ToString()),
+            new(PaymentMethod.Cash, 40_000),
+        };
+        var result = MemberBillComposer.Compute(
+            PcCharge(100_000, 50),
+            RatesWithLegacyRounding,
+            [],
+            surchargeToman: 0,
+            billedToUtc: TehranTime.At(2026, 6, 3, 14, 50).UtcDateTime,
+            customerId,
+            member,
+            settings,
+            StationKind.Pc,
+            PDef with { ApplyToWallet = false },
+            previewTenders: tenders);
+        Assert.NotNull(result.PlaySettlement);
+        Assert.Equal(0, result.PlaySettlement!.WriteOffToman);
+        Assert.Equal(40_000, result.PlaySettlement.BilledOvershootExcessToman);
+        Assert.Equal(10_000, result.PlaySettlement.DiscountToman);
+        Assert.Equal(90_000, result.UnroundedPayableToman);
+        Assert.Equal(90_000, result.CollectibleToman);
+        // ComposePcOvershoot path (Customer=null) — must not re-apply level onto MoneyDraws (45k leak).
+        Assert.Equal(90_000, result.InvoicePreview.PayableToman);
+        Assert.NotNull(result.Allocation);
+        Assert.True(result.Allocation!.IsValid);
+        Assert.Equal(50_000, result.Allocation.BalanceAppliedToman);
+    }
 }

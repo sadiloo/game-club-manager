@@ -508,9 +508,9 @@ public static class AccountSettlement
     }
 
     /// <summary>
-    /// Cap-aware PC overshoot settle (AC-6..AC-9 / BA-2 A).
-    /// Uses a gross-first unlimited pass (no member discount) to learn grace/omit/uncover,
-    /// then caps write-off and applies discount to the entire post-write-off collectible gross.
+    /// Cap-aware PC overshoot settle (AC-6..AC-9 / BA-2 A / R1-B2).
+    /// 1) Normal discounted unlimited settle first — if wallet covers discounted net, no write-off.
+    /// 2) Otherwise BA-2 A: cap write-off, discount post-write-off collectible per line Start/GroupId.
     /// </summary>
     private static Settlement SettleWithPcOvershootWriteOffCap(
         SessionCharge charge,
@@ -527,6 +527,21 @@ public static class AccountSettlement
         }
 
         var initialBalance = account.MoneyBalanceToman > 0 ? account.MoneyBalanceToman : 0;
+
+        // R1-B2: if discounted net fits in wallet, keep normal per-line settlement (no spurious write-off).
+        var covered = Settle(
+            charge,
+            account,
+            billing,
+            graceMinuteEnabled,
+            discount,
+            shortfallIsUncovered,
+            pcOvershootWriteOff: null);
+        if (covered.WriteOffToman == 0)
+        {
+            return covered;
+        }
+
         // Unlimited gross pass (no discount) → grace / omitted / uncovered / natural overshoot base.
         var grossPass = Settle(
             charge,
@@ -569,9 +584,7 @@ public static class AccountSettlement
         long net = collectibleGross;
         if (collectibleGross > 0 && !ledger.IsTrivial && charge.Lines.Count > 0)
         {
-            var at = charge.Lines[0].Start;
-            var groupId = charge.Lines[0].GroupId;
-            ledger.Commit(collectibleGross, at, groupId);
+            CommitCollectibleGrossAcrossLines(ledger, charge, collectibleGross, afterGrace);
             discountToman = ledger.All - ledger.NetNow();
             net = ledger.NetNow();
         }
@@ -616,6 +629,49 @@ public static class AccountSettlement
             omitted,
             invoicedTimeToman,
             billedExcess);
+    }
+
+
+    /// <summary>
+    /// R1-B2: apply BA-2 A discount across each session line's Start/GroupId (no collapse onto line 0).
+    /// </summary>
+    private static void CommitCollectibleGrossAcrossLines(
+        DiscountLedger ledger,
+        SessionCharge charge,
+        long collectibleGross,
+        long afterGrace)
+    {
+        if (collectibleGross <= 0 || charge.Lines.Count == 0)
+        {
+            return;
+        }
+
+        if (charge.Lines.Count == 1 || afterGrace <= 0)
+        {
+            ledger.Commit(collectibleGross, charge.Lines[0].Start, charge.Lines[0].GroupId);
+            return;
+        }
+
+        long assigned = 0;
+        for (var i = 0; i < charge.Lines.Count; i++)
+        {
+            var slice = charge.Lines[i];
+            long share;
+            if (i == charge.Lines.Count - 1)
+            {
+                share = collectibleGross - assigned;
+            }
+            else
+            {
+                share = MoneyMath.MulDiv(collectibleGross, slice.AmountToman, afterGrace);
+                assigned += share;
+            }
+
+            if (share > 0)
+            {
+                ledger.Commit(share, slice.Start, slice.GroupId);
+            }
+        }
     }
 
     private static void EnsureNonNegativeSettlement(

@@ -86,6 +86,10 @@ public sealed class RoundingSettingsService(
         var row = await EnsureRowAsync(ct);
         var before = MapAsStored(row);
 
+        // R1-B4 / AC-4: normalize before IsNoOp so legacy applyToWallet:true PUTs are no-ops
+        // against the stored ApplyToWallet=false row (no duplicate audit).
+        parsed = parsed with { ApplyToWallet = false };
+
         if (IsNoOp(row, parsed))
         {
             return before;
@@ -94,7 +98,6 @@ public sealed class RoundingSettingsService(
         row.Enabled = parsed.Enabled;
         row.StepToman = parsed.StepToman;
         row.Direction = parsed.Direction;
-        // AC-4: never persist wallet rounding as enabled.
         row.ApplyToWallet = false;
         row.WalletMinBillToman = parsed.WalletMinBillToman;
         row.AllowWalletShortBalanceDebt = parsed.AllowWalletShortBalanceDebt;

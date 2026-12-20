@@ -102,7 +102,8 @@ public sealed class WalletLoyaltyFixRound1Tests(GameClubWebApplicationFactory fa
             new { payments = new[] { new { method = "Wallet", amountToman = 91_667L } } });
         preview.EnsureSuccessStatusCode();
         var body = await preview.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
-        Assert.Equal(95_000, body.GetProperty("collectibleToman").GetInt64());
+        // Lane 1 AC-1: BalanceOnly wallet never rounds / no PO-3 lift.
+        Assert.Equal(91_667, body.GetProperty("collectibleToman").GetInt64());
     }
 
     [Fact]
