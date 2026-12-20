@@ -71,6 +71,9 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     public event Action? HeartbeatTransportFailed;
 
+    /// <summary>Raised after each consecutive heartbeat failure increment (disconnected or Invoke error).</summary>
+    public event Action<int>? HeartbeatFailureRecorded;
+
     public event Action<KioskTransportPhase, string>? ConnectionStatusChanged;
 
     public long ClientMonotonicMs => _monotonic.ElapsedMilliseconds;
@@ -494,6 +497,7 @@ public sealed class KioskRuntime : IAsyncDisposable
                 else
                 {
                     _consecutiveHeartbeatFailures++;
+                    HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                     SignalTransportDownIfNeeded();
                 }
             }
@@ -501,6 +505,7 @@ public sealed class KioskRuntime : IAsyncDisposable
             {
                 Interlocked.Exchange(ref _heartbeatInvokeInFlight, 0);
                 _consecutiveHeartbeatFailures++;
+                HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                 try
                 {
                     await _queue!.EnqueueAsync(Guid.NewGuid(), "heartbeat_error", ex.Message, DateTime.UtcNow, ct);
@@ -534,7 +539,8 @@ public sealed class KioskRuntime : IAsyncDisposable
             // Dekker half: publish CTS, then consume latch (fast path skips delay).
             if (Interlocked.Exchange(ref _heartbeatKickPending, 0) != 0)
             {
-                await Task.Yield();
+                // Non-capturing yield: never resume on DispatcherSynchronizationContext (WPF).
+                await Task.Run(() => { }).ConfigureAwait(false);
                 return;
             }
 

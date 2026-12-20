@@ -626,6 +626,159 @@ public sealed class KioskHeartbeatPendingKickLatchTests
         await runtime.DisposeAsync();
     }
 
+    [Fact(Timeout = 20_000)]
+    public async Task heartbeat_failure_recorded_on_disconnected_else_branch()
+    {
+        // R3: else-branch failures raise HeartbeatFailureRecorded with 1, 2, ...
+        var transport = new FakeKioskHubTransport();
+        var failures = new List<int>();
+        var runtime = NewRuntime(transport);
+        runtime.TestHeartbeatInterval = TimeSpan.FromMilliseconds(20);
+        runtime.TestHeartbeatIntervalDelayAsync = async (_, _) => await Task.Yield();
+        runtime.HeartbeatFailureRecorded += n =>
+        {
+            lock (failures)
+            {
+                failures.Add(n);
+            }
+        };
+
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await WaitUntil(() => transport.HeartbeatCallCount >= 1, 5000);
+
+        transport.StartHandler = (_, _) => throw new HttpRequestException("server down");
+        transport.ForceClose(new Exception("server down"));
+        await WaitUntil(() => !runtime.IsTransportConnected, 2000);
+        await WaitUntil(() =>
+        {
+            lock (failures)
+            {
+                return failures.Count >= 2;
+            }
+        }, 5000);
+
+        int[] snapshot;
+        lock (failures)
+        {
+            snapshot = failures.ToArray();
+        }
+
+        Assert.True(snapshot.Length >= 2, $"expected >=2 failure events, got {snapshot.Length}");
+        Assert.Equal(1, snapshot[0]);
+        Assert.Equal(2, snapshot[1]);
+        await runtime.StopAsync();
+        await runtime.DisposeAsync();
+    }
+
+    [Fact(Timeout = 20_000)]
+    public async Task heartbeat_failure_recorded_on_invoke_throw_catch_branch()
+    {
+        // R3: InvokeAsync throw path raises HeartbeatFailureRecorded with 1, 2, ...
+        var transport = new FakeKioskHubTransport();
+        var failures = new List<int>();
+        var attempts = 0;
+        transport.HeartbeatHandler = _ =>
+        {
+            Interlocked.Increment(ref attempts);
+            throw new InvalidOperationException("heartbeat invoke throw");
+        };
+
+        var runtime = NewRuntime(transport);
+        runtime.TestHeartbeatInterval = TimeSpan.FromMilliseconds(20);
+        runtime.TestHeartbeatIntervalDelayAsync = async (_, _) => await Task.Yield();
+        runtime.HeartbeatFailureRecorded += n =>
+        {
+            lock (failures)
+            {
+                failures.Add(n);
+            }
+        };
+
+        await runtime.StartAsync(default);
+        await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+        await WaitUntil(() =>
+        {
+            lock (failures)
+            {
+                return failures.Count >= 2;
+            }
+        }, 5000);
+
+        int[] snapshot;
+        lock (failures)
+        {
+            snapshot = failures.ToArray();
+        }
+
+        Assert.True(Volatile.Read(ref attempts) >= 2);
+        Assert.True(snapshot.Length >= 2, $"expected >=2 failure events, got {snapshot.Length}");
+        Assert.Equal(1, snapshot[0]);
+        Assert.Equal(2, snapshot[1]);
+        await runtime.StopAsync();
+        await runtime.DisposeAsync();
+    }
+
+    [Fact(Timeout = 20_000)]
+    public async Task latch_fast_path_does_not_resume_on_captured_synchronization_context()
+    {
+        // R3: non-capturing yield — Task.Yield would Post to this SC; Task.Run+ConfigureAwait(false) must not.
+        var transport = new FakeKioskHubTransport();
+        var delayEntryCount = 0;
+        var beforePublishEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBeforePublish = new ManualResetEventSlim(false);
+        var previous = SynchronizationContext.Current;
+        var counting = new CountingSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(counting);
+        try
+        {
+            var runtime = NewRuntime(transport);
+            runtime.TestHeartbeatInterval = TimeSpan.FromSeconds(60);
+            runtime.TestHeartbeatIntervalDelayAsync = async (_, ct) =>
+            {
+                Interlocked.Increment(ref delayEntryCount);
+                try
+                {
+                    await Task.Delay(60_000, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            };
+
+            await runtime.StartAsync(default);
+            await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
+            await WaitUntil(() => Volatile.Read(ref delayEntryCount) >= 1, 5000);
+
+            ArmOneShotBeforePublishHold(runtime, beforePublishEntered, releaseBeforePublish, TimeSpan.FromSeconds(8));
+            runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
+            await WaitTcs(beforePublishEntered.Task, 5000, "before-publish hold");
+
+            var postsAtPromptedInvokeEntry = -1;
+            transport.HeartbeatHandler = _ =>
+            {
+                // Entered after fast-path yield returns and before InvokeAsync completes (no SC Post yet).
+                Interlocked.Exchange(ref postsAtPromptedInvokeEntry, counting.PostCount);
+                return Task.FromResult(new KioskHeartbeatAck { SessionStatus = "Locked" });
+            };
+
+            var postsBeforeFastPath = counting.PostCount;
+            var before = transport.HeartbeatCallCount;
+            runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
+            releaseBeforePublish.Set();
+            await WaitUntil(() => transport.HeartbeatCallCount > before, 5000);
+
+            Assert.True(Volatile.Read(ref postsAtPromptedInvokeEntry) >= 0, "prompted Invoke did not enter handler");
+            Assert.Equal(postsBeforeFastPath, Volatile.Read(ref postsAtPromptedInvokeEntry));
+            await runtime.StopAsync();
+            await runtime.DisposeAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
     private static KioskRuntime NewRuntime(FakeKioskHubTransport transport)
     {
         var runtime = new KioskRuntime(() => new HttpClient())
@@ -635,6 +788,24 @@ public sealed class KioskHeartbeatPendingKickLatchTests
         };
         runtime.ConfigureForTests(transport, new LatchQueue(), "http://x", Guid.NewGuid(), "k", "PC-LATCH");
         return runtime;
+    }
+
+    /// <summary>Counts Post calls; runs callbacks on the thread pool (net48-safe).</summary>
+    private sealed class CountingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
+
+        public override SynchronizationContext CreateCopy() => this;
     }
 
     /// <summary>ADJ-1: one-shot before-publish hold with bounded Wait; disarms itself.</summary>
