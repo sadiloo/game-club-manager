@@ -1852,11 +1852,22 @@ async function confirmBillPayments() {
       settleShortRemainderAsDebt: !!settleShortRemainderAsDebt,
     });
     if (billTarget === "buffet-only" && buffetOpenSaleId) {
-      try {
-        const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`, { suppressError: true });
-        collectible = detail.bill?.collectibleToman ?? lastBillCollectibleToman ?? 0;
-      } catch (_) {
-        collectible = lastBillCollectibleToman ?? 0;
+      // B-1: when lastPreviewToken is already set from open/preview, do not refresh
+      // via GET (live rounding would overwrite token/collectible and silent-confirm).
+      collectible = lastBillCollectibleToman ?? 0;
+      if (lastPreviewToken == null) {
+        try {
+          const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`, { suppressError: true });
+          collectible = detail.bill?.collectibleToman ?? lastBillCollectibleToman ?? 0;
+          if (detail?.bill?.collectibleToman != null) {
+            lastBillCollectibleToman = Number(detail.bill.collectibleToman) || 0;
+          }
+          if (detail?.bill?.previewToken != null && String(detail.bill.previewToken) !== "") {
+            lastPreviewToken = String(detail.bill.previewToken);
+          }
+        } catch (_) {
+          collectible = lastBillCollectibleToman ?? 0;
+        }
       }
       if (collectible === 0 && !payments.length) payments = [];
       else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
@@ -1879,18 +1890,23 @@ async function confirmBillPayments() {
       document.getElementById("buffetPanel").classList.add("hidden");
     } else {
       collectible = lastBillCollectibleToman;
-      try {
-        const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill`, { suppressError: true });
-        if (bill && bill.collectibleToman != null) {
-          collectible = bill.collectibleToman;
-          lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
-        }
-        // Do not storeBillPreviewMeta here — GET /bill has no payment draft, so
-        // shortRemainderToman is often 0 and would wipe settleShortRemainderAsDebt (N1).
-        if (bill && bill.previewToken != null && String(bill.previewToken) !== "") {
-          lastPreviewToken = String(bill.previewToken);
-        }
-      } catch (_) {}
+      // B-1: only fall back to GET /bill when no previewed token yet. A live GET
+      // recomputes under current rounding and would overwrite lastPreviewToken,
+      // silently confirming after a mid-open Manager rounding change (no 409).
+      if (lastPreviewToken == null) {
+        try {
+          const bill = await api(`/api/operator/sessions/${selectedSessionId}/bill`, { suppressError: true });
+          if (bill && bill.collectibleToman != null) {
+            collectible = bill.collectibleToman;
+            lastBillCollectibleToman = Number(bill.collectibleToman) || 0;
+          }
+          // Do not storeBillPreviewMeta here — GET /bill has no payment draft, so
+          // shortRemainderToman is often 0 and would wipe settleShortRemainderAsDebt (N1).
+          if (bill && bill.previewToken != null && String(bill.previewToken) !== "") {
+            lastPreviewToken = String(bill.previewToken);
+          }
+        } catch (_) {}
+      }
       if (collectible === 0) payments = [];
       else if (payments.length === 0) payments = [{ method: "Cash", amountToman: collectible }];
       try {

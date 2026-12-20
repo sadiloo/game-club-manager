@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using GameClub.Server.Data;
 using GameClub.Server.Operator;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 
 namespace GameClub.Server.Tests;
@@ -385,5 +388,151 @@ public sealed class S51_13_14_PaymentAndSettingsE2eTests(GameClubWebApplicationF
         Assert.Equal(beforePreview + 1, previewCount);
         Assert.Equal("tok-2", await page.EvaluateAsync<string>("() => lastPreviewToken"));
         Assert.False(await page.Locator("#bill").EvaluateAsync<bool>("el => el.classList.contains('hidden')"));
+    }
+
+    /// <summary>
+    /// B-1: Manager mid-open rounding change must yield real 409 stale_preview (no silent
+    /// confirm via GET /bill token overwrite), then a second confirm at the recomputed amount.
+    /// Unmocked — NewPanelPageAsync proxies to the real test server only.
+    /// </summary>
+    [Fact]
+    public async Task T4_4_manager_rounding_change_real_409_stale_preview_then_confirm()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var op = await factory.CreateOperatorClientAsync();
+
+        using (var up = new StringContent(
+                   """{"enabled":true,"stepToman":5000,"direction":"Up","applyToWallet":true,"walletMinBillToman":5000,"allowWalletShortBalanceDebt":true}""",
+                   Encoding.UTF8,
+                   "application/json"))
+        {
+            (await mgr.PutAsync("/api/operator/settings/rounding", up)).EnsureSuccessStatusCode();
+        }
+
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-B1", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-B1", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 50);
+
+        var page = await LoginAsAsync(op, "operator", "1111");
+        await page.EvaluateAsync("() => refreshGrid()");
+        await page.WaitForSelectorAsync(".tile[data-station-id='PS5-B1']");
+        await page.ClickAsync(".tile[data-station-id='PS5-B1']");
+        await page.WaitForSelectorAsync("#sessionActions:not(.hidden)");
+        await page.ClickAsync("#openBillBtn");
+        await page.WaitForSelectorAsync("#bill:not(.hidden)");
+
+        var detailUp = (await page.TextContentAsync("#billDetail")) ?? "";
+        Assert.Contains("95000", detailUp.Replace(" ", "", StringComparison.Ordinal), StringComparison.Ordinal);
+
+        // Real preview under Up rounding seeds lastPreviewToken (GET/open bill has no token field).
+        // Keep paymentDraft empty so confirm defaults cash from lastBillCollectibleToman.
+        var previewRes = await op.PostAsJsonAsync(
+            $"/api/operator/sessions/{sessionId}/bill/preview",
+            new { payments = new[] { new { method = "Cash", amountToman = 95_000L } } });
+        previewRes.EnsureSuccessStatusCode();
+        var preview = await previewRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(95_000, preview.GetProperty("collectibleToman").GetInt64());
+        var tokenUp = preview.GetProperty("previewToken").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(tokenUp));
+        await page.EvaluateAsync(
+            @"(token) => {
+                lastPreviewToken = token;
+                lastBillCollectibleToman = 95000;
+                paymentDraft = [];
+            }",
+            tokenUp);
+
+        using (var down = new StringContent(
+                   """{"enabled":true,"stepToman":5000,"direction":"Down","applyToWallet":true,"walletMinBillToman":5000,"allowWalletShortBalanceDebt":true}""",
+                   Encoding.UTF8,
+                   "application/json"))
+        {
+            (await mgr.PutAsync("/api/operator/settings/rounding", down)).EnsureSuccessStatusCode();
+        }
+
+        // B-1: with a previewed token, confirm must NOT refresh via GET /bill (would adopt live token/amount).
+        var getBillBeforeConfirm = 0;
+        void OnRequest(object? _, IRequest req)
+        {
+            if (req.Method == "GET"
+                && req.Url.Contains($"/sessions/{sessionId}/bill", StringComparison.Ordinal)
+                && !req.Url.Contains("/bill/", StringComparison.Ordinal))
+            {
+                getBillBeforeConfirm++;
+            }
+        }
+
+        page.Request += OnRequest;
+        try
+        {
+            var staleConfirm = page.WaitForResponseAsync(r =>
+                r.Request.Method == "POST"
+                && r.Url.Contains($"/sessions/{sessionId}/bill/confirm", StringComparison.Ordinal));
+            await page.ClickAsync("#confirmBtn");
+            var staleRes = await staleConfirm;
+            Assert.Equal(0, getBillBeforeConfirm);
+            Assert.Equal(409, staleRes.Status);
+            var staleBody = await staleRes.JsonAsync<JsonElement>();
+            Assert.Equal("stale_preview", staleBody.GetProperty("code").GetString());
+            Assert.Equal(90_000, staleBody.GetProperty("collectibleToman").GetInt64());
+            var confirmPost = staleRes.Request.PostData ?? "";
+            Assert.Contains(tokenUp!, confirmPost, StringComparison.Ordinal);
+        }
+        finally
+        {
+            page.Request -= OnRequest;
+        }
+
+        await WaitUntilAsync(
+            async () =>
+            {
+                var warn = page.Locator("#billStalePreviewWarn");
+                return await warn.CountAsync() > 0
+                    && !(await warn.GetAttributeAsync("class") ?? "").Contains("hidden", StringComparison.Ordinal)
+                    && (await warn.InnerTextAsync()) == "تنظیمات گرد کردن عوض شده؛ پیش‌نمایش را دوباره بگیرید.";
+            },
+            TimeSpan.FromSeconds(15),
+            "B-1 stale warn");
+
+        Assert.False(await page.Locator("#bill").EvaluateAsync<bool>("el => el.classList.contains('hidden')"));
+        var detailDown = (await page.TextContentAsync("#billDetail")) ?? "";
+        Assert.Contains("90000", detailDown.Replace(" ", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        var tokenDown = await page.EvaluateAsync<string>("() => lastPreviewToken");
+        Assert.False(string.IsNullOrWhiteSpace(tokenDown));
+        Assert.NotEqual(tokenUp, tokenDown);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, await db.Invoices.CountAsync());
+        }
+
+        var okConfirm = page.WaitForResponseAsync(r =>
+            r.Request.Method == "POST"
+            && r.Url.Contains($"/sessions/{sessionId}/bill/confirm", StringComparison.Ordinal));
+        await page.ClickAsync("#confirmBtn");
+        var okRes = await okConfirm;
+        // Session confirm returns 200 + invoice body (not 204); treat 2xx as success.
+        Assert.True(okRes.Ok, $"second confirm status {okRes.Status}");
+        Assert.Equal(200, okRes.Status);
+
+        await WaitUntilAsync(
+            async () =>
+            {
+                using var scope = factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                return await db.Invoices.AnyAsync(i => i.SessionId == sessionId);
+            },
+            TimeSpan.FromSeconds(15),
+            "invoice after second confirm");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inv = await db.Invoices.SingleAsync(i => i.SessionId == sessionId);
+            Assert.Equal(90_000, inv.CollectibleToman);
+        }
     }
 }
