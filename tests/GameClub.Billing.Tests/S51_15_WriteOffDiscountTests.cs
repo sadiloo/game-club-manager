@@ -76,4 +76,31 @@ public sealed class S51_15_WriteOffDiscountTests
             charge.TotalAmountToman,
             settled.MoneyConsumedToman + settled.DiscountToman);
     }
+
+    [Fact]
+    public void e16_o17_covered_gross_also_when_grace_minute_enabled()
+    {
+        // review B-1: GraceMinuteEnabled=true must still apply O17 (no discount on written-off portion).
+        // Grace free minute (gross 2_000 / waived net 1_800) then O17 on the rest → 5_755 / 42_445
+        // (grace=false baseline remains 5_555 / 44_445).
+        var charge = FlatGross100k();
+        var settled = AccountSettlement.Settle(
+            charge,
+            new PcAccount("m", 50_000),
+            graceMinuteEnabled: true,
+            discount: new SessionDiscount(LevelPercent: 10));
+        Assert.Equal(50_000, settled.MoneyConsumedToman);
+        Assert.Equal(5_755, settled.DiscountToman);
+        Assert.Equal(42_445, settled.WriteOffToman);
+        Assert.Equal(1_800, settled.Grace!.WaivedToman);
+        Assert.Equal(0, settled.UncoveredToman);
+        Assert.Equal(0, settled.OmittedToman);
+        Assert.True(settled.DiscountToman < 10_000, "must not grant pre-O17 full-gross 10% under grace");
+        Assert.Equal(
+            charge.TotalAmountToman,
+            settled.MoneyConsumedToman
+                + settled.DiscountToman
+                + settled.WriteOffToman
+                + settled.Grace.WaivedToman);
+    }
 }

@@ -272,5 +272,12 @@ public sealed class S51_12_OverTenderWriteOffUnitTests
         Assert.Equal(5_000, OperatorBillService.ResolveChangeToman(null, 15_000, [
             new OperatorBillService.PaymentInput("Cash", 20_000, null, null),
         ], null));
+
+        // QA FU-2: invalid/zero-change allocation must short-circuit to 0 (never PaymentSplitter.Split).
+        var invalidAlloc = new AllocationResult(
+            false, 15_000, 0, 15_000, 0, 15_000, [], [], [], [], [], ChangeToman: 0);
+        Assert.Equal(0, OperatorBillService.ResolveChangeToman(invalidAlloc, 15_000, [
+            new OperatorBillService.PaymentInput("Cash", 20_000, null, null),
+        ], null));
     }
 }

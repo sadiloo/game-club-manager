@@ -338,9 +338,10 @@ public sealed class OperatorBillService(
         IReadOnlyList<PaymentInput> payments,
         Guid? customerId)
     {
-        if (allocation is { IsValid: true, ChangeToman: > 0 })
+        // QA FU-2: member allocation path never falls through to Split (walk-in only).
+        if (allocation is not null)
         {
-            return allocation.ChangeToman;
+            return allocation is { IsValid: true, ChangeToman: > 0 } ? allocation.ChangeToman : 0;
         }
 
         if (payments.Count == 0 || collectibleToman < 0)
