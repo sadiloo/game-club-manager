@@ -153,17 +153,12 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         await S3TestHelpers.RegisterConsole(_api, op, "PS5-S51-12", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-S51-12", 1);
-        factory.Clock.SetTehran(2026, 6, 3, 14, 1);
+        // Real 15_000 service line (no PendingBills mutation); 0 elapsed time so live preview = 15_000.
+        (await op.PostAsJsonAsync(
+            $"/api/operator/sessions/{sessionId}/sale/lines",
+            new { catalogItemId = CustomServiceId, customAmountToman = 15_000L }))
+            .EnsureSuccessStatusCode();
         (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var bill = await db.PendingBills.SingleAsync(b => b.SessionId == sessionId);
-            bill.UnroundedPayableToman = 15_000;
-            bill.RoundingToman = 0;
-            bill.CollectibleToman = 15_000;
-            await db.SaveChangesAsync();
-        }
 
         var payments = new { payments = new[] { new { method = "Cash", amountToman = 20_000L } } };
         var preview = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/preview", payments);
@@ -228,7 +223,7 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
         var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
         await PutRoundingAsync(mgr);
 
-        // Walk-in CardReader over-tender on 15_000 buffet.
+        // Walk-in CardReader over-tender on 15_000 buffet (already on P_DEF step → rounding 0).
         {
             var payments = new object[] { new { method = "CardReader", amountToman = 20_000L } };
             var (openSaleId, _) = await BuffetPreviewAsync(op, 15_000, payments);
@@ -238,13 +233,13 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
             var err = await confirm.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("payment_invalid", err.GetProperty("code").GetString());
-            Assert.True(err.TryGetProperty("collectibleToman", out _));
-            Assert.True(err.TryGetProperty("roundingToman", out _));
-            Assert.True(err.TryGetProperty("unroundedPayableToman", out _));
+            Assert.Equal(15_000, err.GetProperty("collectibleToman").GetInt64());
+            Assert.Equal(0, err.GetProperty("roundingToman").GetInt64());
+            Assert.Equal(15_000, err.GetProperty("unroundedPayableToman").GetInt64());
             await AssertZeroInvoicesAsync();
         }
 
-        // Member W49_000 + CardReader 5_000 on 50_000.
+        // Member W49_000 + CardReader 5_000 on 50_000 (raw 49_500 → +500 rounding).
         {
             var customerId = await CreateCustomerAsync(op, "09125121701");
             await TopUpAsync(op, customerId, 49_000);
@@ -260,13 +255,13 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
             var err = await confirm.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("payment_invalid", err.GetProperty("code").GetString());
-            Assert.True(err.TryGetProperty("collectibleToman", out _));
-            Assert.True(err.TryGetProperty("roundingToman", out _));
-            Assert.True(err.TryGetProperty("unroundedPayableToman", out _));
+            Assert.Equal(50_000, err.GetProperty("collectibleToman").GetInt64());
+            Assert.Equal(500, err.GetProperty("roundingToman").GetInt64());
+            Assert.Equal(49_500, err.GetProperty("unroundedPayableToman").GetInt64());
             await AssertZeroInvoicesAsync();
         }
 
-        // Q1: non-cash covers 100% + extra Cash > 0.
+        // Q1: non-cash covers 100% + extra Cash > 0 (same rounded bill extras).
         {
             var customerId = await CreateCustomerAsync(op, "09125121702");
             await TopUpAsync(op, customerId, 50_000);
@@ -282,9 +277,9 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             Assert.Equal(HttpStatusCode.BadRequest, confirm.StatusCode);
             var err = await confirm.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("payment_invalid", err.GetProperty("code").GetString());
-            Assert.True(err.TryGetProperty("collectibleToman", out _));
-            Assert.True(err.TryGetProperty("roundingToman", out _));
-            Assert.True(err.TryGetProperty("unroundedPayableToman", out _));
+            Assert.Equal(50_000, err.GetProperty("collectibleToman").GetInt64());
+            Assert.Equal(500, err.GetProperty("roundingToman").GetInt64());
+            Assert.Equal(49_500, err.GetProperty("unroundedPayableToman").GetInt64());
             await AssertZeroInvoicesAsync();
         }
     }
@@ -381,7 +376,6 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
     {
         await S3TestHelpers.ResetAsync(factory);
         await S3TestHelpers.RegisterPc(_api, "PC-O17", PilotSeed.PcNormalGroupId);
-        Guid customerId;
         await using (var setup = factory.Services.CreateAsyncScope())
         {
             var db = setup.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -402,23 +396,20 @@ public sealed class S51_12_OverTenderWriteOffHttpTests(GameClubWebApplicationFac
             };
             db.Customers.Add(customer);
             // Eligible balance for login (50k → ~25 min @ 2k/min); play 50 min → overshoot.
+            // LifetimePlayMinutes = 6_000 (= 100h) → Silver 10% without opening-balance POST.
             db.CustomerMembers.Add(new CustomerMemberEntity
             {
                 CustomerId = customer.Id,
                 RealToman = 50_000,
                 BasisRealToman = 50_000,
+                LifetimePlayMinutes = 6_000,
             });
             await db.SaveChangesAsync();
-            customerId = customer.Id;
             await setup.ServiceProvider.GetRequiredService<KioskCustomerAuthService>()
                 .SetCredentialAsync(customer.Id, "o17m20", "pass", default);
         }
 
-        // Lifetime hours for Silver 10% level discount.
         var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
-        (await mgr.PostAsJsonAsync(
-            $"/api/operator/members/customers/{customerId}/opening-balance",
-            new { lifetimeHours = 100L })).EnsureSuccessStatusCode();
 
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var opPair = await factory.CreateOperatorClientAsync();
