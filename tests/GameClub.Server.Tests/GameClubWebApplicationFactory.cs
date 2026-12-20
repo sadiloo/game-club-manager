@@ -37,12 +37,16 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
     public GameClubWebApplicationFactory()
     {
+        ProcessStartClock = new MutableKioskServerProcessStartClock(Clock.UtcNow.UtcDateTime);
         LiveFactories[_factoryId] = this;
     }
 
     public TestMutableClock Clock { get; } = new(DateTimeOffset.UtcNow);
 
-  /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
+    /// <summary>Process-start fence for LastSeen connectivity (mutable for restart tests).</summary>
+    public MutableKioskServerProcessStartClock ProcessStartClock { get; }
+
+    /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
     public PcSpecialBandHarnessOptions? HarnessPcSpecialBand { get; set; }
 
     /// <summary>When set, all requests appear to come from this remote address (loopback tests).</summary>
@@ -146,6 +150,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(Clock);
+            services.RemoveAll<IKioskServerProcessStartClock>();
+            services.AddSingleton<IKioskServerProcessStartClock>(ProcessStartClock);
             services.AddSingleton(_ => this);
             services.AddSingleton<IStartupFilter, KioskLoginStallStartupFilter>();
             services.RemoveAll<IHostedService>();

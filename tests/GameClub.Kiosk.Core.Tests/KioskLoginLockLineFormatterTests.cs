@@ -13,8 +13,7 @@ public sealed class KioskLoginLockLineFormatterTests
         signalRAutoReconnecting: false,
         pairingJustFailed: false,
         consecutiveHeartbeatFailures: 2,
-        lastHeartbeatAckUtc: DateTime.UtcNow,
-        utcNow: DateTime.UtcNow,
+        ageSinceLastSuccessfulAck: TimeSpan.Zero,
         lastErrorDetail: null);
 
     private static string WithLoginError(string errorKey)

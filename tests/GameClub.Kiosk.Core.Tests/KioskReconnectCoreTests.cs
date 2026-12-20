@@ -493,8 +493,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         var state = KioskStationStatus.ResolveState(
@@ -505,8 +504,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.False(KioskStationStatus.ImpliesBareConnected(state));
@@ -525,8 +523,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 2,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.Contains(ConnNoResponse, byFailures, StringComparison.Ordinal);
@@ -540,8 +537,7 @@ public sealed class KioskReconnectCoreTests
                 pairingJustFailed: false,
                 hasOpenSession: false,
                 consecutiveHeartbeatFailures: 2,
-                lastHeartbeatAckUtc: DateTime.UtcNow,
-                utcNow: DateTime.UtcNow,
+                ageSinceLastSuccessfulAck: TimeSpan.Zero,
                 estimatedRemainingSeconds: null,
                 lastErrorDetail: null)));
 
@@ -553,8 +549,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow.AddSeconds(-30),
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.FromSeconds(30),
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.Contains(ConnNoResponse, byStaleAck, StringComparison.Ordinal);
@@ -568,8 +563,7 @@ public sealed class KioskReconnectCoreTests
                 pairingJustFailed: false,
                 hasOpenSession: false,
                 consecutiveHeartbeatFailures: 0,
-                lastHeartbeatAckUtc: DateTime.UtcNow.AddSeconds(-30),
-                utcNow: DateTime.UtcNow,
+                ageSinceLastSuccessfulAck: TimeSpan.FromSeconds(30),
                 estimatedRemainingSeconds: null,
                 lastErrorDetail: null)));
     }
@@ -618,8 +612,7 @@ public sealed class KioskReconnectCoreTests
             false,
             true,
             runtime.ConsecutiveHeartbeatFailures,
-            DateTime.UtcNow,
-            DateTime.UtcNow,
+            runtime.AgeSinceLastSuccessfulHeartbeatAck,
             600L,
             null);
         Assert.Contains(ConnNoResponse, status, StringComparison.Ordinal);
@@ -663,8 +656,7 @@ public sealed class KioskReconnectCoreTests
             false,
             true,
             runtime.ConsecutiveHeartbeatFailures,
-            DateTime.UtcNow,
-            DateTime.UtcNow,
+            runtime.AgeSinceLastSuccessfulHeartbeatAck,
             600L,
             null);
         Assert.DoesNotContain(ConnNoResponse, status, StringComparison.Ordinal);
@@ -698,8 +690,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.False(KioskStationStatus.ContainsConnectedWording(text));
@@ -712,8 +703,7 @@ public sealed class KioskReconnectCoreTests
                 pairingJustFailed: false,
                 hasOpenSession: false,
                 consecutiveHeartbeatFailures: 0,
-                lastHeartbeatAckUtc: DateTime.UtcNow,
-                utcNow: DateTime.UtcNow,
+                ageSinceLastSuccessfulAck: TimeSpan.Zero,
                 estimatedRemainingSeconds: null,
                 lastErrorDetail: null)));
     }
@@ -729,8 +719,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: true,
             consecutiveHeartbeatFailures: 2,
-            lastHeartbeatAckUtc: DateTime.UtcNow.AddSeconds(-20),
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.FromSeconds(20),
             estimatedRemainingSeconds: 3600L,
             lastErrorDetail: null);
         Assert.Contains(ConnNoResponse, failed, StringComparison.Ordinal);
@@ -744,8 +733,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: true,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             estimatedRemainingSeconds: 3500L,
             lastErrorDetail: null);
         Assert.Contains("مانده", recovered, StringComparison.Ordinal);
@@ -762,8 +750,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: true,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.Contains(ConnNotConnected, text, StringComparison.Ordinal);
@@ -777,8 +764,7 @@ public sealed class KioskReconnectCoreTests
                 pairingJustFailed: true,
                 hasOpenSession: false,
                 consecutiveHeartbeatFailures: 0,
-                lastHeartbeatAckUtc: null,
-                utcNow: DateTime.UtcNow,
+                ageSinceLastSuccessfulAck: null,
                 estimatedRemainingSeconds: null,
                 lastErrorDetail: null)));
     }
@@ -795,8 +781,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: utc,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: "hub down");
         Assert.Equal(KioskStatusConnectionKind.NotConnected, withDetail.Connection);
@@ -809,8 +794,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: utc,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.Equal(KioskStatusConnectionKind.Reconnecting, withoutDetail.Connection);
@@ -827,8 +811,7 @@ public sealed class KioskReconnectCoreTests
             pairingJustFailed: false,
             hasOpenSession: true,
             consecutiveHeartbeatFailures: 3,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             estimatedRemainingSeconds: null,
             lastErrorDetail: null);
         Assert.Contains(ConnNoResponse, text, StringComparison.Ordinal);
@@ -894,8 +877,7 @@ public sealed class KioskReconnectCoreTests
             signalRAutoReconnecting: false,
             pairingJustFailed: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             lastErrorDetail: null);
         var leasePrefix = KioskStatusMessages.FormatStationTemplate(KioskStatusMessages.Keys.LockedLeaseExpired, "PC-1")
             + KioskStatusMessages.DisplayText(KioskStatusMessages.Keys.Join);
@@ -910,8 +892,7 @@ public sealed class KioskReconnectCoreTests
             signalRAutoReconnecting: false,
             pairingJustFailed: false,
             consecutiveHeartbeatFailures: 3,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             lastErrorDetail: null);
         var activePrefix = KioskStatusMessages.FormatStationTemplate(KioskStatusMessages.Keys.Locked, "PC-2")
             + KioskStatusMessages.DisplayText(KioskStatusMessages.Keys.Join);
@@ -939,7 +920,6 @@ public sealed class KioskReconnectCoreTests
             false,
             0,
             null,
-            DateTime.UtcNow,
             null,
             null);
         var lineState = KioskStationStatus.ResolveState(
@@ -951,7 +931,6 @@ public sealed class KioskReconnectCoreTests
             false,
             0,
             null,
-            DateTime.UtcNow,
             null,
             null);
         Assert.False(KioskStationStatus.ContainsConnectedWording(status));

@@ -58,7 +58,6 @@ public sealed class KioskHostService : IAsyncDisposable
     private KioskDisplayDto? _lastDisplay;
     private bool _runCatalogOnFirstConnected;
     private bool _pairingJustFailed;
-    private DateTime? _lastHeartbeatAckUtc;
     private Guid _operatorFreeUseId;
     private string _operatorFreeUseMessage = "";
     private readonly KioskFreeUseIdleMonitor _freeUseIdleMonitor = new(DateTime.UtcNow);
@@ -485,7 +484,6 @@ public sealed class KioskHostService : IAsyncDisposable
 
     private void OnHeartbeatAcknowledged(KioskHeartbeatAck ack)
     {
-        _lastHeartbeatAckUtc = DateTime.UtcNow;
         if (ack.CredentialsVersion > 0 && ack.CredentialsVersion != _credentialsVersion)
         {
             _credentialsVersion = ack.CredentialsVersion;
@@ -788,8 +786,7 @@ public sealed class KioskHostService : IAsyncDisposable
                 _runtime.SignalRAutoReconnecting,
                 _pairingJustFailed,
                 _runtime.ConsecutiveHeartbeatFailures,
-                _lastHeartbeatAckUtc,
-                DateTime.UtcNow,
+                _runtime.AgeSinceLastSuccessfulHeartbeatAck,
                 _runtime.LastTransportErrorDetail);
             PresentStatusLine(lockState);
             return;
@@ -803,8 +800,7 @@ public sealed class KioskHostService : IAsyncDisposable
             _pairingJustFailed,
             _sessionId != Guid.Empty,
             _runtime.ConsecutiveHeartbeatFailures,
-            _lastHeartbeatAckUtc,
-            DateTime.UtcNow,
+            _runtime.AgeSinceLastSuccessfulHeartbeatAck,
             _lastDisplay?.EstimatedRemainingSeconds,
             _runtime.LastTransportErrorDetail);
         PresentStatusLine(resolveState);

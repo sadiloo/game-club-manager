@@ -149,6 +149,7 @@ public static class ServerApplication
         builder.Services.AddSwaggerGen();
         builder.Services.AddSingleton<IOperatorPanelNotifier, OperatorPanelNotifier>();
         builder.Services.AddSingleton<IClock, SystemClock>();
+        builder.Services.AddSingleton<IKioskServerProcessStartClock, KioskServerProcessStartClock>();
         builder.Services.AddOptions<PcSpecialBandHarnessOptions>();
         builder.Services.AddScoped<OperatorContext>();
         builder.Services.AddHttpContextAccessor();

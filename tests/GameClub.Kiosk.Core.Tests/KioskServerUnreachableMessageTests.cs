@@ -103,8 +103,7 @@ public sealed class KioskServerUnreachableMessageTests
             pairingJustFailed: false,
             hasOpenSession: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: null,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: null,
             estimatedRemainingSeconds: null,
             lastErrorDetail: KioskServerTransportErrors.FormatDetail(new HttpRequestException("name not resolved")));
 

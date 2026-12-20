@@ -463,6 +463,7 @@ public sealed class SessionCloser(
 public sealed class SessionService(
     AppDbContext db,
     IClock clock,
+    Kiosk.IKioskServerProcessStartClock processStart,
     AuditService audit,
     SessionBilling billing,
     RateConfigService rates,
@@ -522,6 +523,7 @@ public sealed class SessionService(
         => SessionInternetSupport.ChangeInternetAsync(
             db,
             clock,
+            processStart,
             audit,
             billing,
             rates,

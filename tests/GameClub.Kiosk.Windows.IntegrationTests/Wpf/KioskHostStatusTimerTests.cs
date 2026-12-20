@@ -1432,7 +1432,7 @@ public sealed class KioskHostStatusTimerTests
             runtime.BindSession(sessionId);
             runtime.GetType().GetField("_consecutiveHeartbeatFailures", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(runtime, 3);
-            SetField(host, "_lastHeartbeatAckUtc", DateTime.UtcNow.AddMinutes(-5));
+            // NoResponse via consecutive failures (>=2); monotonic ack age is owned by KioskRuntime (A1/G3).
 
             typeof(KioskHostService).GetMethod("OnRuntimeConnectionStatus", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(host, new object[] { KioskTransportPhase.Connected, "" });
