@@ -37,12 +37,18 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
     public GameClubWebApplicationFactory()
     {
+        // Default MinValue so non-restart tests are never fenced by real wall-clock process start
+        // (tests that need a restart fence set ProcessStartedUtc explicitly).
+        ProcessStartClock = new MutableKioskServerProcessStartClock(DateTime.MinValue);
         LiveFactories[_factoryId] = this;
     }
 
     public TestMutableClock Clock { get; } = new(DateTimeOffset.UtcNow);
 
-  /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
+    /// <summary>Process-start fence for LastSeen connectivity (mutable for restart tests).</summary>
+    public MutableKioskServerProcessStartClock ProcessStartClock { get; }
+
+    /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
     public PcSpecialBandHarnessOptions? HarnessPcSpecialBand { get; set; }
 
     /// <summary>When set, all requests appear to come from this remote address (loopback tests).</summary>
@@ -146,6 +152,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(Clock);
+            services.RemoveAll<IKioskServerProcessStartClock>();
+            services.AddSingleton<IKioskServerProcessStartClock>(ProcessStartClock);
             services.AddSingleton(_ => this);
             services.AddSingleton<IStartupFilter, KioskLoginStallStartupFilter>();
             services.RemoveAll<IHostedService>();
@@ -379,6 +387,8 @@ internal static class S3TestHelpers
     {
         factory.SimulatedRemoteIpAddress = null;
         factory.DeadPcBackgroundSweepEnabled = false;
+        // Prevent ProcessStartedUtc leakage across tests that share a collection factory.
+        factory.ProcessStartClock.ProcessStartedUtc = DateTime.MinValue;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.ExecuteSqlRawAsync(TruncateSql);

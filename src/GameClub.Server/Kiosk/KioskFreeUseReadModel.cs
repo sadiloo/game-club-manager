@@ -16,10 +16,25 @@ internal static class KioskFreeUseReadModel
         KioskFreeUseEntity row,
         DateTime? deviceLastContactUtc,
         DateTime nowUtc)
+        => ForReportRow(row, deviceLastContactUtc, nowUtc, processStartedUtc: DateTime.MinValue);
+
+    /// <summary>
+    /// Report-row view with process-start fencing for live contact (AC-1). Pre-start LastSeen is not live.
+    /// <see cref="ForOpenRow"/> signature is unchanged (Option A / N1 — called from OperatorBillService).
+    /// </summary>
+    public static ReportRowView ForReportRow(
+        KioskFreeUseEntity row,
+        DateTime? deviceLastContactUtc,
+        DateTime nowUtc,
+        DateTime processStartedUtc)
     {
         var isOpen = row.EndedAtUtc is null;
-        var lastContact = isOpen ? deviceLastContactUtc : null;
-        var noContact = KioskFreeUsePresence.IsNoContact(lastContact, nowUtc, isOpen);
+        var rawOpenContact = isOpen ? deviceLastContactUtc : null;
+        var lastContact = isOpen
+            ? KioskLastSeenConnectivity.EffectiveLastContactUtc(rawOpenContact, processStartedUtc)
+            : null;
+        var preStartStale = isOpen && rawOpenContact is not null && lastContact is null;
+        var noContact = preStartStale || KioskFreeUsePresence.IsNoContact(lastContact, nowUtc, isOpen);
         var durationEnd = KioskFreeUsePresence.EffectiveDurationEnd(row.EndedAtUtc, lastContact, nowUtc, noContact);
         var durationSeconds = (long)Math.Max(0, (durationEnd - row.StartedAtUtc).TotalSeconds);
         return new ReportRowView(

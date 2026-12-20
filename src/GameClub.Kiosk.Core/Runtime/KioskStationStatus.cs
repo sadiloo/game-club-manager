@@ -16,8 +16,7 @@ public static class KioskStationStatus
         bool pairingJustFailed,
         bool hasOpenSession,
         int consecutiveHeartbeatFailures,
-        DateTime? lastHeartbeatAckUtc,
-        DateTime utcNow,
+        TimeSpan? ageSinceLastSuccessfulAck,
         long? estimatedRemainingSeconds,
         string? lastErrorDetail)
     {
@@ -39,9 +38,7 @@ public static class KioskStationStatus
 
         if (hasOpenSession && !offline)
         {
-            var noResponse = consecutiveHeartbeatFailures >= 2
-                || (lastHeartbeatAckUtc.HasValue
-                    && utcNow - lastHeartbeatAckUtc.Value > TimeSpan.FromSeconds(NoServerResponseAfterSeconds));
+            var noResponse = IsNoResponse(consecutiveHeartbeatFailures, ageSinceLastSuccessfulAck);
             if (estimatedRemainingSeconds is long seconds)
             {
                 if (hubTransportConnected && noResponse)
@@ -75,9 +72,7 @@ public static class KioskStationStatus
 
         if (!hasOpenSession && hubTransportConnected && transportPhase == KioskTransportPhase.Connected)
         {
-            var noResponse = consecutiveHeartbeatFailures >= 2
-                || (lastHeartbeatAckUtc.HasValue
-                    && utcNow - lastHeartbeatAckUtc.Value > TimeSpan.FromSeconds(NoServerResponseAfterSeconds));
+            var noResponse = IsNoResponse(consecutiveHeartbeatFailures, ageSinceLastSuccessfulAck);
             if (noResponse)
             {
                 return StationConn(stationId, KioskStatusConnectionKind.NoResponse);
@@ -97,8 +92,7 @@ public static class KioskStationStatus
         bool signalRAutoReconnecting,
         bool pairingJustFailed,
         int consecutiveHeartbeatFailures,
-        DateTime? lastHeartbeatAckUtc,
-        DateTime utcNow,
+        TimeSpan? ageSinceLastSuccessfulAck,
         string? lastErrorDetail)
     {
         var inner = ResolveState(
@@ -109,8 +103,7 @@ public static class KioskStationStatus
             pairingJustFailed,
             hasOpenSession: false,
             consecutiveHeartbeatFailures,
-            lastHeartbeatAckUtc,
-            utcNow,
+            ageSinceLastSuccessfulAck,
             estimatedRemainingSeconds: null,
             lastErrorDetail);
         var root = leaseExpired ? KioskStatusRootKind.LockedLeaseExpired : KioskStatusRootKind.Locked;
@@ -154,8 +147,7 @@ public static class KioskStationStatus
         bool pairingJustFailed,
         bool hasOpenSession,
         int consecutiveHeartbeatFailures,
-        DateTime? lastHeartbeatAckUtc,
-        DateTime utcNow,
+        TimeSpan? ageSinceLastSuccessfulAck,
         long? estimatedRemainingSeconds,
         string? lastErrorDetail)
         => KioskStatusPresentationBuilder.Build(
@@ -167,8 +159,7 @@ public static class KioskStationStatus
                 pairingJustFailed,
                 hasOpenSession,
                 consecutiveHeartbeatFailures,
-                lastHeartbeatAckUtc,
-                utcNow,
+                ageSinceLastSuccessfulAck,
                 estimatedRemainingSeconds,
                 lastErrorDetail),
             loginErrorText: null,
@@ -182,8 +173,7 @@ public static class KioskStationStatus
         bool signalRAutoReconnecting,
         bool pairingJustFailed,
         int consecutiveHeartbeatFailures,
-        DateTime? lastHeartbeatAckUtc,
-        DateTime utcNow,
+        TimeSpan? ageSinceLastSuccessfulAck,
         string? lastErrorDetail)
         => KioskStatusPresentationBuilder.Build(
             FormatLocalLockScreenState(
@@ -194,11 +184,15 @@ public static class KioskStationStatus
                 signalRAutoReconnecting,
                 pairingJustFailed,
                 consecutiveHeartbeatFailures,
-                lastHeartbeatAckUtc,
-                utcNow,
+                ageSinceLastSuccessfulAck,
                 lastErrorDetail),
             loginErrorText: null,
             transientErrorKey: null).ToCombinedText();
+
+    private static bool IsNoResponse(int consecutiveHeartbeatFailures, TimeSpan? ageSinceLastSuccessfulAck)
+        => consecutiveHeartbeatFailures >= 2
+           || (ageSinceLastSuccessfulAck is TimeSpan age
+               && age > TimeSpan.FromSeconds(NoServerResponseAfterSeconds));
 
     private static KioskStatusLineState StationConn(string stationId, KioskStatusConnectionKind conn)
         => new(KioskStatusRootKind.StationWithConnection, stationId, conn, null);
