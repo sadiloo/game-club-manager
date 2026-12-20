@@ -10,7 +10,8 @@ public static class CounterPaymentRecording
     public static List<PaymentLineEntity> BuildPaymentLines(
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
         AllocationResult? allocation,
-        Guid? customerId)
+        Guid? customerId,
+        long? collectibleToman = null)
     {
         foreach (var pay in payments)
         {
@@ -45,6 +46,53 @@ public static class CounterPaymentRecording
                     WalletCustomerId = tender.Method == PaymentMethod.Wallet ? customerId : null,
                     WalletRealDrawnToman = tender.Method == PaymentMethod.Wallet ? tender.RealDrawnToman : 0,
                     WalletGiftDrawnToman = tender.Method == PaymentMethod.Wallet ? tender.GiftDrawnToman : 0,
+                });
+            }
+
+            return lines;
+        }
+
+        // N1: walk-in / allocation-null — derive effective cash via Split (Q5).
+        IReadOnlyList<TenderResult>? effective = null;
+        if (collectibleToman is long payable)
+        {
+            var tenders = new List<Tender>(payments.Count);
+            foreach (var pay in payments)
+            {
+                tenders.Add(new Tender(OperatorPaymentMethods.Parse(pay.Method), pay.AmountToman));
+            }
+
+            var split = PaymentSplitter.Split(payable, tenders);
+            if (split.IsValid)
+            {
+                effective = split.Tenders;
+            }
+        }
+
+        if (effective is not null)
+        {
+            foreach (var tender in effective)
+            {
+                if (!tender.Accepted || tender.AmountToman <= 0)
+                {
+                    continue;
+                }
+
+                var pay = tender.Index >= 0 && tender.Index < payments.Count
+                    ? payments[tender.Index]
+                    : payments[0];
+                lines.Add(new PaymentLineEntity
+                {
+                    Method = tender.Method,
+                    AmountToman = tender.AmountToman,
+                    DestinationCardId = pay.DestinationCardId,
+                    Reference = pay.Reference,
+                    ConfirmationStatus = tender.Method == PaymentMethod.CardToCard
+                        ? PaymentConfirmationStatus.Pending
+                        : PaymentConfirmationStatus.Settled,
+                    WalletCustomerId = tender.Method == PaymentMethod.Wallet ? customerId : null,
+                    WalletRealDrawnToman = 0,
+                    WalletGiftDrawnToman = 0,
                 });
             }
 
