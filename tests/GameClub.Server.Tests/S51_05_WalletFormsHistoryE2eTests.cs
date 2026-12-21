@@ -226,8 +226,25 @@ public sealed class S51_05_WalletFormsHistoryE2eTests(GameClubWebApplicationFact
         // M-HIST-SECOND-PUSH
         Assert.Equal(lenPick, await page.EvaluateAsync<int>("() => history.length"));
         Assert.Equal("برگشت", await page.GetAttributeAsync("[data-cp='back']", "aria-label"));
+        // FU-2: install once per page before in-layer Back (ADJ-4: orig.apply(history, arguments))
+        await page.EvaluateAsync("""
+            () => {
+              if (window.__cpHistCountersInstalled) return;
+              window.__cpHistCountersInstalled = true;
+              window.__cpPop = 0;
+              window.__cpPush = 0;
+              window.addEventListener('popstate', () => { window.__cpPop++; });
+              const orig = history.pushState;
+              history.pushState = function () {
+                window.__cpPush++;
+                return orig.apply(history, arguments);
+              };
+            }
+            """);
         await page.ClickAsync("[data-cp='back']");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-pick-row");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__cpPop"));
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__cpPush"));
         Assert.False(await page.Locator("[data-cp='back']").IsVisibleAsync());
         Assert.Equal(lenPick, await page.EvaluateAsync<int>("() => history.length"));
         await AssertOnOperatorAsync(page);
