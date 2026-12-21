@@ -349,6 +349,139 @@ function Wait-CheckpointGuardRunning {
     }
 }
 
+function Test-CheckpointGuardMarkedForDeletion {
+    <#
+    Issue #84 / ADJ-2: detect SCM delete-pending via real signals (DeleteFlag=1 and/or Win32 1072),
+    not status-text parsing. -Probe is injectable so box Pester can drive it deterministically.
+    #>
+    param(
+        [string] $ServiceName = "CheckpointGuard",
+        [scriptblock] $Probe = $null
+    )
+    if ($null -ne $Probe) {
+        return [bool](& $Probe)
+    }
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+    if (Test-Path -LiteralPath $key) {
+        try {
+            $flag = (Get-ItemProperty -LiteralPath $key -Name DeleteFlag -ErrorAction SilentlyContinue).DeleteFlag
+            if ([int]$flag -eq 1) { return $true }
+        } catch { }
+    }
+    # ERROR_SERVICE_MARKED_FOR_DELETE = 1072: sc config against a delete-pending service.
+    $prev = $global:LASTEXITCODE
+    try {
+        $null = & sc.exe config $ServiceName start= demand 2>&1
+        if ($LASTEXITCODE -eq 1072) { return $true }
+    } finally {
+        if ($null -ne $prev) { $global:LASTEXITCODE = $prev } else { $global:LASTEXITCODE = 0 }
+    }
+    return $false
+}
+
+function Wait-CheckpointGuardServiceDeleted {
+    <#
+    Issue #84 AC-1: after sc stop/delete, poll until CheckpointGuard is fully gone (Missing and not
+    marked-for-delete). Bounded deadline; injectable GetStatus / TestMarked / Sleep (no fixed-sleep fix).
+    Returns @{ Ok; Reason; Status; MarkedForDeletion; ElapsedMs }.
+    #>
+    param(
+        [int] $TimeoutSeconds = 60,
+        [int] $PollMilliseconds = 250,
+        [scriptblock] $GetStatus = { $s = Get-Service CheckpointGuard -ErrorAction SilentlyContinue; if ($s) { [string]$s.Status } else { "Missing" } },
+        [scriptblock] $TestMarked = { Test-CheckpointGuardMarkedForDeletion },
+        [scriptblock] $Sleep = { param([int] $Ms) Start-Sleep -Milliseconds $Ms }
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $status = "Unknown"
+    $marked = $false
+    while ($true) {
+        $status = [string](& $GetStatus)
+        $marked = [bool](& $TestMarked)
+        $now = [int]$clock.ElapsedMilliseconds
+        # M-03: Missing alone is not enough while DeleteFlag/1072 still says pending.
+        if ($status -eq "Missing" -and -not $marked) {
+            return @{ Ok = $true; Reason = "deleted"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        }
+        if ($now -ge ($TimeoutSeconds * 1000)) {
+            return @{
+                Ok                 = $false
+                Reason             = "guard_not_deleted_within_${TimeoutSeconds}s"
+                Status             = $status
+                MarkedForDeletion  = $marked
+                ElapsedMs          = $now
+            }
+        }
+        & $Sleep $PollMilliseconds
+    }
+}
+
+function Wait-CheckpointGuardReadyForRegister {
+    <#
+    Issue #84 AC-2/AC-8 / ADJ-2/ADJ-6: wait until Gone (New-Service) or Reusable (exists, not delete-pending;
+    Running is reusable in-place for B-7). Abort on deadline while still marked/transitional.
+    Returns @{ Outcome = Gone|Reusable|Abort; Ok; Reason; Status; MarkedForDeletion; ElapsedMs }.
+    #>
+    param(
+        [int] $TimeoutSeconds = 60,
+        [int] $PollMilliseconds = 250,
+        [scriptblock] $GetStatus = { $s = Get-Service CheckpointGuard -ErrorAction SilentlyContinue; if ($s) { [string]$s.Status } else { "Missing" } },
+        [scriptblock] $TestMarked = { Test-CheckpointGuardMarkedForDeletion },
+        [scriptblock] $Sleep = { param([int] $Ms) Start-Sleep -Milliseconds $Ms }
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $status = "Unknown"
+    $marked = $false
+    while ($true) {
+        $status = [string](& $GetStatus)
+        $marked = [bool](& $TestMarked)
+        $now = [int]$clock.ElapsedMilliseconds
+        if ($marked) {
+            # Stay in wait; never treat Missing+marked as ready (M-03).
+        } elseif ($status -eq "Missing") {
+            return @{ Outcome = "Gone"; Ok = $true; Reason = "gone"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        } elseif ($status -eq "Running" -or $status -eq "Stopped") {
+            # ADJ-6: Running (B-7 upgrade) is reusable without stopping.
+            return @{ Outcome = "Reusable"; Ok = $true; Reason = "reusable"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        }
+        # StopPending / StartPending / other transitional without DeleteFlag: keep polling.
+        if ($now -ge ($TimeoutSeconds * 1000)) {
+            return @{
+                Outcome            = "Abort"
+                Ok                 = $false
+                Reason             = "guard_not_ready_for_register_within_${TimeoutSeconds}s"
+                Status             = $status
+                MarkedForDeletion  = $marked
+                ElapsedMs          = $now
+            }
+        }
+        & $Sleep $PollMilliseconds
+    }
+}
+
+function Set-CheckpointGuardServiceConfig {
+    <#
+    Issue #84 AC-3: reapply binary path, start type, failure actions, and SDDL on every install
+    (fresh New-Service and reuse / Running upgrade path).
+    #>
+    param(
+        [Parameter(Mandatory)][string] $BinaryPath,
+        [Parameter(Mandatory)][string] $Sddl,
+        [string] $ServiceName = "CheckpointGuard",
+        [scriptblock] $InvokeSc = {
+            param([string[]] $ScArgs)
+            & sc.exe @ScArgs | Out-Null
+            return [int]$LASTEXITCODE
+        }
+    )
+    $cfg = & $InvokeSc @("config", $ServiceName, "binPath=", $BinaryPath, "start=", "auto")
+    if ($cfg -ne 0) { throw "sc.exe config $ServiceName failed exit $cfg" }
+    $fail = & $InvokeSc @("failure", $ServiceName, "reset=", "86400", "actions=", "restart/60000/restart/60000/restart/60000")
+    if ($fail -ne 0) { throw "sc.exe failure $ServiceName failed exit $fail" }
+    $sd = & $InvokeSc @("sdset", $ServiceName, $Sddl)
+    if ($sd -ne 0) { throw "sc.exe sdset $ServiceName failed exit $sd" }
+}
+
 Export-ModuleMember -Function @(
     "Get-CheckpointUtf8NoBomEncoding",
     "Set-CheckpointUtf8NoBomFile",
@@ -371,5 +504,9 @@ Export-ModuleMember -Function @(
     "Get-CheckpointSetupFailureIniPath",
     "Clear-CheckpointSetupFailureRecord",
     "Write-CheckpointSetupFailureRecord",
-    "Wait-CheckpointGuardRunning"
+    "Wait-CheckpointGuardRunning",
+    "Test-CheckpointGuardMarkedForDeletion",
+    "Wait-CheckpointGuardServiceDeleted",
+    "Wait-CheckpointGuardReadyForRegister",
+    "Set-CheckpointGuardServiceConfig"
 )

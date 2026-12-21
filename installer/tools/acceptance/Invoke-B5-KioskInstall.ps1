@@ -5,20 +5,50 @@
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
+Import-Module (Join-Path $PSScriptRoot "..\CheckpointInstall.Common.psm1") -Force
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 $log = Join-Path $LogsDir "b5-kiosk-install.log"
 
+function Write-B5InnoLogTail {
+    param(
+        [string] $LogPath,
+        [string] $Label
+    )
+    if (-not $LogPath) {
+        Write-Host "B-5: ($Label) Inno log path empty"
+        return
+    }
+    if (-not (Test-Path -LiteralPath $LogPath)) {
+        Write-Host "B-5: ($Label) Inno log missing: $LogPath"
+        return
+    }
+    Write-Host "B-5: === tail Inno /LOG ($Label): $LogPath ==="
+    Get-Content -LiteralPath $LogPath -Tail 120 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "B-5 inno: $_" }
+}
+
+function Invoke-B5SilentKioskSetup {
+    param(
+        [string] $SetupPath,
+        [string] $LogPath,
+        [string] $Label
+    )
+    Write-Host "B-5: silent kiosk install ($Label)"
+    $proc = Start-Process -FilePath $SetupPath -ArgumentList @(
+        "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$LogPath"
+    ) -Wait -PassThru
+    if ($proc.ExitCode -notin 0, 3010) {
+        Write-B5InnoLogTail -LogPath $LogPath -Label $Label
+        throw "B-5: kiosk setup exit $($proc.ExitCode) ($Label)"
+    }
+    if ($proc.ExitCode -eq 3010) {
+        Write-Host "B-5: exit 3010 (restart needed) with /NORESTART as expected ($Label)"
+    }
+    return $proc
+}
+
 Write-Host "B-5: silent kiosk install"
-$proc = Start-Process -FilePath $KioskSetup -ArgumentList @(
-    "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
-) -Wait -PassThru
-# Exit 3010 allowed when restart needed
-if ($proc.ExitCode -notin 0, 3010) {
-    throw "B-5: kiosk setup exit $($proc.ExitCode)"
-}
-if ($proc.ExitCode -eq 3010) {
-    Write-Host "B-5: exit 3010 (restart needed) with /NORESTART as expected"
-}
+$proc = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $log -Label "first"
 Assert-InnoSetupLogNoFailedRuns -LogPath $log
 Assert-KioskPostinstallCompleted -InnoLogPath $log
 
@@ -41,17 +71,70 @@ $fp1 = $fpMatch.Matches[0].Groups[1].Value
 $kioskUnins = Get-ChildItem "C:\Program Files\Checkpoint\Kiosk\unins*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($kioskUnins) {
     $u = Start-Process -FilePath $kioskUnins.FullName -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -Wait -PassThru
-    if ($u.ExitCode -ne 0) { throw "B-5: kiosk uninstall exit $($u.ExitCode)" }
+    if ($u.ExitCode -ne 0) {
+        Write-B5InnoLogTail -LogPath $log -Label "first-before-uninstall"
+        throw "B-5: kiosk uninstall exit $($u.ExitCode)"
+    }
 }
 $log2 = Join-Path $LogsDir "b5-kiosk-install-second.log"
-$proc2 = Start-Process -FilePath $KioskSetup -ArgumentList @(
-    "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log2"
-) -Wait -PassThru
-if ($proc2.ExitCode -notin 0, 3010) { throw "B-5: second install exit $($proc2.ExitCode)" }
+$proc2 = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $log2 -Label "second"
 $fpLine2 = Select-String -LiteralPath $log2 -Pattern "password fingerprint sha256=([0-9a-f]{64})" | Select-Object -Last 1
 if (-not $fpLine2) { throw "B-5: second install fingerprint line missing" }
 $fp2 = $fpLine2.Matches[0].Groups[1].Value
 if ($fp1 -eq $fp2) { throw "B-5: kiosk password fingerprint must differ between installs" }
+
+# ADJ-3: deterministic delete-pending leg — hold an open SCM handle across uninstall so delete stays
+# pending until the handle is released inside the uninstall wait window. Base/M-01/M-02 fail with 150.
+Write-Host "B-5: deterministic delete-pending reinstall leg"
+$logPending = Join-Path $LogsDir "b5-kiosk-install-pending.log"
+$null = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $logPending -Label "pending-prep"
+Assert-KioskPostinstallCompleted -InnoLogPath $logPending
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class CheckpointB5ScmHold {
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  public static extern IntPtr OpenSCManager(string machine, string db, uint access);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  public static extern IntPtr OpenService(IntPtr scm, string name, uint access);
+  [DllImport("advapi32.dll", SetLastError = true)]
+  public static extern bool CloseServiceHandle(IntPtr handle);
+}
+"@
+$scm = [CheckpointB5ScmHold]::OpenSCManager($null, $null, 0x0001) # SC_MANAGER_CONNECT
+if ($scm -eq [IntPtr]::Zero) { throw "B-5: OpenSCManager failed err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+$svcHandle = [CheckpointB5ScmHold]::OpenService($scm, "CheckpointGuard", 0x0001) # SERVICE_QUERY_STATUS
+if ($svcHandle -eq [IntPtr]::Zero) {
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
+    throw "B-5: OpenService CheckpointGuard failed err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+}
+Write-Host "B-5: holding OpenService handle during uninstall (delete-pending)"
+$unins2 = Get-ChildItem "C:\Program Files\Checkpoint\Kiosk\unins*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $unins2) {
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($svcHandle)
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
+    throw "B-5: pending leg missing uninstaller"
+}
+$uJob = Start-Process -FilePath $unins2.FullName -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -PassThru
+# Poll until DeleteFlag/1072 appears (or uninstall finishes), then release the handle so the uninstall wait can complete.
+$markedBy = (Get-Date).AddSeconds(45)
+$sawMarked = $false
+while ((Get-Date) -lt $markedBy) {
+    if (Test-CheckpointGuardMarkedForDeletion) { $sawMarked = $true; break }
+    if ($uJob.HasExited) { break }
+    Start-Sleep -Milliseconds 200
+}
+Write-Host "B-5: releasing OpenService handle (sawMarked=$sawMarked)"
+[void][CheckpointB5ScmHold]::CloseServiceHandle($svcHandle)
+[void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
+$uJob.WaitForExit()
+if ($uJob.ExitCode -ne 0) {
+    Write-B5InnoLogTail -LogPath $logPending -Label "pending-prep"
+    throw "B-5: pending-leg uninstall exit $($uJob.ExitCode)"
+}
+$logPending2 = Join-Path $LogsDir "b5-kiosk-install-pending-second.log"
+$null = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $logPending2 -Label "pending-second"
 
 Start-Sleep -Seconds 5
 Start-InstallerCheckpointGuard

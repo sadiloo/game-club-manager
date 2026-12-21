@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/issue-84-kiosk-guard-install`  
-**Status**: Stage 1 — tasks written; **STOP before implement**.  
+**Status**: Stage 3 implement complete under ADJ-1..ADJ-6 (Stage 2 PLAN GO).  
 **Rule**: TDD — **RED tests first** (injected Pester + B-5 log2 harness), then GREEN allow-list only. Fence: `installer/**` (listed files) + `scripts/windows/Write-InstallerAcceptanceStepDiagnostics.ps1` (diagnostics only) + optional `docs/install/**` + `specs/028-issue-84-kiosk-guard-install/**`. **0** `src/GameClub.Kiosk.Guard/**`, **0** `src/GameClub.Kiosk.Core/**`, **0** `tests/GameClub.Kiosk.Core.Tests/**`. No fixed-sleep fix; no exit rewrite; no stability 30/5 change; no regex-as-behavioural-proof. Specs-only push this stage; **no PR** until parent GO for implement. Cover **AC-1..AC-8** and **M-01..M-08**.
 
 ---

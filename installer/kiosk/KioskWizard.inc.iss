@@ -52,6 +52,34 @@ begin
     RunKioskPostinstallPhase;
 end;
 
+procedure RunKioskUninstallGuardWait;
+var
+  Rc: Integer;
+  Ps, Script, Params: String;
+begin
+  { ADJ-1: Inno ignores [UninstallRun] exit codes; Exec here can fail uninstall. Quote -File path. }
+  Ps := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  Script := ExpandConstant('{pf}\Checkpoint\Guard\tools\kiosk-uninstall-guard.ps1');
+  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + Script + '"';
+  Log('CHECKPOINT_KIOSK_UNINSTALL_GUARD_EXEC');
+  if not ExecAndLogOutput(Ps, Params, '', SW_HIDE, ewWaitUntilTerminated, Rc, nil) then
+  begin
+    Log('CHECKPOINT_KIOSK_UNINSTALL_ABORT exec_failed');
+    ExitProcess(1);
+  end;
+  if Rc <> 0 then
+  begin
+    Log('CHECKPOINT_KIOSK_UNINSTALL_ABORT exit=' + IntToStr(Rc));
+    ExitProcess(Rc);
+  end;
+end;
+
+procedure KioskCurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RunKioskUninstallGuardWait;
+end;
+
 function GetCustomSetupExitCode: Integer;
 begin
   Result := 0;
