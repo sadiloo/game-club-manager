@@ -27,65 +27,189 @@ public sealed class KioskRuntimeInternetApplyTests
 
     /// <summary>
     /// ADJ-1: parks <see cref="KioskRuntime.TestHeartbeatIntervalDelayAsync"/> until the test releases beats explicitly.
+    /// R2: Connected-kick cancel of <c>intervalToken</c> must not leave dead TCS for release to consume
+    /// (orphaned holds previously made absolute entry waits hang at "delay entries 2/3").
     /// </summary>
     private sealed class ControlledDelayGate
     {
-        private readonly ConcurrentQueue<TaskCompletionSource<bool>> _parked = new();
+        private readonly object _sync = new();
+        private readonly Queue<TaskCompletionSource<bool>> _parked = new();
         private int _entries;
-        private TaskCompletionSource<bool> _entrySignal = NewTcs();
+        private TaskCompletionSource<bool> _liveSignal = NewTcs();
 
         public int Entries => Volatile.Read(ref _entries);
 
-        public Task DelayAsync(TimeSpan _, CancellationToken ct)
+        /// <summary>Incomplete holds still in the park queue (canceled/released holds do not count).</summary>
+        public int LiveParked
         {
-            var hold = NewTcs();
-            _parked.Enqueue(hold);
-            var n = Interlocked.Increment(ref _entries);
-            _entrySignal.TrySetResult(true);
-            return hold.Task.WaitAsync(ct);
+            get
+            {
+                lock (_sync)
+                {
+                    PruneCompletedUnlocked();
+                    return CountIncompleteUnlocked();
+                }
+            }
         }
 
-        public async Task WaitForEntriesAsync(int count, int timeoutMs, string label)
+        private int CountIncompleteUnlocked()
+        {
+            var n = 0;
+            foreach (var hold in _parked)
+            {
+                if (!hold.Task.IsCompleted)
+                {
+                    n++;
+                }
+            }
+
+            return n;
+        }
+
+        private void PruneCompletedUnlocked()
+        {
+            while (_parked.Count > 0 && _parked.Peek().Task.IsCompleted)
+            {
+                _parked.Dequeue();
+            }
+        }
+
+        /// <summary>
+        /// Pulse waiters when a live park exists. Only allocate a fresh signal while the queue is empty
+        /// and the current signal is already completed — never replace an incomplete signal waiters hold.
+        /// </summary>
+        private Task CaptureLiveWaitUnlocked()
+        {
+            if (CountIncompleteUnlocked() == 0 && _liveSignal.Task.IsCompleted)
+            {
+                _liveSignal = NewTcs();
+            }
+
+            return _liveSignal.Task;
+        }
+
+        public async Task DelayAsync(TimeSpan _, CancellationToken ct)
+        {
+            var hold = NewTcs();
+            lock (_sync)
+            {
+                _parked.Enqueue(hold);
+                Interlocked.Increment(ref _entries);
+                _liveSignal.TrySetResult(true);
+            }
+
+            // Link intervalToken cancel (Connected kick) to the hold itself. WaitAsync(ct) alone
+            // throws OCE while leaving hold incomplete — that orphaned TCS was what Release wasted.
+            using (ct.Register(() =>
+                   {
+                       hold.TrySetCanceled(ct);
+                       lock (_sync)
+                       {
+                           PruneCompletedUnlocked();
+                       }
+                   }))
+            {
+                try
+                {
+                    await hold.Task.ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Live = incomplete queue entries only. Dequeue-on-release drops live immediately,
+                    // so WaitForLiveParkAsync cannot return on a stale post-release counter.
+                    lock (_sync)
+                    {
+                        PruneCompletedUnlocked();
+                    }
+                }
+            }
+        }
+
+        /// <summary>Wait until at least one incomplete (live) delay hold is parked.</summary>
+        public async Task WaitForLiveParkAsync(int timeoutMs, string label)
         {
             var deadline = TimeSpan.FromMilliseconds(timeoutMs);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            while (Entries < count)
+            while (true)
             {
+                Task signalTask;
+                lock (_sync)
+                {
+                    PruneCompletedUnlocked();
+                    if (CountIncompleteUnlocked() > 0)
+                    {
+                        return;
+                    }
+
+                    signalTask = CaptureLiveWaitUnlocked();
+                }
+
                 var remaining = deadline - sw.Elapsed;
                 if (remaining <= TimeSpan.Zero)
                 {
-                    Assert.Fail($"{label}: delay entries {Entries}/{count} not reached within {timeoutMs}ms");
-                }
-
-                var signal = _entrySignal;
-                if (Entries >= count)
-                {
-                    break;
+                    Assert.Fail($"{label}: no live parked delay within {timeoutMs}ms (entries={Entries}, live=0)");
                 }
 
                 try
                 {
-                    await signal.Task.WaitAsync(remaining);
+                    await signalTask.WaitAsync(remaining).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {
-                    Assert.Fail($"{label}: delay entries {Entries}/{count} not reached within {timeoutMs}ms");
+                    Assert.Fail($"{label}: no live parked delay within {timeoutMs}ms (entries={Entries}, live={LiveParked})");
                 }
-
-                Interlocked.CompareExchange(ref _entrySignal, NewTcs(), signal);
             }
         }
 
-        public void Release(int count = 1)
+        /// <summary>
+        /// Atomically claim and complete one live parked delay (skips canceled orphans; retries if cancel wins the race).
+        /// Prefer this over WaitForLiveParkAsync + separate release to avoid Connected-kick cancel between wait and release.
+        /// Dequeues before completing so live count drops immediately (no finally-lag false WaitForLivePark).
+        /// </summary>
+        public async Task WaitAndReleaseOneAsync(int timeoutMs, string label)
         {
-            for (var i = 0; i < count; i++)
+            var deadline = TimeSpan.FromMilliseconds(timeoutMs);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
             {
-                if (!_parked.TryDequeue(out var hold))
+                TaskCompletionSource<bool>? hold = null;
+                Task signalTask;
+                lock (_sync)
                 {
-                    throw new InvalidOperationException($"ControlledDelayGate.Release: no parked delay ({i}/{count})");
+                    PruneCompletedUnlocked();
+                    if (_parked.Count > 0)
+                    {
+                        hold = _parked.Dequeue();
+                    }
+
+                    signalTask = CaptureLiveWaitUnlocked();
                 }
 
-                hold.TrySetResult(true);
+                if (hold is not null)
+                {
+                    if (hold.TrySetResult(true))
+                    {
+                        return;
+                    }
+
+                    // Lost race to intervalToken cancel — try the next live park.
+                    continue;
+                }
+
+                var remaining = deadline - sw.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    Assert.Fail($"{label}: no live parked delay to release within {timeoutMs}ms (entries={Entries}, live={LiveParked})");
+                }
+
+                try
+                {
+                    await signalTask.WaitAsync(remaining).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    Assert.Fail($"{label}: no live parked delay to release within {timeoutMs}ms (entries={Entries}, live={LiveParked})");
+                }
             }
         }
     }
@@ -193,8 +317,7 @@ public sealed class KioskRuntimeInternetApplyTests
         // Release interval parks until ≥3 further heartbeats while apply still held (budget ≤ today's 5s).
         for (var i = 0; i < 8 && !enoughBeats.Task.IsCompleted; i++)
         {
-            await delayGate.WaitForEntriesAsync(i + 1, 5_000, $"hb-continues delay{i + 1}");
-            delayGate.Release(1);
+            await delayGate.WaitAndReleaseOneAsync(5_000, $"hb-continues delay{i + 1}");
         }
 
         await AwaitTcs(enoughBeats.Task, 5_000, ">=3 further heartbeats");
@@ -270,9 +393,8 @@ public sealed class KioskRuntimeInternetApplyTests
 
         // Beat 1 is the immediate Invoke (before any delay).
         await AwaitTcs(v1Entered.Task, 2_000, "fifo v1 entered");
-        await delayGate.WaitForEntriesAsync(1, 2_000, "fifo delay1");
-        delayGate.Release(1); // beat 2 → v2 queued behind in-flight v1
-        await delayGate.WaitForEntriesAsync(2, 2_000, "fifo delay2 parked");
+        await delayGate.WaitAndReleaseOneAsync(2_000, "fifo delay1"); // beat 2 → v2 queued behind in-flight v1
+        await delayGate.WaitForLiveParkAsync(2_000, "fifo delay2 parked");
 
         Assert.False(v2Entered.Task.IsCompleted, "v2 must not start before gate0 is released");
         gates[0].TrySetResult(true);
@@ -385,16 +507,14 @@ public sealed class KioskRuntimeInternetApplyTests
         // ≥3 further duplicate beats of v1 (event-driven), still exactly one apply.
         for (var i = 0; i < 3; i++)
         {
-            await delayGate2.WaitForEntriesAsync(1 + i, 2_000, $"restart dup delay{i}");
-            delayGate2.Release(1);
+            await delayGate2.WaitAndReleaseOneAsync(2_000, $"restart dup delay{i}");
         }
 
         await AwaitTcs(duplicateBeat3.Task, 2_000, "≥3 duplicate beats");
         Assert.Equal(1, applyCount);
 
         Interlocked.Exchange(ref offerV2, 1);
-        await delayGate2.WaitForEntriesAsync(4, 2_000, "restart v2 delay");
-        delayGate2.Release(1);
+        await delayGate2.WaitAndReleaseOneAsync(2_000, "restart v2 delay");
         await AwaitTcs(apply2Done.Task, 2_000, "restart apply2");
         Assert.Equal(2, applyCount);
 
@@ -471,8 +591,7 @@ public sealed class KioskRuntimeInternetApplyTests
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
 
-        await delayGate.WaitForEntriesAsync(1, 2_000, "ac4 delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "ac4 delay1");
         await AwaitTcs(v1Entered.Task, 2_000, "ac4 v1 entered");
 
         Assert.False(v2Entered.Task.IsCompleted, "v2 must not start before v1 gate release");
@@ -538,8 +657,7 @@ public sealed class KioskRuntimeInternetApplyTests
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
 
-        await delayGate.WaitForEntriesAsync(1, 2_000, "m01 delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "m01 delay1");
         await AwaitTcs(v1Entered.Task, 2_000, "m01 v1 entered");
 
         runtime.TestOfferInternetCommandForTests(v2);
@@ -595,19 +713,17 @@ public sealed class KioskRuntimeInternetApplyTests
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
 
-        await delayGate.WaitForEntriesAsync(1, 2_000, "m02 delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "m02 delay1");
         await AwaitTcs(v1Entered.Task, 2_000, "m02 v1 entered");
         Assert.Equal(1, applyCount);
 
         // k≥2 further duplicate v1 offers during flight via controlled beats.
         for (var i = 0; i < 2; i++)
         {
-            await delayGate.WaitForEntriesAsync(2 + i, 2_000, $"m02 dup delay{i}");
-            delayGate.Release(1);
+            await delayGate.WaitAndReleaseOneAsync(2_000, $"m02 dup delay{i}");
         }
 
-        await delayGate.WaitForEntriesAsync(4, 2_000, "m02 post-dup parked");
+        await delayGate.WaitForLiveParkAsync(2_000, "m02 post-dup parked");
         Assert.Equal(1, applyCount);
 
         // Stop offering; release apply.
@@ -703,8 +819,7 @@ public sealed class KioskRuntimeInternetApplyTests
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
 
-        await delayGate.WaitForEntriesAsync(1, 2_000, "krace delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "krace delay1");
         await AwaitTcs(reachedDrain.Task, 2_000, "krace reached drain");
         drainContinue.TrySetResult(true);
         await AwaitTcs(v2Started.Task, 2_000, "krace/ADJ-5 v2 started");
@@ -792,15 +907,13 @@ public sealed class KioskRuntimeInternetApplyTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
-        await delayGate.WaitForEntriesAsync(1, 2_000, "restart-hb delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "restart-hb delay1");
         await AwaitTcs(apply1Entered.Task, 2_000, "restart-hb apply1");
 
         Interlocked.Exchange(ref offerSecond, 1);
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
-        await delayGate.WaitForEntriesAsync(2, 2_000, "restart-hb delay2");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "restart-hb delay2");
 
         apply1Release.TrySetResult(true);
         await AwaitTcs(v2Entered.Task, 2_000, "restart-hb v2");
@@ -873,15 +986,13 @@ public sealed class KioskRuntimeInternetApplyTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
-        await delayGate.WaitForEntriesAsync(1, 2_000, "defer delay1");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "defer delay1");
         await AwaitTcs(v1Entered.Task, 2_000, "defer v1");
 
         Interlocked.Exchange(ref offerSecond, 1);
         await runtime.StartAsync(cts.Token);
         await transport.StartAsync(default);
-        await delayGate.WaitForEntriesAsync(2, 2_000, "defer delay2");
-        delayGate.Release(1);
+        await delayGate.WaitAndReleaseOneAsync(2_000, "defer delay2");
 
         Assert.False(v2Entered.Task.IsCompleted, "v2 must not enter guard while v1 still holds");
 
