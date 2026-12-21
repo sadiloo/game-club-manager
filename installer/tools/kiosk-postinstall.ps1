@@ -11,9 +11,14 @@ Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 Import-Module Microsoft.PowerShell.LocalAccounts -ErrorAction SilentlyContinue
 
 #region CHECKPOINT_INTERNAL_TEST_HOOKS_BEGIN
-if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1" -and $env:CHECKPOINT_KIOSK_POSTINSTALL_FAIL -eq "1") {
-    Write-Host "CHECKPOINT_KIOSK_POSTINSTALL_FAILED (internal test hook)"
-    exit $script:CheckpointSetupExitFailKioskPostinstall
+if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1") {
+    if (-not [string]::IsNullOrWhiteSpace($env:CHECKPOINT_TEST_PASSWORD_BYTES)) {
+        Set-CheckpointRandomPasswordByteStream -Hex $env:CHECKPOINT_TEST_PASSWORD_BYTES
+    }
+    if ($env:CHECKPOINT_KIOSK_POSTINSTALL_FAIL -eq "1") {
+        Write-Host "CHECKPOINT_KIOSK_POSTINSTALL_FAILED (internal test hook)"
+        exit $script:CheckpointSetupExitFailKioskPostinstall
+    }
 }
 #endregion CHECKPOINT_INTERNAL_TEST_HOOKS_END
 
@@ -73,6 +78,13 @@ try {
     Write-Host "kiosk-postinstall: user setup failed: $($_.Exception.Message)"
     throw
 }
+
+#region CHECKPOINT_INTERNAL_TEST_HOOKS_BEGIN
+if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1" -and $env:CHECKPOINT_KIOSK_POSTINSTALL_STOP_AFTER_USER -eq "1") {
+    Write-Host "CHECKPOINT_KIOSK_POSTINSTALL_USER_SETUP_OK (internal test hook)"
+    exit 161
+}
+#endregion CHECKPOINT_INTERNAL_TEST_HOOKS_END
 
 $sid = (New-Object System.Security.Principal.NTAccount($KioskUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
 [Environment]::SetEnvironmentVariable("CHECKPOINT_KIOSK_SID", $sid, "Machine")
