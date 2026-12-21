@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/kiosk-internet-apply-flake`  
-**Status**: Stage 1 — tasks written; **STOP before implement**.  
+**Status**: Stage 3 implement complete (ADJ-1..ADJ-6). Specs+tests only; **0 src/**; no PR this agent.  
 **Rule**: Stage 3 edits **tests only** under `tests/GameClub.Kiosk.Core.Tests/**` (+ this specs dir). **`0 src/**`** unless re-classified after AC-4 Windows failure. No Skip, retries, catch-ignore, timeout increases (≤ 2 s / 5 s), no `.Wait`/`.GetResult()` in new/changed code, no weakened FIFO/dedup/stop-restart asserts. Specs-only push this stage; **no PR** until parent GO for implement.
 
 ---
