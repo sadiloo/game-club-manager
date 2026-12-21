@@ -185,21 +185,26 @@ public sealed class S51_09_RoundingSettingsHttpTests(GameClubWebApplicationFacto
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var managerId = await db.OperatorUsers.Where(u => u.Username == "manager").Select(u => u.Id).SingleAsync();
-        await db.AuditLog.Where(a => a.Action == RoundingSettingsService.AuditAction).ExecuteDeleteAsync();
+
+        // AC-6: before-count + latest-by-Id (not ExecuteDeleteAsync, not Single over all rows).
+        var before = await db.AuditLog.CountAsync(a => a.Action == RoundingSettingsService.AuditAction);
 
         var change = await mgr.PutAsync(Path, Json(FullJson(step: 3000)));
         Assert.Equal(HttpStatusCode.OK, change.StatusCode);
-        var audits = await db.AuditLog.Where(a => a.Action == RoundingSettingsService.AuditAction).ToListAsync();
-        Assert.Single(audits);
-        Assert.Equal(managerId, audits[0].ActorUserId);
-        using var details = JsonDocument.Parse(audits[0].DetailsJson);
+        Assert.Equal(before + 1, await db.AuditLog.CountAsync(a => a.Action == RoundingSettingsService.AuditAction));
+
+        var entry = await db.AuditLog
+            .Where(a => a.Action == RoundingSettingsService.AuditAction)
+            .OrderByDescending(a => a.Id)
+            .FirstAsync();
+        Assert.Equal(managerId, entry.ActorUserId);
+        using var details = JsonDocument.Parse(entry.DetailsJson);
         Assert.Equal(5000, details.RootElement.GetProperty("before").GetProperty("StepToman").GetInt64());
         Assert.Equal(3000, details.RootElement.GetProperty("after").GetProperty("StepToman").GetInt64());
 
-        var before = audits.Count;
         var noop = await mgr.PutAsync(Path, Json(FullJson(step: 3000)));
         Assert.Equal(HttpStatusCode.OK, noop.StatusCode);
-        Assert.Equal(before, await db.AuditLog.CountAsync(a => a.Action == RoundingSettingsService.AuditAction));
+        Assert.Equal(before + 1, await db.AuditLog.CountAsync(a => a.Action == RoundingSettingsService.AuditAction));
     }
 
     [Fact]
