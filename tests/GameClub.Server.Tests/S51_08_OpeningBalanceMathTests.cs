@@ -130,6 +130,18 @@ public sealed class S51_08_OpeningBalanceMathTests
         Assert.True(neg.WriteLedger);
     }
 
+    [Theory]
+    [InlineData(50_000L)]
+    [InlineData(-40_000L)]
+    public void ResolveMoneyPlan_nonzero_real_with_explicit_zero_debt_keeps_real(long realToman)
+    {
+        // AC-1 / AC-2 (Issue #99 FU-1): debtToman == 0 must not zero real (kills Q-01 / Q-02).
+        var plan = OpeningBalanceMath.ResolveMoneyPlan(realToman, null, 0);
+        Assert.Equal(realToman, plan.RealDeltaToman);
+        Assert.Equal(0, plan.GiftDeltaToman);
+        Assert.True(plan.WriteLedger);
+    }
+
     [Fact]
     public void ParseOptionalMoney_rejects_below_negative_MaxToman_accepts_MaxToman()
     {

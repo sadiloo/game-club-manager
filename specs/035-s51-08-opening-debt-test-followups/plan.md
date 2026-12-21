@@ -191,16 +191,17 @@ Literals only; no HTTP/DB; no oracle that reimplements the branch.
 | GREEN | Revert mutant; keep AC-4/AC-5 | Pass |
 | Cleanup | Mutant never committed; run via CI scratch or review-cluster prefixed DB | Never `:55432`; never start Postgres in-lane |
 
-### 4. Concrete mutant list (locked)
+### 4. Concrete mutant list (locked — Stage 2 ADJ-1 / ADJ-4)
 
-| ID | File (scratch) | Change | Killer asserts |
-| --- | --- | --- | --- |
-| **Q-01** | `OpeningBalanceMath.cs:85` | `debt > 0` → `debt >= 0` | AC-1 **and** AC-2 independently |
-| **Q-02** | `OpeningBalanceMath.cs` else-if | `realDelta = real` → `realDelta = 0` when `debtToman is not null` | AC-1 / AC-2 |
-| **R-01** | Income month-day / reporting path | Stop excluding OpeningBalance / attribute to opening day | AC-4 pre-top-up zeros |
-| **R-02** | monthly-days builder | Drop/zero post-close cash top-up on `jDay` | AC-5 25_000 asserts |
+| ID | File:line (`dd02ccb8`) | Original | Mutated | Killer asserts |
+| --- | --- | --- | --- | --- |
+| **Q-01** | `OpeningBalanceMath.cs:85` | `debt > 0` | `debt >= 0` | AC-1 **and** AC-2 independently (`RealDeltaToman`) |
+| **Q-02** | `OpeningBalanceMath.cs:89` | `else if (realToman is long real)` | `else if (realToman is long real && debtToman is null)` | AC-1 / AC-2 |
+| **R-01** | `OperatorReportingService.cs:264-268` | TopUpReal\|\|Correction && WorkingDay* match | also `\|\| OpeningBalance` and accept `WorkingDayYear == null` (ghost on every queried day) | AC-4 (`walletTopUpToman`/`receivedCashToman`/`receivedMoneyToman` == 0); also daily 25_000 |
+| **R-02** | `IncomeMonthDayTable.cs:143` | `walletTopUpToman = ReadLong(...)` | `walletTopUpToman = 0L` | AC-5 jDay + total `walletTopUpToman == 25_000` |
+| **R-02b** | `IncomeMonthDayTable.cs:145` | `receivedCashToman = ReadLong(...)` | `receivedCashToman = 0L` | AC-5 jDay + total `receivedCashToman == 25_000` |
 
-Zero survivors required for these locked mutants after Stage 3.
+Zero survivors required for all **5** locked mutants after Stage 3. R mutants proven only on temporary `agent/scratch/*` ubuntu net10 CI (ADJ-3); never commit mutants; never local `:55432`.
 
 ### 5. AC-7 / verification commands
 

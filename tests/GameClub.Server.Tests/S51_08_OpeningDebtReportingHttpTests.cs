@@ -12,11 +12,58 @@ namespace GameClub.Server.Tests;
 [Collection("server")]
 public sealed class S51_08_OpeningDebtReportingHttpTests(GameClubWebApplicationFactory factory)
 {
+    private static readonly string[] AcAmountFields =
+    [
+        "walletTopUpToman",
+        "receivedCashToman",
+        "receivedMoneyToman",
+    ];
+
     private static async Task<Guid> CreateCustomerAsync(HttpClient client, string mobile)
     {
         var res = await client.PostAsJsonAsync("/api/operator/customers", new { name = "S51-08-rep", mobile });
         res.EnsureSuccessStatusCode();
         return (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private static JsonElement RowForWorkingDay(JsonElement body, int year, int month, int day)
+    {
+        foreach (var row in body.GetProperty("rows").EnumerateArray())
+        {
+            var wd = row.GetProperty("workingDay");
+            if (wd.GetProperty("year").GetInt32() == year
+                && wd.GetProperty("month").GetInt32() == month
+                && wd.GetProperty("day").GetInt32() == day)
+            {
+                return row;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException($"No monthly-days row for workingDay {year}-{month}-{day}");
+    }
+
+    private static void AssertAmountFieldsEqual(JsonElement el, long expected)
+    {
+        foreach (var name in AcAmountFields)
+        {
+            Assert.Equal(expected, el.GetProperty(name).GetInt64());
+        }
+    }
+
+    private static void AssertOtherDayAmountsZero(JsonElement body, int year, int month, int day)
+    {
+        foreach (var row in body.GetProperty("rows").EnumerateArray())
+        {
+            var wd = row.GetProperty("workingDay");
+            if (wd.GetProperty("year").GetInt32() == year
+                && wd.GetProperty("month").GetInt32() == month
+                && wd.GetProperty("day").GetInt32() == day)
+            {
+                continue;
+            }
+
+            AssertAmountFieldsEqual(row, 0);
+        }
     }
 
     [Fact]
@@ -48,6 +95,14 @@ public sealed class S51_08_OpeningDebtReportingHttpTests(GameClubWebApplicationF
         Assert.Equal(5_000, cu8.GetProperty("giftCreditLiabilityToman").GetInt64());
         Assert.Equal(0, cu8.GetProperty("giftsIssuedToman").GetInt64());
 
+        // AC-4: before cash top-up, monthly-days must show no ghost opening amounts on jDay / total.
+        var jDay = JalaliDate.FromGregorian(new LocalDate(2026, 6, 3));
+        var monthDaysBefore = await mgr.GetFromJsonAsync<JsonElement>(
+            $"/api/operator/reports/income/monthly-days?year={jDay.Year}&month={jDay.Month}");
+        var jDayRowBefore = RowForWorkingDay(monthDaysBefore, 2026, 6, 3);
+        AssertAmountFieldsEqual(jDayRowBefore, 0);
+        AssertAmountFieldsEqual(monthDaysBefore.GetProperty("total"), 0);
+
         (await op.PostAsJsonAsync(
             $"/api/operator/members/customers/{debtorId}/wallet/top-up",
             new { method = "Cash", amountToman = 25_000L, giftToman = 0L, commandId = Guid.NewGuid() }))
@@ -69,14 +124,21 @@ public sealed class S51_08_OpeningDebtReportingHttpTests(GameClubWebApplicationF
         Assert.Equal(25_000, dailyAfter.GetProperty("receivedCashToman").GetInt64());
         Assert.Equal(0, dailyAfter.GetProperty("giftIssuedToman").GetInt64());
 
-        var jDay = JalaliDate.FromGregorian(new LocalDate(2026, 6, 3));
         var monthly = await mgr.GetFromJsonAsync<JsonElement>(
             $"/api/operator/reports/income/monthly?year={jDay.Year}&month={jDay.Month}");
         Assert.Equal(25_000, monthly.GetProperty("walletTopUpToman").GetInt64());
 
+        // AC-5: replace ValueKind tautology with real post-close monthly-days amounts.
         var monthDays = await mgr.GetFromJsonAsync<JsonElement>(
             $"/api/operator/reports/income/monthly-days?year={jDay.Year}&month={jDay.Month}");
-        Assert.True(monthDays.ValueKind is JsonValueKind.Object or JsonValueKind.Array);
+        var jDayRow = RowForWorkingDay(monthDays, 2026, 6, 3);
+        var total = monthDays.GetProperty("total");
+        AssertAmountFieldsEqual(jDayRow, 25_000);
+        AssertAmountFieldsEqual(total, 25_000);
+        Assert.Equal(
+            monthly.GetProperty("walletTopUpToman").GetInt64(),
+            total.GetProperty("walletTopUpToman").GetInt64());
+        AssertOtherDayAmountsZero(monthDays, 2026, 6, 3);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

@@ -8,7 +8,7 @@
 `tests/GameClub.Server.Tests/S51_08_OpeningDebtReportingHttpTests.cs`,  
 `specs/035-s51-08-opening-debt-test-followups/**`.  
 **`0 src/**`**, **`0 installer/**`**, **`0 scripts/**`**, **`0 .github/**`**, **`0 tests/GameClub.Kiosk.Core.Tests/**`**, **`0 specs/034-*/**`.  
-No Skip/Trait exclusion; no retries/sleeps/`Task.Delay`/timeout bumps; no try/catch swallowing; no regex/source-text tests; no `Assert.True(x is …)` tautologies; no conditional asserts; no removed/loosened existing asserts. Cover **AC-1..AC-7** and mutants **Q-01, Q-02, R-01, R-02**. Gate: **`t1566` TEST-ONLY fast gate** + scratch RED→GREEN + exact-SHA 5/5 CI.
+No Skip/Trait exclusion; no retries/sleeps/`Task.Delay`/timeout bumps; no try/catch swallowing; no regex/source-text tests; no `Assert.True(x is …)` tautologies; no conditional asserts; no removed/loosened existing asserts. Cover **AC-1..AC-7** + **ADJ-1..ADJ-4** and mutants **Q-01, Q-02, R-01, R-02, R-02b**. Gate: **`t1566` TEST-ONLY fast gate** + scratch RED→GREEN + exact-SHA 5/5 CI.
 
 ---
 
@@ -54,15 +54,16 @@ No Skip/Trait exclusion; no retries/sleeps/`Task.Delay`/timeout bumps; no try/ca
 **Allow-list**: `S51_08_OpeningDebtReportingHttpTests.cs` only for this phase.
 
 - [ ] T3.1 [US2] After both opening-balance posts (keep preview/cu8 asserts), compute `jDay` early; GET monthly-days **before** cash top-up
-- [ ] T3.2 [US2] Assert `total` + `jDay` row amount fields == 0 via `GetProperty` (minimum: `receivedMoneyToman`, `walletTopUpToman`, `receivedCashToman`) (**AC-4**)
+- [ ] T3.2 [US2] Assert `total` + `jDay` row `walletTopUpToman`/`receivedCashToman`/`receivedMoneyToman` == 0 via `GetProperty(...).GetInt64()` (**AC-4** / **ADJ-2**)
 - [ ] T3.3 [US2] Keep top-up / previewAfter / close / daily 25_000 / monthly 25_000 asserts verbatim (**AC-6**)
-- [ ] T3.4 [US2] Replace `:79` `Assert.True(ValueKind is Object or Array)` with post-close asserts: `jDay` row + `total` show 25_000 on received/top-up fields; `total.walletTopUpToman` matches monthly rollup; every other day row amounts stay 0 (**AC-5**)
+- [ ] T3.4 [US2] Replace `:79` `Assert.True(ValueKind is Object or Array)` with post-close asserts: `jDay` + `total` three fields == 25_000; `total.walletTopUpToman == monthly.walletTopUpToman`; other day rows amounts == 0 (**AC-5** / **ADJ-2**)
 - [ ] T3.5 [P] [US2] Keep DB OpeningBalance `Method` / `ShiftId` / `WorkingDayYear` null asserts (**AC-6**)
-- [ ] T3.6 [US2] Scratch RED-B: mutant that attributes OpeningBalance to opening’s day in monthly-days → AC-4 RED; revert → GREEN (**R-01**)
-- [ ] T3.7 [US2] Scratch R-02: drop/zero post-close cash on `jDay` → AC-5 RED; revert → GREEN
-- [ ] T3.8 [P] If AC-4/AC-5 fail on unmodified product → **STOP-AND-ESCALATE**; never touch `:55432`; never start Postgres in this lane
+- [ ] T3.6 [US2] Scratch CI **R-01** (`OperatorReportingService.cs:264-268`): OpeningBalance + null WorkingDayYear → named assert RED; one mutant per commit (**ADJ-1** / **ADJ-3**)
+- [ ] T3.7 [US2] Scratch CI **R-02** (`IncomeMonthDayTable.cs:143` `walletTopUpToman = 0L`) → AC-5 RED
+- [ ] T3.7b [US2] Scratch CI **R-02b** (`IncomeMonthDayTable.cs:145` `receivedCashToman = 0L`) → AC-5 RED
+- [ ] T3.8 [P] If AC-4/AC-5 fail on unmodified product → **STOP-AND-ESCALATE**; never touch `:55432`; never start Postgres in this lane; delete `agent/scratch/*` after capturing logs
 
-**Checkpoint**: Reporting fact stronger; tautology gone; R-01/R-02 killed; existing asserts preserved.
+**Checkpoint**: Reporting fact stronger; tautology gone; R-01/R-02/R-02b killed in scratch CI; existing asserts preserved.
 
 ---
 
@@ -72,8 +73,9 @@ No Skip/Trait exclusion; no retries/sleeps/`Task.Delay`/timeout bumps; no try/ca
 - [ ] T4.2 [US3] Prove reporting via exact-SHA **5/5** `pull_request` CI; ubuntu net10 log shows both `S51_08_OpeningBalanceMathTests` and `S51_08_OpeningDebtReportingHttpTests` passed, 0 skipped (**AC-7**)
 - [ ] V1 Q-01 killed (T2.4/T2.5 evidence)
 - [ ] V2 Q-02 killed (T2.6 evidence)
-- [ ] V3 R-01 killed (T3.6 evidence)
-- [ ] V4 R-02 killed (T3.7 evidence)
+- [ ] V3 R-01 killed (T3.6 scratch CI evidence)
+- [ ] V4 R-02 killed (T3.7 scratch CI evidence)
+- [ ] V5 R-02b killed (T3.7b scratch CI evidence)
 - [ ] C1 Diff fence: only the two test files + `specs/035-*/**`; **0** `src/**` / installer / scripts / `.github` / Kiosk.Core.Tests / `034-*`
 - [ ] C2 Grep: no Skip; no `Task.Delay`; no new ValueKind tautology; no weakened/removed asserts; no committed mutants
 - [ ] C3 Trailing LF / `CRLF=0` on touched text files
@@ -97,7 +99,7 @@ No Skip/Trait exclusion; no retries/sleeps/`Task.Delay`/timeout bumps; no try/ca
 - Phase 2 math can proceed without DB; Phase 3 reporting needs CI or review-cluster DB.
 - Phase 3 RED-B after AC-4 exists; R-02 after AC-5 exists.
 - Phase 4 after GREEN; C1/C2/C3 before claiming done; T4.2 needs PR CI.
-- **Q-01, Q-02, R-01, R-02** are mandatory kills.
+- **Q-01, Q-02, R-01, R-02, R-02b** are mandatory kills.
 
 ## Implementation strategy
 

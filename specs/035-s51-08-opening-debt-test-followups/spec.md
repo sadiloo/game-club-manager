@@ -29,7 +29,7 @@
 - Non-DB math filter green locally on net10 (**AC-7**)
 - Exact-SHA **5/5 `pull_request` CI green**; ubuntu net10 log shows both classes passed, 0 skipped (**AC-7**)
 - Scratch-only RED→GREEN for RED-A (Q-01) and RED-B (reporting) — not committed
-- Locked product mutants **Q-01, Q-02, R-01, R-02** killed (scratch only; never committed)
+- Locked product mutants **Q-01, Q-02, R-01, R-02, R-02b** killed (scratch only; never committed)
 - Fence clean vs §2 allow-list
 
 ---
@@ -151,11 +151,11 @@ As the coordinator, Stage 3 must remain TEST-ONLY: local math filter green; exac
 - **FR-001 (AC-1)**: Add pure case `ResolveMoneyPlan(50_000, null, 0)` → Real 50_000, Gift 0, WriteLedger true; no throw.
 - **FR-002 (AC-2)**: Add pure case `ResolveMoneyPlan(-40_000, null, 0)` → Real -40_000, Gift 0, WriteLedger true; no throw.
 - **FR-003 (AC-3)**: Cases are direct `OpeningBalanceMath` calls; literals only; Fact or Theory; existing cases untouched.
-- **FR-004 (AC-4)**: Before cash top-up, GET monthly-days; assert `total` + `jDay` row amount fields == 0 via `GetProperty` (min: `receivedMoneyToman`, `walletTopUpToman`, cash-received).
-- **FR-005 (AC-5)**: After close, replace `:79` ValueKind tautology with real 25_000 assertions on `jDay` + `total`; other day rows stay 0 for amounts; total matches monthly `walletTopUpToman` rollup.
+- **FR-004 (AC-4 / ADJ-2)**: Before cash top-up, GET monthly-days; assert `total` + `jDay` row `walletTopUpToman`, `receivedCashToman`, `receivedMoneyToman` == 0 via `GetProperty(...).GetInt64()`.
+- **FR-005 (AC-5 / ADJ-2)**: After close, replace `:79` ValueKind tautology with real 25_000 assertions on those three fields for `jDay` + `total`; `total.walletTopUpToman == monthly.walletTopUpToman`; other day rows stay 0 for amounts.
 - **FR-006 (AC-6)**: Keep all existing asserts verbatim or stronger (preview zeros, cu8, daily 25_000, monthly 25_000, DB Method/ShiftId/WorkingDayYear null).
 - **FR-007 (AC-7)**: Math filter green locally; DB reporting proven by exact-SHA 5/5 CI (both classes in ubuntu net10 log).
-- **FR-008**: Scratch RED-A (Q-01) and RED-B (reporting) recorded; mutants Q-01, Q-02, R-01, R-02 killed; never commit mutants or scratch product edits.
+- **FR-008**: Scratch RED-A (Q-01) and RED-B (reporting) recorded; mutants Q-01, Q-02, R-01, R-02, R-02b killed; never commit mutants or scratch product edits.
 - **FR-009**: Fence: only the two allow-listed test files + this specs dir; **`0 src/**`**; **0** Lane 1 overlap.
 
 ### Non-goals / forbidden
@@ -168,14 +168,19 @@ As the coordinator, Stage 3 must remain TEST-ONLY: local math filter green; exac
 - Editing other S51_08 HTTP files (`S51_08_OpeningDebtHttpTests`, `S51_08_OpeningDebtTopUpHttpTests`) or helpers
 - Opening a PR in Stage 1
 
-### Locked mutants (Stage 2/3 scratch only)
+### Locked mutants (Stage 2 ADJ-1 / ADJ-4 — scratch only)
 
-| ID | Mutant | Killed by |
-| --- | --- | --- |
-| **Q-01** | `OpeningBalanceMath.cs:85` `debt > 0` → `debt >= 0` | AC-1 and AC-2 independently |
-| **Q-02** | else-if `realDelta = real` → `realDelta = 0` when debt is non-null | AC-1 / AC-2 |
-| **R-01** | monthly-days / income builder attributes OpeningBalance to opening’s day (stops excluding) | AC-4 |
-| **R-02** | monthly-days drops/zeros the post-close cash top-up on `jDay` | AC-5 |
+| ID | File:line (`dd02ccb8`) | Mutant | Killed by |
+| --- | --- | --- | --- |
+| **Q-01** | `OpeningBalanceMath.cs:85` | `debt > 0` → `debt >= 0` | AC-1 and AC-2 independently |
+| **Q-02** | `OpeningBalanceMath.cs:89` | `else if (realToman is long real)` → `… && debtToman is null` | AC-1 / AC-2 |
+| **R-01** | `OperatorReportingService.cs:264-268` | include `OpeningBalance` + accept `WorkingDayYear == null` | AC-4 (three amount fields == 0); also daily 25_000 |
+| **R-02** | `IncomeMonthDayTable.cs:143` | `walletTopUpToman = 0L` | AC-5 `walletTopUpToman == 25_000` |
+| **R-02b** | `IncomeMonthDayTable.cs:145` | `receivedCashToman = 0L` | AC-5 `receivedCashToman == 25_000` |
+
+**ADJ-2**: AC-4/AC-5 assert via `GetProperty(...).GetInt64()` on both jDay row and `total`: `walletTopUpToman`, `receivedCashToman`, `receivedMoneyToman`. AC-5 also `total.walletTopUpToman == monthly.walletTopUpToman`; other day rows’ amounts == 0.
+
+**ADJ-3**: Required local RED demo = Q-01 (survivor on base math tests; killed by new cases). R-01/R-02/R-02b kills only on temporary `agent/scratch/*` ubuntu net10 CI (one mutant per commit); delete scratch branch after.
 
 ---
 

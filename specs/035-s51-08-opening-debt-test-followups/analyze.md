@@ -4,11 +4,11 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `4fdbcdc069999cc55ca68de9fc1b9a25e5d83428dc2061cd25f90f51d7cc5205`  
 **Clarify lock:** **0 open clarify questions** (spec § Clarifications)  
 **Base:** `dd02ccb8c32ade5fe7b4eb8d01f54c99ccae4c02`  
-**Verdict:** **PASS** — ready for implement approval only (no test/product code this stage)
+**Verdict:** **PASS** — Stage 2 ADJ-1..ADJ-4 applied; implement proceeds under TEST-ONLY fence
 
 ## Executive summary
 
-Spec ↔ plan ↔ tasks are consistent. Criteria **AC-1..AC-7** and mutant intents **Q-01, Q-02, R-01, R-02** map cleanly to FRs, design sections, and task IDs. Classification (**TEST-ONLY (`t1566`)** — product already correct; strengthen tests only) is respected: Stage 3 fence is exactly the two named Server.Tests files + this specs dir, with **`0 src/**`**, **`0 installer/**`**, **`0 scripts/**`**, **`0 .github/**`**, **`0 tests/GameClub.Kiosk.Core.Tests/**`**, **`0 specs/034-*/**`, **0** Lane 1 PR #125 overlap. Plan cites **real** symbols and lines verified at `dd02ccb8` (`OpeningBalanceMath.cs:85` Q-01 site; math tests `:121-131` missing zero-debt real cases; reporting `:79` ValueKind tautology; monthly-days shape from `IncomeMonthDayTable`). RED-A / RED-B and forbidden tactics are explicit across all three docs. **No CRITICAL / HIGH findings. No blockers. No `[NEEDS CLARIFICATION]`.**
+Spec ↔ plan ↔ tasks are consistent with criteria **AC-1..AC-7** and Stage 2 locked mutants **Q-01, Q-02, R-01, R-02, R-02b** (ADJ-1/ADJ-4 line pins). Classification (**TEST-ONLY (`t1566`)**) is respected: Stage 3 fence is exactly the two named Server.Tests files + this specs dir, with **`0 src/**`**, **`0 installer/**`**, **`0 scripts/**`**, **`0 .github/**`**, **`0 tests/GameClub.Kiosk.Core.Tests/**`**, **`0 specs/034-*/**`, **0** Lane 1 PR #125 overlap. ADJ-2 pins the three monthly-days amount fields; ADJ-3 requires local Q-01 RED and scratch-CI R kills. **No CRITICAL / HIGH findings. No blockers. No `[NEEDS CLARIFICATION]`.**
 
 ## Severity rubric
 
@@ -43,8 +43,11 @@ Spec ↔ plan ↔ tasks are consistent. Criteria **AC-1..AC-7** and mutant inten
 | AC-7 math local + 5/5 CI both classes | US3 + FR-007 | §5 | T4.1, T4.2 |
 | Q-01 | Locked mutants + FR-008 | §3 RED-A + §4 | T1.*, T2.4–T2.5, V1 |
 | Q-02 | Locked mutants + FR-008 | §4 | T2.6, V2 |
-| R-01 | Locked mutants + FR-008 | §3 RED-B + §4 | T3.6, V3 |
-| R-02 | Locked mutants + FR-008 | §4 | T3.7, V4 |
+| R-01 | Locked mutants + FR-008 | §4 ADJ-1 | T3.6, V3 |
+| R-02 | Locked mutants + FR-008 | §4 ADJ-1 | T3.7, V4 |
+| R-02b | Locked mutants + FR-008 | §4 ADJ-1 | T3.7b, V5 |
+| ADJ-2 three fields | FR-004/005 | §2 / §4 | T3.2, T3.4 |
+| ADJ-3 scratch CI venue | FR-008 | §4 / Risks | T3.6–T3.8 |
 | Fence 0 src / Lane 1 / forbidden tactics | Scope + FR-009 | Structure + Risks | T001, T003, C1, C2 |
 | Clarify = 0 | Clarifications | Clarifications applied | T002 |
 | STOP-AND-ESCALATE if product disagrees | Non-weakening + US3 | §6 | T2.7, T3.8 |
