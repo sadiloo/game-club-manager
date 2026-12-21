@@ -10,6 +10,15 @@
 
 **Clarify**: **0 open clarify questions** (recorded in `spec.md` § Clarifications). No `clarify-questions.md`.
 
+## Stage 2 binding adjustments (ADJ-1..ADJ-4) — locked by `stage2-REPORT.md`
+
+| ADJ | Binding implement rule |
+| --- | --- |
+| **ADJ-1** | Per-cell `input` handler lines are **`app.js:2869-2875`** (not `:2866-2872`). Keydown chord `:2877` unchanged. Use corrected lines in mutant table. |
+| **ADJ-2** | Drop **A-03** (EQUIVALENT with `Number.isFinite` kept). Locked killer is **A-03b**: `return cpParseInt(h).value;` → AC-11 (`"NaN"`). |
+| **ADJ-3** | Drop **A-06** (EQUIVALENT on integer domain). Locked replacement **A-06b**: fast path `return 0`. Stage 3 found **A-06b EQUIVALENT** on the add path because `readDomIntoRows()` always assigns `input.value` (string) before `lastHours()` — document; keep AC-10 numeric as regression. |
+| **ADJ-4** | **AC-4** must assert `.cp-ladder-card .cp-ladder-card-head .cp-field-helper` texts `["سطح ۱","سطح ۲"]`, `.cp-ladder-card` count = rows, no `.cp-ladder-table`, and `[data-ladder-hours]` inside `.cp-ladder-card` (makes QA-M3b killable). |
+
 ## Summary
 
 Close Issue #105 follow-ups from PR #104 / S51-07:
@@ -157,7 +166,7 @@ function keydown(win, el, init) {
 
 | AC | Arrange / Act | Assert |
 | --- | --- | --- |
-| **AC-4** | `boot(..., { wide: false })`, GET returns ≥2 rows | `.cp-ladder-cards` present; one `.cp-ladder-card` per row; first text `سطح ۱`, second `سطح ۲`; **no** `.cp-ladder-table`; `[data-ladder-name|hours|pct]` present and usable |
+| **AC-4** | `boot(..., { wide: false })`, GET returns ≥2 rows | `.cp-ladder-cards` present; `.cp-ladder-card` count = rows; `.cp-ladder-card .cp-ladder-card-head .cp-field-helper` texts `["سطح ۱","سطح ۲"]` (**ADJ-4**); **no** `.cp-ladder-table`; `[data-ladder-hours]` inside `.cp-ladder-card`; name/pct present |
 | **AC-5** | Edit a card field; click primary | One PUT reflecting edit; click «افزودن سطح» → row count +1, still cards (no table) |
 
 ### 4. FU-3 — Per-cell error clear (AC-6..AC-7)
@@ -208,13 +217,15 @@ Run each **A-01..A-07** and **QA-M2/M3/M4** variant on a scratch tree; expect na
 
 | ID | Needle (concrete edit intent) | Expected RED signal |
 | --- | --- | --- |
-| **A-01** | Restore `const n = typeof h === "number" ? h : Number(h);` | AC-8/AC-9 fail (next `"1"`) |
-| **A-02** | `const n = cpParseInt(h);` (no unwrap; drop number branch or feed object into `Number.isFinite`) | AC-8 + AC-10 ASCII fail |
-| **A-03** | `const n = cpParseInt(h).value;` without `.ok` | Stage 2: kill via AC-11 **or** document equivalent to fallback 0 |
-| **A-04** | Change fallback `0` → `1` or `NaN` in return path | AC-11 expects next `"1"` (fallback 0+1); wrong fallback breaks |
-| **A-05** | At `:3068`, `lastHours() + 1` → `+ 0` or `- 1` | AC-8/AC-10 |
-| **A-06** | Force all values through a path that breaks numbers (e.g. `cpParseInt(h)` when `h` is number without `String`) | AC-10 numeric server row |
-| **A-07** | `rows[rows.length - 1]` → `rows[0]` | AC-10 with rows hours 5 then 20 → expect 21, get 6 |
+| **A-01** | Restore `Number(h)` string path | AC-8/AC-9 fail (next `"1"`) |
+| **A-02** | `const n = cpParseInt(h);` without unwrap | AC-8 + M-31/AC-10 ASCII fail |
+| **A-03** | `.value` without `.ok`, guard kept | **EQUIVALENT (ADJ-2)** |
+| **A-03b** | `return cpParseInt(h).value;` | AC-11 (`"NaN"`) |
+| **A-04a/b** | Fallback `0` → `1` / `NaN` | AC-11 (`"2"` / `"NaN"`) |
+| **A-05a/b** | At add `:3068`, `+ 1` → `+ 0` / `- 1` | M-31 / AC-8/AC-10 |
+| **A-06** | Delete fast path | **EQUIVALENT (ADJ-3)** |
+| **A-06b** | Fast path `return 0` | **EQUIVALENT** on add path (Stage 3: `readDomIntoRows` stringifies first); document |
+| **A-07** | `rows[0]` instead of last | AC-10 (5,20 → expected 21) |
 
 ## Concrete QA mutants (scratch product tree; restore)
 

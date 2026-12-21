@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `7d893aa03646bd756bff6d6180a5adb38d89adf7d7f25f52afed1fd20f2f3f5e`  
 **Clarify lock:** **0 open clarify questions** (spec § Clarifications)  
 **Base:** `4f6551b738189da90df22888d92ca4ebf52aa8a1`  
-**Verdict:** **PASS** — ready for implement approval only (no product/test code this stage)
+**Verdict:** **PASS** (Stage 1). Stage 3 implement binds **ADJ-1..ADJ-4** from `stage2-REPORT.md`.
 
 ## Executive summary
 
@@ -25,7 +25,9 @@ Spec ↔ plan ↔ tasks are consistent. Criteria **AC-1..AC-12**, follow-ups **F
 |----|-----|---------|------------|
 | A1 | LOW | Exact `lastHours()` whitespace / one-liner vs multi-line form not byte-locked | **Accepted** — behaviour locked (fast path + unwrap + fallback 0); plan shows reference body |
 | A2 | LOW | AC-3 disabled-primary arrange (force `disabled` vs load-error chrome) not uniquely pinned | **Accepted** — behavioural: `primary.disabled === true` + Ctrl+Enter → 0 PUTs; either arrange OK |
-| A3 | LOW | A-03 (`.value` without `.ok`) may be equivalent under AC-11 | **Accepted** — criteria §5 + plan Stage 2 reachability: document equivalent **or** kill |
+| A3 | LOW | A-03 equivalent; A-03b locked (ADJ-2) | **Accepted** — Stage 2 ADJ-2 |
+| A6 | LOW | A-06 equivalent; A-06b may be equivalent after `readDomIntoRows` | **Accepted** — Stage 2 ADJ-3 + Stage 3 empirical EQUIVALENT doc |
+| A7 | LOW | QA-M2d may be jsdom no-op on disabled `.click()` | **Accepted** — Stage 2 note; Stage 3 must kill or document |
 | A4 | LOW | Mutant needles intent-locked; Stage 2 may pin hunks | **Accepted** — criteria §5 |
 | A5 | LOW | FU-1..FU-3 product paths already on main; Stage 3 adds tests (not RED product) | **Accepted** — criteria: coverage + QA kills; only FU-4 is product RED→GREEN |
 

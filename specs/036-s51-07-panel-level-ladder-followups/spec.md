@@ -68,7 +68,7 @@ Close S51-07 non-blocking follow-ups **FU-1..FU-4** for the F14 level-ladder edi
 | `lastHours()` (BUG) | `app.js:2808-2813` — `:2811` `Number(h)`; `:2812` `Number.isFinite(n) ? n : 0` |
 | Critical unwrap edge | Literal `n = cpParseInt(h)` makes `n` an object → `Number.isFinite` false → `0` → next `"1"`; also breaks ASCII `"10"` → `"1"` (M-31) |
 | `clearCellErrors()` (bulk) | `app.js:2836-2841` |
-| Per-cell `input` (QA-M4) | `app.js:2866-2872` — removes parent `.cp-field-error`, `aria-invalid`, `[data-ladder-summary]` |
+| Per-cell `input` (QA-M4) | `app.js:2869-2875` (**ADJ-1**; was mis-cited as `:2866-2872`) — removes parent `.cp-field-error`, `aria-invalid`, `[data-ladder-summary]` |
 | Ctrl/Cmd+Enter (QA-M2) | `app.js:2876-2882` — `ev.key==="Enter" && (ev.ctrlKey \|\| ev.metaKey)` → click non-disabled `.cp-panel:not(.hidden) [data-cp="primary"]` |
 | Plain Enter → `focusNext` | `app.js:2883-2887` |
 | Wide/mobile (QA-M3) | `app.js:3032` `isWide = matchMedia("(min-width: 768px)").matches`; table `:3033-3053`; cards `:3054-3059` (`.cp-ladder-cards`, `buildRow(row,i,false)`) |
@@ -137,7 +137,7 @@ As an operator editing the level ladder, after typing Persian or Arabic-Indic ho
 
 1. **Given** empty ladder, **When** add → name → hours `"۱۰"` → add, **Then** second hours value === `"11"` (**AC-8**).
 2. **Given** hours `"١٠"` or `" ۱۰ "`, **When** add next, **Then** hours === `"11"` (**AC-9**).
-3. **Given** ASCII `"10"` / numeric server `20` / `"0"`, **When** add next, **Then** `"11"` / `"21"` / `"1"` (**AC-10**); M-31 stays.
+3. **Given** ASCII `"10"` / numeric server `20` / `"0"` / rows (5,20), **When** add next, **Then** `"11"` / `"21"` / `"1"` / `"21"` (**AC-10**); M-31 stays.
 4. **Given** invalid last hours (`"abc"`, `"-5"`, `"1.5"`, `""`), **When** add next, **Then** prefill `"1"`, no exception, editor open (**AC-11**).
 
 ---
@@ -220,10 +220,12 @@ All existing selftest assertions stay unchanged; file still prints `s51-07-membe
 | --- | --- | --- |
 | **A-01** | Revert to `Number(h)` (string path) | AC-8/AC-9 |
 | **A-02** | Literal swap without unwrap (`n = cpParseInt(h)`) | AC-8 + AC-10 ASCII |
-| **A-03** | Use `.value` without `.ok` check | Stage 2: equivalent (document) **or** killed by AC-11 |
-| **A-04** | Fallback `: 0` → `: 1` / `: NaN` | AC-11 (expects `"1"`) |
-| **A-05** | `+ 1` → `+ 0` / `- 1` at `:3068` (guard; line unchanged) | AC-8/AC-10 |
-| **A-06** | Drop numeric fast path wrongly | AC-10 numeric server row |
+| **A-03** | Use `.value` without `.ok` (guard kept) | **EQUIVALENT (ADJ-2)** — dropped |
+| **A-03b** | `return cpParseInt(h).value` (no `.ok`, no `Number.isFinite`) | AC-11 (shows `"NaN"`) |
+| **A-04a/b** | Fallback `: 0` → `: 1` / `: NaN` | AC-11 (expects `"1"`; gets `"2"` / `"NaN"`) |
+| **A-05a/b** | `+ 1` → `+ 0` / `- 1` at `:3068` (guard; line unchanged) | AC-8/AC-10 / M-31 |
+| **A-06** | Delete numeric fast path | **EQUIVALENT (ADJ-3)** — dropped |
+| **A-06b** | Fast path `return 0` | Stage 3: **EQUIVALENT** on add path (`readDomIntoRows` stringifies before `lastHours`); AC-10 numeric retained as regression |
 | **A-07** | Read first row instead of last | AC-10 with ≥2 rows (5, 20 → 21) |
 
 ### Locked QA mutants (test-kill)

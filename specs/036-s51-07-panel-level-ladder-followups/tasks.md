@@ -87,15 +87,15 @@
 ## Phase 7 — Mutants + CI fence (`speed-1`)
 
 - [ ] V1 **A-01**: restore `Number(h)` → AC-8/9 red → revert → green
-- [ ] V2 **A-02**: literal `cpParseInt(h)` without unwrap → AC-8 + AC-10 red → revert → green
-- [ ] V3 **A-03**: `.value` without `.ok` → Stage 2 reachability: kill via AC-11 **or** document equivalent → revert
-- [ ] V4 **A-04**: fallback `0` → `1`/`NaN` → AC-11 red → revert → green
-- [ ] V5 **A-05**: `:3068` `+1` → `+0`/`-1` → AC-8/10 red → revert → green
-- [ ] V6 **A-06**: break numeric fast path → AC-10 red → revert → green
+- [ ] V2 **A-02**: literal `cpParseInt(h)` without unwrap → AC-8 + M-31/AC-10 red → revert → green
+- [ ] V3 **A-03b** (**ADJ-2**): `return cpParseInt(h).value` → AC-11 `"NaN"` → revert → green (A-03 equivalent dropped)
+- [ ] V4 **A-04a/b**: fallback `0` → `1`/`NaN` → AC-11 red → revert → green
+- [ ] V5 **A-05a/b**: add `+1` → `+0`/`-1` → M-31/AC-8/10 red → revert → green
+- [ ] V6 **A-06b** (**ADJ-3**): fast path `return 0` → kill **or** document EQUIVALENT if `readDomIntoRows` stringifies first → revert
 - [ ] V7 **A-07**: `rows[0]` instead of last → AC-10 (≥2 rows) red → revert → green
-- [ ] V8 **QA-M2a..d**: ctrl/meta/branch/disabled-guard → AC-1..3 red → revert
-- [ ] V9 **QA-M3a..b**: force wide / break cards → AC-4/5 red → revert
-- [ ] V10 **QA-M4a..d**: err/aria/summary/`clearCellErrors` → AC-6/7 red → revert
+- [ ] V8 **QA-M2a..c**: ctrl/meta/branch → AC-1..2 red → revert; **QA-M2d**: kill **or** document jsdom disabled-`.click()` EQUIVALENT
+- [ ] V9 **QA-M3a..b**: force wide / `asTable=true` → AC-4 (**ADJ-4**) red → revert
+- [ ] V10 **QA-M4a..d** at `:2869-2875` (**ADJ-1**): err/aria/summary/`clearCellErrors` → AC-6/7 red → revert
 - [ ] C1 Diff fence: only `lastHours()` hunk + selftest additions + `specs/036-*/**`; **0** `cp-layer.js` / `index.html` / other `src/**` / `S51_08_*` / installer / scripts / `.github/**`
 - [ ] C2 Grep: no Skip; no weakened asserts; no committed mutant; no UI copy/class/aria churn
 - [ ] C3 Trailing LF / `CRLF=0` on touched text files
