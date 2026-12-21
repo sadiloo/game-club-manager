@@ -94,15 +94,19 @@ Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public static class CheckpointB5ScmHold {
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  public static extern IntPtr OpenSCManager(string machine, string db, uint access);
+  // IntPtr (not string): PowerShell $null binds to String.Empty and OpenSCManagerW("", ...) returns ERROR_INVALID_NAME (123).
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "OpenSCManagerW")]
+  public static extern IntPtr OpenSCManager(IntPtr machine, IntPtr db, uint access);
+  public static IntPtr OpenLocalScm(uint access) {
+    return OpenSCManager(IntPtr.Zero, IntPtr.Zero, access);
+  }
   [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   public static extern IntPtr OpenService(IntPtr scm, string name, uint access);
   [DllImport("advapi32.dll", SetLastError = true)]
   public static extern bool CloseServiceHandle(IntPtr handle);
 }
 "@
-$scm = [CheckpointB5ScmHold]::OpenSCManager($null, $null, 0x0001) # SC_MANAGER_CONNECT
+$scm = [CheckpointB5ScmHold]::OpenLocalScm(0x0001) # SC_MANAGER_CONNECT; local machine via IntPtr.Zero (not PS $null string)
 if ($scm -eq [IntPtr]::Zero) { throw "B-5: OpenSCManager failed err=$([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
 $svcHandle = [CheckpointB5ScmHold]::OpenService($scm, "CheckpointGuard", 0x0001) # SERVICE_QUERY_STATUS
 if ($svcHandle -eq [IntPtr]::Zero) {

@@ -351,6 +351,16 @@ if ($b5 -notmatch 'function Write-B5InnoLogTail') { throw "KioskInstallStatic: B
 if ($b5 -notmatch '(?s)if \(\$proc\.ExitCode -notin 0, 3010\) \{\s*Write-B5InnoLogTail') {
     throw "KioskInstallStatic: B-5 must print Inno log before throw (M-08)"
 }
+# R3: OpenSCManager must not bind PowerShell $null to C# string (err=123 / ERROR_INVALID_NAME).
+if ($b5 -match 'OpenSCManager\(\$null') {
+    throw "KioskInstallStatic: B-5 must not call OpenSCManager(`$null,...) — PS `$null becomes String.Empty (err=123)"
+}
+if ($b5 -notmatch 'OpenLocalScm\(' -and $b5 -notmatch 'OpenSCManager\(\[IntPtr\]::Zero') {
+    throw "KioskInstallStatic: B-5 OpenSCManager must use IntPtr.Zero / OpenLocalScm (not string `$null)"
+}
+if ($b5 -notmatch 'OpenSCManager\(IntPtr machine, IntPtr db') {
+    throw "KioskInstallStatic: CheckpointB5ScmHold.OpenSCManager signature must take IntPtr machine/db"
+}
 $tmp3 = Join-Path ([System.IO.Path]::GetTempPath()) ("b5-log2-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp3 | Out-Null
 try {
