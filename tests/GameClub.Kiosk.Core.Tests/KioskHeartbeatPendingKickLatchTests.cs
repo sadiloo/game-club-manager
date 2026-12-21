@@ -789,19 +789,21 @@ public sealed class KioskHeartbeatPendingKickLatchTests
         Assert.Equal(1, Volatile.Read(ref installPhase));
 
         var postsAtPromptedInvokeEntry = -1;
+        var promptedHandlerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         transport.HeartbeatHandler = _ =>
         {
             Interlocked.Exchange(ref postsAtPromptedInvokeEntry, counting.PostCount);
+            promptedHandlerEntered.TrySetResult(true);
             TryRestoreLoopScIfPresent();
             return Task.FromResult(new KioskHeartbeatAck { SessionStatus = "Locked" });
         };
 
-        var before = transport.HeartbeatCallCount;
         runtime.TestRaiseConnectionStatusForTests(KioskTransportPhase.Connected);
         releaseBeforePublish.Set();
         try
         {
-            await WaitUntil(() => transport.HeartbeatCallCount > before, 5000);
+            // ADJ-1: wait for handler entry after postsAtPromptedInvokeEntry is written (not HeartbeatCallCount).
+            await WaitTcs(promptedHandlerEntered.Task, 5000, "prompted Invoke did not enter handler");
             Assert.True(Volatile.Read(ref postsAtPromptedInvokeEntry) >= 0, "prompted Invoke did not enter handler");
             Assert.Equal(0, Volatile.Read(ref postsAtPromptedInvokeEntry));
         }
