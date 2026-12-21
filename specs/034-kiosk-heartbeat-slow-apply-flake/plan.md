@@ -10,6 +10,16 @@
 
 **Clarify**: **0 open clarify questions** (recorded in `spec.md` § Clarifications). No `clarify-questions.md`.
 
+## Stage 2 binding adjustments (ADJ-1..ADJ-5) — locked by `stage2-REPORT.md`
+
+| ADJ | Binding implement rule |
+| --- | --- |
+| **ADJ-1** | Record every `InternetApplied` in arrival order tagged with handler beat index; null while blocked; first non-null on a later beat with exact E/1/false/null; keep AC-4 internal asserts |
+| **ADJ-2** | Kill **M-05a**, **M-05b**, **M-05c** individually (8 mutant runs total with M-01..M-04, M-06) |
+| **ADJ-3** | Await post-apply heartbeat via handler TCS + `WaitAndReleaseOneAsync` loop ≤8; no polling / Delay / budget bumps |
+| **ADJ-4** | Each mutant kill must be a named assertion / `Assert.Fail` label (never hang-timeout-only); record exact text |
+| **ADJ-5** | ≥3 proof uses **only** handler-side counter; `HeartbeatCallCount` must not appear in the target fact; Fake changes additive-only if any |
+
 ## Summary
 
 Fix a **TEST-ONLY (`t1566`)** residual proof gap on already event-driven main (PR #120 / `d9467322` removed Issue #79’s wall-clock `WaitUntilAsync` race). The target fact `PcInternet_heartbeat_continues_during_slow_internet_apply_and_reports_result_on_later_beat` (`KioskRuntimeInternetApplyTests.cs:262`) still:
