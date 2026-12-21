@@ -36,7 +36,21 @@ public sealed class GuardWatchdogLogTests
 
     private static void ResetSeam()
     {
+        GuardWatchdogLog.OnWriteAttempt = null;
         GuardWatchdogLog.OnWriteAttemptFailed = null;
+    }
+
+    private static string ReadAllTextShared(string path)
+    {
+        using (var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete))
+        using (var reader = new StreamReader(stream, new UTF8Encoding(false)))
+        {
+            return reader.ReadToEnd();
+        }
     }
 
     [Fact]
@@ -123,9 +137,9 @@ public sealed class GuardWatchdogLogTests
 
             var attempt1 = new ManualResetEventSlim(false);
             var attempts = 0;
+            GuardWatchdogLog.OnWriteAttempt = attempt => Interlocked.Exchange(ref attempts, attempt);
             GuardWatchdogLog.OnWriteAttemptFailed = attempt =>
             {
-                Interlocked.Exchange(ref attempts, attempt);
                 if (attempt == 1)
                 {
                     attempt1.Set();
@@ -200,7 +214,7 @@ public sealed class GuardWatchdogLogTests
             GuardWatchdogLog.AppendToPath(path, "ac3-delete-peer");
             Assert.Contains(
                 "ac3-delete-peer",
-                File.ReadAllText(path, new UTF8Encoding(false)),
+                ReadAllTextShared(path),
                 StringComparison.Ordinal);
         }
         finally
@@ -280,7 +294,7 @@ public sealed class GuardWatchdogLogTests
     [Fact]
     public void append_to_path_invalid_path_returns_without_throwing()
     {
-        var invalid = Path.Combine(Path.GetTempPath(), "gcm-guard-watchdog-log-tests", "bad|path<>.log");
+        var invalid = Path.GetTempPath() + "gcm-guard-watchdog-log-tests" + Path.DirectorySeparatorChar + "bad|path<>.log";
         var threw = false;
         try
         {

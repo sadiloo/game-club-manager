@@ -19,6 +19,12 @@ internal static class GuardWatchdogLog
     private static readonly int[] BackoffMsAfterFailedAttempt = { 15, 30, 60 };
 
     /// <summary>
+    /// Test-only seam: invoked with the 1-based attempt number at the start of each write
+    /// attempt. Null in production (side-effect-free).
+    /// </summary>
+    internal static Action<int>? OnWriteAttempt;
+
+    /// <summary>
     /// Test-only seam: invoked with the 1-based attempt number when a write attempt catches
     /// <see cref="IOException"/>. Null in production (side-effect-free).
     /// </summary>
@@ -52,6 +58,7 @@ internal static class GuardWatchdogLog
                 {
                     try
                     {
+                        OnWriteAttempt?.Invoke(attempt);
                         using (var stream = new FileStream(
                             path,
                             FileMode.Append,
