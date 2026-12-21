@@ -155,16 +155,107 @@ function Test-CheckpointKioskPasswordLocked {
     return $changeBlocked -and $neverExpires
 }
 
+# Module-scoped byte-stream seam for deterministic tests (ADJ-3). Default unset = live CSPRNG.
+$script:CheckpointRandomPasswordByteStream = $null
+$script:CheckpointRandomPasswordByteOffset = 0
+
+function Set-CheckpointRandomPasswordByteStream {
+    param(
+        [byte[]] $Bytes,
+        [string] $Hex
+    )
+    if (-not [string]::IsNullOrWhiteSpace($Hex)) {
+        $hexClean = ($Hex -replace '\s', '')
+        if (($hexClean.Length % 2) -ne 0) {
+            throw "Set-CheckpointRandomPasswordByteStream: Hex length must be even"
+        }
+        $list = New-Object System.Collections.Generic.List[byte]
+        for ($i = 0; $i -lt $hexClean.Length; $i += 2) {
+            $list.Add([Convert]::ToByte($hexClean.Substring($i, 2), 16))
+        }
+        $Bytes = $list.ToArray()
+    }
+    if ($null -eq $Bytes) {
+        throw "Set-CheckpointRandomPasswordByteStream: Bytes or Hex required"
+    }
+    $script:CheckpointRandomPasswordByteStream = $Bytes
+    $script:CheckpointRandomPasswordByteOffset = 0
+}
+
+function Clear-CheckpointRandomPasswordByteStream {
+    $script:CheckpointRandomPasswordByteStream = $null
+    $script:CheckpointRandomPasswordByteOffset = 0
+}
+
+function Get-CheckpointPasswordRandomByte {
+    if ($null -ne $script:CheckpointRandomPasswordByteStream) {
+        if ($script:CheckpointRandomPasswordByteOffset -ge $script:CheckpointRandomPasswordByteStream.Length) {
+            throw ("CheckpointRandomPasswordByteStream exhausted (offset={0} len={1})" -f `
+                $script:CheckpointRandomPasswordByteOffset, $script:CheckpointRandomPasswordByteStream.Length)
+        }
+        $b = $script:CheckpointRandomPasswordByteStream[$script:CheckpointRandomPasswordByteOffset]
+        $script:CheckpointRandomPasswordByteOffset++
+        return [byte]$b
+    }
+    $buf = New-Object byte[] 1
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($buf)
+    } finally {
+        $rng.Dispose()
+    }
+    return [byte]$buf[0]
+}
+
+function Get-CheckpointUnbiasedIndex {
+    param([Parameter(Mandatory)][int] $Modulus)
+    if ($Modulus -le 0) {
+        throw "Get-CheckpointUnbiasedIndex: Modulus must be > 0"
+    }
+    if ($Modulus -eq 1) {
+        return 0
+    }
+    # Rejection sampling: accept b in [0, limit) where limit = floor(256/N)*N (ADJ-3 / M-07).
+    $limit = [int]([Math]::Floor(256.0 / $Modulus) * $Modulus)
+    while ($true) {
+        $b = Get-CheckpointPasswordRandomByte
+        if ($b -lt $limit) {
+            return [int]($b % $Modulus)
+        }
+    }
+}
+
 function New-CheckpointRandomPassword {
     param([int] $Length = 24)
-    $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#"
-    $bytes = New-Object byte[] $Length
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $sb = New-Object System.Text.StringBuilder
-    foreach ($b in $bytes) {
-        [void]$sb.Append($chars[$b % $chars.Length])
+    if ($Length -lt 14) {
+        throw "New-CheckpointRandomPassword: Length must be >= 14 (got $Length)"
     }
-    return $sb.ToString()
+
+    $upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    $lower = "abcdefghijkmnopqrstuvwxyz"
+    $digits = "23456789"
+    $symbols = "!@#"
+    $combined = $upper + $lower + $digits + $symbols
+
+    $chars = New-Object char[] $Length
+    # Guaranteed class placements (positions randomized by Fisher-Yates below).
+    $chars[0] = $upper[(Get-CheckpointUnbiasedIndex -Modulus $upper.Length)]
+    $chars[1] = $lower[(Get-CheckpointUnbiasedIndex -Modulus $lower.Length)]
+    $chars[2] = $digits[(Get-CheckpointUnbiasedIndex -Modulus $digits.Length)]
+    $chars[3] = $symbols[(Get-CheckpointUnbiasedIndex -Modulus $symbols.Length)]
+    for ($i = 4; $i -lt $Length; $i++) {
+        $chars[$i] = $combined[(Get-CheckpointUnbiasedIndex -Modulus $combined.Length)]
+    }
+
+    # Unbiased Fisher-Yates: j drawn uniformly from [0, i] inclusive.
+    for ($i = $Length - 1; $i -ge 1; $i--) {
+        $j = Get-CheckpointUnbiasedIndex -Modulus ($i + 1)
+        $tmp = $chars[$i]
+        $chars[$i] = $chars[$j]
+        $chars[$j] = $tmp
+    }
+
+    return (-join $chars)
 }
 
 function Invoke-CheckpointNative {
@@ -494,6 +585,8 @@ Export-ModuleMember -Function @(
     "Get-CheckpointAppVersion",
     "New-CheckpointRandomSecret",
     "New-CheckpointRandomPassword",
+    "Set-CheckpointRandomPasswordByteStream",
+    "Clear-CheckpointRandomPasswordByteStream",
     "Invoke-CheckpointNative",
     "Get-CheckpointThirdPartyManifest",
     "Save-FileSha256",

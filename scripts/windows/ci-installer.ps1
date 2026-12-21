@@ -158,7 +158,9 @@ $staticTests = @(
     "StagedPayloadEncoding.Tests.ps1",
     "ServerFinishLanStatic.Tests.ps1",
     "KioskTrustFileAcl.Tests.ps1",
-    "KioskTrustPaths.Tests.ps1"
+    "KioskTrustPaths.Tests.ps1",
+    "CheckpointRandomPassword.Tests.ps1",
+    "WindowsLocalUserPassword.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
