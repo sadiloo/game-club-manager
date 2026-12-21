@@ -169,7 +169,7 @@ function Set-CheckpointRandomPasswordByteStream {
         if (($hexClean.Length % 2) -ne 0) {
             throw "Set-CheckpointRandomPasswordByteStream: Hex length must be even"
         }
-        $list = New-Object System.Collections.Generic.List[byte]
+        $list = New-Object 'System.Collections.Generic.List[System.Byte]'
         for ($i = 0; $i -lt $hexClean.Length; $i += 2) {
             $list.Add([Convert]::ToByte($hexClean.Substring($i, 2), 16))
         }
@@ -190,8 +190,7 @@ function Clear-CheckpointRandomPasswordByteStream {
 function Get-CheckpointPasswordRandomByte {
     if ($null -ne $script:CheckpointRandomPasswordByteStream) {
         if ($script:CheckpointRandomPasswordByteOffset -ge $script:CheckpointRandomPasswordByteStream.Length) {
-            throw ("CheckpointRandomPasswordByteStream exhausted (offset={0} len={1})" -f `
-                $script:CheckpointRandomPasswordByteOffset, $script:CheckpointRandomPasswordByteStream.Length)
+            throw ("CheckpointRandomPasswordByteStream exhausted (offset={0} len={1})" -f $script:CheckpointRandomPasswordByteOffset, $script:CheckpointRandomPasswordByteStream.Length)
         }
         $b = $script:CheckpointRandomPasswordByteStream[$script:CheckpointRandomPasswordByteOffset]
         $script:CheckpointRandomPasswordByteOffset++
