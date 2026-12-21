@@ -406,6 +406,10 @@ function billHandler(extra) {
 {
   const win = boot(billHandler());
   win.document.getElementById("invoiceNumber").value = "123";
+  // AC-5 / FU-1 (ADJ-4): seed sentinel AND snapshot textContent + innerHTML before open.
+  const invoiceDetail = win.document.getElementById("invoiceDetail");
+  invoiceDetail.textContent = "قبلی";
+  const invoiceDetailSnap = { textContent: invoiceDetail.textContent, innerHTML: invoiceDetail.innerHTML };
   const voidP = clickBtn(win, "voidInvoiceBtn");
   await until(() => layerOpen(win), "F6 open");
   assert($(win, ".cp-panel").getAttribute("role") === "alertdialog", "M-28 alertdialog");
@@ -420,6 +424,12 @@ function billHandler(extra) {
   await voidP;
   await settle(30);
   assert(!requests.some((r) => /\/void$/.test(r.url)), "M-30 cancel 0 POST");
+  assert(
+    invoiceDetail.textContent === invoiceDetailSnap.textContent &&
+      invoiceDetail.innerHTML === invoiceDetailSnap.innerHTML,
+    "FU-1 cancel preserves invoiceDetail"
+  );
+  assert(invoiceDetail.textContent !== "باطل شد.", "FU-1 cancel preserves invoiceDetail");
 }
 {
   const win = boot(billHandler());
@@ -476,7 +486,15 @@ function billHandler(extra) {
   await until(() => !layerOpen(win), "F7 closed");
   const post = requests.find((r) => r.method === "POST" && /\/prepaid\/duration$/.test(r.url));
   assert(!!post && jsonBody(post).minutes === 45 && intNum(jsonBody(post).minutes), "M-35 minutes number");
-  assert(requests.some((r) => r.method === "GET" && /\/prepaid$/.test(r.url)), "M-35 refreshPrepaidStatus");
+  const postIdx = requests.indexOf(post);
+  await until(
+    () => requests.some((r, i) => i > postIdx && r.method === "GET" && /\/prepaid$/.test(r.url)),
+    "F7 refreshPrepaidStatus"
+  );
+  assert(
+    requests.some((r, i) => i > postIdx && r.method === "GET" && /\/prepaid$/.test(r.url)),
+    "M-35 refreshPrepaidStatus"
+  );
 }
 {
   const win = boot(billHandler());
@@ -507,7 +525,15 @@ function billHandler(extra) {
   await until(() => !layerOpen(win), "F8 closed");
   const post = requests.find((r) => r.method === "POST" && /\/prepaid\/amount$/.test(r.url));
   assert(!!post && jsonBody(post).amountToman === 55000 && intNum(jsonBody(post).amountToman), "M-38 amount number");
-  assert(requests.some((r) => r.method === "GET" && /\/prepaid$/.test(r.url)), "M-38 refresh");
+  const postIdx = requests.indexOf(post);
+  await until(
+    () => requests.some((r, i) => i > postIdx && r.method === "GET" && /\/prepaid$/.test(r.url)),
+    "F8 refreshPrepaidStatus"
+  );
+  assert(
+    requests.some((r, i) => i > postIdx && r.method === "GET" && /\/prepaid$/.test(r.url)),
+    "M-38 refresh"
+  );
 }
 
 /* Card/Wallet/C2C zero also */
