@@ -77,7 +77,7 @@ internal static class GuardWatchdogLog
                         OnWriteAttemptFailed?.Invoke(attempt);
                         if (attempt >= MaxAttempts)
                         {
-                            break;
+                            throw;
                         }
 
                         Thread.Sleep(BackoffMsAfterFailedAttempt[attempt - 1]);
