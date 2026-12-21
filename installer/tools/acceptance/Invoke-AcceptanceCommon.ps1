@@ -850,16 +850,23 @@ function Write-InstallerAcceptanceFailureDiagnostics {
     $repoRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
     $artifactLogRoot = Join-Path $repoRoot "artifacts/installer/acceptance-logs"
     New-Item -ItemType Directory -Force -Path $artifactLogRoot | Out-Null
-    foreach ($b5Path in @(
-            (Join-Path $artifactLogRoot "b5-kiosk-install.log"),
-            (Join-Path $logDir "b5-kiosk-install.log")
+    foreach ($b5Name in @(
+            "b5-kiosk-install.log",
+            "b5-kiosk-install-second.log",
+            "b5-kiosk-install-pending.log",
+            "b5-kiosk-install-pending-second.log"
         )) {
-        if (-not (Test-Path -LiteralPath $b5Path)) { continue }
-        Write-Host "installer acceptance diagnostics: === tail b5 $b5Path ==="
-        Get-Content -LiteralPath $b5Path -Tail 120 -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Host "installer acceptance diagnostics: $_" }
-        Copy-Item -LiteralPath $b5Path -Destination (Join-Path $artifactLogRoot "b5-kiosk-install.log") -Force -ErrorAction SilentlyContinue
-        break
+        foreach ($b5Path in @(
+                (Join-Path $artifactLogRoot $b5Name),
+                (Join-Path $logDir $b5Name)
+            )) {
+            if (-not (Test-Path -LiteralPath $b5Path)) { continue }
+            Write-Host "installer acceptance diagnostics: === tail b5 $b5Path ==="
+            Get-Content -LiteralPath $b5Path -Tail 120 -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Host "installer acceptance diagnostics: $_" }
+            Copy-Item -LiteralPath $b5Path -Destination (Join-Path $artifactLogRoot $b5Name) -Force -ErrorAction SilentlyContinue
+            break
+        }
     }
 }
 

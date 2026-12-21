@@ -93,25 +93,36 @@ Write-KioskInstallStep "trust file ACL"
 Set-KioskTrustFileAcl -KioskAccount $KioskUser -Root $programDataKiosk
 
 $guardAcl = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWLOCRRC;;;S-1-5-32-545)(A;;CCLCSWLOCRRC;;;$sid)"
-$svc = Get-Service CheckpointGuard -ErrorAction SilentlyContinue
-if (-not $svc) {
+# Issue #84 AC-2/AC-3/ADJ-2/ADJ-6: wait out delete-pending; reuse Running/Stopped safely; always reapply config.
+Write-KioskInstallStep "wait CheckpointGuard ready for register"
+$ready = Wait-CheckpointGuardReadyForRegister -TimeoutSeconds 60
+if (-not $ready.Ok) {
+    Write-Host "kiosk-postinstall: CHECKPOINT_KIOSK_POSTINSTALL_ABORT phase=guard-register reason=$($ready.Reason) status=$($ready.Status) marked=$($ready.MarkedForDeletion) elapsed_ms=$($ready.ElapsedMs)"
+    exit $script:CheckpointSetupExitFailKioskPostinstall
+}
+if ($ready.Outcome -eq "Gone") {
     Write-KioskInstallStep "register CheckpointGuard service"
     New-Service -Name CheckpointGuard -BinaryPathName $guardExe -DisplayName "Checkpoint Guard" -StartupType Automatic -ErrorAction Stop | Out-Null
-    sc.exe failure CheckpointGuard reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
-    Assert-LastExitCode "sc.exe failure CheckpointGuard"
-    sc.exe sdset CheckpointGuard $guardAcl | Out-Null
-    Assert-LastExitCode "sc.exe sdset CheckpointGuard"
+} else {
+    Write-KioskInstallStep "reuse CheckpointGuard service (status=$($ready.Status))"
 }
+# AC-3 / M-05: failure actions + SDDL (current SID) on every install, including reuse / Running (ADJ-6).
+Set-CheckpointGuardServiceConfig -BinaryPath $guardExe -Sddl $guardAcl
 Write-KioskInstallStep "harden kiosk exe ACL"
 icacls $kioskExe /deny "${KioskUser}:(WD,AD,WA)" | Out-Null
 Assert-LastExitCode "icacls deny on kiosk exe"
 
-Write-KioskInstallStep "start CheckpointGuard"
-try {
-    Start-Service CheckpointGuard -ErrorAction Stop
-} catch {
-    $q = sc.exe query CheckpointGuard 2>&1
-    throw "Start-Service CheckpointGuard failed: $($_.Exception.Message); sc query: $q"
+# Never Start-Service while marked-for-delete (AC-2 / AC-8). Ready path already cleared that.
+if ($ready.Status -ne "Running") {
+    Write-KioskInstallStep "start CheckpointGuard"
+    try {
+        Start-Service CheckpointGuard -ErrorAction Stop
+    } catch {
+        $q = sc.exe query CheckpointGuard 2>&1
+        throw "Start-Service CheckpointGuard failed: $($_.Exception.Message); sc query: $q"
+    }
+} else {
+    Write-KioskInstallStep "CheckpointGuard already Running (in-place upgrade); config reapplied"
 }
 # R10j (BL-rr8-1, product ruling): Setup reports success only with Guard already Running (no 60 s recovery).
 Write-KioskInstallStep "wait CheckpointGuard Running (max 30s, stable 5s)"
