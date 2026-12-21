@@ -551,6 +551,31 @@ const fmt = (iso) =>
   noNative(win, "F3 submit");
 }
 
+// FU-1: distinct non-zero amount/gift (Persian-grouped) — kills QA-M-03 family
+{
+  const win = boot(topUpsHandler());
+  clickBtn(win, "walletCorrectBtn");
+  await until(() => layerOpen(win), "FU-1 pick");
+  $$(win, ".cp-pick-row")[2].click(); // نقد / GUID1
+  await settle(10);
+  type(win, fieldInput(win, "مبلغ پرداختی درست (تومان)"), "۴۰٬۰۰۰");
+  type(win, fieldInput(win, "هدیه درست (تومان)"), "۲٬۰۰۰");
+  type(win, fieldInput(win, "توضیح"), "  اصلاح مبلغ  ");
+  click(win, '[data-cp="primary"]');
+  await until(() => !layerOpen(win), "FU-1 closed");
+  const p = posts(`/wallet/top-ups/${GUID1}/correct`);
+  assert(p.length === 1 && p[0].url === `/api/operator/members/wallet/top-ups/${GUID1}/correct`, "FU-1 url");
+  const b = jsonBody(p[0]);
+  assert(Object.keys(b).sort().join(",") === "commandId,description,newAmountToman,newGiftToman", "FU-1 keys");
+  assert(b.newAmountToman === 40000, "FU-1 newAmountToman " + p[0].body);
+  assert(b.newGiftToman === 2000, "FU-1 newGiftToman " + p[0].body);
+  assert(intNum(b.newAmountToman) && intNum(b.newGiftToman), "FU-1 ints");
+  assert(b.description === "اصلاح مبلغ", "FU-1 description trimmed");
+  const toast = $(win, ".cp-toast");
+  assert(toast && toast.textContent === "اصلاح ثبت شد." && toast.getAttribute("data-tone") === "success", "FU-1 success toast");
+  noNative(win, "FU-1 submit");
+}
+
 // 503 retry same commandId; in-flight disables #walletCorrectBtn; changed draft → new id
 {
   let n = 0;
