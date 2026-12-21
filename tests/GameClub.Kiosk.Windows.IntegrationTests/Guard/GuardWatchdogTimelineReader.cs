@@ -93,7 +93,11 @@ internal static class GuardWatchdogTimelineReader
                 return Array.Empty<string>();
             }
 
-            using var stream = new FileStream(WatchdogLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var stream = new FileStream(
+                WatchdogLogPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
             if (byteOffset > stream.Length)
             {
                 byteOffset = 0;
