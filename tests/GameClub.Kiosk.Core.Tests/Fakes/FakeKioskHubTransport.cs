@@ -8,10 +8,11 @@ internal sealed class FakeKioskHubTransport : IKioskHubTransport
 {
     private HubConnectionState _state = HubConnectionState.Disconnected;
     private int _startAttempt;
+    private int _heartbeatCallCount;
 
     public int StartCallCount { get; private set; }
 
-    public int HeartbeatCallCount { get; private set; }
+    public int HeartbeatCallCount => Volatile.Read(ref _heartbeatCallCount);
 
     public bool IsDisposed { get; private set; }
 
@@ -62,7 +63,7 @@ internal sealed class FakeKioskHubTransport : IKioskHubTransport
     {
         if (methodName == "Heartbeat")
         {
-            HeartbeatCallCount++;
+            Interlocked.Increment(ref _heartbeatCallCount);
             if (HeartbeatRequestHandler is not null)
             {
                 var requestAck = await HeartbeatRequestHandler((KioskHeartbeatRequest)arg1!, cancellationToken);
