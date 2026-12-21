@@ -250,4 +250,3 @@ if ($pwdReject -ne $pwdAfter) {
 }
 
 Write-Host "CheckpointRandomPassword: ok samples=$($script:SampleCount) biasRatio=$([string]::Format('{0:N4}', $ratio))"
-)
