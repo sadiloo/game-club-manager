@@ -261,11 +261,12 @@ public sealed class KioskRuntimeInternetApplyTests
     [Fact]
     public async Task PcInternet_heartbeat_continues_during_slow_internet_apply_and_reports_result_on_later_beat()
     {
-        // AC-1: event-driven beats via controlled delay gate (no wall-clock cadence as proof).
+        // AC-1 + ADJ-1/3/5: event-driven beats; handler-side counter only; request InternetApplied log.
         var delayGate = new ControlledDelayGate();
         var applyBlock = NewTcs();
         var applyEntered = NewTcs();
         var reportReady = NewTcs();
+        var laterBeatReport = NewTcs();
         var transport = new FakeKioskHubTransport();
         var runtime = NewRuntime(transport, delayGate);
         var epoch = Guid.NewGuid();
@@ -273,12 +274,19 @@ public sealed class KioskRuntimeInternetApplyTests
         var beat = 0;
         var enoughBeats = NewTcs();
         var beatTarget = int.MaxValue;
-        transport.HeartbeatHandler = _ =>
+        var observed = new ConcurrentQueue<(int Beat, KioskInternetAppliedReport? Report)>();
+        transport.HeartbeatRequestHandler = (request, _) =>
         {
             var n = Interlocked.Increment(ref beat);
+            observed.Enqueue((n, request.InternetApplied));
             if (n >= Volatile.Read(ref beatTarget))
             {
                 enoughBeats.TrySetResult(true);
+            }
+
+            if (request.InternetApplied is not null)
+            {
+                laterBeatReport.TrySetResult(true);
             }
 
             if (n == 1)
@@ -312,8 +320,8 @@ public sealed class KioskRuntimeInternetApplyTests
         await AwaitTcs(applyEntered.Task, 2_000, "apply entered");
         Assert.False(applyBlock.Task.IsCompleted);
 
-        var hbBeforeRelease = transport.HeartbeatCallCount;
-        Volatile.Write(ref beatTarget, hbBeforeRelease + 3);
+        var beatAtApplyEntered = Volatile.Read(ref beat);
+        Volatile.Write(ref beatTarget, beatAtApplyEntered + 3);
         // Release interval parks until ≥3 further heartbeats while apply still held (budget ≤ today's 5s).
         for (var i = 0; i < 8 && !enoughBeats.Task.IsCompleted; i++)
         {
@@ -322,20 +330,51 @@ public sealed class KioskRuntimeInternetApplyTests
 
         await AwaitTcs(enoughBeats.Task, 5_000, ">=3 further heartbeats");
 
-        var hbAfterGate = transport.HeartbeatCallCount;
         Assert.False(applyBlock.Task.IsCompleted);
-        Assert.True(hbAfterGate >= hbBeforeRelease + 3,
-            $"expected >=3 heartbeats during slow apply; before={hbBeforeRelease} after={hbAfterGate} delta={hbAfterGate - hbBeforeRelease}");
+        var beatAfterGate = Volatile.Read(ref beat);
+        Assert.True(beatAfterGate >= beatAtApplyEntered + 3,
+            $"expected >=3 heartbeats during slow apply; before={beatAtApplyEntered} after={beatAfterGate} delta={beatAfterGate - beatAtApplyEntered}");
         Assert.NotNull(runtime.LastSuccessfulHeartbeatAckUtc);
         Assert.Null(runtime.LastInternetReportForTests);
 
+        // AC-2 / ADJ-1: every request observed while apply is still blocked carries InternetApplied == null.
+        // Snapshot then freeze the blocked-window max from the handler counter immediately before release
+        // (avoids racing a just-released in-flight Invoke against a stale maxBeat).
+        var blockedSnapshot = observed.ToArray();
+        Assert.True(blockedSnapshot.Length > 0, "expected heartbeat requests while apply blocked");
+        foreach (var (b, report) in blockedSnapshot)
+        {
+            Assert.True(report is null, $"beat {b} carried InternetApplied while apply blocked");
+        }
+
+        var maxBeatWhileBlocked = Volatile.Read(ref beat);
+        Assert.True(maxBeatWhileBlocked >= beatAtApplyEntered + 3,
+            $"blocked-window beat counter {maxBeatWhileBlocked} must cover >=3 further beats after {beatAtApplyEntered}");
         applyBlock.TrySetResult(true);
         await AwaitTcs(reportReady.Task, 2_000, "report after apply");
+        Assert.NotNull(runtime.LastInternetReportForTests);
         var reported = runtime.LastInternetReportForTests!;
         Assert.Equal(epoch, reported.Epoch);
         Assert.Equal(1, reported.Version);
         Assert.False(reported.On);
         Assert.Null(reported.Error);
+
+        // AC-3 / ADJ-3: gate-release until handler sees first non-null InternetApplied (≤8).
+        for (var i = 0; i < 8 && !laterBeatReport.Task.IsCompleted; i++)
+        {
+            await delayGate.WaitAndReleaseOneAsync(5_000, $"later-beat delay{i + 1}");
+        }
+
+        await AwaitTcs(laterBeatReport.Task, 5_000, "later beat InternetApplied");
+
+        var later = observed.FirstOrDefault(x => x.Report is not null);
+        Assert.True(later.Report is not null, "later beat InternetApplied missing from request log");
+        Assert.True(later.Beat > maxBeatWhileBlocked,
+            $"later-beat index {later.Beat} must be after blocked max {maxBeatWhileBlocked}");
+        Assert.Equal(epoch, later.Report!.Epoch);
+        Assert.Equal(1L, later.Report.Version);
+        Assert.False(later.Report.On);
+        Assert.Null(later.Report.Error);
 
         await runtime.DisposeAsync();
     }
