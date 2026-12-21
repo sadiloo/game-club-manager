@@ -369,9 +369,10 @@ function Test-CheckpointGuardMarkedForDeletion {
         } catch { }
     }
     # ERROR_SERVICE_MARKED_FOR_DELETE = 1072: sc config against a delete-pending service.
+    # BLOCKER-2: use start= auto (idempotent for CheckpointGuard Automatic) — never start= demand.
     $prev = $global:LASTEXITCODE
     try {
-        $null = & sc.exe config $ServiceName start= demand 2>&1
+        $null = & sc.exe config $ServiceName start= auto 2>&1
         if ($LASTEXITCODE -eq 1072) { return $true }
     } finally {
         if ($null -ne $prev) { $global:LASTEXITCODE = $prev } else { $global:LASTEXITCODE = 0 }

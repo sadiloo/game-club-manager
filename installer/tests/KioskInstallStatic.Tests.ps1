@@ -174,8 +174,116 @@ exit 0
         throw "KioskInstallStatic: abort missing phase=guard-register/reason (M-07): $out"
     }
     if ($out -match 'AFTER-REG') { throw "KioskInstallStatic: continued after register abort: $out" }
+
+    # BLOCKER-3 / M-05 / ADJ-6: Reusable path must call Set-CheckpointGuardServiceConfig (not only Gone).
+    foreach ($reuse in @(
+            @{ Status = "Running"; WantStart = $false; Name = "running" },
+            @{ Status = "Stopped"; WantStart = $true; Name = "stopped" }
+        )) {
+        $harnessReuse = @"
+`$ErrorActionPreference = "Stop"
+`$script:CheckpointSetupExitFailKioskPostinstall = 150
+`$script:ConfigCalls = 0
+`$script:NewServiceCalls = 0
+`$script:StartServiceCalls = 0
+`$guardExe = 'C:\Program Files\Checkpoint\Guard\GameClub.Kiosk.Guard.exe'
+`$kioskExe = 'C:\Program Files\Checkpoint\Kiosk\GameClub.Kiosk.exe'
+`$KioskUser = 'CheckpointKiosk'
+`$sid = 'S-1-5-21-CURRENT-KIOSK-SID'
+`$guardAcl = "D:(A;;CCLCSWLOCRRC;;;`$sid)"
+function Write-KioskInstallStep { param([string] `$Message) Write-Host "kiosk-postinstall: `$Message" }
+function Wait-CheckpointGuardReadyForRegister {
+    param([int] `$TimeoutSeconds)
+    return @{ Outcome = "Reusable"; Ok = `$true; Reason = "reusable"; Status = "$($reuse.Status)"; MarkedForDeletion = `$false; ElapsedMs = 7 }
+}
+function Set-CheckpointGuardServiceConfig {
+    param([string] `$BinaryPath, [string] `$Sddl, [string] `$ServiceName = 'CheckpointGuard')
+    `$script:ConfigCalls++
+    Write-Host "CONFIG-MARK sid-in-sddl=`$(`$Sddl -match 'S-1-5-21-CURRENT-KIOSK-SID') path=`$BinaryPath"
+}
+function New-Service { param(`$Name, `$BinaryPathName, `$DisplayName, `$StartupType) `$script:NewServiceCalls++; throw "New-Service must not run on Reusable" }
+function Start-Service { param(`$Name) `$script:StartServiceCalls++; Write-Host "START-MARK name=`$Name" }
+function icacls { param(`$Args) `$global:LASTEXITCODE = 0 }
+function Assert-LastExitCode { param([string] `$Label) if (`$LASTEXITCODE -ne 0) { throw ("{0}: exit {1}" -f `$Label, `$LASTEXITCODE) } }
+function sc.exe { "SERVICE_NAME: CheckpointGuard" }
+$regBlock
+Write-Host "AFTER-REUSE config=`$script:ConfigCalls new=`$script:NewServiceCalls start=`$script:StartServiceCalls"
+exit 0
+"@
+        $reuseFile = Join-Path $tmp "reg-reuse-$($reuse.Name).ps1"
+        [System.IO.File]::WriteAllText($reuseFile, $harnessReuse, (New-Object System.Text.UTF8Encoding($true)))
+        $outReuse = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $reuseFile 2>&1 | Out-String
+        $rcReuse = $LASTEXITCODE
+        if ($rcReuse -ne 0) { throw "KioskInstallStatic: reuse $($reuse.Name) exit ${rcReuse}: $outReuse" }
+        if ($outReuse -notmatch 'CONFIG-MARK sid-in-sddl=True') {
+            throw "KioskInstallStatic: reuse $($reuse.Name) must call Set-CheckpointGuardServiceConfig with current SID (M-05): $outReuse"
+        }
+        if ($outReuse -notmatch 'AFTER-REUSE config=1 new=0') {
+            throw "KioskInstallStatic: reuse $($reuse.Name) must config exactly once and never New-Service (M-05): $outReuse"
+        }
+        if ($reuse.WantStart) {
+            if ($outReuse -notmatch 'START-MARK' -or $outReuse -notmatch 'AFTER-REUSE config=1 new=0 start=1') {
+                throw "KioskInstallStatic: reuse Stopped must Start-Service: $outReuse"
+            }
+        } else {
+            if ($outReuse -match 'START-MARK' -or $outReuse -notmatch 'AFTER-REUSE config=1 new=0 start=0') {
+                throw "KioskInstallStatic: reuse Running must NOT Start-Service (ADJ-6): $outReuse"
+            }
+        }
+    }
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# BLOCKER-4 / M-01b: execute kiosk-uninstall-guard.ps1 with stubbed sc + Wait (not regex-only).
+$uninsRaw = (Get-Content -LiteralPath $uninsScript -Raw) -replace "`r`n", "`n"
+$uninsImport = $uninsRaw.IndexOf('Import-Module')
+if ($uninsImport -lt 0) { throw "KioskInstallStatic: kiosk-uninstall-guard.ps1 missing Import-Module" }
+$uninsBody = $uninsRaw.Substring($uninsRaw.IndexOf("`n", $uninsImport) + 1)
+$tmpUn = Join-Path ([System.IO.Path]::GetTempPath()) ("kiosk-unins-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $tmpUn | Out-Null
+try {
+    foreach ($uCase in @(
+            @{ Name = "fail"; Ok = '$false'; WantExit = 1; WantAbort = $true },
+            @{ Name = "ok"; Ok = '$true'; WantExit = 0; WantAbort = $false }
+        )) {
+        $uHarness = @"
+`$ErrorActionPreference = "Stop"
+`$script:WaitCalls = 0
+function sc.exe { param([Parameter(ValueFromRemainingArguments=`$true)] `$ScArgs) Write-Host ("sc: " + (`$ScArgs -join ' ')); `$global:LASTEXITCODE = 0 }
+function Wait-CheckpointGuardServiceDeleted {
+    param([int] `$TimeoutSeconds)
+    `$script:WaitCalls++
+    Write-Host "WAIT-DELETED-CALLED timeout=`$TimeoutSeconds"
+    return @{ Ok = $($uCase.Ok); Reason = "guard_not_deleted_within_1s"; Status = "StopPending"; MarkedForDeletion = `$true; ElapsedMs = 9 }
+}
+$uninsBody
+Write-Host "AFTER-UNINS waits=`$script:WaitCalls"
+exit 0
+"@
+        $uFile = Join-Path $tmpUn "unins-$($uCase.Name).ps1"
+        [System.IO.File]::WriteAllText($uFile, $uHarness, (New-Object System.Text.UTF8Encoding($true)))
+        $uOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uFile 2>&1 | Out-String
+        $uRc = $LASTEXITCODE
+        if ($uRc -ne $uCase.WantExit) {
+            throw "KioskInstallStatic: uninstall harness $($uCase.Name) exit $uRc want $($uCase.WantExit): $uOut"
+        }
+        if ($uOut -notmatch 'WAIT-DELETED-CALLED') {
+            throw "KioskInstallStatic: uninstall harness $($uCase.Name) must invoke Wait-CheckpointGuardServiceDeleted (M-01b): $uOut"
+        }
+        if ($uCase.WantAbort) {
+            if ($uOut -notmatch 'CHECKPOINT_KIOSK_UNINSTALL_ABORT') {
+                throw "KioskInstallStatic: uninstall fail must log CHECKPOINT_KIOSK_UNINSTALL_ABORT: $uOut"
+            }
+            if ($uOut -match 'AFTER-UNINS') { throw "KioskInstallStatic: uninstall fail continued after abort: $uOut" }
+        } else {
+            if ($uOut -notmatch 'CheckpointGuard deleted \(elapsed_ms=') {
+                throw "KioskInstallStatic: uninstall ok must reach deleted success line after wait (M-01b): $uOut"
+            }
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $tmpUn -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # Stability wait wiring + ADJ-4/M-06 behavioural TimeoutSeconds=30 and StableSeconds=5

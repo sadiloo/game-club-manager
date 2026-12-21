@@ -51,7 +51,7 @@ Source: "{#StagingGuardDir}\*"; DestDir: "{pf}\Checkpoint\Guard"; Flags: ignorev
 Source: "{#StagingGuardDir}\tools\kiosk-postinstall.ps1"; DestDir: "{pf}\Checkpoint\Guard\tools"; Flags: ignoreversion
 Source: "{#StagingGuardDir}\tools\CheckpointInstall.Common.psm1"; DestDir: "{pf}\Checkpoint\Guard\tools"; Flags: ignoreversion
 Source: "{#StagingGuardDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{pf}\Checkpoint\Guard\tools"; Flags: ignoreversion
-{ ADJ-5: uninstall wait script is sourced from repo tools (also listed for ISCC even when staging sync is narrow). }
+; ADJ-5: uninstall wait script is sourced from repo tools (also listed for ISCC even when staging sync is narrow).
 Source: "..\tools\kiosk-uninstall-guard.ps1"; DestDir: "{pf}\Checkpoint\Guard\tools"; Flags: ignoreversion
 Source: "..\..\docs\install\kiosk-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
@@ -59,7 +59,7 @@ Source: "..\..\docs\install\kiosk-install.fa.md"; DestDir: "{app}\docs"; Flags: 
 Name: "{commonappdata}\Checkpoint\kiosk"; Permissions: admins-full
 
 [UninstallRun]
-{ CheckpointGuard stop/delete/wait runs from CurUninstallStepChanged (ADJ-1): [UninstallRun] exit codes are ignored by Inno. }
+; CheckpointGuard stop/delete/wait runs from CurUninstallStepChanged (ADJ-1): [UninstallRun] exit codes are ignored by Inno.
 Filename: "net.exe"; Parameters: "user CheckpointKiosk /delete"; Flags: runhidden
 
 [UninstallDelete]

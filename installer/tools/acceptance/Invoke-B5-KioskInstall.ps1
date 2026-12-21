@@ -117,7 +117,7 @@ if (-not $unins2) {
     throw "B-5: pending leg missing uninstaller"
 }
 $uJob = Start-Process -FilePath $unins2.FullName -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -PassThru
-# Poll until DeleteFlag/1072 appears (or uninstall finishes), then release the handle so the uninstall wait can complete.
+# Poll until DeleteFlag/1072 appears while uninstall is still blocked on the open handle (ADJ-3 / BLOCKER-5).
 $markedBy = (Get-Date).AddSeconds(45)
 $sawMarked = $false
 while ((Get-Date) -lt $markedBy) {
@@ -125,7 +125,17 @@ while ((Get-Date) -lt $markedBy) {
     if ($uJob.HasExited) { break }
     Start-Sleep -Milliseconds 200
 }
-Write-Host "B-5: releasing OpenService handle (sawMarked=$sawMarked)"
+if (-not $sawMarked) {
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($svcHandle)
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
+    throw "B-5: pending-leg never saw DeleteFlag/1072 while holding OpenService (M-01 / ADJ-3)"
+}
+if ($uJob.HasExited) {
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($svcHandle)
+    [void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
+    throw "B-5: pending-leg uninstall exited before delete-pending was observed (M-01 / ADJ-3)"
+}
+Write-Host "B-5: releasing OpenService handle (sawMarked=$sawMarked uninstallStillRunning=$true)"
 [void][CheckpointB5ScmHold]::CloseServiceHandle($svcHandle)
 [void][CheckpointB5ScmHold]::CloseServiceHandle($scm)
 $uJob.WaitForExit()
