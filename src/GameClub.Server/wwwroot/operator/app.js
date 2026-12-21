@@ -2808,7 +2808,9 @@ async function openLevelLadderEditor() {
   function lastHours() {
     if (!rows.length) return 0;
     const h = rows[rows.length - 1].minimumLifetimeHours;
-    const n = typeof h === "number" ? h : Number(h);
+    if (typeof h === "number") return Number.isFinite(h) ? h : 0;
+    const p = cpParseInt(h);
+    const n = p.ok ? p.value : NaN;
     return Number.isFinite(n) ? n : 0;
   }
 

@@ -124,6 +124,11 @@ const click = (win, sel) => $(win, sel).click();
 const clickBtn = (win, id) => {
   void Promise.resolve(win.document.getElementById(id).onclick()).catch(() => {});
 };
+function keydown(win, el, init) {
+  el.dispatchEvent(
+    new win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })
+  );
+}
 const intNum = (v) => typeof v === "number" && Number.isInteger(v);
 const jsonBody = (r) => JSON.parse(r.body);
 const noNative = (win, ctx) =>
@@ -599,6 +604,325 @@ function baseHandler(extra) {
   await closeByCancel(win);
   assert(requests.filter((r) => r.method === "PUT").length === before, "M-38 cancel 0 PUT");
   noNative(win, "F14");
+}
+
+/* ===== F14 follow-ups FU-1..FU-4 (Issue #105 / 036) ===== */
+{
+  const win = boot(baseHandler(), { wide: true });
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, "[data-ladder-name]"), "AC-1 row");
+  type(win, $(win, "[data-ladder-name]"), "برنز-edit");
+  type(win, $(win, "[data-ladder-hours]"), "12");
+  type(win, $(win, "[data-ladder-pct]"), "5");
+  assert($(win, '[data-cp="primary"]')?.disabled === false, "AC-1 primary enabled");
+  const beforePuts = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length;
+  assert(beforePuts === 0, "AC-1 0 PUT before keydown");
+  keydown(win, $(win, "[data-ladder-hours]"), { key: "Enter", ctrlKey: true });
+  await until(
+    () => requests.some((r) => r.method === "PUT" && r.url.includes("level-ladder")),
+    "AC-1 put"
+  );
+  const puts = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder"));
+  assert(puts.length === 1, "AC-1 exactly one PUT: " + puts.length);
+  const body = jsonBody(puts[0]);
+  assert(
+    Array.isArray(body) && body[0].name === "برنز-edit" && body[0].minimumLifetimeHours === 12,
+    "AC-1 edited body: " + JSON.stringify(body)
+  );
+}
+{
+  const win = boot(baseHandler(), { wide: true });
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, "[data-ladder-name]"), "AC-2 row");
+  type(win, $(win, "[data-ladder-name]"), "برنز-meta");
+  type(win, $(win, "[data-ladder-hours]"), "13");
+  type(win, $(win, "[data-ladder-pct]"), "5");
+  const beforePuts = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length;
+  assert(beforePuts === 0, "AC-2 0 PUT before keydown");
+  keydown(win, $(win, "[data-ladder-hours]"), { key: "Enter", metaKey: true });
+  await until(
+    () => requests.some((r) => r.method === "PUT" && r.url.includes("level-ladder")),
+    "AC-2 put"
+  );
+  const puts = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder"));
+  assert(puts.length === 1, "AC-2 exactly one PUT: " + puts.length);
+  const body = jsonBody(puts[0]);
+  assert(
+    Array.isArray(body) && body[0].name === "برنز-meta" && body[0].minimumLifetimeHours === 13,
+    "AC-2 edited body: " + JSON.stringify(body)
+  );
+}
+{
+  const win = boot(baseHandler(), { wide: true });
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, "[data-ladder-name]"), "AC-3 row");
+  const name = $(win, "[data-ladder-name]");
+  name.focus();
+  const beforePlain = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length;
+  keydown(win, name, { key: "Enter" });
+  await settle(20);
+  assert(
+    requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length === beforePlain,
+    "AC-3 plain Enter 0 PUT"
+  );
+  assert(win.document.activeElement === $(win, "[data-ladder-hours]"), "AC-3 focus next");
+  const primary = $(win, '[data-cp="primary"]');
+  primary.disabled = true;
+  const beforeDis = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length;
+  keydown(win, $(win, "[data-ladder-hours]"), { key: "Enter", ctrlKey: true });
+  await settle(40);
+  assert(
+    requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder")).length === beforeDis,
+    "AC-3 disabled primary Ctrl+Enter 0 PUT"
+  );
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([
+          { name: "برنز", minimumLifetimeHours: 5, discountPercent: 0 },
+          { name: "نقره", minimumLifetimeHours: 20, discountPercent: 5 },
+        ]);
+      }
+    }),
+    { wide: false }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, ".cp-ladder-cards"), "AC-4 cards");
+  assert($(win, ".cp-ladder-cards"), "AC-4 .cp-ladder-cards present");
+  assert(!$(win, ".cp-ladder-table"), "AC-4 no .cp-ladder-table");
+  const cards = $$(win, ".cp-ladder-card");
+  assert(cards.length === 2, "AC-4 one .cp-ladder-card per row: " + cards.length);
+  const helpers = $$(win, ".cp-ladder-card .cp-ladder-card-head .cp-field-helper").map((e) => e.textContent);
+  assert(
+    helpers.length === 2 && helpers[0] === "سطح ۱" && helpers[1] === "سطح ۲",
+    "AC-4 ordinals: " + JSON.stringify(helpers)
+  );
+  assert(
+    $$(win, ".cp-ladder-card [data-ladder-hours]").length === 2,
+    "AC-4 hours inside cards"
+  );
+  assert($(win, ".cp-ladder-card [data-ladder-name]"), "AC-4 name in card");
+  assert($(win, ".cp-ladder-card [data-ladder-pct]"), "AC-4 pct in card");
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([
+          { name: "برنز", minimumLifetimeHours: 5, discountPercent: 0 },
+          { name: "نقره", minimumLifetimeHours: 20, discountPercent: 5 },
+        ]);
+      }
+    }),
+    { wide: false }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, ".cp-ladder-card [data-ladder-name]"), "AC-5 ready");
+  const beforeCards = $$(win, ".cp-ladder-card").length;
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  assert($$(win, ".cp-ladder-card").length === beforeCards + 1, "AC-5 add-level +1 card");
+  assert($(win, ".cp-ladder-cards") && !$(win, ".cp-ladder-table"), "AC-5 still cards");
+  await closeByCancel(win);
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, ".cp-ladder-card [data-ladder-name]"), "AC-5 reopen");
+  type(win, $(win, ".cp-ladder-card [data-ladder-name]"), "برنز۲");
+  click(win, '[data-cp="primary"]');
+  await until(
+    () => requests.some((r) => r.method === "PUT" && r.url.includes("level-ladder")),
+    "AC-5 put"
+  );
+  const puts = requests.filter((r) => r.method === "PUT" && r.url.includes("level-ladder"));
+  assert(puts.length === 1, "AC-5 one PUT: " + puts.length);
+  assert(jsonBody(puts[0])[0].name === "برنز۲", "AC-5 body reflects edit");
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([{ name: "برنز", minimumLifetimeHours: 10, discountPercent: 5 }]);
+      }
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, "[data-ladder-hours]"), "AC-6 row");
+  type(win, $(win, "[data-ladder-hours]"), "۱۰۱x");
+  click(win, '[data-cp="primary"]');
+  await settle(40);
+  const hoursInp = $(win, "[data-ladder-hours]");
+  const cell = hoursInp.closest(".cp-ladder-cell") || hoursInp.parentElement;
+  assert(cell.querySelector(".cp-field-error"), "AC-6 .cp-field-error present");
+  assert(hoursInp.getAttribute("aria-invalid") === "true", "AC-6 aria-invalid true");
+  assert($(win, "[data-ladder-summary]"), "AC-6 summary present");
+  type(win, hoursInp, "10");
+  await settle(20);
+  assert(!cell.querySelector(".cp-field-error"), "AC-6 cell error cleared");
+  assert(!hoursInp.hasAttribute("aria-invalid"), "AC-6 aria-invalid removed");
+  assert(!$(win, "[data-ladder-summary]"), "AC-6 summary gone");
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([
+          { name: "برنز", minimumLifetimeHours: 5, discountPercent: 0 },
+          { name: "نقره", minimumLifetimeHours: 20, discountPercent: 5 },
+        ]);
+      }
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $$(win, "[data-ladder-hours]").length === 2, "AC-7 rows");
+  const hourIns = $$(win, "[data-ladder-hours]");
+  type(win, hourIns[0], "abc");
+  type(win, hourIns[1], "xyz");
+  click(win, '[data-cp="primary"]');
+  await settle(40);
+  const cell0 = hourIns[0].closest(".cp-ladder-cell") || hourIns[0].parentElement;
+  const cell1 = hourIns[1].closest(".cp-ladder-cell") || hourIns[1].parentElement;
+  assert(cell0.querySelector(".cp-field-error"), "AC-7 cell0 error");
+  assert(cell1.querySelector(".cp-field-error"), "AC-7 cell1 error");
+  assert(hourIns[0].getAttribute("aria-invalid") === "true", "AC-7 cell0 aria");
+  assert(hourIns[1].getAttribute("aria-invalid") === "true", "AC-7 cell1 aria");
+  type(win, hourIns[0], "5");
+  await settle(20);
+  assert(!cell0.querySelector(".cp-field-error"), "AC-7 cell0 cleared");
+  assert(!hourIns[0].hasAttribute("aria-invalid"), "AC-7 cell0 aria cleared");
+  assert(cell1.querySelector(".cp-field-error"), "AC-7 cell1 error kept");
+  assert(hourIns[1].getAttribute("aria-invalid") === "true", "AC-7 cell1 aria kept");
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) return jsonRes([]);
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $$(win, "button").some((b) => b.textContent === "افزودن سطح"), "AC-8 add");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  type(win, $(win, "[data-ladder-name]"), "a");
+  type(win, $(win, "[data-ladder-hours]"), "۱۰");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  const hours = $$(win, "[data-ladder-hours]");
+  assert(hours[1]?.value === "11", "AC-8 Persian ۱۰ → 11: " + hours[1]?.value);
+  await closeByCancel(win);
+}
+{
+  const cases = [
+    ["١٠", "AC-9 Arabic-Indic ١٠ → 11"],
+    [" ۱۰ ", "AC-9 trimmed Persian ۱۰ → 11"],
+  ];
+  for (const [raw, msg] of cases) {
+    const win = boot(
+      baseHandler((req) => {
+        if (req.method === "GET" && /level-ladder$/.test(req.url)) return jsonRes([]);
+      }),
+      { wide: true }
+    );
+    clickBtn(win, "mgrLadderBtn");
+    await until(() => $$(win, "button").some((b) => b.textContent === "افزودن سطح"), msg + " add");
+    $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+    await settle(20);
+    type(win, $(win, "[data-ladder-name]"), "a");
+    type(win, $(win, "[data-ladder-hours]"), raw);
+    $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+    await settle(20);
+    const hours = $$(win, "[data-ladder-hours]");
+    assert(hours[1]?.value === "11", msg + ": " + hours[1]?.value);
+    await closeByCancel(win);
+  }
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([{ name: "x", minimumLifetimeHours: 20, discountPercent: 0 }]);
+      }
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $(win, "[data-ladder-hours]"), "AC-10 numeric ready");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  const hours = $$(win, "[data-ladder-hours]");
+  assert(hours[1]?.value === "21", "AC-10 numeric 20 → 21: " + hours[1]?.value);
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) return jsonRes([]);
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $$(win, "button").some((b) => b.textContent === "افزودن سطح"), "AC-10 zero add");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  type(win, $(win, "[data-ladder-name]"), "z");
+  type(win, $(win, "[data-ladder-hours]"), "0");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  assert($$(win, "[data-ladder-hours]")[1]?.value === "1", "AC-10 hours 0 → 1");
+  await closeByCancel(win);
+}
+{
+  const win = boot(
+    baseHandler((req) => {
+      if (req.method === "GET" && /level-ladder$/.test(req.url)) {
+        return jsonRes([
+          { name: "a", minimumLifetimeHours: 5, discountPercent: 0 },
+          { name: "b", minimumLifetimeHours: 20, discountPercent: 0 },
+        ]);
+      }
+    }),
+    { wide: true }
+  );
+  clickBtn(win, "mgrLadderBtn");
+  await until(() => $$(win, "[data-ladder-hours]").length === 2, "AC-10 last-row ready");
+  $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+  await settle(20);
+  assert($$(win, "[data-ladder-hours]")[2]?.value === "21", "AC-10 last row 20 → 21 (not first 5)");
+  await closeByCancel(win);
+}
+{
+  const bad = [
+    ["abc", "AC-11 abc → 1"],
+    ["-5", "AC-11 -5 → 1"],
+    ["1.5", "AC-11 1.5 → 1"],
+    ["", "AC-11 empty → 1"],
+  ];
+  for (const [raw, msg] of bad) {
+    const win = boot(
+      baseHandler((req) => {
+        if (req.method === "GET" && /level-ladder$/.test(req.url)) return jsonRes([]);
+      }),
+      { wide: true }
+    );
+    clickBtn(win, "mgrLadderBtn");
+    await until(() => $$(win, "button").some((b) => b.textContent === "افزودن سطح"), msg + " add");
+    $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+    await settle(20);
+    type(win, $(win, "[data-ladder-name]"), "a");
+    type(win, $(win, "[data-ladder-hours]"), raw);
+    $$(win, "button").find((b) => b.textContent === "افزودن سطح").click();
+    await settle(20);
+    assert(layerOpen(win), msg + " editor open");
+    assert($$(win, "[data-ladder-hours]")[1]?.value === "1", msg + ": " + $$(win, "[data-ladder-hours]")[1]?.value);
+    await closeByCancel(win);
+  }
 }
 
 /* ===== F17 ===== */
