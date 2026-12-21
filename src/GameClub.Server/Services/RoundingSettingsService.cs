@@ -22,6 +22,12 @@ public sealed class RoundingSettingsService(
 
     public async Task<RoundingSettingsDto> GetAsync(CancellationToken ct = default)
     {
+        var stored = await db.BranchRounding.AsNoTracking().FirstOrDefaultAsync(ct);
+        if (stored is not null)
+        {
+            return MapAsStored(stored);
+        }
+
         var row = await EnsureRowAsync(ct);
         return MapAsStored(row);
     }
