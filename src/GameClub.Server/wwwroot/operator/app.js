@@ -1661,9 +1661,8 @@ document.getElementById("transferBtn").onclick = async () => {
               });
             }
             throw e;
-          } finally {
-            await refreshGrid();
           }
+          await refreshGrid();
         },
   });
 };
@@ -4049,36 +4048,6 @@ function ss14RefreshSessionGameUi(tile, isPcStation) {
   label.textContent = tile.currentGameTitleName
     ? `بازی: ${tile.currentGameTitleName}`
     : "بدون بازی خاص";
-}
-
-let ss14TransferConfirmEl = null;
-
-function ss14EnsureTransferConfirm() {
-  if (ss14TransferConfirmEl) return ss14TransferConfirmEl;
-  const el = document.createElement("div");
-  el.id = "ss14TransferConfirm";
-  el.className = "panel hidden";
-  el.innerHTML =
-    '<p>بازی برداشته می‌شود</p><button type="button" id="ss14TransferOkBtn">تأیید</button><button type="button" id="ss14TransferCancelBtn">انصراف</button>';
-  document.body.appendChild(el);
-  ss14TransferConfirmEl = el;
-  return el;
-}
-
-function ss14ConfirmTransferIfGame(tile) {
-  if (!tile?.currentGameTitleId) return Promise.resolve(true);
-  const panel = ss14EnsureTransferConfirm();
-  panel.classList.remove("hidden");
-  return new Promise((resolve) => {
-    const done = (ok) => {
-      panel.classList.add("hidden");
-      document.getElementById("ss14TransferOkBtn").onclick = null;
-      document.getElementById("ss14TransferCancelBtn").onclick = null;
-      resolve(ok);
-    };
-    document.getElementById("ss14TransferCancelBtn").onclick = () => done(false);
-    document.getElementById("ss14TransferOkBtn").onclick = () => done(true);
-  });
 }
 
 function ss14RenderTileGameBadge(el, tile) {

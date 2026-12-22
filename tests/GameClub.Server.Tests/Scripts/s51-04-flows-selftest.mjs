@@ -204,6 +204,7 @@ async function main() {
       chk.checked = true;
       chk.dispatchEvent(new win.Event("change", { bubbles: true }));
     }
+    const gridsBeforeSuccess = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
     win.document.querySelector('[data-cp="primary"]').click();
     await settle(60);
     const post = requests.find((r) => r.url.includes("/transfer") && r.method === "POST");
@@ -216,6 +217,9 @@ async function main() {
     assert(typeof body.commandId === "string" && body.commandId.length > 0, "commandId");
     assert(win.document.getElementById("sessionActions").classList.contains("hidden"), "M-F4-SUCCESS hide");
     assert(requests.some((r) => r.url.includes("/grid") && r.method === "GET"), "M-F4-SUCCESS grid");
+    const gridsAfterSuccess = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
+    const successDelta = gridsAfterSuccess - gridsBeforeSuccess;
+    assert(successDelta === 1, "AC-1 success grid GET count === 1 got " + successDelta);
   }
 
   // F4 target error rebuild
@@ -253,6 +257,7 @@ async function main() {
     await settle(40);
     win.document.querySelector('input[type="radio"][value="B"]').checked = true;
     win.document.querySelector('input[type="radio"][value="B"]').dispatchEvent(new win.Event("change", { bubbles: true }));
+    const gridsBeforeTarget = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
     win.document.querySelector('[data-cp="primary"]').click();
     await settle(80);
     assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-F4-TARGET-ERROR open");
@@ -261,6 +266,12 @@ async function main() {
     assert(
       (win.document.querySelector('[data-cp="server-error"]')?.textContent || "").includes("ایستگاه"),
       "error in layer"
+    );
+    const gridsAfterTarget = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
+    const targetDelta = gridsAfterTarget - gridsBeforeTarget;
+    assert(
+      targetDelta === 1,
+      "AC-1 target-error grid GET count === 1 got " + targetDelta
     );
   }
 
@@ -291,7 +302,7 @@ async function main() {
     await settle(40);
     win.document.querySelector('input[type="radio"][value="B"]').checked = true;
     win.document.querySelector('input[type="radio"][value="B"]').dispatchEvent(new win.Event("change", { bubbles: true }));
-    const gridsBefore = requests.filter((r) => r.url.includes("/grid")).length;
+    const gridsBefore = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
     win.document.querySelector('[data-cp="primary"]').click();
     await settle(80);
     assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-F4-SESSION-ERROR open");
@@ -299,10 +310,10 @@ async function main() {
       (win.document.querySelector('[data-cp="server-error"]')?.textContent || "").includes("قابل پرش"),
       "M-F4-SESSION-ERROR in-layer"
     );
-    assert(
-      requests.filter((r) => r.url.includes("/grid")).length > gridsBefore,
-      "M-F4-SESSION-ERROR refreshGrid"
-    );
+    const gridsAfter = requests.filter((r) => r.url.includes("/grid") && r.method === "GET").length;
+    const sessionDelta = gridsAfter - gridsBefore;
+    assert(sessionDelta === 1, "AC-1 session-error grid GET count === 1 got " + sessionDelta);
+    assert(sessionDelta > 0, "M-F4-SESSION-ERROR refreshGrid");
     // list not rebuilt for non-target codes — still B present
     assert(!!win.document.querySelector('input[type="radio"][value="B"]'), "radios kept");
   }

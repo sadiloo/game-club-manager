@@ -531,6 +531,229 @@ const html = `<!DOCTYPE html><html dir="rtl"><body>
   assert(app.inert === false, "M-FOCUS-TRAP #app.inert false on close");
 }
 
+// AC-7 (ADJ-4 fixture a): #login + #app get inert while open; both cleared on close
+{
+  const withLogin = `<!DOCTYPE html><html dir="rtl"><body>
+<button id="opener">open</button>
+<div id="login">login</div>
+<div id="app"><p id="error"></p><div id="content">page</div></div>
+</body></html>`;
+  const dom = new JSDOM(withLogin, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({
+    title: "ac7-login-app",
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+  });
+  await settle(10);
+  const login = win.document.getElementById("login");
+  const app = win.document.getElementById("app");
+  assert(login.inert === true, "AC-7a #login.inert while open");
+  assert(login.getAttribute("aria-hidden") === "true", "AC-7a #login aria-hidden while open");
+  assert(app.inert === true, "AC-7a #app.inert while open");
+  assert(app.getAttribute("aria-hidden") === "true", "AC-7a #app aria-hidden while open");
+  assert(win.document.body.inert !== true, "AC-7a body not inert");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(10);
+  assert(login.inert === false, "AC-7a #login.inert cleared on close");
+  assert(login.getAttribute("aria-hidden") == null, "AC-7a #login aria-hidden cleared");
+  assert(app.inert === false, "AC-7a #app.inert cleared on close");
+  assert(app.getAttribute("aria-hidden") == null, "AC-7a #app aria-hidden cleared");
+}
+
+// AC-7 (ADJ-4 fixture b): #app without #login → no throw, #app inert, cleared on close
+{
+  const appOnly = `<!DOCTYPE html><html dir="rtl"><body>
+<button id="opener">open</button>
+<div id="app"><div id="content">page</div></div>
+</body></html>`;
+  const dom = new JSDOM(appOnly, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let threw = false;
+  let p;
+  try {
+    p = api.cpConfirm({
+      title: "ac7-app-only",
+      confirmLabel: "ok",
+      cancelLabel: "انصراف",
+    });
+  } catch (_) {
+    threw = true;
+  }
+  assert(!threw, "AC-7b no throw without #login");
+  await settle(10);
+  const app = win.document.getElementById("app");
+  assert(app.inert === true, "AC-7b #app.inert while open");
+  assert(app.getAttribute("aria-hidden") === "true", "AC-7b #app aria-hidden while open");
+  assert(win.document.body.inert !== true, "AC-7b body not inert");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(10);
+  assert(app.inert === false, "AC-7b #app.inert cleared on close");
+  assert(app.getAttribute("aria-hidden") == null, "AC-7b #app aria-hidden cleared");
+}
+
+// AC-7 (ADJ-4 fixture c): no #app → body and #cpLayerRoot never inert/aria-hidden (open + after close)
+{
+  const bare = `<!DOCTYPE html><html dir="rtl"><body>
+<button id="opener">open</button>
+</body></html>`;
+  const dom = new JSDOM(bare, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({
+    title: "ac7-no-app",
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+  });
+  await settle(10);
+  const body = win.document.body;
+  const root = win.document.getElementById("cpLayerRoot");
+  assert(!!root, "AC-7 root created");
+  assert(body.inert !== true, "AC-7 body not inert while open got inert=" + body.inert);
+  assert(
+    body.getAttribute("aria-hidden") !== "true",
+    "AC-7 body not aria-hidden while open got " + body.getAttribute("aria-hidden")
+  );
+  assert(root.inert !== true, "AC-7 #cpLayerRoot not inert while open");
+  assert(
+    root.getAttribute("aria-hidden") !== "true",
+    "AC-7 #cpLayerRoot not aria-hidden while open"
+  );
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(10);
+  assert(body.inert !== true, "AC-7 body not inert after close");
+  assert(
+    body.getAttribute("aria-hidden") !== "true",
+    "AC-7 body not aria-hidden after close"
+  );
+  assert(root.inert !== true, "AC-7 #cpLayerRoot not inert after close");
+  assert(
+    root.getAttribute("aria-hidden") !== "true",
+    "AC-7 #cpLayerRoot not aria-hidden after close"
+  );
+}
+
+// AC-3: cpConfirm without onConfirm — primary→true; cancel/Esc/scrim/×→false; once; focus; inert cleared
+async function assertNoCbResolve(closeHow, expectTrue) {
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const opener = win.document.getElementById("opener");
+  opener.focus();
+  let resolveCount = 0;
+  let lastVal = null;
+  const p = api.cpConfirm({
+    title: "nocb-" + closeHow,
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+  });
+  p.then((v) => {
+    resolveCount++;
+    lastVal = v;
+  });
+  await settle(10);
+  if (closeHow === "primary") {
+    win.document.querySelector('[data-cp="primary"]').click();
+  } else if (closeHow === "cancel") {
+    win.document.querySelector('[data-cp="cancel"]').click();
+  } else if (closeHow === "Escape") {
+    win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  } else if (closeHow === "scrim") {
+    win.document.querySelector(".cp-scrim").click();
+  } else if (closeHow === "close") {
+    win.document.querySelector('[data-cp="close"]').click();
+  }
+  const ok = await p;
+  await settle(20);
+  assert(ok === expectTrue, "AC-3 " + closeHow + " resolve got " + ok);
+  assert(resolveCount === 1, "AC-3 " + closeHow + " resolves once got " + resolveCount);
+  assert(lastVal === expectTrue, "AC-3 " + closeHow + " then-val");
+  assert(win.document.activeElement === opener, "AC-3 " + closeHow + " focus restore");
+  assert(win.document.getElementById("app").inert === false, "AC-3 " + closeHow + " inert cleared");
+  assert(!win.document.querySelector(".cp-panel:not(.hidden)"), "AC-3 " + closeHow + " closed");
+}
+await assertNoCbResolve("primary", true);
+await assertNoCbResolve("cancel", false);
+await assertNoCbResolve("Escape", false);
+await assertNoCbResolve("scrim", false);
+await assertNoCbResolve("close", false);
+
+// AC-5 (ADJ-3): AbortError → exact TIMEOUT_MSG; plain Error shows distinct Persian raw
+// (English raw would be rewritten by normalizeLayerError → FALLBACK_ERR; use Persian so
+// the control asserts the pre-normalize message and still kills A-ABORT-MAP "always map".)
+{
+  const TIMEOUT_MSG = "زمان درخواست تمام شد؛ دوباره تلاش کنید.";
+  const RAW_ABORT = "خطای خام آزمایش";
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  win.__pendingActionTimeoutMs = 5000;
+  const api = loadLayer(win);
+  let unhandled = 0;
+  win.addEventListener("unhandledrejection", () => {
+    unhandled++;
+  });
+  const p = api.cpConfirm({
+    title: "ac5-abort",
+    confirmLabel: "go",
+    cancelLabel: "انصراف",
+    onConfirm: async () => {
+      const err = new Error(RAW_ABORT);
+      err.name = "AbortError";
+      throw err;
+    },
+  });
+  await settle(10);
+  win.document.querySelector('[data-cp="primary"]').click();
+  await settle(40);
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "AC-5 stay open");
+  assert(
+    win.document.querySelector('[data-cp="server-error"]')?.textContent === TIMEOUT_MSG,
+    "AC-5 AbortError maps to TIMEOUT_MSG got " +
+      (win.document.querySelector('[data-cp="server-error"]')?.textContent || "")
+  );
+  assert(
+    win.document.querySelector('[data-cp="primary"]')?.getAttribute("aria-busy") !== "true",
+    "AC-5 busy cleared"
+  );
+  assert(unhandled === 0, "AC-5 no unhandled rejection");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await settle(20);
+  const ok = await p;
+  assert(ok === false, "AC-5 later cancel false");
+}
+{
+  const RAW_ABORT = "خطای خام آزمایش";
+  const TIMEOUT_MSG = "زمان درخواست تمام شد؛ دوباره تلاش کنید.";
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  win.__pendingActionTimeoutMs = 5000;
+  const api = loadLayer(win);
+  const p = api.cpConfirm({
+    title: "ac5-plain",
+    confirmLabel: "go",
+    cancelLabel: "انصراف",
+    onConfirm: async () => {
+      const err = new Error(RAW_ABORT);
+      err.name = "Error";
+      throw err;
+    },
+  });
+  await settle(10);
+  win.document.querySelector('[data-cp="primary"]').click();
+  await settle(40);
+  const shown = win.document.querySelector('[data-cp="server-error"]')?.textContent || "";
+  assert(shown === RAW_ABORT, "AC-5 control plain Error shows raw got " + shown);
+  assert(shown !== TIMEOUT_MSG, "AC-5 control not TIMEOUT_MSG (kills always-map)");
+  assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "AC-5 control stay open");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+}
+
 // M-SCROLL-LOCK: body overflow hidden + scrollY restore
 {
   const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
