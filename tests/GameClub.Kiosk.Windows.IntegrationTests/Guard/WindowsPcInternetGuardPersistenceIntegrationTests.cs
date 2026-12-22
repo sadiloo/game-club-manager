@@ -199,6 +199,14 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             try
             {
                 var redBarrier = IsTamperSeamRedMode();
+
+                // Precondition before RED barrier so competing remove/re-add cannot empty the group first.
+                var offGroupCountText = WindowsIntegrationRunPowerShell.Run(
+                    "(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction SilentlyContinue | Measure-Object).Count").Trim();
+                Assert.True(
+                    int.TryParse(offGroupCountText, out var offGroupCount) && offGroupCount > 0,
+                    "precondition: Checkpoint Internet Off rule group must be non-empty before tamper.");
+
                 if (redBarrier)
                 {
                     // ADJ-2 RED: handshake competing Block/Off-group mutation; marker only after verify.
@@ -207,26 +215,24 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                     barrier = FirewallReconcileCompetingBarrier.Start();
                     barrier.WaitUntilEngaged(TimeSpan.FromSeconds(30));
                     GuardInternetPowerShellChildren.LogObserved("red_barrier_engaged", guard1Pid, guard1ChildPs);
-                }
-                else
-                {
-                    // ADJ-3 GREEN: event-wait until guard1's recorded reconcile PowerShell children exit
-                    // so they can no longer race the single-shot tamper at :192.
-                    GuardTimeline("tamper_seam_green_wait_child_ps_begin");
-                    GuardInternetPowerShellChildren.WaitForExit(guard1ChildPs, TimeSpan.FromSeconds(45));
-                    GuardTimeline("tamper_seam_green_wait_child_ps_end");
-                    GuardInternetPowerShellChildren.LogObserved("green_after_wait", guard1Pid, guard1ChildPs);
+                    barrier.ThrowIfBarrierExitedEarly("before_tamper");
+                    // Same tamper commands as production; Stop makes concurrent firewall errors terminating
+                    // so RED fails with PowerShell exit N (DEV-28 / OC-2 = A), not Sanity alone.
+                    WindowsIntegrationRunPowerShell.Run(
+                        "$ErrorActionPreference='Stop'; " + TamperOpenEgressScript);
+                    barrier.ThrowIfBarrierExitedEarly("after_tamper");
+                    Assert.Fail(
+                        "RED expected PowerShell exit N from tamper while barrier engaged, but Run returned success.");
                 }
 
-                var offGroupCountText = WindowsIntegrationRunPowerShell.Run(
-                    "(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction SilentlyContinue | Measure-Object).Count").Trim();
-                Assert.True(
-                    int.TryParse(offGroupCountText, out var offGroupCount) && offGroupCount > 0,
-                    "precondition: Checkpoint Internet Off rule group must be non-empty before tamper.");
+                // ADJ-3 GREEN: event-wait until guard1's recorded reconcile PowerShell children exit
+                // so they can no longer race the single-shot tamper at :192.
+                GuardTimeline("tamper_seam_green_wait_child_ps_begin");
+                GuardInternetPowerShellChildren.WaitForExit(guard1ChildPs, TimeSpan.FromSeconds(45));
+                GuardTimeline("tamper_seam_green_wait_child_ps_end");
+                GuardInternetPowerShellChildren.LogObserved("green_after_wait", guard1Pid, guard1ChildPs);
 
-                barrier?.ThrowIfBarrierExitedEarly("before_tamper");
                 WindowsIntegrationRunPowerShell.Run(TamperOpenEgressScript);
-                barrier?.ThrowIfBarrierExitedEarly("after_tamper");
                 Assert.True(TryTcp("1.1.1.1", 443, 3_000), "Sanity: profile tamper must temporarily open egress.");
                 GuardTimeline("tamper_egress_open");
             }

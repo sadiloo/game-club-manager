@@ -228,17 +228,24 @@ $writeEngaged = {writeEngagedLit}
 $engagedWritten = $false
 while (-not (Test-Path -LiteralPath $stop)) {{
   try {{
-    Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    New-NetFirewallRule -DisplayName ""$group - Barrier"" -Group $group -Direction Outbound -Action Allow -Enabled True -Protocol TCP -RemoteAddress 127.0.0.1 -RemotePort 9 -ErrorAction Stop | Out-Null
-    Set-NetFirewallProfile -Name Domain,Private,Public -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop
-    if ($writeEngaged -and -not $engagedWritten) {{
-      $profiles = @(Get-NetFirewallProfile -Name Domain,Private,Public -ErrorAction Stop)
-      $allBlock = ($profiles | Where-Object {{ $_.DefaultOutboundAction -ne 'Block' }}).Count -eq 0
-      $ruleCount = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue).Count
-      if ($allBlock -and $ruleCount -gt 0) {{
-        Set-Content -LiteralPath $engaged -Value 'engaged' -Encoding ASCII
+    if (-not $engagedWritten) {{
+      Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+      New-NetFirewallRule -DisplayName ""$group - Barrier"" -Group $group -Direction Outbound -Action Allow -Enabled True -Protocol TCP -RemoteAddress 127.0.0.1 -RemotePort 9 -ErrorAction Stop | Out-Null
+      Set-NetFirewallProfile -Name Domain,Private,Public -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop
+      if ($writeEngaged) {{
+        $profiles = @(Get-NetFirewallProfile -Name Domain,Private,Public -ErrorAction Stop)
+        $allBlock = ($profiles | Where-Object {{ $_.DefaultOutboundAction -ne 'Block' }}).Count -eq 0
+        $ruleCount = @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue).Count
+        if ($allBlock -and $ruleCount -gt 0) {{
+          Set-Content -LiteralPath $engaged -Value 'engaged' -Encoding ASCII
+          $engagedWritten = $true
+        }}
+      }} elseif (Test-Path -LiteralPath $engaged) {{
         $engagedWritten = $true
       }}
+    }} else {{
+      # Hold mode: only re-assert Block (no remove) so Off-group stays non-empty while contending.
+      Set-NetFirewallProfile -Name Domain,Private,Public -Enabled True -DefaultOutboundAction Block -AllowLocalFirewallRules False -ErrorAction Stop
     }}
   }} catch {{
     Write-Verbose 'keep competing; next iteration'
