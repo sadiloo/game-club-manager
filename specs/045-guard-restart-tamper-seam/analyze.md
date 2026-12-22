@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, `follow-ups.md`, criteria sha256 `67cb2220c11453d8629810b8b4ad4ac549e7731ab4ecbd8d95719a05c3f3b697`  
 **Clarify lock:** **0 open clarify questions** (spec § Clarifications; **OC-1..OC-6** verbatim; **OC-2 = A** from AC-1)  
 **Base:** `ce9e46f6f63f338188e2023117d8f8f323252737`  
-**Verdict:** **PASS** — Stage 2 complete; **STOP before implement**; Stage 3 requires explicit GO; **NO PR** this turn
+**Verdict:** **PASS** — Stage 2 complete; Stage 3 **IMPLEMENT** under **ADJ-1..ADJ-5**; **NO PR** this turn
 
 ## Executive summary
 
@@ -23,9 +23,10 @@ Spec ↔ plan ↔ tasks are consistent with criteria **AC-1..AC-9**, locked **OC
 
 | ID | Sev | Finding | Resolution |
 |----|-----|---------|------------|
-| A1 | LOW | Exact new helper file name left to Stage 3 | **Accepted** — must live under Guard test folder; must **not** be `FirewallTamperRaceGate` (**OC-4**) |
-| A2 | LOW | Exact competing firewall mutation that forces exit ≠ 0 left to implement | **Accepted** — behaviour fixed (handshake + real script + real non-zero exit on RED); Windows mechanism validated by 3× RED |
+| A1 | LOW | Exact new helper file name left to Stage 3 | **Resolved** — `FirewallReconcileCompetingBarrier` + `GuardInternetPowerShellChildren` (**OC-4**) |
+| A2 | LOW | Exact competing firewall mutation that forces exit ≠ 0 left to implement | **Resolved (ADJ-2)** — Block + Off-group remove/re-add; engaged after verify; 3× RED on Windows |
 | A3 | LOW | PDB attributes MoveNext to line 193 while source places `Run` at `:192` | **Accepted** — exception text locks **OC-2 = A**; Sanity assert never reached; documented in spec/plan |
+| A4 | — | ADJ-1 root cause + ADJ-3 GREEN child-PS wait | **Recorded / implemented** in spec/plan/test |
 
 **CRITICAL / HIGH / MEDIUM:** none.
 
