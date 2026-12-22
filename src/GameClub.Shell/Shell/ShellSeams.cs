@@ -298,6 +298,21 @@ public static class ShellSeams
     /// </summary>
     public static Func<Task>? AfterShowInitialLoadingPlaceholderAsync { get; set; }
 
+    /// <summary>
+    /// Test seam: awaited in <c>RecreatePanelWebViewAsync</c> immediately after
+    /// <c>CoreWebView2Environment.CreateAsync</c> returns, before the post-create <c>_closed</c> abort
+    /// and before re-subscribing <c>BrowserProcessExited</c>.
+    /// Must be async so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterRecreateCreateEnvironmentAsync { get; set; }
+
+    /// <summary>
+    /// Test seam: awaited in <c>RecreatePanelWebViewAsync</c> after <c>EnsureCoreWebView2Async</c>
+    /// and the null-core check, before the post-ensure <c>_closed</c> abort and Wire.
+    /// Must be async so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterRecreateEnsureCoreWebView2Async { get; set; }
+
     public static Action? OnTickEntered { get; set; }
     public static Action? OnTickSkippedReentrant { get; set; }
 

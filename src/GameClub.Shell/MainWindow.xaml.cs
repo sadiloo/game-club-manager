@@ -360,6 +360,9 @@ public partial class MainWindow : Window
     /// <summary>Test-only: arm load-failing so <see cref="RestoreRunningPanelOfflineView"/> may run.</summary>
     internal void SetRunningPanelLoadFailingForTests(bool value) => _runningPanelLoadFailing = value;
 
+    /// <summary>Test-only read-only observable for <c>_runningPanelLoadFailing</c> (never read by product).</summary>
+    internal bool RunningPanelLoadFailingForTests => _runningPanelLoadFailing;
+
     /// <summary>Test-only: invoke restore path that must read tracked last-nav, not WPF Source.</summary>
     internal void RestoreRunningPanelOfflineViewForTests() => RestoreRunningPanelOfflineView();
 
@@ -1608,11 +1611,31 @@ public partial class MainWindow : Window
         }
 
         _webViewEnvironment = await CoreWebView2Environment.CreateAsync(userDataFolder: ShellPaths.WebView2UserData);
+        if (ShellSeams.AfterRecreateCreateEnvironmentAsync is { } afterCreate)
+        {
+            await afterCreate();
+        }
+
+        if (_closed)
+        {
+            return;
+        }
+
         _webViewEnvironment.BrowserProcessExited += OnEnvironmentBrowserProcessExited;
         await PanelWebView.EnsureCoreWebView2Async(_webViewEnvironment);
         if (PanelWebView.CoreWebView2 is null)
         {
             ShellFileLog.Write("webview-recreate failed reason=null-core");
+            return;
+        }
+
+        if (ShellSeams.AfterRecreateEnsureCoreWebView2Async is { } afterEnsure)
+        {
+            await afterEnsure();
+        }
+
+        if (_closed)
+        {
             return;
         }
 

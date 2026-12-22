@@ -20,10 +20,9 @@ $required = @(
     "scripts/windows/ci-shell.ps1",
     "scripts/windows/ci-shell-integration-filter.ps1",
     ".github/workflows/shell-blank-race.yml",
-    "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs",
-    "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs",
-    "src/GameClub.Shell/MainWindow.xaml.cs",
-    "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
+    "src/GameClub.Shell/**",
+    "tests/GameClub.Shell.Tests/**",
+    "tests/GameClub.Shell.Windows.IntegrationTests/**"
 )
 
 $missing = New-Object System.Collections.Generic.List[string]
@@ -40,4 +39,3 @@ if ($missing.Count -gt 0) {
 
 Write-Host "SHELL-BLANK-RACE-PR-PATHS-GUARD PASS"
 exit 0
-
