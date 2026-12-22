@@ -447,6 +447,8 @@ public sealed class AuditLogEntry
     public string DetailsJson { get; set; } = "{}";
 
     public Guid? ActorUserId { get; set; }
+
+    public string? ActorKind { get; set; }
 }
 
 public sealed class RateCardSnapshotEntity

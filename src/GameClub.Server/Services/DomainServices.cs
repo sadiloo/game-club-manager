@@ -21,7 +21,11 @@ public static class TimeMapping
     public static DateTime ToUtc(DateTimeOffset tehran) => TehranTime.Ensure(tehran).UtcDateTime;
 }
 
-public sealed class AuditService(AppDbContext db, IClock clock, Operator.OperatorContext operatorContext)
+public sealed class AuditService(
+    AppDbContext db,
+    IClock clock,
+    Operator.OperatorContext operatorContext,
+    AuditActorContext? auditActorContext = null)
 {
     public async Task AppendAsync(string action, object details, CancellationToken ct = default)
     {
@@ -31,12 +35,31 @@ public sealed class AuditService(AppDbContext db, IClock clock, Operator.Operato
 
     public void Stage(string action, object details)
     {
+        Guid? actorUserId;
+        string? actorKind;
+        if (operatorContext.UserId is Guid userId)
+        {
+            actorUserId = userId;
+            actorKind = "operator";
+        }
+        else if (auditActorContext?.NonOperatorKind is "system" or "machine-key")
+        {
+            actorUserId = null;
+            actorKind = auditActorContext.NonOperatorKind;
+        }
+        else
+        {
+            actorUserId = null;
+            actorKind = null;
+        }
+
         db.AuditLog.Add(new AuditLogEntry
         {
             AtUtc = clock.UtcNow.UtcDateTime,
             Action = action,
             DetailsJson = JsonSerializer.Serialize(details),
-            ActorUserId = operatorContext.UserId,
+            ActorUserId = actorUserId,
+            ActorKind = actorKind,
         });
     }
 }
@@ -560,7 +583,8 @@ public sealed class SessionService(
     OperatorBillService operatorBills,
     Operator.OperatorShiftGate shiftGate,
     StationInternetStateService internetStates,
-    IOperatorPanelNotifier panelNotifier)
+    IOperatorPanelNotifier panelNotifier,
+    AuditActorContext auditActorContext)
 {
     public Task<SessionGameChangeResult> ChangeGameAsync(
         Guid sessionId,
@@ -830,6 +854,12 @@ public sealed class SessionService(
             session.Status = SessionStatus.Open;
             await audit.AppendAsync("session.resume", new { sessionId }, innerCt);
         }, ct);
+
+    public async Task<object> StopFromMachineKeyAsync(Guid sessionId, CancellationToken ct)
+    {
+        using var _ = auditActorContext.BeginScope("machine-key");
+        return await StopAsync(sessionId, ct);
+    }
 
     public Task<object> StopAsync(Guid sessionId, CancellationToken ct)
         => StopAsync(sessionId, null, ct);
@@ -1221,6 +1251,8 @@ public sealed class DeadPcMonitor(IServiceScopeFactory scopes, IClock clock, ILo
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var operatorBills = scope.ServiceProvider.GetRequiredService<OperatorBillService>();
                 var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+                var auditActorContext = scope.ServiceProvider.GetRequiredService<AuditActorContext>();
+                using var actorScope = auditActorContext.BeginScope("system");
                 var strategy = db.Database.CreateExecutionStrategy();
                 var closedThis = false;
                 await strategy.ExecuteAsync(async () =>
@@ -1253,13 +1285,7 @@ public sealed class DeadPcMonitor(IServiceScopeFactory scopes, IClock clock, ILo
                     }
 
                     await operatorBills.CreatePcPendingBillAsync(session, lastAccepted, "auto_close", "auto-close", ct);
-                    db.AuditLog.Add(new AuditLogEntry
-                    {
-                        AtUtc = clock.UtcNow.UtcDateTime,
-                        Action = "session.stop",
-                        DetailsJson = JsonSerializer.Serialize(new { sessionId = session.Id, reason = "auto-close" }),
-                    });
-                    await db.SaveChangesAsync(ct);
+                    await audit.AppendAsync("session.stop", new { sessionId = session.Id, reason = "auto-close" }, ct);
                     await tx.CommitAsync(ct);
                     closedThis = true;
                 });
