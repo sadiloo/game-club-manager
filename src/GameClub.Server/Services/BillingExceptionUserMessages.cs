@@ -26,6 +26,8 @@ public static class BillingExceptionUserMessages
         ["correction_exceeds_balance"] = "این اصلاح موجودی پرداختی مشتری را منفی می‌کند، چون مشتری قبلاً خرج کرده است. اصلاح انجام نشد؛ به مدیر خبر دهید.",
         ["correction_window_closed"] = "شیفت این شارژ بسته شده است. فقط مدیر می‌تواند اصلاحش کند.",
         ["description_required"] = "توضیح را وارد کنید.",
+        ["destination_card_invalid"] = "کارت مقصد معتبر نیست. کارت دیگری انتخاب کنید.",
+        ["destination_card_required"] = "کارت مقصد را انتخاب کنید.",
         ["duplicate_membership_code"] = "کد عضویت قبلاً استفاده شده است.",
         ["duplicate_mobile"] = "مشتری با این موبایل وجود دارد.",
         ["duplicate_username"] = "این نام کاربری قبلاً ثبت شده است. نام کاربری دیگری انتخاب کنید.",
