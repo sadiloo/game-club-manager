@@ -664,7 +664,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -684,7 +684,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -729,7 +729,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -759,7 +759,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -910,7 +910,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -940,7 +940,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1101,7 +1101,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1131,7 +1131,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1206,7 +1206,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1236,7 +1236,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1311,7 +1311,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1341,7 +1341,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4990,7 +4990,7 @@
             "description": "No content"
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5020,7 +5020,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_bill`, `no_open_shift`, `opening_exists`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5602,7 +5602,7 @@
             "description": "No content"
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5632,7 +5632,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `no_bill`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7018,7 +7018,7 @@
             "description": "No content"
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7048,7 +7048,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7124,7 +7124,7 @@
             }
           },
           "404": {
-            "description": "Error codes: `no_bill`, `not_found`.",
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7134,7 +7134,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `awaiting_payment`, `bill_open`, `closed`.",
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `closed`, `no_bill`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7209,7 +7209,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7239,7 +7239,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7390,7 +7390,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7420,7 +7420,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8132,7 +8132,7 @@
             "description": "No content"
           },
           "400": {
-            "description": "Error codes: `billing_error`.",
+            "description": "Error codes: `billing_error`, `invalid_players`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8313,7 +8313,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8343,7 +8343,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `prepaid_exists`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8411,7 +8411,7 @@
             "description": "No content"
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8441,7 +8441,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8497,7 +8497,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8527,7 +8527,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `prepaid_exists`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8747,7 +8747,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8777,7 +8777,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8852,7 +8852,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8882,7 +8882,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `no_bill`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9815,16 +9815,6 @@
               }
             }
           },
-          "400": {
-            "description": "Error codes: `invalid_mode`, `invalid_players`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "401": {
             "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
@@ -10215,7 +10205,7 @@
             }
           },
           "400": {
-            "description": "Error codes: `below_minimum`, `invalid_amount`, `invalid_minutes`, `prepaid_exists`.",
+            "description": "Error codes: `below_minimum`, `invalid_amount`, `invalid_minutes`, `not_pc`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10245,7 +10235,7 @@
             }
           },
           "409": {
-            "description": "Error codes: `inactive`, `station_busy`.",
+            "description": "Error codes: `inactive`, `prepaid_exists`, `station_busy`, `test_mode`.",
             "content": {
               "application/json": {
                 "schema": {

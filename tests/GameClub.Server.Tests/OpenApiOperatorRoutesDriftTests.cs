@@ -121,7 +121,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             AssertSecurity(root, pathsEl);
             AssertNonOperatorSnapshot(root, pathsEl);
             AssertParametersAndSuccess(pathsEl, expected);
-            AssertErrorContracts(pathsEl, raw);
+            AssertErrorContracts(pathsEl);
 
             Assert.DoesNotMatch(@"[\u0600-\u06FF]", raw);
         }
@@ -138,10 +138,18 @@ public sealed class OpenApiOperatorRoutesDriftTests
     }
 
     /// <summary>B1: error responses must list live codes (not bare "Error"); login/correct/#404 coverage.</summary>
-    private static void AssertErrorContracts(JsonElement pathsEl, string raw)
+    private static void AssertErrorContracts(JsonElement pathsEl)
     {
         var bare = new List<string>();
         var saw404 = false;
+        var operatorErrorDescs = new List<(string Method, string Path, string Status, string Desc)>();
+        var noBillWrong = new List<string>();
+        var prepaidExistsWrong = new List<string>();
+        var noBillUnder409 = false;
+        var prepaidExistsUnder409StartGuest = false;
+        var prepaidExistsUnder409Duration = false;
+        var prepaidExistsUnder409Amount = false;
+
         foreach (var pathProp in pathsEl.EnumerateObject())
         {
             if (!pathProp.Name.StartsWith("/api/operator", StringComparison.OrdinalIgnoreCase))
@@ -157,11 +165,33 @@ public sealed class OpenApiOperatorRoutesDriftTests
                     if (resp.Name == "404")
                         saw404 = true;
                     var desc = resp.Value.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+                    operatorErrorDescs.Add((methodProp.Name.ToUpperInvariant(), pathProp.Name, resp.Name, desc));
                     if (string.Equals(desc, "Error", StringComparison.Ordinal)
                         || string.IsNullOrWhiteSpace(desc)
                         || !desc.Contains('`'))
                     {
                         bare.Add($"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} {resp.Name}: '{desc}'");
+                    }
+
+                    var hasNoBill = DescriptionHasCode(desc, "no_bill");
+                    var hasPrepaidExists = DescriptionHasCode(desc, "prepaid_exists");
+                    if (hasNoBill && resp.Name is "400" or "404")
+                        noBillWrong.Add($"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} {resp.Name}");
+                    if (hasNoBill && resp.Name == "409")
+                        noBillUnder409 = true;
+                    if (hasPrepaidExists && resp.Name is "400" or "404")
+                        prepaidExistsWrong.Add($"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} {resp.Name}");
+                    if (hasPrepaidExists && resp.Name == "409")
+                    {
+                        if (pathProp.Name == "/api/operator/stations/{stationId}/start-guest"
+                            && methodProp.Name.Equals("post", StringComparison.OrdinalIgnoreCase))
+                            prepaidExistsUnder409StartGuest = true;
+                        if (pathProp.Name == "/api/operator/sessions/{sessionId}/prepaid/duration"
+                            && methodProp.Name.Equals("post", StringComparison.OrdinalIgnoreCase))
+                            prepaidExistsUnder409Duration = true;
+                        if (pathProp.Name == "/api/operator/sessions/{sessionId}/prepaid/amount"
+                            && methodProp.Name.Equals("post", StringComparison.OrdinalIgnoreCase))
+                            prepaidExistsUnder409Amount = true;
                     }
                 }
             }
@@ -171,15 +201,77 @@ public sealed class OpenApiOperatorRoutesDriftTests
             "Operator error responses must document live codes (not bare 'Error'): " + string.Join("; ", bare.Take(12)));
         Assert.True(saw404, "At least one /api/operator/* operation must document HTTP 404");
 
+        Assert.True(noBillWrong.Count == 0,
+            "`no_bill` must not appear under 400/404 (live is 409): " + string.Join("; ", noBillWrong.Take(12)));
+        Assert.True(noBillUnder409, "`no_bill` must appear under 409 on at least one operator operation");
+        Assert.True(prepaidExistsWrong.Count == 0,
+            "`prepaid_exists` must not appear under 400/404 (live is 409): " + string.Join("; ", prepaidExistsWrong.Take(12)));
+        Assert.True(prepaidExistsUnder409StartGuest,
+            "POST /api/operator/stations/{stationId}/start-guest must document 409 prepaid_exists");
+        Assert.True(prepaidExistsUnder409Duration,
+            "POST /api/operator/sessions/{sessionId}/prepaid/duration must document 409 prepaid_exists");
+        Assert.True(prepaidExistsUnder409Amount,
+            "POST /api/operator/sessions/{sessionId}/prepaid/amount must document 409 prepaid_exists");
+
+        // bill/confirm, bill/cancel, bill/open, bill/surcharge must list no_bill under 409
+        foreach (var billPath in new[]
+                 {
+                     "/api/operator/sessions/{sessionId}/bill/confirm",
+                     "/api/operator/sessions/{sessionId}/bill/cancel",
+                     "/api/operator/sessions/{sessionId}/bill/open",
+                     "/api/operator/sessions/{sessionId}/bill/surcharge",
+                 })
+        {
+            Assert.True(pathsEl.TryGetProperty(billPath, out var billItem));
+            Assert.True(billItem.TryGetProperty("post", out var billOp));
+            Assert.True(billOp.TryGetProperty("responses", out var billResp));
+            Assert.True(billResp.TryGetProperty("409", out var bill409),
+                $"POST {billPath} must document 409");
+            Assert.True(DescriptionHasCode(bill409.GetProperty("description").GetString(), "no_bill"),
+                $"POST {billPath} must document 409 no_bill");
+        }
+
+        Assert.True(pathsEl.TryGetProperty("/api/operator/stations/{stationId}/defaults", out var defaultsPath));
+        Assert.True(defaultsPath.TryGetProperty("patch", out var defaultsOp));
+        Assert.True(defaultsOp.TryGetProperty("responses", out var defaultsResp));
+        if (defaultsResp.TryGetProperty("400", out var defaults400))
+        {
+            var d400 = defaults400.GetProperty("description").GetString() ?? "";
+            Assert.False(DescriptionHasCode(d400, "invalid_mode"),
+                "PATCH /api/operator/stations/{stationId}/defaults must NOT document 400 invalid_mode");
+            Assert.False(DescriptionHasCode(d400, "invalid_players"),
+                "PATCH /api/operator/stations/{stationId}/defaults must NOT document 400 invalid_players");
+        }
+
+        Assert.True(pathsEl.TryGetProperty("/api/operator/sessions/{sessionId}/player-count", out var playerPath));
+        Assert.True(playerPath.TryGetProperty("patch", out var playerOp));
+        Assert.True(playerOp.TryGetProperty("responses", out var playerResp));
+        Assert.True(playerResp.TryGetProperty("400", out var player400),
+            "PATCH /api/operator/sessions/{sessionId}/player-count must document 400");
+        Assert.True(DescriptionHasCode(player400.GetProperty("description").GetString(), "invalid_players"),
+            "PATCH /api/operator/sessions/{sessionId}/player-count must document 400 invalid_players");
+
+        Assert.True(pathsEl.TryGetProperty("/api/operator/stations/{stationId}/start-guest", out var startGuestPath));
+        Assert.True(startGuestPath.TryGetProperty("post", out var startGuestOp));
+        Assert.True(startGuestOp.TryGetProperty("responses", out var startGuestResp));
+        Assert.True(startGuestResp.TryGetProperty("409", out var startGuest409));
+        Assert.True(DescriptionHasCode(startGuest409.GetProperty("description").GetString(), "test_mode"),
+            "POST /api/operator/stations/{stationId}/start-guest must document 409 test_mode");
+        Assert.True(startGuestResp.TryGetProperty("400", out var startGuest400));
+        Assert.True(DescriptionHasCode(startGuest400.GetProperty("description").GetString(), "not_pc"),
+            "POST /api/operator/stations/{stationId}/start-guest must document 400 not_pc");
+
         Assert.True(pathsEl.TryGetProperty("/api/operator/auth/login", out var loginPath));
         Assert.True(loginPath.TryGetProperty("post", out var loginOp));
         Assert.True(loginOp.TryGetProperty("responses", out var loginResp));
         Assert.True(loginResp.TryGetProperty("401", out var login401),
             "POST /api/operator/auth/login must document 401");
-        Assert.Contains("invalid_login", login401.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.True(DescriptionHasCode(login401.GetProperty("description").GetString(), "invalid_login"),
+            "POST /api/operator/auth/login must document 401 invalid_login");
         Assert.True(loginResp.TryGetProperty("429", out var login429),
             "POST /api/operator/auth/login must document 429 login_locked");
-        Assert.Contains("login_locked", login429.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.True(DescriptionHasCode(login429.GetProperty("description").GetString(), "login_locked"),
+            "POST /api/operator/auth/login must document 429 login_locked");
 
         const string correctPath = "/api/operator/members/wallet/top-ups/{topUpGroupId}/correct";
         Assert.True(pathsEl.TryGetProperty(correctPath, out var correctItem));
@@ -188,9 +280,10 @@ public sealed class OpenApiOperatorRoutesDriftTests
         Assert.False(correctResp.TryGetProperty("403", out _),
             "POST .../wallet/top-ups/{topUpGroupId}/correct must NOT declare 403 (live path uses 409 correction_window_closed)");
         Assert.True(correctResp.TryGetProperty("409", out var correct409));
-        Assert.Contains("correction_window_closed", correct409.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.True(DescriptionHasCode(correct409.GetProperty("description").GetString(), "correction_window_closed"),
+            "POST .../wallet/top-ups/{topUpGroupId}/correct must document 409 correction_window_closed");
 
-        // Spot-check plan example codes appear in the committed document.
+        // Spot-check plan example codes in operator response descriptions only (not components.schemas).
         foreach (var code in new[]
                  {
                      "target_required", "command_required", "not_found", "station_busy", "already_paused",
@@ -199,8 +292,17 @@ public sealed class OpenApiOperatorRoutesDriftTests
                      "free_idle_forbidden",
                  })
         {
-            Assert.Contains(code, raw, StringComparison.Ordinal);
+            Assert.True(
+                operatorErrorDescs.Any(e => DescriptionHasCode(e.Desc, code)),
+                $"Operator paths.*.responses.* must document `{code}` (schema-only mention is not enough)");
         }
+    }
+
+    private static bool DescriptionHasCode(string? description, string code)
+    {
+        if (string.IsNullOrEmpty(description)) return false;
+        // Match backtick-wrapped code tokens only (structural, not whole-file substring).
+        return description.Contains($"`{code}`", StringComparison.Ordinal);
     }
 
     private static void AssertSecurity(JsonElement root, JsonElement pathsEl)
