@@ -2,12 +2,10 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/operator-hide-void-button`  
-**Status**: Stage 2 — tasks written; **STOP before implement**.  
-**Rule**: **FULL gate**. TDD — **RED tests first** (AC-2 red on base), then GREEN allow-list only. Fence: plan.md Stage 3 allow-list. Zero regex/source-text proofs. Zero invented Persian. Zero Lane 2 overlap. Stage 2 push of specs only; **no PR**.
+**Status**: Stage 3 — implement under **ADJ-1..ADJ-5**. **NO PR** this turn.  
+**Rule**: **FULL gate**. TDD — **RED tests first** (AC-2 red on base), then GREEN allow-list only. Fence: plan.md Stage 3 allow-list. Zero regex/source-text proofs. Zero invented Persian. Zero Lane 2 overlap.
 
-Cover **AC-1..AC-17**, reachable **MI-1..MI-7 / MI-9..MI-11 / MI-13**; record **MI-8 / MI-12** unreachable (OC-1 = A / OC-2 = A).
-
-**Do not start Phase 1+ until** explicit `APPROVED: implement 046-operator-hide-void-button` from parent after review. This Stage 2 agent must **not** write that token.
+Cover **AC-1..AC-17** with **ADJ-1..ADJ-5**; kill locked concrete mutants **M1, M2, M3, M4, M5, M6a, M7a, M7b, M8a, M8b, M9** (11/11). MI-7 / MI-8 / MI-12 dropped per Stage 2 REPORT.
 
 ---
 

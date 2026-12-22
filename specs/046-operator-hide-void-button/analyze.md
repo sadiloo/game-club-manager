@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, `follow-ups.md`, criteria sha256 `ec077e10e5e5da4c4108735f3775c90b933c3268167f78f13c6bc5f2a8bd98ef`  
 **Clarify lock:** **0 open clarify questions**; `@Ui/Ux` ruling + **OC-1..OC-5** locked verbatim (spec § Clarifications; بن + `@Ui/Ux` `2026-12-22 10:44 Tehran`, `ask-cpl6xc`)  
 **Base:** `5cd9cb1d5acc8611261c8ee66cab853b920e9a80`  
-**Verdict:** **PASS** — Stage 2 Spec Kit complete; **STOP before implement**; **NO PR** this turn
+**Verdict:** **PASS** — Stage 2 Spec Kit complete; Stage 3 implement under **ADJ-1..ADJ-5** + locked mutants **M1..M9 (11)**; **NO PR** this turn
 
 ## Executive summary
 
@@ -142,8 +142,8 @@ Spec ↔ plan ↔ tasks ↔ follow-ups are consistent with criteria **AC-1..AC-1
 | `/speckit.plan` | Done — `plan.md` |
 | `/speckit.tasks` | Done — `tasks.md` |
 | `/speckit.analyze` | Done — this file **PASS** |
-| `/speckit.implement` | **NOT STARTED** — awaiting `APPROVED: implement 046-operator-hide-void-button` |
+| `/speckit.implement` | **APPROVED** — Stage 3 under ADJ-1..ADJ-5 |
 
 ## Verdict
 
-**PASS.** Stage 2 Spec Kit artifacts for Issue #27 / `046-operator-hide-void-button` are complete, consistent, and FULL-gate ready. Single push of `specs/046-operator-hide-void-button/**` only. **STOP before implement. DO NOT open a PR. DO NOT write the approval token.**
+**PASS.** Stage 2 artifacts + Stage 3 implement (ADJ-1..ADJ-5; locked M1..M9) for Issue #27 / `046-operator-hide-void-button`. Single push; **NO PR**.

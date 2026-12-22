@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/046-operator-hide-void-button/spec.md` (**AC-1..AC-17**; **MI-1..MI-13**; **0 open clarify questions**; locked `@Ui/Ux` ruling + **OC-1..OC-5**). Locked criteria sha256 `ec077e10e5e5da4c4108735f3775c90b933c3268167f78f13c6bc5f2a8bd98ef`.
 
-**Plan + tasks + analyze stage only.** Do **not** `/speckit.implement` until Stage 2 review + explicit `APPROVED: implement 046-operator-hide-void-button`. Do **not** write that token in this stage. **NO PR** this turn.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-5`)**. **NO PR** this turn (`develop` opens PR).
 
 **Base**: `main` `5cd9cb1d5acc8611261c8ee66cab853b920e9a80`.
 
@@ -48,6 +48,12 @@ Stage 3 (after explicit implement approval) will:
 | **OC-5** | `specs/046-operator-hide-void-button/**` | This folder |
 | Clarify count | **0 open** | Implement AC text as locked |
 | Lane 2 | Overlap 0 | Never touch Guard/** or specs/045-* |
+| **ADJ-1** | Own computed style for AC-1 / M1 (jsdom) | No Playwright pre-login visibility |
+| **ADJ-2** | No jsdom click for AC-3 | Playwright non-actionable + 0 void POST |
+| **ADJ-3** | Unknown roles via `#loginBtn` mock | No helper-by-name harness |
+| **ADJ-4** | Capture console/jsdomError/pageerror; all requests | Filter known SignalR hub noise only |
+| **ADJ-5** | Invoke real 10 s poll callback | `setInterval` capture @10000 ms / `__operatorPollIntervalMs` |
+| Locked mutants | **M1..M5, M6a, M7a, M7b, M8a, M8b, M9** (11) | MI-7/8/12 dropped per REPORT |
 
 ## Constitution check
 

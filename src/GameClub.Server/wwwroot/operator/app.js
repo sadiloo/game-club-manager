@@ -1006,6 +1006,7 @@ document.getElementById("loginBtn").onclick = async () => {
     document.getElementById("app").classList.remove("hidden");
     const mgr = document.getElementById("managerPanel");
     if (mgr) mgr.classList.toggle("hidden", currentRole !== "Manager" && currentRole !== "Owner");
+    refreshVoidForRole();
     destinationCards = (await api("/api/operator/destination-cards")) || [];
     await refreshGrid();
     await refreshLowStock();
@@ -3849,11 +3850,19 @@ bindClick("exportHistoryBtn", async () => {
   document.getElementById("reportsOut").innerHTML = `<h3>خروجی CSV</h3><pre>${text.replace(/</g, "&lt;")}</pre>`;
 });
 
+function refreshVoidForRole() {
+  const btn = document.getElementById("voidInvoiceBtn");
+  if (!btn) return;
+  const show = currentRole === "Manager" || currentRole === "Owner";
+  btn.classList.toggle("hidden", !show);
+}
+
 async function refreshCafeSettingsUi() {
   const state = await api("/api/operator/shift/state");
   const isMgr = currentRole === "Manager" || currentRole === "Owner";
   document.getElementById("cafeSettings").classList.toggle("hidden", !isMgr);
   document.getElementById("reportsPanel").classList.toggle("hidden", !isMgr);
+  refreshVoidForRole();
   showErrorCodeOn = !!state.showErrorCode;
   if (isMgr) {
     document.getElementById("shiftsEnabledToggle").checked = !!state.shiftsEnabled;

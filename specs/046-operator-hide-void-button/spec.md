@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Single push of Stage 2 artifacts only; **no PR**.
+**Status**: Stage 3 — implement under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-5`)**. Single push; **no PR** (`develop` opens PR).
 
 **Input**: Locked Stage 1 Criteria (`/cursor/stores/bot/briefs/operator-hide-void-button/criteria.md`, sha256 `ec077e10e5e5da4c4108735f3775c90b933c3268167f78f13c6bc5f2a8bd98ef`) — Issue **#27** Lane 1; **FULL gate** (touches `src/GameClub.Server/wwwroot/operator/**`). Criteria **AC-1..AC-17** and pre-plan mutant intents **MI-1..MI-13** are binding. Closes PR #5 re-review I3: void control visible to Operators while the API already 403s.
 
@@ -106,6 +106,18 @@ Locked by بن + `@Ui/Ux` (`2026-12-22 10:44 Tehran`, `ask-cpl6xc`):
 Rationale: The `@Ui/Ux` ruling and `OC-1..OC-5` are pre-locked (`2026-12-22 10:44 Tehran`, `ask-cpl6xc`) and recorded verbatim above. Criteria **AC-1..AC-17**, mutant intents **MI-1..MI-13**, file fence, behavioural-proof bar, and zero invented Persian copy are fully specified. No new business / product / Persian UI / pricing ambiguity surfaced during specify. No `[NEEDS CLARIFICATION]` markers remain. No `clarify-questions.md` produced.
 
 Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.** Do **not** write `APPROVED: implement 046-operator-hide-void-button`.
+
+### Stage 2 binding adjustments (`ADJ-1..ADJ-5`) — 2026-12-22
+
+From `/cursor/stores/bot/briefs/operator-hide-void-button/stage2/REPORT.md` (sha256 `a5e9aabdb546149c8aab1996ba1ac992fe0d822bd55036705d39f129ef6dcc84`). Locked by بن with `APPROVED: implement 046-operator-hide-void-button`.
+
+- **ADJ-1 (AC-1 / M1):** Before login, prove default-hidden via `#voidInvoiceBtn`'s **own** computed style in jsdom (`getComputedStyle(btn).display === "none"` + `classList.contains("hidden")`). Do NOT rely on Playwright `isVisible()`/`checkVisibility()` pre-login (already false on base because `#app` is hidden).
+- **ADJ-2 (AC-3):** Do NOT prove AC-3 via jsdom `.click()`/`.onclick()` (fires even on `display:none`). Prove via own computed `display === "none"` + Playwright non-visible/non-actionable check for Operator (never `force: true`) with `0` `POST …/void`.
+- **ADJ-3 (AC-10 / M5):** Drive unknown roles (`"Admin"`, `""`) through the real `#loginBtn` flow with mocked login response, not by calling the helper by name.
+- **ADJ-4 (AC-14):** Capture `console.error`, jsdom `jsdomError`, and Playwright `pageerror`/`console`, and count **all** network requests for parity vs base (not only void POSTs).
+- **ADJ-5 (M7b poll):** Actually execute the 10 s poll callback (capture & invoke `setInterval` callback in jsdom, or use Playwright with `window.__operatorPollIntervalMs` + condition wait; no fixed sleeps).
+
+Locked concrete mutants **M1, M2, M3, M4, M5, M6a, M7a, M7b, M8a, M8b, M9** (11/11). MI-7 / MI-8 / MI-12 dropped per REPORT §4.
 
 ---
 
