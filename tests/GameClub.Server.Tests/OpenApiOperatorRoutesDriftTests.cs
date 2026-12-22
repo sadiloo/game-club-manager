@@ -233,7 +233,15 @@ public sealed class OpenApiOperatorRoutesDriftTests
 
         Assert.True(pathsEl.TryGetProperty("/api/operator/stations/{stationId}/defaults", out var defaultsPath));
         Assert.True(defaultsPath.TryGetProperty("patch", out var defaultsOp));
+        var defaultsDesc = defaultsOp.TryGetProperty("description", out var defaultsDescEl)
+            ? defaultsDescEl.GetString() ?? ""
+            : "";
+        Assert.Contains("Manager or Owner", defaultsDesc, StringComparison.Ordinal);
         Assert.True(defaultsOp.TryGetProperty("responses", out var defaultsResp));
+        Assert.True(defaultsResp.TryGetProperty("403", out var defaults403),
+            "PATCH /api/operator/stations/{stationId}/defaults must document 403 (RequireManager after PR #140)");
+        Assert.True(DescriptionHasCode(defaults403.GetProperty("description").GetString(), "forbidden"),
+            "PATCH /api/operator/stations/{stationId}/defaults must document 403 forbidden");
         if (defaultsResp.TryGetProperty("400", out var defaults400))
         {
             var d400 = defaults400.GetProperty("description").GetString() ?? "";

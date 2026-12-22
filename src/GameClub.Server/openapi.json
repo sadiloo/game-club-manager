@@ -9825,6 +9825,16 @@
               }
             }
           },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Error codes: `not_found`.",
             "content": {
@@ -9851,6 +9861,7 @@
             "OperatorSession": []
           }
         ],
+        "description": "Manager or Owner role required.",
         "parameters": [
           {
             "name": "stationId",
