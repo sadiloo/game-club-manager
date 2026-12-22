@@ -593,8 +593,8 @@
               }
             }
           },
-          "401": {
-            "description": "Error",
+          "400": {
+            "description": "Error codes: `invalid_user`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -603,8 +603,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Error codes: `invalid_login`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed login attempts. Error codes: `login_locked`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -653,8 +663,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -663,8 +673,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -674,7 +694,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -708,8 +728,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -718,8 +738,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -729,7 +769,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -774,8 +814,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `destination_card_invalid`, `destination_card_required`, `empty_sale`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -784,8 +824,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -795,7 +845,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -859,8 +909,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -869,8 +919,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -880,7 +950,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -925,8 +995,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -935,8 +1005,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `no_sale`, `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `closed`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -946,7 +1036,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1010,8 +1100,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1020,8 +1110,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1031,7 +1141,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1095,8 +1205,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1105,8 +1215,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1116,7 +1246,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1180,8 +1310,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1190,8 +1320,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1201,7 +1351,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1255,8 +1405,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1265,8 +1415,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1276,7 +1426,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1310,18 +1460,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_catalog`, `invalid_money`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1330,8 +1470,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1341,7 +1481,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `catalog_busy`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1398,18 +1568,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_amount`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1418,8 +1578,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1429,7 +1589,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `catalog_busy`, `insufficient_stock`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1493,8 +1683,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1503,8 +1693,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1514,7 +1704,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1548,8 +1738,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `invalid_mobile`, `invalid_name`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1558,8 +1748,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_membership_code`, `duplicate_mobile`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1569,7 +1769,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1622,8 +1822,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1632,8 +1832,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1643,7 +1843,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1678,7 +1878,7 @@
         "summary": "PUT /api/operator/customers/{customerId}",
         "responses": {
           "403": {
-            "description": "Forbidden (hard-coded).",
+            "description": "Hard-forbidden; customer profile edit is not available. Error codes: `forbidden`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1688,27 +1888,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1746,8 +1926,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1756,8 +1936,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1767,7 +1957,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1831,8 +2021,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1841,8 +2031,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1852,7 +2042,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1886,18 +2076,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_name`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1906,8 +2086,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1917,7 +2097,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1981,18 +2171,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2001,8 +2181,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2012,7 +2192,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2045,18 +2235,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `duplicate_option`, `invalid_mode`, `invalid_name`, `invalid_option`, `invalid_rate`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2065,8 +2245,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2076,7 +2256,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_name`, `in_use`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2130,18 +2330,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2150,8 +2340,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2161,7 +2351,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2196,8 +2396,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `invalid_mode`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2206,8 +2406,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2217,7 +2417,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2262,18 +2462,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `duplicate_option`, `invalid_mode`, `invalid_name`, `invalid_option`, `invalid_rate`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2282,8 +2472,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2293,7 +2483,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_name`, `in_use`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2336,18 +2556,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `duplicate_option`, `invalid_mode`, `invalid_name`, `invalid_option`, `invalid_rate`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2356,8 +2566,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2367,7 +2577,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_name`, `in_use`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2431,8 +2671,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2441,8 +2681,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2452,7 +2692,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2484,18 +2724,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_category`, `invalid_name`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2504,8 +2734,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2515,7 +2745,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2569,18 +2809,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_category`, `invalid_name`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2589,8 +2819,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2600,7 +2830,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2665,8 +2915,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2675,8 +2925,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2686,7 +2936,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2720,8 +2970,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2730,8 +2980,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2741,7 +3001,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2779,8 +3039,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2789,8 +3049,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2800,7 +3070,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2857,18 +3127,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_invoice`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2877,8 +3137,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2888,7 +3148,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_closed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2954,27 +3244,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2984,7 +3254,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3012,18 +3292,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_password`, `invalid_role`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3032,8 +3302,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3043,7 +3313,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3108,7 +3388,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3117,8 +3397,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "403": {
+            "description": "Error codes: `forbidden`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3128,7 +3408,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3155,18 +3435,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3175,8 +3445,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3186,7 +3456,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3251,18 +3551,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3271,8 +3561,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3282,7 +3572,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3347,8 +3667,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3357,8 +3677,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3368,7 +3698,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3413,18 +3743,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3433,8 +3753,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3444,7 +3764,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3509,8 +3859,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3519,8 +3869,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3530,7 +3900,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3594,8 +3964,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3604,8 +3974,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3615,7 +3995,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3660,8 +4040,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3670,8 +4050,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3681,7 +4061,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3706,18 +4086,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3726,8 +4096,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3737,7 +4107,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3784,18 +4174,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3804,8 +4184,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3815,7 +4195,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3869,18 +4269,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3889,8 +4279,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3900,7 +4290,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3926,18 +4326,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3946,8 +4336,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3957,7 +4347,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4011,8 +4421,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4021,8 +4431,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4032,7 +4442,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4057,18 +4467,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4077,8 +4477,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4088,7 +4488,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4142,8 +4562,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4152,8 +4572,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4163,7 +4583,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4188,18 +4608,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4208,8 +4618,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4219,7 +4629,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4273,18 +4703,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4293,8 +4713,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4304,7 +4724,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4330,18 +4760,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4350,8 +4770,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4361,7 +4781,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4415,18 +4855,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4435,8 +4865,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4446,7 +4876,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4501,8 +4941,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4511,8 +4951,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4522,7 +4962,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4549,8 +4989,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4559,8 +4999,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4570,7 +5030,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4608,8 +5068,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `gift_cap_exceeded`, `invalid_amount`, `invalid_cap`, `invalid_floor`, `invalid_gift`, `invalid_level`, `invalid_method`, `invalid_money`, `invalid_opening`, `invalid_policy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4618,8 +5078,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_mobile`, `gift_not_allowed_with_debt`, `no_open_shift`, `opening_exists`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4629,7 +5109,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4674,18 +5154,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `description_required`, `invalid_amount`, `invalid_cap`, `invalid_gift`, `no_change`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4694,8 +5164,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4704,8 +5174,8 @@
               }
             }
           },
-          "403": {
-            "description": "Any authenticated operator within correction window; Manager|Owner after window closes (409 correction_window_closed). code=forbidden",
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4715,7 +5185,17 @@
             }
           },
           "409": {
-            "description": "Error",
+            "description": "Error codes: `command_id_reused`, `correction_exceeds_balance`, `correction_window_closed`, `gift_already_spent`, `no_open_shift`, `shift_closed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4730,7 +5210,7 @@
             "OperatorSession": []
           }
         ],
-        "description": "Any authenticated operator within correction window; Manager|Owner after window closes (409 correction_window_closed).",
+        "description": "Any authenticated operator within the correction window; after the window closes only Manager|Owner may correct (otherwise 409 `correction_window_closed`). No 403 on this action.",
         "parameters": [
           {
             "name": "topUpGroupId",
@@ -4780,18 +5260,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_client_ip`, `invalid_ip_lock_settings`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4800,8 +5270,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4811,7 +5281,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4839,18 +5319,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_client_ip`, `invalid_ip_lock_settings`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4859,8 +5329,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4870,7 +5340,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4924,18 +5404,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_client_ip`, `invalid_ip_lock_settings`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4944,8 +5414,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4955,7 +5425,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4988,18 +5468,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `invalid_client_ip`, `invalid_ip_lock_settings`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5008,8 +5478,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5019,7 +5489,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5073,8 +5553,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5083,8 +5563,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5094,7 +5574,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5121,8 +5601,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5131,8 +5611,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `sale_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5142,7 +5642,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5180,8 +5680,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5190,8 +5690,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5201,7 +5711,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5247,27 +5757,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5277,7 +5767,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5313,27 +5813,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5343,7 +5823,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5386,18 +5886,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_option`, `invalid_rate`, `not_pc_group`, `offline_pair_required`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5406,8 +5896,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5417,7 +5907,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5481,18 +5991,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5501,8 +6001,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5512,7 +6012,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5558,18 +6078,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5578,8 +6088,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5589,7 +6099,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5644,18 +6164,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5664,8 +6174,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5675,7 +6185,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5765,18 +6285,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5785,8 +6295,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5796,7 +6306,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5885,18 +6405,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5905,8 +6415,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5916,7 +6426,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5977,18 +6497,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5997,8 +6507,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6008,7 +6518,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6061,18 +6581,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6081,8 +6591,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6092,7 +6602,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6145,18 +6665,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6165,8 +6675,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6176,7 +6686,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6221,18 +6741,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6241,8 +6751,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6252,7 +6762,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6307,18 +6827,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `bad_range`, `billing_error`, `invalid_date`, `invalid_month`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6327,8 +6837,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6338,7 +6848,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6373,8 +6893,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6383,8 +6903,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6394,7 +6914,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6428,8 +6948,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6438,8 +6958,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6449,7 +6979,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6487,8 +7017,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6497,8 +7027,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6508,7 +7058,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6553,8 +7103,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `below_minimum`, `destination_card_invalid`, `destination_card_required`, `invalid_amount`, `payment_invalid`, `wallet_requires_member`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6563,8 +7113,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `no_bill`, `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `awaiting_payment`, `bill_open`, `closed`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6574,7 +7144,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6638,8 +7208,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6648,8 +7218,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6659,7 +7249,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6704,8 +7294,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `destination_card_invalid`, `destination_card_required`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6714,8 +7304,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6725,7 +7325,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6789,8 +7389,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6799,8 +7399,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6810,7 +7430,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6874,8 +7494,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6884,8 +7504,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6895,7 +7525,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6940,8 +7570,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6950,8 +7580,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6961,7 +7611,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7019,7 +7669,7 @@
             "description": "No content"
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7028,8 +7678,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `closed`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7039,7 +7699,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7084,8 +7744,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7094,8 +7754,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7105,7 +7785,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7169,8 +7849,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7179,8 +7859,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7190,7 +7890,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7254,8 +7954,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `before_checkpoint`, `future_end`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7264,8 +7964,38 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `closed`, `manual_settle`, `not_manual_settle`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7275,7 +8005,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7333,7 +8063,7 @@
             "description": "No content"
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7342,8 +8072,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `pc_pause`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7353,7 +8093,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7391,8 +8131,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7401,8 +8141,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7412,7 +8172,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7476,8 +8236,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7486,8 +8246,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7497,7 +8267,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7542,8 +8312,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7552,8 +8322,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7563,7 +8353,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7620,8 +8410,8 @@
           "204": {
             "description": "No content"
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7630,8 +8420,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7641,7 +8451,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7686,8 +8496,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7696,8 +8506,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7707,7 +8537,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7765,7 +8595,7 @@
             "description": "No content"
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7774,8 +8604,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `closed`, `invalid_state`, `not_paused`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7785,7 +8625,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7830,8 +8670,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7840,8 +8680,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7851,7 +8701,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7896,8 +8746,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7906,8 +8756,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7917,7 +8787,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7981,8 +8851,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `destination_card_invalid`, `destination_card_required`, `empty_sale`, `invalid_amount`, `no_bill`, `payment_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7991,8 +8861,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `awaiting_payment`, `bill_open`, `closed`, `invalid_state`, `sale_busy`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8002,7 +8892,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8056,8 +8946,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `command_id_required`, `command_required`, `target_required`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8066,8 +8956,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `not_transferable`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8077,7 +8987,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8141,8 +9051,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8151,8 +9061,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8162,7 +9072,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8194,18 +9104,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_money`, `invalid_rounding`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8214,8 +9114,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8225,7 +9125,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8279,8 +9189,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `explanation_required`, `invalid_float`, `invalid_money`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8289,8 +9199,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_closed`, `no_open_shift`, `session_open`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8300,7 +9220,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8353,8 +9273,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8363,8 +9283,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8374,7 +9294,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8408,8 +9328,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8418,8 +9338,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8429,7 +9349,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8492,8 +9412,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8502,8 +9422,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8513,7 +9433,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8576,8 +9496,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`, `explanation_required`, `invalid_float`, `invalid_money`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8586,8 +9506,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_closed`, `no_open_shift`, `session_open`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8597,7 +9527,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8650,18 +9580,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`, `explanation_required`, `invalid_float`, `invalid_money`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8670,8 +9590,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8681,7 +9601,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_closed`, `no_open_shift`, `session_open`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8735,18 +9675,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `free_idle_invalid`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8755,8 +9685,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8766,7 +9696,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=free_idle_forbidden",
+            "description": "Error codes: `free_idle_forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8781,7 +9721,7 @@
             "OperatorSession": []
           }
         ],
-        "description": "Manager or Owner role required.",
+        "description": "Manager or Owner role required. 403 code=`free_idle_forbidden`.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -8820,8 +9760,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8830,8 +9770,8 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8841,7 +9781,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8875,8 +9815,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `invalid_mode`, `invalid_players`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8885,8 +9825,18 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8896,7 +9846,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8959,18 +9909,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8979,8 +9919,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8990,7 +9930,37 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9054,8 +10024,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `billing_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9064,8 +10034,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `already_paused`, `closed`, `invalid_state`, `session_busy`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9075,7 +10065,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9119,8 +10109,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `game_required`, `invalid_players`, `invalid_station`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9129,8 +10119,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `game_disabled`, `game_tariff_not_found`, `inactive`, `session_elsewhere`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9140,7 +10150,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9204,8 +10214,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
+          "400": {
+            "description": "Error codes: `below_minimum`, `invalid_amount`, `invalid_minutes`, `prepaid_exists`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9214,8 +10224,28 @@
               }
             }
           },
-          "400": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `inactive`, `station_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9225,7 +10255,7 @@
             }
           },
           "500": {
-            "description": "Error",
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9289,27 +10319,7 @@
             }
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9319,7 +10329,17 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9352,18 +10372,8 @@
               }
             }
           },
-          "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "Error",
+            "description": "Error codes: `invalid_role`, `invalid_user`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9372,8 +10382,8 @@
               }
             }
           },
-          "500": {
-            "description": "Error",
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9383,7 +10393,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `duplicate_username`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9431,27 +10461,7 @@
             "description": "No content"
           },
           "401": {
-            "description": "Operator login required (middleware may return plain text).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperatorApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error",
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9461,7 +10471,27 @@
             }
           },
           "403": {
-            "description": "Manager or Owner role required. code=forbidden",
+            "description": "Error codes: `forbidden`, `self_unlock_forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: `not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9668,7 +10698,8 @@
             "description": "Human-readable message (runtime may be localized; OpenAPI lists codes only)."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "description": "Operator API error envelope. `code`/`error` hold the stable machine code; `message` is human-readable at runtime. Known codes include: `auth`, `invalid_login`, `login_locked`, `forbidden`, `free_idle_forbidden`, `not_found`, `internal_error`, `target_required`, `command_required`, `station_busy`, `already_paused`, `closed`, `invalid_rate`, `not_pc_group`, `offline_pair_required`, `invalid_money`, `invalid_mode`, `destination_card_required`, `destination_card_invalid`, `payment_invalid`, `correction_window_closed`, `self_unlock_forbidden`, `duplicate_username`, `invalid_role`, `invalid_user` (non-exhaustive)."
       },
       "OperatorLoginRequest": {
         "type": "object",

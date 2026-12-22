@@ -121,6 +121,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             AssertSecurity(root, pathsEl);
             AssertNonOperatorSnapshot(root, pathsEl);
             AssertParametersAndSuccess(pathsEl, expected);
+            AssertErrorContracts(pathsEl, raw);
 
             Assert.DoesNotMatch(@"[\u0600-\u06FF]", raw);
         }
@@ -134,6 +135,72 @@ public sealed class OpenApiOperatorRoutesDriftTests
         var live = DiscoverLiveOperatorRoutes();
         Assert.Equal(122, live.Count);
         Assert.Equal(119, live.Count - PackageTombstones.Length);
+    }
+
+    /// <summary>B1: error responses must list live codes (not bare "Error"); login/correct/#404 coverage.</summary>
+    private static void AssertErrorContracts(JsonElement pathsEl, string raw)
+    {
+        var bare = new List<string>();
+        var saw404 = false;
+        foreach (var pathProp in pathsEl.EnumerateObject())
+        {
+            if (!pathProp.Name.StartsWith("/api/operator", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var methodProp in pathProp.Value.EnumerateObject())
+            {
+                if (!IsHttpVerb(methodProp.Name)) continue;
+                if (!methodProp.Value.TryGetProperty("responses", out var responses))
+                    continue;
+                foreach (var resp in responses.EnumerateObject())
+                {
+                    if (resp.Name is "200" or "201" or "204") continue;
+                    if (resp.Name == "404")
+                        saw404 = true;
+                    var desc = resp.Value.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+                    if (string.Equals(desc, "Error", StringComparison.Ordinal)
+                        || string.IsNullOrWhiteSpace(desc)
+                        || !desc.Contains('`'))
+                    {
+                        bare.Add($"{methodProp.Name.ToUpperInvariant()} {pathProp.Name} {resp.Name}: '{desc}'");
+                    }
+                }
+            }
+        }
+
+        Assert.True(bare.Count == 0,
+            "Operator error responses must document live codes (not bare 'Error'): " + string.Join("; ", bare.Take(12)));
+        Assert.True(saw404, "At least one /api/operator/* operation must document HTTP 404");
+
+        Assert.True(pathsEl.TryGetProperty("/api/operator/auth/login", out var loginPath));
+        Assert.True(loginPath.TryGetProperty("post", out var loginOp));
+        Assert.True(loginOp.TryGetProperty("responses", out var loginResp));
+        Assert.True(loginResp.TryGetProperty("401", out var login401),
+            "POST /api/operator/auth/login must document 401");
+        Assert.Contains("invalid_login", login401.GetProperty("description").GetString(), StringComparison.Ordinal);
+        Assert.True(loginResp.TryGetProperty("429", out var login429),
+            "POST /api/operator/auth/login must document 429 login_locked");
+        Assert.Contains("login_locked", login429.GetProperty("description").GetString(), StringComparison.Ordinal);
+
+        const string correctPath = "/api/operator/members/wallet/top-ups/{topUpGroupId}/correct";
+        Assert.True(pathsEl.TryGetProperty(correctPath, out var correctItem));
+        Assert.True(correctItem.TryGetProperty("post", out var correctOp));
+        Assert.True(correctOp.TryGetProperty("responses", out var correctResp));
+        Assert.False(correctResp.TryGetProperty("403", out _),
+            "POST .../wallet/top-ups/{topUpGroupId}/correct must NOT declare 403 (live path uses 409 correction_window_closed)");
+        Assert.True(correctResp.TryGetProperty("409", out var correct409));
+        Assert.Contains("correction_window_closed", correct409.GetProperty("description").GetString(), StringComparison.Ordinal);
+
+        // Spot-check plan example codes appear in the committed document.
+        foreach (var code in new[]
+                 {
+                     "target_required", "command_required", "not_found", "station_busy", "already_paused",
+                     "invalid_rate", "not_pc_group", "invalid_login", "login_locked",
+                     "destination_card_required", "destination_card_invalid", "correction_window_closed",
+                     "free_idle_forbidden",
+                 })
+        {
+            Assert.Contains(code, raw, StringComparison.Ordinal);
+        }
     }
 
     private static void AssertSecurity(JsonElement root, JsonElement pathsEl)
