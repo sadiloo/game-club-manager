@@ -616,7 +616,7 @@ try {
     $restoreTrackedFilter = "FullyQualifiedName~shell_restore_running_panel_offline_uses_tracked_nav"
     $staleFailFilter = "FullyQualifiedName~shell_failed_or_stale_completion_does_not_count_as_offline_shown"
     $recreateCloseFilter = "FullyQualifiedName~shell_recreate_panel_webview_aborts_when_closed_during_awaits"
-    $recreateOpenFilter = "FullyQualifiedName~shell_browser_process_exit_recreates_operator_panel"
+    $recreateOpenFilter = "FullyQualifiedName~shell_recreate_panel_webview_completes_when_window_stays_open"
 
     $plannedNeedles = @(
         "CLOSE_ABORT_NEEDLE_P1_WIRE",
@@ -658,8 +658,7 @@ try {
     )
     $testSources = @(
         (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs"),
-        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellRecreateCloseAbortTests.cs"),
-        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPlanAIntegrationTests.cs")
+        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellRecreateCloseAbortTests.cs")
     )
     Assert-NeedlePreflight -Needles $plannedNeedles -SearchRoots $testSources
     if ($PreflightOnly) {
@@ -987,7 +986,7 @@ try {
         '$1if (!_closed)')
     Invoke-MutantKill -MutantId "F14-M5a" -MutatedSource $f14m5a -Filter $recreateOpenFilter `
         -NeedleIds @("F14_M5A_RECREATE") `
-        -KilledByTest "shell_browser_process_exit_recreates_operator_panel"
+        -KilledByTest "shell_recreate_panel_webview_completes_when_window_stays_open"
 
     $f14m5b = [regex]::Replace(
         $orig,
@@ -995,7 +994,7 @@ try {
         '$1if (!_closed)')
     Invoke-MutantKill -MutantId "F14-M5b" -MutatedSource $f14m5b -Filter $recreateOpenFilter `
         -NeedleIds @("F14_M5B_RECREATE") `
-        -KilledByTest "shell_browser_process_exit_recreates_operator_panel"
+        -KilledByTest "shell_recreate_panel_webview_completes_when_window_stays_open"
 
     Write-Host "=== FINAL GREEN ==="
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)

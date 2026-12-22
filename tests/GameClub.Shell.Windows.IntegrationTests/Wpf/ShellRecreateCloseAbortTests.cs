@@ -113,6 +113,120 @@ public sealed class ShellRecreateCloseAbortTests
         }
     }
 
+    /// <summary>
+    /// Open-window recreate control for F14-M5a/M5b: FakeShellSeams + reflection trigger (no CheckpointServer).
+    /// Window stays open (<c>_closed == false</c>); both recreate seams must run, Wire must fire,
+    /// <c>WebViewReadyForTests</c> must become true, and panel navigate must enter.
+    /// </summary>
+    [Fact]
+    public void shell_recreate_panel_webview_completes_when_window_stays_open()
+    {
+        // Trigger=reflection-invoke RecreatePanelWebViewAsync on STA dispatcher (same as close-abort test).
+        const string triggerChoice =
+            "Trigger=reflection-invoke MainWindow.RecreatePanelWebViewAsync on STA dispatcher (open-window M5 control)";
+
+        var recreateMethod = typeof(MainWindow).GetMethod(
+            "RecreatePanelWebViewAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.True(
+            recreateMethod is not null,
+            "CLOSE_ABORT_PRECONDITION_RECREATE_OPEN_METHOD private RecreatePanelWebViewAsync must exist");
+
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+                FakeShellSeams.Http.OperatorPageOk = true;
+
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+
+                var readyDeadline = DateTime.UtcNow.AddSeconds(45);
+                while (DateTime.UtcNow < readyDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                Assert.True(
+                    window.WebViewReadyForTests,
+                    "CLOSE_ABORT_PRECONDITION_RECREATE_OPEN_READY WebView must be ready before open recreate "
+                    + $"({triggerChoice})");
+
+                var createEntries = 0;
+                var ensureEntries = 0;
+                var wireEntries = 0;
+                ShellSeams.AfterRecreateCreateEnvironmentAsync = () =>
+                {
+                    Interlocked.Increment(ref createEntries);
+                    return Task.CompletedTask;
+                };
+                ShellSeams.AfterRecreateEnsureCoreWebView2Async = () =>
+                {
+                    Interlocked.Increment(ref ensureEntries);
+                    return Task.CompletedTask;
+                };
+                window.AfterWirePanelWebViewForTests = _ => Interlocked.Increment(ref wireEntries);
+
+                var logBefore = ReadShellLogTail();
+                var recreateTask = (Task)recreateMethod!.Invoke(window, null)!;
+                await AwaitCompletedOrTimeoutAsync(
+                    recreateTask,
+                    TimeSpan.FromSeconds(60),
+                    "RECREATE_OPEN_WINDOW",
+                    "RecreatePanelWebViewAsync did not complete while window stayed open");
+
+                var readyAfterDeadline = DateTime.UtcNow.AddSeconds(30);
+                while (DateTime.UtcNow < readyAfterDeadline && !window.WebViewReadyForTests)
+                {
+                    await window.Dispatcher.InvokeAsync(
+                        () => { },
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
+                var logAfter = ReadShellLogTail();
+                var logDelta = logAfter.Length >= logBefore.Length
+                    ? logAfter.Substring(logBefore.Length)
+                    : logAfter;
+
+                Assert.True(
+                    Volatile.Read(ref createEntries) >= 1,
+                    "CLOSE_ABORT_PRECONDITION_RECREATE_OPEN_CREATE_SEAM create seam must run on open-window recreate "
+                    + $"(createEntries={createEntries})");
+                // F14-M5a (invert check A): create seam runs, then early return skips Ensure — kills here.
+                Assert.True(
+                    Volatile.Read(ref ensureEntries) >= 1,
+                    "CLOSE_ABORT_NEEDLE_F14_M5A_RECREATE ensure seam must run when window stays open "
+                    + "(inverted check A returns early and skips Ensure) "
+                    + $"(ensureEntries={ensureEntries} createEntries={createEntries})");
+                // F14-M5b (invert check B): Ensure runs, then early return skips Wire/ready/nav — kills here.
+                Assert.True(
+                    Volatile.Read(ref wireEntries) >= 1
+                    && window.WebViewReadyForTests
+                    && (logDelta.Contains("navigate-panel-async-enter", StringComparison.Ordinal)
+                        || logDelta.Contains("panel-navigate caller=NavigatePanel", StringComparison.Ordinal)),
+                    "CLOSE_ABORT_NEEDLE_F14_M5B_RECREATE open-window recreate must Wire, set ready, and navigate "
+                    + "(inverted check B returns before Wire/ready/nav) "
+                    + $"(wireEntries={wireEntries} ready={window.WebViewReadyForTests} delta={logDelta})");
+
+                ShellEnvironment.ForceExit = true;
+                window.Close();
+                ShellEnvironment.ForceExit = false;
+            }, TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            ShellSeams.AfterRecreateCreateEnvironmentAsync = null;
+            ShellSeams.AfterRecreateEnsureCoreWebView2Async = null;
+            FakeShellSeams.RestoreProduction();
+        }
+    }
+
     private static async Task RunCreateSeamPhaseAsync(MainWindow window, MethodInfo recreateMethod)
     {
         var createGate = new ManualResetEventSlim(false);

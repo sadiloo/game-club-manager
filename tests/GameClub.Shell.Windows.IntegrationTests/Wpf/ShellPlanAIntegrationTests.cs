@@ -835,10 +835,7 @@ public sealed class ShellPlanAIntegrationTests
                     Assert.Contains("outcome=recreate-browser", delta, StringComparison.Ordinal);
                     Assert.NotNull(webViewAfter);
                     Assert.NotSame(webViewBeforeKill, webViewAfter);
-                    Assert.True(
-                        recovered,
-                        "CLOSE_ABORT_NEEDLE_F14_M5A_RECREATE CLOSE_ABORT_NEEDLE_F14_M5B_RECREATE "
-                        + "Operator panel did not load in recreated WebView2 control");
+                    Assert.True(recovered, "Operator panel did not load in recreated WebView2 control");
                 }
                 finally
                 {

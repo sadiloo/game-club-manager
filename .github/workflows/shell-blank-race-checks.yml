@@ -79,6 +79,8 @@ jobs:
         run: |
           pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableSurvivor
           if ($LASTEXITCODE -ne 1) { throw "EndOfTableSurvivor expected exit 1, got $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+          exit 0
 
       - name: F-r25-3 EndOfTableAllKilled expects exit 0
         shell: pwsh
@@ -97,6 +99,8 @@ jobs:
         run: |
           pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableMissingRequiredId
           if ($LASTEXITCODE -ne 1) { throw "EndOfTableMissingRequiredId expected exit 1, got $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+          exit 0
 
   shell_blank_race_windows_archive_proof:
     name: shell blank race archive proof (windows)
