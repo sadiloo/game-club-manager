@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using GameClub.Billing;
 
 namespace GameClub.Server.Tests;
 
@@ -71,12 +70,13 @@ public sealed class S51_09_RoundingSettingsPaymentRegressionTests(GameClubWebApp
         await S3TestHelpers.RegisterConsole(_api, op, "PS5-R09c", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-R09c", 1);
-        factory.Clock.SetTehran(2026, 6, 3, 14, 55);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 50);
         var bill = await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
         bill.EnsureSuccessStatusCode();
         var body = await bill.Content.ReadFromJsonAsync<JsonElement>();
-        // Same family as S3 rounding scenarios: unrounded then collectible with step 5000 Up.
-        Assert.True(body.GetProperty("collectibleToman").GetInt64() >= body.GetProperty("unroundedPayableToman").GetInt64());
-        Assert.Equal(0, body.GetProperty("collectibleToman").GetInt64() % PilotSeed.CounterRounding.StepToman);
+        // AC-7 locked oracle: 50 min @ 110_000/h → 91,667 unrounded; Up/5000 → 95,000 / 3,333.
+        Assert.Equal(91_667, body.GetProperty("unroundedPayableToman").GetInt64());
+        Assert.Equal(95_000, body.GetProperty("collectibleToman").GetInt64());
+        Assert.Equal(3_333, body.GetProperty("roundingToman").GetInt64());
     }
 }
