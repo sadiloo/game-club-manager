@@ -289,18 +289,37 @@ public sealed class OperatorUserService(
         }).ToList();
     }
 
-    public async Task<OperatorUserEntity> CreateAsync(string username, string pin, UserRole role, CancellationToken ct)
+    public async Task<OperatorUserEntity> CreateAsync(string? username, string? pin, string? roleText, CancellationToken ct)
     {
         RequireManager();
+        if (!DatabaseSeed.TryParseRoleName(roleText, out var role))
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_role", "Invalid role.");
+        }
+
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(pin))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_user", "Username and PIN are required.");
         }
 
-        var user = new OperatorUserEntity { Id = Guid.NewGuid(), Username = username.Trim(), Role = role };
+        var trimmedUsername = username.Trim();
+        if (await db.OperatorUsers.AnyAsync(u => u.Username == trimmedUsername, ct))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "duplicate_username", "Username already exists.");
+        }
+
+        var user = new OperatorUserEntity { Id = Guid.NewGuid(), Username = trimmedUsername, Role = role };
         user.PinHash = OperatorAuthService.HashPin(user, pin);
         db.OperatorUsers.Add(user);
-        await audit.AppendAsync("operator.user_create", new { userId = user.Id, username, role = role.ToString() }, ct);
+        try
+        {
+            await audit.AppendAsync("operator.user_create", new { userId = user.Id, username, role = role.ToString() }, ct);
+        }
+        catch (DbUpdateException ex) when (PostgresErrors.IsOperatorUsernameUniqueViolation(ex))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "duplicate_username", "Username already exists.");
+        }
+
         await db.SaveChangesAsync(ct);
         return user;
     }
