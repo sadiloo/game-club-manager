@@ -26,15 +26,11 @@ CI_FILTER_STEP_NAME = (
 ALLOWED_ON_KEYS = {"push", "workflow_dispatch"}
 ALLOWED_JOBS = {"fast", "cleanup"}
 
-# Error-swallowing in run scripts (ADJ-3): spacing/quoting tolerant.
-SWALLOW_RE = re.compile(
-    r"(?:"
-    r"\|\|\s*(?:true|:|exit\s+0)"
-    r"|;\s*exit\s+0"
-    r"|\bset\s+\+e\b"
-    r")",
-    re.IGNORECASE,
-)
+# Error-swallowing in run scripts (ADJ-3 / B-1): also catch quoted/indirect forms.
+SET_PLUS_E_RE = re.compile(r"\bset\s+\+e\b", re.IGNORECASE)
+SEMI_EXIT_0_RE = re.compile(r";\s*exit\s+0\b", re.IGNORECASE)
+OR_EXIT_0_RE = re.compile(r"\|\|\s*exit\s+0\b", re.IGNORECASE)
+OR_WRAPPER_RE = re.compile(r"^(?:command|builtin|env)\b\s*", re.IGNORECASE)
 
 # Secrets context forms (ADJ-4). github.token is allowed; secrets.GITHUB_TOKEN is not.
 SECRETS_RE = re.compile(
@@ -53,6 +49,7 @@ TIP_FETCH_RE = re.compile(
     r"""^\s*tip\s*=\s*"?\$\(gh\s+api\b""",
     re.MULTILINE,
 )
+TIP_ASSIGN_LINE_RE = re.compile(r"""^\s*tip\s*=""", re.MULTILINE)
 TIP_NE_SHA_RE = re.compile(
     r"""if\s+\[\[\s*"\$\{tip\}"\s*!=\s*"\$\{sha\}"\s*\]\]\s*;\s*then"""
 )
@@ -142,8 +139,52 @@ def assert_no_secrets(scratch: dict) -> None:
             fail(f"forbidden secrets context reference: {hit}")
 
 
+def normalize_or_rhs(chunk: str) -> str:
+    """B-1: strip quotes, backslashes, and command/builtin/env wrappers after ||."""
+    s = chunk.strip()
+    changed = True
+    while changed and s:
+        changed = False
+        s = s.lstrip()
+        if s.startswith("\\"):
+            s = s[1:]
+            changed = True
+            continue
+        m = OR_WRAPPER_RE.match(s)
+        if m:
+            s = s[m.end() :]
+            changed = True
+            continue
+        if len(s) >= 2 and s[0] in "'\"":
+            q = s[0]
+            end = s.find(q, 1)
+            if end > 0:
+                s = s[1:end] + s[end + 1 :]
+                changed = True
+                continue
+    return s.strip()
+
+
+def run_has_error_swallow(run: str) -> bool:
+    """True if run contains || true / || : (any quoting) / || exit 0 / ; exit 0 / set +e."""
+    if SET_PLUS_E_RE.search(run) or SEMI_EXIT_0_RE.search(run) or OR_EXIT_0_RE.search(run):
+        return True
+    for m in re.finditer(r"\|\|", run):
+        rhs = run[m.end() :]
+        chunk = re.split(r"[\n;&|]", rhs, maxsplit=1)[0]
+        norm = normalize_or_rhs(chunk)
+        if not norm:
+            continue
+        first = norm.split(None, 1)[0].strip("'\"")
+        if first == ":" or first.lower() == "true":
+            return True
+        if re.match(r"exit\s+0\b", norm, re.IGNORECASE):
+            return True
+    return False
+
+
 def assert_no_swallow(scratch: dict) -> None:
-    """ADJ-3: reject || true / || : / || exit 0 / ; exit 0 / set +e in any run."""
+    """ADJ-3 / B-1: reject || true / || : / || exit 0 / ; exit 0 / set +e in any run."""
     jobs = scratch.get("jobs") or {}
     for job_name, job in jobs.items():
         if not isinstance(job, dict):
@@ -154,7 +195,7 @@ def assert_no_swallow(scratch: dict) -> None:
             run = step.get("run")
             if not isinstance(run, str):
                 continue
-            if SWALLOW_RE.search(run):
+            if run_has_error_swallow(run):
                 label = step.get("name") or f"step[{idx}]"
                 fail(f"error-swallowing pattern in job {job_name} step {label!r}")
 
@@ -245,6 +286,21 @@ def assert_tip_sha_guard(cleanup: dict) -> None:
         fail("cleanup missing agent/scratch/ ref guard on a non-comment line")
     if not TIP_FETCH_RE.search(code):
         fail("cleanup missing tip fetch from gh api")
+
+    # B-2: tip may be assigned exactly once — the gh api fetch — before comparison.
+    tip_assigns = list(TIP_ASSIGN_LINE_RE.finditer(code))
+    if len(tip_assigns) != 1:
+        fail(
+            "cleanup must assign tip exactly once via gh api fetch "
+            f"(found {len(tip_assigns)} tip= assignments)"
+        )
+    only = tip_assigns[0]
+    # Line must be the gh api fetch (not tip="${sha}" / tip=$sha / etc.).
+    line_end = code.find("\n", only.start())
+    line = code[only.start() : line_end if line_end != -1 else None]
+    if not TIP_FETCH_RE.match(line):
+        fail("cleanup tip must be assigned only from gh api (reject tip reassignment)")
+
     if not TIP_NE_SHA_RE.search(code):
         # Catch inverted == and if false; then etc.
         if re.search(r"""if\s+\[\[\s*"\$\{tip\}"\s*==\s*"\$\{sha\}"\s*\]\]""", code):
@@ -264,6 +320,7 @@ def assert_tip_sha_guard(cleanup: dict) -> None:
             "cleanup tip==SHA guards must appear in order "
             "(ref guard → tip fetch → tip!=sha → DELETE)"
         )
+    # Between fetch and comparison: no extra tip= (already enforced by count==1).
 
     # Between tip!=sha and DELETE: must have tip_mismatch + exit 0 before fi / DELETE
     between = code[m_cmp.end() : m_del.start()]

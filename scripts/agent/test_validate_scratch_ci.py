@@ -180,6 +180,61 @@ class ValidateScratchCiTests(unittest.TestCase):
 
         self._fail(mutate_scratch(mut), "error-swallowing")
 
+    def test_or_quoted_double_true(self) -> None:
+        """B-1: || \"true\" must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                "          echo \"SCRATCH_FAST_RESULT=${result}\"\n",
+                "          echo \"SCRATCH_FAST_RESULT=${result}\" || \"true\"\n",
+            )
+
+        self._fail(mutate_scratch(mut), "error-swallowing")
+
+    def test_or_quoted_single_true(self) -> None:
+        """B-1: || 'true' must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                "          echo \"SCRATCH_FAST_RESULT=${result}\"\n",
+                "          echo \"SCRATCH_FAST_RESULT=${result}\" || 'true'\n",
+            )
+
+        self._fail(mutate_scratch(mut), "error-swallowing")
+
+    def test_or_backslash_true(self) -> None:
+        """B-1: || \\true must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                "          echo \"SCRATCH_FAST_RESULT=${result}\"\n",
+                "          echo \"SCRATCH_FAST_RESULT=${result}\" || \\true\n",
+            )
+
+        self._fail(mutate_scratch(mut), "error-swallowing")
+
+    def test_or_command_true(self) -> None:
+        """B-1: || command true must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                "          echo \"SCRATCH_FAST_RESULT=${result}\"\n",
+                "          echo \"SCRATCH_FAST_RESULT=${result}\" || command true\n",
+            )
+
+        self._fail(mutate_scratch(mut), "error-swallowing")
+
+    def test_or_quoted_colon(self) -> None:
+        """B-1: || \":\" must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                "          echo \"SCRATCH_FAST_RESULT=${result}\"\n",
+                "          echo \"SCRATCH_FAST_RESULT=${result}\" || \":\"\n",
+            )
+
+        self._fail(mutate_scratch(mut), "error-swallowing")
+
     # --- AC-5 cleanup ---
 
     def test_cleanup_if_always_only(self) -> None:
@@ -246,6 +301,20 @@ class ValidateScratchCiTests(unittest.TestCase):
             )
 
         self._fail(mutate_scratch(mut), "exit 0")
+
+    def test_tip_reassigned_from_sha(self) -> None:
+        """B-2: tip=\"${sha}\" between gh api fetch and tip!=sha must fail."""
+
+        def mut(t: str) -> str:
+            return t.replace(
+                '          echo "SCRATCH_CLEANUP tip=${tip}"\n\n'
+                '          if [[ "${tip}" != "${sha}" ]]; then\n',
+                '          echo "SCRATCH_CLEANUP tip=${tip}"\n'
+                '          tip="${sha}"\n\n'
+                '          if [[ "${tip}" != "${sha}" ]]; then\n',
+            )
+
+        self._fail(mutate_scratch(mut), "tip")
 
     # --- AC-7 clean failures ---
 
