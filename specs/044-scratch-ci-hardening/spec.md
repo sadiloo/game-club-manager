@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Single push of specs only; **no PR**.
+**Status**: Stage 3 — implement under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-7` + `FU-1`)**. Single push; **no PR** (develop opens PR).
 
 **Input**: Locked Pre-Spec Criteria (`/cursor/stores/bot/briefs/scratch-ci-hardening/criteria.md`, sha256 `b8195303d56c8fe4049f06871d3a957866227a74d0b6bad069403e730b2d1465`) — Issue **#77** Lane 1; **`t1566` lean gate** (zero `src/**` app code, zero UI). Stage 3 will require exact-SHA CI green + verified RED-first demos **R-1..R-9**; no app mutants; no 20× loops.
 
@@ -98,6 +98,19 @@ Recorded here as the locked answers for Issue #77 open choices (criteria §6). L
 Rationale: `OC-1..OC-8` are pre-locked by بن (`2026-12-22 09:02 Tehran`, `ask-cgmizw`) and recorded verbatim above. Criteria **AC-1..AC-14**, inventory **I-1a..I-5b** / **C-1**, RED intents **R-1..R-9**, file fence, and zero UI copy are fully specified. No new business / product / Persian UI / pricing ambiguity surfaced during specify. No `[NEEDS CLARIFICATION]` markers remain. No `clarify-questions.md` produced.
 
 Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.** Do **not** write `APPROVED: implement 044-scratch-ci-hardening`.
+
+### Stage 2 binding adjustments (`ADJ-1..ADJ-7` + `FU-1`) — 2026-12-22
+
+From `/cursor/stores/bot/briefs/scratch-ci-hardening/stage2/REPORT.md` (sha256 `c523e69e4b6e0d8b1c456955e3f8837650e0740b692e2919e3c994c3f9a2c9da`). Locked by بن (`ask-dpxt5m`, `2026-12-22 09:10 Tehran`) with `APPROVED: implement 044-scratch-ci-hardening`.
+
+- **ADJ-1:** CI unittest step must fail if fewer than the planned minimum tests run (`Ran N` with `N >= min`, no `NO TESTS RAN`).
+- **ADJ-2:** Read `on:` via `doc.get("on", doc.get(True))`; treat `pull_request: None` as present.
+- **ADJ-3:** Check `continue-on-error` on every job **and** every step (incl. expressions); match swallow variants (`|| :`, spacing, quoting).
+- **ADJ-4:** Reject `secrets['X']`, `secrets["X"]`, `toJSON(secrets)` (not only `secrets.X`).
+- **ADJ-5:** Tip==SHA as exact ordered non-comment block before `gh api -X DELETE` (reject inverted `==`, missing mismatch `exit 0`, `sha` reassigned from tip).
+- **ADJ-6:** Missing PyYAML / missing `--root` / wrong YAML type → exit 1, one FAIL line, no traceback.
+- **ADJ-7:** Preflight wrapper must capture all streams (`*>&1` / `6>&1` / `*>` file); R-9 includes stub PASS+exit1 and exit0-without-needle.
+- **FU-1:** R-8 runs extracted job-summary bash with env set and compares output lines to base (not just grep for `env:`).
 
 ---
 

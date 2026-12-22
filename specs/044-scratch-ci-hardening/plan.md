@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/044-scratch-ci-hardening/spec.md` (**AC-1..AC-14**; inventory **I-1a..I-5b**, **C-1**; RED **R-1..R-9**; **0 open clarify questions**; locked **OC-1..OC-8**). Locked criteria sha256 `b8195303d56c8fe4049f06871d3a957866227a74d0b6bad069403e730b2d1465`.
 
-**Stage 2**: Spec Kit only (specify → clarify → plan → tasks → analyze). **STOP before implement. NO PR.** Single push of `specs/044-scratch-ci-hardening/**` only.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-7` + `FU-1`)**. **NO PR** this turn (develop opens PR).
 
 **Base**: `main` `e7b06c0d770873abeda2022628e7c4a651da1433`.
 

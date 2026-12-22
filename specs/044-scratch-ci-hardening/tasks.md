@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/scratch-ci-hardening`  
-**Status**: Stage 2 — tasks authored; **STOP before implement.** **NO PR.**  
+**Status**: Stage 3 — implement under **ADJ-1..ADJ-7** + **FU-1**. **NO PR** this turn.  
 **Rule**: **`t1566` lean gate**. Stage 2 tree = `specs/044-scratch-ci-hardening/**` only. Stage 3 fence = plan allow-list only.  
 **`0 src/**`**, **0** `tests/**`, **0** PR #134 paths (`src/GameClub.Shell/**`, `tests/GameClub.Shell.Windows.IntegrationTests/**`, `scripts/windows/shell-*`, `.github/workflows/shell-blank-race-checks.yml`, `specs/043-sb-71-followups/**`), **0** `installer/**`, **0** `scripts/ci/**`, **0** `.github/CODEOWNERS`.  
 No Skip; no retry; no `|| true`; no `continue-on-error`; no weakened asserts; no app-code mutants; no 20× loops; no committed scratch RED trees on the feature branch.  
