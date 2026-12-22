@@ -548,12 +548,19 @@ public sealed class OperatorBillService(
 
     public sealed record PaymentWire(string Method, System.Text.Json.JsonElement AmountToman, string? DestinationCardId, string? Reference);
 
-    public static IReadOnlyList<PaymentInput> ParsePaymentWires(IReadOnlyList<PaymentWire> wires)
-        => wires.Select(w => new PaymentInput(
+    public static IReadOnlyList<PaymentInput> ParsePaymentWires(IReadOnlyList<PaymentWire>? wires)
+    {
+        if (wires is null)
+        {
+            return Array.Empty<PaymentInput>();
+        }
+
+        return wires.Select(w => new PaymentInput(
             w.Method,
             OperatorStrictMoneyJson.ParseMoney(w.AmountToman),
             w.DestinationCardId,
             w.Reference)).ToList();
+    }
 
     public async Task<PendingBillEntity> OpenConsoleBillAsync(Guid sessionId, CancellationToken ct)
     {

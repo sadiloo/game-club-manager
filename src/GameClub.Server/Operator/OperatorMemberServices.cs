@@ -680,7 +680,7 @@ public sealed partial class OperatorMemberWalletService(
 
     public async Task UpdateBirthdaySettingsAsync(
         JsonElement percentEl,
-        string windowKind,
+        string? windowKind,
         JsonElement windowDaysEl,
         string anchor,
         CancellationToken ct)

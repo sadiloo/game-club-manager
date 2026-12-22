@@ -142,7 +142,7 @@ public sealed class OperatorMemberController(
     public async Task<IActionResult> GetBirthdaySettings(CancellationToken ct)
         => Ok(await wallet.GetBirthdaySettingsAsync(ct));
 
-    public sealed record BirthdaySettingsBody(JsonElement Percent, string WindowKind, JsonElement WindowDays, string Anchor);
+    public sealed record BirthdaySettingsBody(JsonElement Percent, string? WindowKind, JsonElement WindowDays, string Anchor);
 
     [HttpPut("settings/birthday")]
     public async Task<IActionResult> BirthdaySettings(BirthdaySettingsBody body, CancellationToken ct)
