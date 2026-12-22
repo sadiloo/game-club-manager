@@ -216,10 +216,9 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                     barrier.WaitUntilEngaged(TimeSpan.FromSeconds(30));
                     GuardInternetPowerShellChildren.LogObserved("red_barrier_engaged", guard1Pid, guard1ChildPs);
                     barrier.ThrowIfBarrierExitedEarly("before_tamper");
-                    // Same tamper commands as production; Stop makes concurrent firewall errors terminating
-                    // so RED fails with PowerShell exit N (DEV-28 / OC-2 = A), not Sanity alone.
-                    WindowsIntegrationRunPowerShell.Run(
-                        "$ErrorActionPreference='Stop'; " + TamperOpenEgressScript);
+                    // Real single-shot tamper (same script as production). Competing reconcile-shaped
+                    // remove/re-add+Block workers must make this exit non-zero (ADJ-2 / OC-2 = A).
+                    WindowsIntegrationRunPowerShell.Run(TamperOpenEgressScript);
                     barrier.ThrowIfBarrierExitedEarly("after_tamper");
                     Assert.Fail(
                         "RED expected PowerShell exit N from tamper while barrier engaged, but Run returned success.");
