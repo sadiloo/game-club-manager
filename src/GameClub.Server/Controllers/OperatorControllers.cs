@@ -611,13 +611,12 @@ public sealed class OperatorPanelController(
             new PanelLoginIpLockSettingsUpdate(body.WrongLimit, body.FailureWindowMinutes, body.LockMinutes),
             ct));
 
-    public sealed record CreateUserRequest(string Username, string Pin, string Role);
+    public sealed record CreateUserRequest(string? Username, string? Pin, string? Role);
 
     [HttpPost("users")]
     public async Task<IActionResult> CreateUser(CreateUserRequest body, CancellationToken ct)
     {
-        var role = Enum.Parse<UserRole>(body.Role, true);
-        var user = await users.CreateAsync(body.Username, body.Pin, role, ct);
+        var user = await users.CreateAsync(body.Username, body.Pin, body.Role, ct);
         return Created($"/api/operator/users/{user.Id}", new { user.Id, user.Username, role = user.Role.ToString() });
     }
 

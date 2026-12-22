@@ -51,6 +51,9 @@ public static class PostgresErrors
     public static bool IsCustomerMobileUniqueViolation(DbUpdateException ex)
         => IsUniqueViolation(ex, "IX_customers_Mobile");
 
+    public static bool IsOperatorUsernameUniqueViolation(DbUpdateException ex)
+        => IsUniqueViolation(ex, "IX_operator_users_Username");
+
     public static bool IsCustomerMembershipCodeUniqueViolation(DbUpdateException ex)
         => IsUniqueViolation(ex, "IX_customers_MembershipCodeKey");
 

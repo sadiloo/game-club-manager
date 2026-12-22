@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/create-user-validation`  
-**Status**: Stage 2 — tasks written; **STOP before implement**. **NO PR** this turn.  
+**Status**: Stage 3 — implement under **ADJ-1..ADJ-4**. **NO PR** this turn.  
 **Rule**: **FULL gate**. TDD — **RED tests first** on base `2b41baa5`, then GREEN allow-list only. Fence: plan.md Stage 3 allow-list. Zero regex/source-text proofs. Zero invented Persian. Zero Lane 1 `wwwroot/**` / migrations / `AppDbContext` / `Middleware/**`.
 
 Cover **AC-1..AC-17**; kill reachable **MI-1..MI-15** (MI-9 via helper + equivalence note).

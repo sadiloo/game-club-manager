@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `07b6255fb2ebd18725ea122fbe3cac7c2b572bc7fdcdc49ec6be6c5e412fcd80`  
 **Clarify lock:** **0 open clarify questions**; **OC-1..OC-9** + `@Ui/Ux` Persian copy locked verbatim (spec § Clarifications)  
 **Base:** `2b41baa5a90ec79f8cbc28d370d638f980d4a275`  
-**Verdict:** **PASS** — Stage 2 Spec Kit complete; ready for review + implement gate only; **NO PR** this turn; do **not** write `APPROVED: implement 047-create-user-validation`
+**Verdict:** **PASS** — Stage 2 complete; Stage 3 implement under **ADJ-1..ADJ-4** + locked mutants **M1..M24**; **NO PR** this turn
 
 ## Executive summary
 

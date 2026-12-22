@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 — `specify` → `clarify` → `plan` → `tasks` → `analyze` complete. **STOP before implement.** Specs-only push; **NO PR**. Do **not** write `APPROVED: implement 047-create-user-validation`.
+**Status**: Stage 3 — implement under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-4`)**. Single push; **NO PR** (`develop` opens PR).
 
 **Input**: Locked Stage 1 Criteria (`/cursor/stores/bot/briefs/create-user-validation/criteria.md`, sha256 `07b6255fb2ebd18725ea122fbe3cac7c2b572bc7fdcdc49ec6be6c5e412fcd80`) — Issue **#10** Lane 2; **FULL gate** (`src/GameClub.Server/**` server C#). Criteria **AC-1..AC-17** and pre-plan mutant intents **MI-1..MI-15** are binding. Closes PR #5 review D5: CreateUser with bogus role or duplicate username → **500**; expected **400/409**.
 
@@ -114,6 +114,17 @@ Operator `/api/operator/*` (non-auth) responses continue to substitute `message`
 Rationale: `OC-1..OC-9` and `@Ui/Ux` Persian copy are pre-locked in the Stage 2 brief and recorded verbatim above. Criteria **AC-1..AC-17**, mutant intents **MI-1..MI-15**, file fence, behavioural-proof bar, DDD/TDD, and zero invented Persian are fully specified. No new business / product / Persian UI / pricing ambiguity surfaced during specify. No `[NEEDS CLARIFICATION]` markers remain. No `clarify-questions.md` produced.
 
 Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.** Do **not** write `APPROVED: implement 047-create-user-validation`.
+
+### Stage 2 binding adjustments (`ADJ-1..ADJ-4`) — 2026-12-22
+
+From `/cursor/stores/bot/briefs/create-user-validation/stage2/REPORT.md` (sha256 `e412319c96ea8d19a3128bf77fbaae1858661856ded163892d406904af76c02b`). Locked by بن with `APPROVED: implement 047-create-user-validation`.
+
+- **ADJ-1:** Deterministic HTTP+Postgres `23505` race: uncommitted insert on second connection → HTTP create passes pre-check & blocks on `IX_operator_users_Username` → poll `pg_stat_activity` until Lock wait (no fixed sleep) → commit holder → assert `409 duplicate_username`, exact Persian `message`, 1 row, no failed `operator.user_create` audit.
+- **ADJ-2:** Record **MI-11** as **equivalent** (untrimmed pre-check still yields 409 via catch).
+- **ADJ-3:** Assert exact Persian `message` on ≥1 `400 invalid_role` and ≥1 `409 duplicate_username` (including ADJ-1).
+- **ADJ-4:** Assert stored username trim (`"  trim-<id>  "` → response, DB, and users list all trimmed).
+
+Locked concrete mutants **M1..M24**: all must-kill rows **KILLED**; **M9** and **MI-11** recorded **equivalent**. Zero source-regex proofs.
 
 ---
 

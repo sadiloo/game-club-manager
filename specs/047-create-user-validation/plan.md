@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/047-create-user-validation/spec.md` (**AC-1..AC-17**; **MI-1..MI-15**; **0 open clarify questions**; locked **OC-1..OC-9** + `@Ui/Ux` Persian copy). Locked criteria sha256 `07b6255fb2ebd18725ea122fbe3cac7c2b572bc7fdcdc49ec6be6c5e412fcd80`.
 
-**Stage 2 only this push.** Do **not** `/speckit.implement`. Do **not** write `APPROVED: implement 047-create-user-validation`. **NO PR**.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-4`)**. **NO PR** this turn (`develop` opens PR).
 
 **Base**: `main` `2b41baa5a90ec79f8cbc28d370d638f980d4a275`.
 
