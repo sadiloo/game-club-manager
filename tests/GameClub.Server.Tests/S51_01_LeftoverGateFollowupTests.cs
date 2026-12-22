@@ -115,4 +115,33 @@ public sealed class S51_01_LeftoverGateFollowupTests
             Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", prior);
         }
     }
+
+    [Fact]
+    public void precleanup_marker_written_with_assembly_name_for_clean_scan()
+    {
+        var prior = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        if (string.IsNullOrWhiteSpace(prior))
+        {
+            // Local without template: still writes durable precleanup (note=no_template).
+            GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+                Console.Out,
+                failLoudOverride: false,
+                throwOnLeftover: false);
+        }
+        else
+        {
+            GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+                Console.Out,
+                failLoudOverride: false,
+                throwOnLeftover: false);
+        }
+
+        Assert.True(File.Exists(GameClubPrefixedTestDatabase.PrecleanupMarkerPath), PrecleanupMarkerPathHint());
+        var line = File.ReadAllText(GameClubPrefixedTestDatabase.PrecleanupMarkerPath).Trim().Split('\n')[0].Trim();
+        Assert.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES", line, StringComparison.Ordinal);
+        Assert.Contains("assembly=" + GameClubPrefixedTestDatabase.GetAssemblyDisplayName(), line, StringComparison.Ordinal);
+    }
+
+    private static string PrecleanupMarkerPathHint()
+        => "expected " + GameClubPrefixedTestDatabase.PrecleanupMarkerPath;
 }

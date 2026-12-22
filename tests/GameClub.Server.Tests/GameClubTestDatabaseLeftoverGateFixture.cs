@@ -17,8 +17,13 @@ public sealed class GameClubTestDatabaseLeftoverGateFixture : IDisposable
             return;
         }
 
-        // Throw path — Collection Cleanup Failure → dotnet test exit ≠ 0.
+        // ADJ-1: durable precleanup marker before any throw (ProcessExit alone can be truncated).
         // Do not DisposeLeaked/DropTracked here: that would hide leaked factories before the check.
+        GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+            Console.Out,
+            failLoudOverride: true,
+            throwOnLeftover: false);
+        // Throw path — Collection Cleanup Failure → dotnet test exit ≠ 0.
         GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(
             Console.Out,
             failLoudOverride: true,

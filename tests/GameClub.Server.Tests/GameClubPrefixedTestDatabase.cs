@@ -436,7 +436,19 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         var template = new NpgsqlConnectionStringBuilder(raw);
         EnsureAllowedTestPort(template);
         var admin = new NpgsqlConnectionStringBuilder(template.ConnectionString) { Database = "postgres" };
-        var leftovers = ListLeftoverGameClubTestDatabases(admin.ConnectionString);
+        IReadOnlyList<string> leftovers;
+        try
+        {
+            leftovers = ListLeftoverGameClubTestDatabases(admin.ConnectionString);
+        }
+        catch (Exception ex)
+        {
+            var err = FormatLeftoverDatabasesLine(Array.Empty<string>(), note: "scan_error");
+            WritePrecleanupMarkerLine(err, output);
+            Console.Error.WriteLine("precleanup scan failed: " + ex.GetType().Name + ": " + ex.Message);
+            throw;
+        }
+
         var line = FormatLeftoverDatabasesLine(leftovers);
         WritePrecleanupMarkerLine(line, output);
         if (failLoud && throwOnLeftover && leftovers.Count > 0)
