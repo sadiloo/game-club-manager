@@ -320,7 +320,16 @@ async function api(path, options = {}) {
     }
     msg = formatOperatorErrorDisplay(msg, code, showErrorCodeOn);
     if (!skipErrorPaint) {
-      showError(msg);
+      if (isBackground) {
+        const errEl = document.getElementById("error");
+        if (errEl && String(errEl.textContent || "") !== "") {
+          // OC-2 = A: do not overwrite an already-visible operator error.
+        } else {
+          showError(msg);
+        }
+      } else {
+        showError(msg);
+      }
     }
     const err = new Error(msg);
     err.status = res.status;
@@ -973,7 +982,7 @@ async function refreshServerStatusChip() {
   const chip = document.getElementById("serverStatusChip");
   if (!chip) return;
   try {
-    const st = await api("/api/operator/server-status");
+    const st = await api("/api/operator/server-status", { background: true, suppressError: true });
     const badgeClass = st.dbOk === false ? "status-badge danger" : "status-badge";
     const badgeText = st.dbOk === false
       ? "سرور پاسخ نمی‌دهد"

@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `2634623a834fad5bddb838aa258079b4186cd376f8545577c9d3fdd0c8ea22b5`  
 **Clarify lock:** **0 open clarify questions**; **OC-1..OC-7** locked verbatim (spec § Clarifications; بن Stage 2 kickoff)  
 **Base:** `2b41baa5a90ec79f8cbc28d370d638f980d4a275`  
-**Verdict:** **PASS** — Stage 2 Spec Kit complete; **STOP before implement**; **NO PR**; do **not** write `APPROVED: implement 048-operator-poll-preserve-errors`
+**Verdict:** **PASS** — Stage 2 Spec Kit complete; Stage 3 implement under **ADJ-1..ADJ-3** + locked mutants **M1..M17, M19** (18/18); **NO PR** this turn
 
 ## Executive summary
 
@@ -146,8 +146,8 @@ Spec ↔ plan ↔ tasks are consistent with criteria **AC-1..AC-17**, pre-plan m
 | `/speckit.plan` | Done — `plan.md` |
 | `/speckit.tasks` | Done — `tasks.md` |
 | `/speckit.analyze` | Done — this file **PASS** |
-| `/speckit.implement` | **NOT STARTED** — blocked on explicit parent `APPROVED: implement 048-operator-poll-preserve-errors` |
+| `/speckit.implement` | **APPROVED** — Stage 3 under ADJ-1..ADJ-3; locked M1..M17, M19 |
 
 ## Verdict
 
-**PASS.** Stage 2 artifacts for Issue #25 / `048-operator-poll-preserve-errors` are complete and consistent. Single push of `specs/048-operator-poll-preserve-errors/**` only. **STOP before implement.** **NO PR.**
+**PASS.** Stage 2 artifacts + Stage 3 implement (ADJ-1..ADJ-3; locked M1..M17, M19) for Issue #25 / `048-operator-poll-preserve-errors`. Single push; **NO PR**.

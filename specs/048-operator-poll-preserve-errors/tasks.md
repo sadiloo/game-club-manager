@@ -2,10 +2,10 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/operator-poll-preserve-errors`  
-**Status**: Stage 2 Spec Kit complete. **STOP before implement.** **NO PR.**  
+**Status**: Stage 3 — implement under **ADJ-1..ADJ-3**. **NO PR** this turn.  
 **Rule**: **FULL gate**. TDD — **RED tests first** (AC-1 / AC-2 red on base), then GREEN allow-list only. Fence: plan.md Stage 3 allow-list. Zero regex/source-text proofs. Zero invented Persian. Zero UI copy/layout. Zero Lane 2 / server `.cs` overlap.
 
-Cover **AC-1..AC-17**; kill reachable concrete mutants for **MI-1..MI-13** (13/13 reachable under OC-2 = A / OC-4 = A).
+Cover **AC-1..AC-17** with **ADJ-1..ADJ-3**; kill locked concrete mutants **M1..M17, M19** (18/18).
 
 ---
 
@@ -34,7 +34,8 @@ Cover **AC-1..AC-17**; kill reachable concrete mutants for **MI-1..MI-13** (13/1
 - [ ] T1.1 [US1] **AC-1**: Active `#error` + successful chip GET + invoke 60000 ms callback → `#error` cleared — **must be RED on base** (chip is foreground today) (**MI-1** evidence)
 - [ ] T1.2 [US1] **AC-2**: Same setup after fix target — `#error` exactly unchanged **and** `#serverStatusChip` content updates (**MI-1**, **MI-13**) — assert exists in RED suite; fails on base for the preserve half
 - [ ] T1.3 [P] [US1] **AC-3**: Active `#error` + chip GET HTTP 500 / network reject → `#error` unchanged; chip empty failure state (**MI-2**, **OC-4 = A**)
-- [ ] T1.4 [US1] **AC-4**: Active `#error` + successful P1 poll requests → invoke 10000 ms callback → `#error` unchanged; request log matches baseline set (`/grid`, prepaid tiles, `/low-stock`, pending c2c, wallet pending) (**MI-3..MI-7**)
+- [ ] T1.3b [P] [US1] **AC-3 / ADJ-1**: **Empty** `#error` + chip GET HTTP 500 → `#error` stays `""`; chip empty (**M2**, **M19**)
+- [ ] T1.4 [US1] **AC-4 / ADJ-3**: Active `#error` + successful P1 poll with ≥1 grid tile `sessionId` → invoke 10000 ms callback → `#error` unchanged; request log includes `/sessions/{id}/prepaid` plus `/grid`, `/low-stock`, pending c2c, wallet pending (**MI-3..MI-7**, **M7**)
 - [ ] T1.5 [P] [US1] **AC-5**: Selected session + active `#error` + successful prepaid → invoke 5000 ms callback → `#error` unchanged (**MI-4**, **MI-8**)
 - [ ] T1.6 [P] [US1] **AC-6**: Fake SignalR `gridRefresh` + active `#error` + success → `#error` unchanged (**MI-3**)
 
@@ -43,6 +44,7 @@ Cover **AC-1..AC-17**; kill reachable concrete mutants for **MI-1..MI-13** (13/1
 - [ ] T1.7 [US2] **AC-8 non-empty**: Active non-empty `#error` + background `/grid` (and/or poll peer) HTTP 4xx/5xx via P1/P3/P4 callbacks → `#error` unchanged (**MI-12**, **OC-2 = A**) — **expect RED on base**
 - [ ] T1.8 [P] [US2] **AC-8 empty / IM11A**: Empty `#error` + `api("/api/operator/grid", { background: true })` HTTP 500 → `#error` painted (same contract as N6/r6c-3); must stay green on base and after fix
 - [ ] T1.9 [P] [US2] **AC-7**: Manager + active `#error` + invoke 30000 ms pll poll (success + failure) and expiry refresh if reachable → `#error` unchanged (**MI-11**)
+- [ ] T1.9b [P] [US2] **AC-7 / ADJ-2**: Manager + **empty** `#error` + pll 30 s poll HTTP 500 → stays `""`; same for expiry refresh (1 s tick → 2000 ms timeout) (**M14**, **M19**)
 
 ### US3 — Foreground, cpLayer, non-regression baselines
 
@@ -77,26 +79,31 @@ Cover **AC-1..AC-17**; kill reachable concrete mutants for **MI-1..MI-13** (13/1
 
 ---
 
-## Phase 3 — Mutants (reachable MI-*)
+## Phase 3 — Mutants (locked M1..M17, M19)
 
 Apply one at a time on Stage 3 head; named RED behavioural test; restore; `git status --short` clean.
 
-- [ ] V1 **MI-1** Revert chip to foreground `api()` → RED on T1.2 (AC-2) → restore → GREEN
-- [ ] V2 **MI-2** Chip failure paints/clears `#error` (e.g. drop suppressError and/or paint in `catch`) → RED on T1.3 → restore → GREEN
-- [ ] V3 **MI-3** Remove `{ background: true }` from `refreshGrid` → RED on T1.4 and/or T1.6 → restore → GREEN
-- [ ] V4 **MI-4** Remove `{ background: true }` from `refreshPrepaidGlobalAlerts` → RED on T1.4 / T1.5 → restore → GREEN
-- [ ] V5 **MI-5** Remove `{ background: true }` from `refreshLowStock` → RED on T1.4 → restore → GREEN
-- [ ] V6 **MI-6** Remove `{ background: true }` from `refreshPendingC2c` → RED on T1.4 → restore → GREEN
-- [ ] V7 **MI-7** Remove `{ background: true }` from `refreshPendingWalletTopups` → RED on T1.4 → restore → GREEN
-- [ ] V8 **MI-8** Remove `{ background: true }` from `refreshPrepaidStatus` → RED on T1.5 → restore → GREEN
-- [ ] V9 **MI-9** Invert `isBackground` clear guard → RED on T1.2 / T1.4 / T1.10 → restore → GREEN
-- [ ] V10 **MI-10** Default missing `background` to true → RED on T1.10 / T1.11 → restore → GREEN
-- [ ] V11 **MI-11** Drop pll `suppressError: true` → RED on T1.9 failure case → restore → GREEN
-- [ ] V12 **MI-12** Remove non-empty `#error` preserve gate → RED on T1.7 → restore → GREEN
-- [ ] V13 **MI-13** Chip skips its request entirely → RED on T1.2 chip-update assert → restore → GREEN
-- [ ] V14 Record kill evidence for all MIs; full `scripts/agent/test.sh all` (net10.0) once at end; trailing LF / CRLF=0 on touched files
+- [ ] V1 **M1** Chip → foreground `api()` (no options) → RED on AC-2 → restore → GREEN
+- [ ] V2 **M2** Chip drop `suppressError` only → RED on AC-3/ADJ-1 empty → restore → GREEN
+- [ ] V3 **M3** Chip drop `background` only → RED on AC-2 → restore → GREEN
+- [ ] V4 **M4** Chip `catch` paints/clears `#error` → RED on AC-3 sentinel → restore → GREEN
+- [ ] V5 **M5** Chip skips request (stub payload) → RED on AC-2 chip-update → restore → GREEN
+- [ ] V6 **M6** Drop `refreshGrid` background → RED on AC-4/AC-6 → restore → GREEN
+- [ ] V7 **M7** Drop prepaid-global background → RED on AC-4/ADJ-3 → restore → GREEN
+- [ ] V8 **M8** Drop low-stock background → RED on AC-4 → restore → GREEN
+- [ ] V9 **M9** Drop pending-c2c background → RED on AC-4 → restore → GREEN
+- [ ] V10 **M10** Drop wallet-pending background → RED on AC-4 → restore → GREEN
+- [ ] V11 **M11** Drop prepaid-status background → RED on AC-5 → restore → GREEN
+- [ ] V12 **M12** Invert `isBackground` clear guard → RED on AC-2/AC-4/AC-9 → restore → GREEN
+- [ ] V13 **M13** `background !== false` → RED on AC-9/AC-10 → restore → GREEN
+- [ ] V14 **M14** Drop pll `suppressError` → RED on AC-7/ADJ-2 empty → restore → GREEN
+- [ ] V15 **M15** Remove non-empty gate → RED on AC-8 non-empty → restore → GREEN
+- [ ] V16 **M16** Invert empty/non-empty gate → RED on AC-8 empty (+ non-empty) → restore → GREEN
+- [ ] V17 **M17** Background failures never paint → RED on AC-8 empty / IM11A → restore → GREEN
+- [ ] V18 **M19** `skipErrorPaint = false` always → RED on ADJ-1 / ADJ-2 empty → restore → GREEN
+- [ ] V19 Record kill evidence for all 18; full `scripts/agent/test.sh all` (net10.0) once at end; trailing LF / CRLF=0 on touched files
 
-**Checkpoint**: All MI-1..MI-13 killed behaviourally; no regex proofs; no survivors.
+**Checkpoint**: All 18 locked mutants killed behaviourally; no regex proofs; no survivors.
 
 ---
 

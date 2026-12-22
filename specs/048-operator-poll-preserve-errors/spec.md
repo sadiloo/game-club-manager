@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 Spec Kit complete (`specify` → `clarify` → `plan` → `tasks` → `analyze`). **STOP before implement.** **NO PR.** Do **not** write `APPROVED: implement 048-operator-poll-preserve-errors`.
+**Status**: Stage 3 — implement under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-3`)**. Single push; **NO PR** (`develop` opens PR).
 
 **Input**: Locked Stage 1 Criteria (`/cursor/stores/bot/briefs/operator-poll-preserve-errors/criteria.md`, sha256 `2634623a834fad5bddb838aa258079b4186cd376f8545577c9d3fdd0c8ea22b5`) — Issue **#25** Lane 1; **FULL gate** (touches `src/GameClub.Server/wwwroot/operator/app.js`). Criteria **AC-1..AC-17** and pre-plan mutant intents **MI-1..MI-13** are binding. Closes PR #5 re-review I1: operator-visible errors cleared / overwritten by later auto-refresh / unrelated background API calls.
 
@@ -110,6 +110,16 @@ Locked by بن for Stage 2 (Issue #25 / Lane 1). Recorded verbatim from the Stag
 Rationale: `OC-1..OC-7` are pre-locked and recorded verbatim above. Criteria **AC-1..AC-17**, mutant intents **MI-1..MI-13**, file fence, behavioural-proof bar, locked IM11A empty-`#error` paint, and zero UI copy/layout changes are fully specified. No new business / product / Persian UI / pricing ambiguity surfaced during specify. No `[NEEDS CLARIFICATION]` markers remain. No `clarify-questions.md` produced.
 
 Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.** Do **not** write `APPROVED: implement 048-operator-poll-preserve-errors`.
+
+### Stage 2 binding adjustments (`ADJ-1..ADJ-3`) — 2026-12-22
+
+From `/cursor/stores/bot/briefs/operator-poll-preserve-errors/stage2/REPORT.md` (sha256 `0a77f31722ac227e8b4a5e20e685e1004c5b83395447a2ccc83e2ed2b449e4ac`). Locked by بن with `APPROVED: implement 048-operator-poll-preserve-errors`.
+
+- **ADJ-1 (AC-3 / OC-4):** Add a `refreshServerStatusChip` HTTP 500 case where `#error` starts **empty** and assert it stays empty (kills **M2**, **M19**).
+- **ADJ-2 (AC-7 / MI-11):** Add IP-lock (`pll`) poll HTTP 500 cases where `#error` starts **empty**, for both the 30 s poll and the expiry refresh (1 s tick → 2000 ms timeout) (kills **M14**).
+- **ADJ-3 (AC-4 / MI-4):** In the 10 s poll test, return at least one grid tile with a `sessionId` and assert `/api/operator/sessions/{id}/prepaid` was requested (kills **M7**).
+
+Locked concrete mutants **M1..M17, M19** (18/18). **M18** equivalent / not locked.
 
 ---
 

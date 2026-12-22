@@ -4,11 +4,13 @@
 
 **Input**: Feature specification from `specs/048-operator-poll-preserve-errors/spec.md` (**AC-1..AC-17**; **MI-1..MI-13**; **0 open clarify questions**; locked **OC-1..OC-7**). Locked criteria sha256 `2634623a834fad5bddb838aa258079b4186cd376f8545577c9d3fdd0c8ea22b5`.
 
-**Stage 2 only.** **STOP before implement.** **NO PR.** Do **not** write `APPROVED: implement 048-operator-poll-preserve-errors`.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-3`)**. **NO PR** this turn (`develop` opens PR).
 
 **Base**: `main` `2b41baa5a90ec79f8cbc28d370d638f980d4a275`.
 
 **Clarify**: **0 open clarify questions**. **OC-1..OC-7** locked verbatim (بن). No `clarify-questions.md`.
+
+**Locked mutants (REPORT):** **M1..M17, M19** (18/18). M18 not locked.
 
 ## Summary
 
@@ -53,6 +55,10 @@ Stage 3 (after explicit implement approval) will:
 | **OC-7** | `specs/048-operator-poll-preserve-errors/**` | This folder |
 | Clarify count | **0 open** | Implement AC text as locked |
 | Lane 2 | Overlap 0 | Never touch server `.cs` or `specs/047-*` |
+| **ADJ-1** | Chip HTTP 500 with **empty** `#error` stays `""` | Kills M2 / M19 |
+| **ADJ-2** | pll 30 s + expiry HTTP 500 with **empty** `#error` stays `""` | Kills M14 |
+| **ADJ-3** | AC-4 grid has tile with `sessionId`; assert prepaid GET | Kills M7 |
+| Locked mutants | **M1..M17, M19** (18) | M18 equivalent / dropped |
 
 ## Constitution check
 
