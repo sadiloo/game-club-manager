@@ -57,6 +57,32 @@ jobs:
             sudo apt-get install -y -q --no-install-recommends python3-yaml
           fi
           python3 -c 'import yaml'
+      - name: validate scratch-ci allow-list
+        run: |
+          set -euo pipefail
+          # AC-9 / OC-3 / ADJ-1: validator + unittest; refuse zero-test fake green.
+          python3 scripts/agent/validate-scratch-ci.py
+          out="$(mktemp)"
+          set +e
+          python3 -m unittest discover -s scripts/agent -p 'test_validate_scratch_ci.py' -v >"$out" 2>&1
+          rc=$?
+          set -e
+          cat "$out"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::scratch-ci unittest failed exit=$rc"
+            exit "$rc"
+          fi
+          if grep -q 'NO TESTS RAN' "$out"; then
+            echo "::error::scratch-ci unittest ran zero tests"
+            exit 1
+          fi
+          ran="$(grep -E '^Ran [0-9]+ tests?' "$out" | tail -n1 | awk '{print $2}')"
+          min=20
+          if [ -z "${ran}" ] || [ "${ran}" -lt "${min}" ]; then
+            echo "::error::scratch-ci unittest count ${ran:-0} < minimum ${min} (ADJ-1)"
+            exit 1
+          fi
+          echo "SCRATCH_CI_UNITTEST_OK ran=${ran} min=${min}"
       - name: win harness pester self-tests
         shell: pwsh
         run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 182
