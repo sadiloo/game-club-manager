@@ -30,6 +30,8 @@ No promotion into this PR unless بن re-opens OC-6.
 | `src/GameClub.Kiosk.Guard/**` seam / FULL mutants MI-1..MI-4 | Only if lean evidence is overturned and بن upgrades gate |
 | Lane 1 PR #135 / `specs/044-scratch-ci-hardening/**` / workflows / scripts | Zero overlap |
 | UI / Persian copy | None |
+| **FU-1** `StopOrphanedInternetPowerShell` misses `-EncodedCommand` | Later change; file outside allow-list unless added |
+| **FU-2** empty stderr on `WindowsIntegrationRunPowerShell` non-zero exit | Diagnostics follow-up |
 
 ---
 

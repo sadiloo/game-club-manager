@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Single push of specs only; **no PR**.
+**Status**: Stage 3 — **IMPLEMENT** under **ADJ-1..ADJ-5** (`APPROVED: implement 045-guard-restart-tamper-seam`, `ask-qy5za2`). **NO PR** this turn (`develop` opens PR).
 
 **Input**: Locked Stage 1 Criteria (`/cursor/stores/bot/briefs/guard-restart-tamper-seam/criteria.md`, sha256 `67cb2220c11453d8629810b8b4ad4ac549e7731ab4ecbd8d95719a05c3f3b697`) — **AC-1..AC-9**, **OC-1..OC-6** (locked by بن `2026-12-22 10:29 Tehran`, `ask-f43ylx`), gate **`t1566` lean**, Issue **#80**. Target fact: `internet_off_guard_process_restart_reasserts_before_pipe_ready`.
 
@@ -36,7 +36,18 @@
 
 ## Goal
 
-Make test4 (`internet_off_guard_process_restart_reasserts_before_pipe_ready`) deterministic against the observed DEV-28 flake: a single-shot test-owned firewall tamper at `:192` that sometimes exits non-zero (`PowerShell exit 1`) before guard2 starts. Add a handshake-confirmed competing firewall barrier (test-only) that forces that failure mode every time on RED, then FIX with event-based sync (tamper completion/exit, egress state, or Guard timeline markers) — **no** timed holds, **no** `tolerateNonZeroExit`, **no** `src/**`.
+Make test4 (`internet_off_guard_process_restart_reasserts_before_pipe_ready`) deterministic against the observed DEV-28 flake: a single-shot test-owned firewall tamper at `:192` that sometimes exits non-zero (`PowerShell exit 1`) before guard2 starts.
+
+### Real root cause (ADJ-1)
+
+After `early_reassert_off_lock_exit`, guard1's `reconcile_work` starts `apply_merged_off` (watchdog `10:04:06.297Z` on DEV-28) and that `apply_merged` never logs an end — guard1 is killed mid-reconcile by `taskkill /T /F`. Guard launches firewall scripts as `-EncodedCommand` (`InternetPowerShellLaunch`), so `StopOrphanedInternetPowerShell` (literal `Checkpoint Internet Off` command-line match) reports `killed=0`. The leftover / contended reconcile PowerShell then races the tamper at `:192`, which exits 1. The same signature appears on run `47216622833` (2026-12-03). **No Guard `src/**` product defect** — the race is harness ordering vs orphan encoded PowerShell.
+
+### Stage 3 fix shape (ADJ-2..ADJ-5)
+
+- **RED (ADJ-2):** handshake competing barrier that remove/re-adds `Checkpoint Internet Off` rules and sets profiles to **Block** (never `NotConfigured` like r2); engaged marker only after verified state; 3/3 `PowerShell exit N` from `:192` while engaged.
+- **GREEN (ADJ-3):** before `:192`, event-wait on guard1's recorded PowerShell child process handles/exit so unfinished reconcile PS can no longer race; single-shot tamper + `:193` intact; no disable-barrier fake-green, no sleep/retry/`tolerateNonZeroExit`.
+- **Lifecycle (ADJ-4):** barrier `using`/`try/finally`, stop by recorded PID, distinct early-exit + hang-guard messages.
+- **Logs (ADJ-5):** emit guard1 reconcile window + observed/waited child PowerShell PIDs on RED and GREEN.
 
 ---
 

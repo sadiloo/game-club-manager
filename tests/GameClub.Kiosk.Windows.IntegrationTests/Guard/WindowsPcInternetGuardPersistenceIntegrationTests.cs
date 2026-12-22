@@ -173,6 +173,18 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
                 TimeSpan.FromSeconds(30));
 
             Assert.False(TryTcp("1.1.1.1", 443, 2_000), "OFF must persist while Guard is running.");
+
+            // ADJ-1/ADJ-5: after early_reassert_off_lock_exit, guard1 reconcile_work starts
+            // apply_merged_off (-EncodedCommand). Wait for that gate so child PS listing sees it.
+            await GuardWatchdogTimelineReader.WaitForTimelineMarkerAsync(
+                guard1LogOffset,
+                "pipe_gate_acquire role=reconcile_work",
+                TimeSpan.FromSeconds(15));
+            LogGuard1ReconcileWindow(guard1LogOffset);
+            var guard1Pid = guard.Id;
+            var guard1ChildPs = GuardInternetPowerShellChildren.ListPowerShellChildPids(guard1Pid);
+            GuardInternetPowerShellChildren.LogObserved("before_guard1_stop", guard1Pid, guard1ChildPs);
+
             GuardTimeline("guard1_stop_begin");
             GuardProcessLifecycle.StopGuardProcessTree(guard, TimeSpan.FromSeconds(8));
             guard.Dispose();
@@ -183,15 +195,45 @@ public sealed class WindowsPcInternetGuardPersistenceIntegrationTests
             CiGuardKioskProcessCleanup.KillOrphanedGuardAndKiosk(nameof(internet_off_guard_process_restart_reasserts_before_pipe_ready));
             AssertNoKioskShellRunning();
 
-            var offGroupCountText = WindowsIntegrationRunPowerShell.Run(
-                "(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction SilentlyContinue | Measure-Object).Count").Trim();
-            Assert.True(
-                int.TryParse(offGroupCountText, out var offGroupCount) && offGroupCount > 0,
-                "precondition: Checkpoint Internet Off rule group must be non-empty before tamper.");
+            FirewallReconcileCompetingBarrier barrier = null;
+            try
+            {
+                var redBarrier = IsTamperSeamRedMode();
+                if (redBarrier)
+                {
+                    // ADJ-2 RED: handshake competing Block/Off-group mutation; marker only after verify.
+                    // Do not wait out guard1 children — the barrier is the forced contender.
+                    GuardTimeline("tamper_seam_red_barrier_begin");
+                    barrier = FirewallReconcileCompetingBarrier.Start();
+                    barrier.WaitUntilEngaged(TimeSpan.FromSeconds(30));
+                    GuardInternetPowerShellChildren.LogObserved("red_barrier_engaged", guard1Pid, guard1ChildPs);
+                }
+                else
+                {
+                    // ADJ-3 GREEN: event-wait until guard1's recorded reconcile PowerShell children exit
+                    // so they can no longer race the single-shot tamper at :192.
+                    GuardTimeline("tamper_seam_green_wait_child_ps_begin");
+                    GuardInternetPowerShellChildren.WaitForExit(guard1ChildPs, TimeSpan.FromSeconds(45));
+                    GuardTimeline("tamper_seam_green_wait_child_ps_end");
+                    GuardInternetPowerShellChildren.LogObserved("green_after_wait", guard1Pid, guard1ChildPs);
+                }
 
-            WindowsIntegrationRunPowerShell.Run(TamperOpenEgressScript);
-            Assert.True(TryTcp("1.1.1.1", 443, 3_000), "Sanity: profile tamper must temporarily open egress.");
-            GuardTimeline("tamper_egress_open");
+                var offGroupCountText = WindowsIntegrationRunPowerShell.Run(
+                    "(Get-NetFirewallRule -Group 'Checkpoint Internet Off' -ErrorAction SilentlyContinue | Measure-Object).Count").Trim();
+                Assert.True(
+                    int.TryParse(offGroupCountText, out var offGroupCount) && offGroupCount > 0,
+                    "precondition: Checkpoint Internet Off rule group must be non-empty before tamper.");
+
+                barrier?.ThrowIfBarrierExitedEarly("before_tamper");
+                WindowsIntegrationRunPowerShell.Run(TamperOpenEgressScript);
+                barrier?.ThrowIfBarrierExitedEarly("after_tamper");
+                Assert.True(TryTcp("1.1.1.1", 443, 3_000), "Sanity: profile tamper must temporarily open egress.");
+                GuardTimeline("tamper_egress_open");
+            }
+            finally
+            {
+                barrier?.Dispose();
+            }
 
             CiGuardKioskProcessCleanup.KillOrphanedGuardAndKiosk(nameof(internet_off_guard_process_restart_reasserts_before_pipe_ready) + "_pre_guard2");
             AssertNoKioskShellRunning();
@@ -1294,6 +1336,37 @@ function Get-NetFirewallProfile { param($Name) [pscustomobject]@{ Enabled=$true;
         catch
         {
             // best-effort
+        }
+    }
+
+    /// <summary>
+    /// Scratch RED proof only: set CHECKPOINT_TAMPER_SEAM_RED=1 to engage the competing
+    /// Block/Off-group barrier before the single-shot tamper (ADJ-2). Default/GREEN is unset.
+    /// </summary>
+    private static bool IsTamperSeamRedMode()
+    {
+        var value = Environment.GetEnvironmentVariable("CHECKPOINT_TAMPER_SEAM_RED");
+        return string.Equals(value, "1", StringComparison.Ordinal)
+            || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>ADJ-5: emit guard1 reconcile_work / apply_merged lines from the watchdog window.</summary>
+    private static void LogGuard1ReconcileWindow(long guard1LogOffset)
+    {
+        var lines = GuardWatchdogTimelineReader.ReadLinesSince(guard1LogOffset);
+        var interesting = lines
+            .Where(l =>
+                l.Contains("reconcile", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("apply_merged", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("early_reassert", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("pipe_listening", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("pipe_ready", StringComparison.OrdinalIgnoreCase)
+                || l.Contains("run_begin", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Console.WriteLine($"TAMPER_SEAM reconcile_window_lines={interesting.Count}");
+        foreach (var line in interesting)
+        {
+            Console.WriteLine($"TAMPER_SEAM watchdog {line}");
         }
     }
 

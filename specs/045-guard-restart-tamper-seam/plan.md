@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/045-guard-restart-tamper-seam/spec.md` (**AC-1..AC-9**, **OC-1..OC-6**; **0 open clarify questions**). Locked criteria sha256 `67cb2220c11453d8629810b8b4ad4ac549e7731ab4ecbd8d95719a05c3f3b697`.
 
-**Plan + tasks + analyze stage only.** Do **not** `/speckit.implement` until an explicit implement approval for `specs/045-guard-restart-tamper-seam`. Stage 2 may push this specs branch; **NO PR**.
+**Stage 3 IMPLEMENT** under review **ADJ-1..ADJ-5** (`APPROVED: implement 045-guard-restart-tamper-seam`). **NO PR** this turn.
 
 **Base**: `main` `ce9e46f6f63f338188e2023117d8f8f323252737`.
 
@@ -12,13 +12,26 @@
 
 ## Summary
 
-Close the DEV-28 flake of `internet_off_guard_process_restart_reasserts_before_pipe_ready` as a **TEST-ONLY (`t1566` lean)** harness race. Primary artifact evidence (run `49509528141`, artifact `16868140062`) shows:
+Close the DEV-28 flake of `internet_off_guard_process_restart_reasserts_before_pipe_ready` as a **TEST-ONLY (`t1566` lean)** harness race.
 
-- Exact failure: `System.InvalidOperationException : PowerShell exit 1. stderr: . script: Set-NetFirewallProfile -Name Domain,Private,Public -DefaultOutboundAction NotConfigured; Get-NetFirewallRule -Group 'Checkpoint Internet Off' | Select-Object -First 1 | Remove-NetFirewallRule -ErrorAction SilentlyContinue`
-- Thrown from `WindowsIntegrationRunPowerShell.Run` (`:78`) while invoking the tamper at source `:192` (**OC-2 = A**). Sanity `:193` never reached.
-- Watchdog `10:03:51Z–10:04:12Z`: guard1 `run_begin`/`pipe_listening`/`early_reassert_off_lock_exit`/`pipe_ready`, then `reset_script` in finally — **no** guard2 `run_begin` before fail.
+### ADJ-1 — real root cause (required)
 
-Stage 3: add a **handshake-confirmed** competing firewall barrier under the Guard integration test folder (**OC-3 = A**) that forces the tamper PowerShell to exit non-zero when engaged; prove **3/3** RED on real Windows net48 (**OC-5**); FIX with event-based sync on observed tamper/egress/timeline conditions (**AC-4**); leave `src/**` empty (**OC-1 = A**, **AC-6**). Do **not** reuse `FirewallTamperRaceGate` / `tolerateNonZeroExit` retry (**OC-4 = A**). Leave pre-existing `:182` / `:250` delays as follow-ups (**OC-6 = A**).
+Primary artifact + job `152420328741` watchdog + matching run `47216622833` (2026-12-03):
+
+- Exact failure: `System.InvalidOperationException : PowerShell exit 1. stderr: . script: Set-NetFirewallProfile … NotConfigured; … Remove-NetFirewallRule …` from `WindowsIntegrationRunPowerShell.Run` at tamper `:192` (**OC-2 = A**).
+- After `early_reassert_off_lock_exit` (`10:04:06.172Z`), guard1 `reconcile_work` starts `apply_merged begin on=False` (`10:04:06.297Z`) and **never logs an end** — killed mid-reconcile.
+- Orphan cleanup cannot see `-EncodedCommand` Guard scripts (`CI_ORPHAN_INTERNET_PS killed=0`) → reconcile PowerShell races `:192`.
+
+### ADJ-2..ADJ-5 — Stage 3 binding
+
+| ADJ | Binding |
+| --- | --- |
+| **ADJ-2** | RED barrier = remove/re-add `Checkpoint Internet Off` + profiles **Block** (not NotConfigured); engaged marker only after verified; 3/3 `PowerShell exit N` at `:192` while engaged |
+| **ADJ-3** | GREEN waits (event) on guard1 recorded child PowerShell exit before `:192`; no fake-green via barrier disable/keep/sleep/retry/`tolerateNonZeroExit`; `:192` single-shot; `:193` intact |
+| **ADJ-4** | Barrier `try/finally`/`using`; stop tree by PID; distinct early-exit + hang-guard messages |
+| **ADJ-5** | Log reconcile window + observed/waited child PS PIDs on RED and GREEN |
+
+Helpers: `FirewallReconcileCompetingBarrier` + `GuardInternetPowerShellChildren` under Guard test folder. RED mode via `CHECKPOINT_TAMPER_SEAM_RED=1` (scratch only). Default path = GREEN. `0 src/**`. OC-4/OC-6 unchanged.
 
 ## Technical context
 
@@ -65,12 +78,12 @@ Stage 3: add a **handshake-confirmed** competing firewall barrier under the Guar
 
 | Gate | Status |
 | --- | --- |
-| Spec Kit Stage 2 only (no implement) | PASS |
+| Spec Kit Stage 3 implement under ADJ-1..ADJ-5 | PASS |
 | File fence: Guard Windows integration tests + helpers + specs; 0 src/workflows/scripts/044 | PASS |
 | TDD / fail-capable; RED→GREEN planned | PASS |
 | TEST-ONLY → test/helper fix (not product) | PASS |
 | No fake-green / no sleep workaround / no Skip / no tolerateNonZeroExit | PASS |
-| Stage 2 push OK / **NO PR** | PASS |
+| Stage 3 push OK / **NO PR** | PASS |
 
 ---
 
@@ -92,7 +105,8 @@ specs/045-guard-restart-tamper-seam/
 ```text
 tests/GameClub.Kiosk.Windows.IntegrationTests/Guard/
 ├── WindowsPcInternetGuardPersistenceIntegrationTests.cs   # EDIT — wire handshake barrier around :192 tamper; event-based GREEN sync
-└── <NewHandshakeBarrierHelper>.cs                         # ADD — competing firewall state + engaged marker (name chosen at implement; NOT FirewallTamperRaceGate)
+├── FirewallReconcileCompetingBarrier.cs                   # ADD — ADJ-2/4 Block+Off-group barrier (NOT FirewallTamperRaceGate)
+└── GuardInternetPowerShellChildren.cs                     # ADD — ADJ-3/5 list+WaitForExit guard1 PS children
 
 # READ-ONLY / must NOT edit under lean:
 src/GameClub.Kiosk.Guard/**                                # product; scratch mutants only if reclass to FULL
@@ -103,25 +117,24 @@ tests/** (any other project)                               # forbidden
 
 **Forbidden**: `src/**`; r2 `FirewallTamperRaceGate` / `tolerateNonZeroExit` retry; workflows; scripts; 044; other test projects; new sleeps as settle; Skip; weakened asserts; committed artifact zips/logs.
 
-**Structure decision (minimal)**: Keep `TamperOpenEgressScript` and `Run` as the real path. Add a disposable helper that (1) starts a competing firewall mutation that can make the tamper exit non-zero (e.g. holds Block default / re-adds rules — exact Windows mechanism chosen at implement so it **provably** defeats the script), (2) writes an engaged marker the test awaits, (3) cleans up on dispose. RED: engage → wait marker → call existing `:192` Run → expect failure. GREEN: same engagement order, but sync so the tamper either succeeds under controlled release or the test waits on observed exit/egress before continuing — without swallowing non-zero exits or timed holds.
+**Structure decision (ADJ-bound)**: Keep `TamperOpenEgressScript` and single-shot `Run`. **RED:** `FirewallReconcileCompetingBarrier` (Block + Off-group remove/re-add; engaged after verify) → `:192` fails. **GREEN:** record guard1 PowerShell children → stop guard1 → `WaitForExit` on those PIDs → `:192` succeeds → `:193`. Do not keep the RED barrier engaged on GREEN.
 
 ---
 
-## Implementation approach (Stage 3 — do not execute now)
+## Implementation approach (Stage 3 — in progress)
 
-### Phase A — RED (scratch / disposable commit)
+### Phase A — RED (scratch; `CHECKPOINT_TAMPER_SEAM_RED=1`)
 
-1. Add handshake barrier helper under Guard test folder (**OC-3**, **OC-4** new design).
-2. Wrap the `:192` region: start barrier → await engaged marker → existing `Run(TamperOpenEgressScript)`.
-3. Unfixed ordering must fail every time with PowerShell non-zero exit (class of DEV-28).
-4. Prove **3/3** consecutive RED on real Windows net48 (**OC-5**); body reached.
+1. `FirewallReconcileCompetingBarrier`: Block + Off-group remove/re-add; engaged after verify (**ADJ-2**).
+2. Log reconcile window + child PS PIDs (**ADJ-5**); engage barrier → `:192` fails with `PowerShell exit N`.
+3. Prove **3/3** consecutive RED on real Windows net48 (**OC-5**); body reached; SID set.
 
-### Phase B — GREEN
+### Phase B — GREEN (default path)
 
-1. Event-based sync: wait for barrier release / observed tamper completion+exit 0 / egress open before continuing past `:192-193`.
-2. Keep all existing asserts at least as strong (`:152`, `:175`, `:188-190`, `:193`, `:240`, `:244-246`, `:263`).
-3. Never `tolerateNonZeroExit: true` on the tamper; never retry loops that hide failures.
-4. Cleanup: barrier dispose + existing fixture restore → 0 leaked PS / rules as today (**AC-7**).
+1. Record guard1 PowerShell children → stop guard1 → `WaitForExit` on those PIDs before `:192` (**ADJ-3**).
+2. Single-shot tamper; `:193` intact; no barrier kept engaged; no sleep/retry/`tolerateNonZeroExit`.
+3. Barrier dispose by PID when used; hang-guard / early-exit messages (**ADJ-4**).
+4. Keep asserts at least as strong; fixture cleanup as today (**AC-7**).
 
 ### Phase C — Proof
 

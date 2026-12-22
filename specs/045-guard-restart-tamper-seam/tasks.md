@@ -2,8 +2,8 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md) + [follow-ups.md](./follow-ups.md)  
 **Branch**: `cursor/guard-restart-tamper-seam`  
-**Status**: Stage 2 — **STOP before implement**. Do **not** mark T000 complete or write production/test code until explicit `APPROVED: implement 045-guard-restart-tamper-seam`. **NO PR** this Stage 2 push.  
-**Rule**: Lean-gate TDD under allow-list **only**. Cover **AC-1..AC-9**, **OC-1..OC-6**. Gate: 3× RED on real Windows net48 + exact-SHA Windows CI GREEN; `0 src/**`.
+**Status**: Stage 3 — **IMPLEMENT** under **ADJ-1..ADJ-5**. **NO PR** this turn.  
+**Rule**: Lean-gate TDD under allow-list **only**. Cover **AC-1..AC-9**, **OC-1..OC-6**, **ADJ-1..ADJ-5**. Gate: 3× RED on real Windows net48 + GREEN proof; `0 src/**`.
 
 ### Implementation file fence (verbatim — Stage 3)
 
@@ -20,13 +20,14 @@ No Skip; no retry-as-hide; no `tolerateNonZeroExit: true` on tamper; no sleep-as
 
 ## Phase 0 — Gate (before any test/helper edit)
 
-- [ ] T000 Confirm explicit Stage 3 GO / `APPROVED: implement 045-guard-restart-tamper-seam` before writing test/helper code
-- [ ] T001 [P] Re-read allow-list / forbidden list in `plan.md` / spec fence; working tree has no accidental out-of-fence edits
-- [ ] T002 [P] Confirm **0 open clarify questions**; **OC-1..OC-6** locked (**OC-2 = A**); criteria sha256 `67cb2220c11453d8629810b8b4ad4ac549e7731ab4ecbd8d95719a05c3f3b697` unchanged
-- [ ] T003 [P] Confirm base SHA `ce9e46f6f63f338188e2023117d8f8f323252737` ancestry
-- [ ] T004 [P] Reconfirm AC-1 lock: DEV-28 = PowerShell exit 1 at tamper `:192` (not Sanity `:193`); no Guard product defect in failing window
+- [x] T000 Confirm explicit Stage 3 GO / `APPROVED: implement 045-guard-restart-tamper-seam` before writing test/helper code
+- [x] T001 [P] Re-read allow-list / forbidden list in `plan.md` / spec fence; working tree has no accidental out-of-fence edits
+- [x] T002 [P] Confirm **0 open clarify questions**; **OC-1..OC-6** locked (**OC-2 = A**); criteria sha256 `67cb2220c11453d8629810b8b4ad4ac549e7731ab4ecbd8d95719a05c3f3b697` unchanged
+- [x] T003 [P] Confirm base SHA `ce9e46f6f63f338188e2023117d8f8f323252737` ancestry
+- [x] T004 [P] Reconfirm AC-1 lock: DEV-28 = PowerShell exit 1 at tamper `:192` (not Sanity `:193`); no Guard product defect in failing window
+- [x] T005 [P] Apply review **ADJ-1..ADJ-5** into spec/plan before/with code
 
-**Checkpoint**: Implement unlocked; fence + OC locks confirmed. No code yet.
+**Checkpoint**: Implement unlocked; fence + OC + ADJ locks confirmed.
 
 ---
 
