@@ -1,11 +1,11 @@
 # /speckit.clarify — 049-station-defaults-role-audit
 
 **Feature dir**: `specs/049-station-defaults-role-audit`  
-**Spec**: `spec.md` § Clarifications — **answers NOT locked**; agent must **not** pick options.  
-**Round**: clarify open. After بن answers Q1–Q2, proceed to `plan.md` → `tasks.md` → `analyze.md` in a later Stage 2 round.  
+**Spec**: `spec.md` § Clarifications — **RESOLVED** (Q1=B, Q2=B).  
+**Round**: clarify complete (بن, 2026-12-22 14:20 Asia/Tehran). This file remains the question roster; answers are normative in `spec.md`.  
 **Base inspected**: `main` `daf6016d2efe85b1a91268ae214e42ddbb7737a9`.
 
-Issue #13 / Lane A behavioural criteria (Operator 403 `forbidden`, Manager/Owner may change, audit on real change with actor + station id, no audit on no-op, no migration) are frozen in `spec.md`. These questions only choose audit **naming/shape** details the brief leaves open. Nothing here adds or weakens a criterion.
+Issue #13 / Lane A behavioural criteria (Operator 403 `forbidden`, Manager/Owner may change, audit on real change with actor + station id, no audit on no-op, no migration) are frozen in `spec.md`.
 
 **Settled (do not re-ask)** — see `spec.md` § Clarifications:
 
@@ -15,6 +15,8 @@ Issue #13 / Lane A behavioural criteria (Operator 403 `forbidden`, Manager/Owner
 - Locked UI token `cp.err.forbidden.manager` = `فقط مدیر یا مالک می‌تواند این کار را انجام دهد.` recorded; **no** `wwwroot/**` in this lane; **no** new catalog key.
 - No-op = applied defaults equal pre-request values → 0 audit.
 - Keep today’s silent-ignore validation; no migration; TDD/DDD/fence/`PackageRemoval*` rules.
+- **Q1 = B:** Audit `Action` = `settings.station_defaults`.
+- **Q2 = B:** Audit `DetailsJson` = `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }`; actor on `ActorUserId` via `AuditService.AppendAsync`.
 
 ---
 
@@ -24,9 +26,9 @@ None.
 
 ---
 
-## TECHNICAL (بن)
+## TECHNICAL (بن) — answered
 
-### Q1. Audit `Action` string for a successful defaults change
+### Q1. Audit `Action` string for a successful defaults change — **ANSWERED: B**
 
 **Tag**: TECHNICAL (بن)
 
@@ -35,14 +37,16 @@ None.
 **Options**
 
 - **A)** `station.defaults` — new action in the existing `station.*` family (parallel to `station.update` / `station.deactivate`).
-- **B)** `settings.station_defaults` — treat defaults as a settings write (parallel to `settings.*` admin mutations).
+- **B)** `settings.station_defaults` — treat defaults as a settings write (parallel to `settings.*` admin mutations). ← **SELECTED**
 - **C)** `station.update_defaults` — explicit verb form still under `station.*` (agent must not invent a fourth string).
 
-**Impact**: Freezes the `Action` filter used by behavioural tests, audit queries, and mutant proofs. Wrong family makes logs harder to query next to other station events.
+**Answer (بن, 2026-12-22 14:20 Asia/Tehran)**: **B** — Audit `Action` string is `settings.station_defaults`.
+
+**Impact**: Freezes the `Action` filter used by behavioural tests, audit queries, and mutant proofs.
 
 ---
 
-### Q2. Audit `DetailsJson` payload shape (station id + how much else)
+### Q2. Audit `DetailsJson` payload shape (station id + how much else) — **ANSWERED: B**
 
 **Tag**: TECHNICAL (بن)
 
@@ -51,10 +55,12 @@ None.
 **Options**
 
 - **A)** Minimum: `DetailsJson` = `{ stationId }` only; actor solely via `ActorUserId` column (matches `station.deactivate` minimalism + AC-3 literal).
-- **B)** Settings-style: `DetailsJson` = `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }` with mode as the stored `PlayMode` string; actor via `ActorUserId` only (matches `rounding.settings` before/after usefulness).
+- **B)** Settings-style: `DetailsJson` = `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }` with mode as the stored `PlayMode` string; actor via `ActorUserId` only (matches `rounding.settings` before/after usefulness). ← **SELECTED**
 - **C)** After-only echo: `DetailsJson` = `{ stationId, playerCount, mode }` (post-change values only); actor via `ActorUserId` only (closest to `station.update`’s “fields touched” style).
 
-**Impact**: Chooses how much forensic detail auditors see and what HTTP/DB tests must assert on `DetailsJson`. Before/after (B) is strongest against “audit always / audit wrong payload” mutants; A is the smallest AC-3-satisfying shape.
+**Answer (بن, 2026-12-22 14:20 Asia/Tehran)**: **B** — Audit `DetailsJson` shape is `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }`, with actor stored on `ActorUserId` as standard in `AuditService.AppendAsync`.
+
+**Impact**: Chooses forensic detail and what HTTP/DB tests must assert on `DetailsJson`.
 
 ---
 
@@ -71,6 +77,4 @@ None open.
 
 ## Stop condition
 
-**2 open TECHNICAL questions (Q1–Q2).**  
-
-Do **not** write `plan.md` / `tasks.md` / `analyze.md` and do **not** implement until answers are recorded in `spec.md` § Clarifications. Agent must not select A/B/C.
+**0 open clarify questions.** Proceed to `plan.md` → `tasks.md` → `analyze.md`. **STOP before implement.**

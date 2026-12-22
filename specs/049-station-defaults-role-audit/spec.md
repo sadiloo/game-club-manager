@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 Spec Kit — **`/speckit.specify` + `/speckit.clarify` only**. Open clarify questions remain → **`clarify-questions.md` written; STOP before `plan` / `tasks` / `analyze` / implement**. **NO PR**. **NO implementation code**.
+**Status**: Stage 2 Spec Kit — **`specify` + `clarify` + `plan` + `tasks` + `analyze` complete**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
 
 **Input**: Issue **#13** (`[PR5 review D8] PATCH station defaults has no role check and no audit`) — Lane A; **FULL gate**. Behavioural criteria AC-1..AC-5 below are binding. Closes deferred PR #5 review D8.
 
@@ -23,11 +23,11 @@
 
 - `specs/049-station-defaults-role-audit/**`
 
-### Stage 3 allow-list (planned; **not implemented this push** — subject to clarify answers)
+### Stage 3 allow-list (planned; **not implemented this Stage 2 push**)
 
 - `src/GameClub.Server/Controllers/OperatorControllers.cs` — `UpdateDefaults` / `UpdateDefaultsRequest` only (thin delegation)
-- `src/GameClub.Server/Services/DomainServices.cs` — `StationService` (or equivalent service home decided after clarify) for role gate + defaults mutate + audit/no-op
-- New targeted tests under `tests/GameClub.Server.Tests/**` (HTTP + behavioural; names TBD in `tasks.md` after clarify)
+- `src/GameClub.Server/Services/DomainServices.cs` — `StationService` only: inject `OperatorContext`, add defaults update (role gate + apply + no-op/audit)
+- New targeted tests under `tests/GameClub.Server.Tests/**` (see `tasks.md`: `StationDefaultsRoleAuditTests.cs` + optional unit file)
 - `specs/049-station-defaults-role-audit/**`
 
 ### Strictly forbidden
@@ -67,7 +67,7 @@ Prove with behavioural tests only (TDD RED→GREEN). DDD: keep the controller th
 | Goal already met on base? | **NO** — `UpdateDefaults` has no role gate and no audit |
 | Spec Kit installed | **PASS** — `.specify/` present |
 | Parallel fence vs bill/payment/wwwroot | **PASS** — Stage 2 + planned Stage 3 allow-list have **0** overlap with `OperatorBillService.cs` / `CounterPaymentRecording.cs` / `wwwroot/**` |
-| Clarify | **OPEN** — see `clarify-questions.md` (do **not** proceed to plan/tasks until answered) |
+| Clarify | **PASS** — **0 open**; Q1=B / Q2=B locked 2026-12-22 (بن); see § Clarifications |
 
 ### Observed `main` (`daf6016d`) ground truth (read-only)
 
@@ -114,28 +114,37 @@ Prove with behavioural tests only (TDD RED→GREEN). DDD: keep the controller th
 | --- | --- |
 | Operator | **403** + `code == "forbidden"`; station `DefaultPlayerCount` / `DefaultPlayMode` unchanged; **0** audit rows for that attempt |
 | Manager / Owner | May change defaults; keep existing **200** success JSON shape `{ id, defaultPlayerCount, mode }` |
-| Audit on real change | Exactly **one** new `AuditLog` row; **actor** via `AuditLogEntry.ActorUserId` (AuditService); **station id** present in the audit record (details and/or as clarified in Q2) |
+| Audit on real change | Exactly **one** new `AuditLog` row; `Action == "settings.station_defaults"`; `ActorUserId` via `AuditService`; `DetailsJson` = Q2-B shape |
 | No-op | If applied fields leave both defaults equal to their pre-request values (including empty/partial/invalid bodies that apply nothing under today’s silent-ignore rules) → **0** new audit rows; values unchanged |
 | Validation behaviour | Keep today’s silent ignore for out-of-range `PlayerCount` and unparsable `Mode` (not part of #13); do not expand into new validation codes in this slice |
 | Migration | **None** |
-| TDD / DDD | RED behavioural tests first; service owns role+mutate+audit; controller thin |
+| TDD / DDD | RED behavioural tests first; `StationService` owns role+mutate+audit; controller thin |
 | Mutants | Zero-survivor behavioural bar on app/product code; zero regex/source-text |
 | Fence | Off bill/payment/wwwroot; `PackageRemoval*` untouched |
 | Persian invent | Forbidden |
 
-### `/speckit.clarify` — 2026-12-22
+### Locked clarify answers (بن, 2026-12-22 14:20 Asia/Tehran) — verbatim
 
-**Open clarify questions remain** → see numbered [`clarify-questions.md`](./clarify-questions.md).
+| ID | Answer | Lock |
+| --- | --- | --- |
+| **Q1** | **B** | Audit `Action` string is **`settings.station_defaults`**. |
+| **Q2** | **B** | Audit `DetailsJson` shape is **`{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }`**, with actor stored on **`ActorUserId`** as standard in `AuditService.AppendAsync`. |
+
+`mode` values in `before`/`after` MUST be the stored `PlayMode` string form (same as API success field `mode`, e.g. `Offline` / `Online`). Property names in `DetailsJson` MUST match the locked camelCase keys above (`stationId`, `before`, `after`, `playerCount`, `mode`).
+
+### `/speckit.clarify` — 2026-12-22 (resolved)
+
+**0 open clarify questions.**
 
 | Group | Open count |
 | --- | --- |
 | BUSINESS | **0** |
-| TECHNICAL | **2** (Q1 audit action name; Q2 audit details payload) |
-| PERSIAN UI COPY | **0** (unified `forbidden` + locked `cp.err.forbidden.manager` recorded above) |
+| TECHNICAL | **0** (Q1=B, Q2=B locked) |
+| PERSIAN UI COPY | **0** |
 
-**STOP.** Do **not** write `plan.md` / `tasks.md` / `analyze.md` and do **not** implement until بن answers Q1–Q2. Agent must **not** pick options.
+Rationale: Issue #13 behavioural criteria + `@Ui/Ux` Persian consistency note + Q1/Q2 answers fully freeze role gate, audit action/shape, no-op, no migration, TDD/DDD, and lane fence. [`clarify-questions.md`](./clarify-questions.md) marked **resolved**. No `[NEEDS CLARIFICATION]` markers remain.
 
-No `[NEEDS CLARIFICATION]` markers remain inside acceptance criteria text below beyond the explicit open Qs (criteria themselves are locked; only audit naming/shape await answers).
+Proceed through `plan.md` → `tasks.md` → `analyze.md`. **STOP before implement.** Do **not** write `APPROVED: implement 049-station-defaults-role-audit`.
 
 ---
 
@@ -179,7 +188,7 @@ As a Manager or Owner, the same PATCH MUST succeed (**200**) with the existing r
 
 1. **Given** a Manager cookie, **When** PATCH changes `playerCount` and/or `mode`, **Then** **200** `{ id, defaultPlayerCount, mode }` and DB matches (**AC-2**).
 2. **Given** an Owner cookie, **When** PATCH changes defaults, **Then** same success behaviour (**AC-2**).
-3. **Given** a successful change, **When** inspecting the newest matching audit row, **Then** exactly one new row exists, `ActorUserId` is the acting user, and the station id is included per clarify Q2 (**AC-3**).
+3. **Given** a successful change, **When** inspecting the newest matching audit row, **Then** exactly one new row exists with `Action == "settings.station_defaults"`, `ActorUserId` equal to the acting user, and `DetailsJson` matching Q2-B `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }` (**AC-3**).
 
 ---
 
@@ -229,7 +238,7 @@ As a maintainer, role check + mutate + audit/no-op live in service logic (DDD); 
 
 - **FR-001 (AC-1)**: Authenticated Operator `PATCH /api/operator/stations/{stationId}/defaults` MUST return HTTP **403** with JSON `code == "forbidden"`. Station defaults MUST be unchanged. No audit row for that attempt. Client-visible message is the unified catalog string `شما اجازهٔ این کار را ندارید.`
 - **FR-002 (AC-2)**: Authenticated Manager and Owner MAY change defaults and receive **200** with existing JSON shape `{ id, defaultPlayerCount, mode }` reflecting stored values.
-- **FR-003 (AC-3)**: Each request that actually changes `DefaultPlayerCount` and/or `DefaultPlayMode` MUST append **exactly one** `AuditLog` row whose `ActorUserId` is the acting operator user and that includes the station id (exact `Action` string + `DetailsJson` shape → **clarify Q1/Q2**).
+- **FR-003 (AC-3)**: Each request that actually changes `DefaultPlayerCount` and/or `DefaultPlayMode` MUST append **exactly one** `AuditLog` row with `Action == "settings.station_defaults"`, `ActorUserId` = acting operator user (`AuditService`), and `DetailsJson` = `{ stationId, before: { playerCount, mode }, after: { playerCount, mode } }` (**Q1=B**, **Q2=B**).
 - **FR-004 (AC-4)**: If the request changes nothing (applied result equals pre-request defaults), MUST write **zero** audit rows for that action.
 - **FR-005 (AC-5)**: **No** EF Core migration; no `AppDbContext` model change required for this feature.
 - **FR-006 (DDD)**: Role gate + apply defaults + audit/no-op MUST live in service logic; `UpdateDefaults` remains a thin HTTP adapter.
@@ -244,7 +253,7 @@ As a maintainer, role check + mutate + audit/no-op live in service logic (DDD); 
 - **AuditService**: stages/appends rows; sets actor from `OperatorContext`.
 - **OperatorContext.Role / UserId**: request identity for gate + actor.
 - **ApiException / ApiExceptionMiddleware / BillingExceptionUserMessages**: 403 `forbidden` mapping.
-- **StationService** (planned home): existing station mutate + `station.*` audit family.
+- **StationService** (Stage 3 home): role gate + defaults mutate + `settings.station_defaults` audit/no-op.
 
 ---
 
@@ -265,7 +274,7 @@ As a maintainer, role check + mutate + audit/no-op live in service logic (DDD); 
 - Seeded logins `"manager"/"1234"`, `"owner"/"5678"`, and default `CreateOperatorClientAsync()` Operator remain valid in the test factory.
 - Existing silent-ignore validation for `PlayerCount` / `Mode` remains until a future spec says otherwise.
 - `AuditService` continues to populate `ActorUserId` from `OperatorContext.UserId`.
-- Clarify Q1/Q2 answers will freeze audit `Action` + `DetailsJson` before `plan.md` / `tasks.md`.
+- Q1=B / Q2=B freeze audit `Action` + `DetailsJson` for plan/tasks/analyze and Stage 3.
 
 ---
 
@@ -276,5 +285,5 @@ As a maintainer, role check + mutate + audit/no-op live in service logic (DDD); 
 - New validation error codes for invalid player count / mode
 - Migrations / model changes
 - `OperatorBillService.cs`, `CounterPaymentRecording.cs`, `PackageRemoval*`
-- `/speckit.plan`, `/speckit.tasks`, `/speckit.analyze`, `/speckit.implement` until clarify Q1–Q2 are answered
+- `/speckit.implement` in Stage 2 (needs explicit Stage 3 GO)
 - Opening a PR in Stage 2
