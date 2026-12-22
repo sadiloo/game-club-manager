@@ -439,11 +439,16 @@ public sealed class SessionCloser(
             StopReason = bill.StopReason,
             CustomerId = customerId,
         };
-        foreach (var line in CounterPaymentRecording.BuildPaymentLines(
+        var paymentLines = CounterPaymentRecording.BuildPaymentLines(
             payments,
             amounts.Detail?.Allocation,
             customerId,
-            amounts.CollectibleToman))
+            amounts.CollectibleToman);
+
+        // ADJ-1: validate built CardToCard lines against active destination_cards (bill + buffet chokepoint).
+        await EnsureActiveDestinationCardsAsync(paymentLines, ct);
+
+        foreach (var line in paymentLines)
         {
             invoice.PaymentLines.Add(line);
         }
@@ -457,6 +462,30 @@ public sealed class SessionCloser(
         }
 
         return invoice;
+    }
+
+    private async Task EnsureActiveDestinationCardsAsync(
+        IReadOnlyList<PaymentLineEntity> paymentLines,
+        CancellationToken ct)
+    {
+        var distinctIds = paymentLines
+            .Where(l => l.Method == PaymentMethod.CardToCard && l.DestinationCardId is not null)
+            .Select(l => l.DestinationCardId!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var id in distinctIds)
+        {
+            var active = await db.DestinationCards.AsNoTracking()
+                .AnyAsync(c => c.Id == id && c.IsActive, ct);
+            if (!active)
+            {
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    CounterPaymentRecording.DestinationCardInvalidCode,
+                    "Destination card is not valid.");
+            }
+        }
     }
 
     private static (long Level, long Birthday) SplitMemberDiscounts(MemberBillResult? detail)
