@@ -118,6 +118,33 @@ public static partial class OperatorStrictMoneyJson
         throw new ApiException(StatusCodes.Status400BadRequest, "invalid_policy", InvalidPolicyMessage);
     }
 
+    public static long ParseRequiredPcRate(JsonElement value)
+    {
+        var toman = ParseMoney(value);
+        if (toman <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
+        }
+
+        return toman;
+    }
+
+    public static long? ParseOptionalPcRate(JsonElement value)
+    {
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        var toman = ParseMoney(value);
+        if (toman <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
+        }
+
+        return toman;
+    }
+
     private static int ParsePlainIntForBirthday(JsonElement value, string message, string code)
     {
         if (value.ValueKind == JsonValueKind.String || value.ValueKind != JsonValueKind.Number)

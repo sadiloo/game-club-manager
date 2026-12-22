@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 1 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Single push of specs only; **no PR**.
+**Status**: Stage 3 implement — Stage 2 **PLAN GO WITH ADJUSTMENTS (ADJ-1..ADJ-6)**. Single push of Stage 3 changes; **no PR**.
 
 **Input**: Locked Pre-Spec Criteria (`/cursor/stores/bot/s51-03-strict-money-followups/criteria.md`, sha256 `6c0e5a9e57aadde8fd8e2a4d16ecc4a56907724459987a2cb9e15135bdeb4af7`) — non-blocking follow-ups **F-1..F-4** + mutants.md hygiene from PR #90 / S51-03. Issue **#91**. Gate: **FULL gate / `speed-1`**. Frozen mutants table sha256 `f6762e6905b3ede9af3e7cac6cd2e007fdf583c9c42188756c11ee45dc7b5573`.
 
@@ -115,7 +115,18 @@ Additional locks (criteria; no new ambiguity):
 - No `[NEEDS CLARIFICATION]` markers remain.
 - No `clarify-questions.md` produced.
 
-Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.**
+### Stage 2 binding adjustments (ADJ-1..ADJ-6) — 2026-12-22
+
+| ADJ | Binding implement rule |
+| --- | --- |
+| **ADJ-1** | `UpdateBirthdaySettingsAsync` `windowKind` → `string?`; `ParsePaymentWires(IReadOnlyList<PaymentWire>?)` |
+| **ADJ-2** | MI-A2 at controller `:150` (`?? "birth_month"`); MI-A3 at service before `RequireBirthdayWindowKind` (null-only `invalid_cap`) |
+| **ADJ-3** | AC-5 asserts required `0`/`-1` → `invalid_rate` (local MI-A4 killer) |
+| **ADJ-4** | Separate string-token + stored-unchanged per distinct OC-5 parse site (no and/or) |
+| **ADJ-5** | Honest RED: AC-1/AC-2 scratch on base; AC-9 local ArgumentNullException; AC-5 compile RED; F-3 via T-F3 |
+| **ADJ-6** | AC-3 map: `""`, `"nope"`, `"EXACT_DAY"`, `" exact_day "`, 3 valid kinds, 403 |
+
+Proceed through implement under ADJ-1..ADJ-6. **STOP before PR.**
 
 ---
 
