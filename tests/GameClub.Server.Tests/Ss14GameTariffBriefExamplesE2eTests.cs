@@ -89,7 +89,9 @@ public sealed class Ss14GameTariffBriefExamplesE2eTests(GameClubWebApplicationFa
         var mgr = await factory.CreateOperatorClientAsync("owner", "5678");
         var api = factory.CreateClientWithKey();
         await S3TestHelpers.RegisterConsole(api, op, "PS5-OL", 1);
-        await op.PatchAsJsonAsync("/api/operator/stations/PS5-OL/defaults", new { playerCount = 1, mode = "Online" });
+        // ADJ-1: defaults PATCH is Manager/Owner-only — use mgr (owner) and assert success.
+        var defaults = await mgr.PatchAsJsonAsync("/api/operator/stations/PS5-OL/defaults", new { playerCount = 1, mode = "Online" });
+        defaults.EnsureSuccessStatusCode();
         var gameId = await SeedTitleAsync(mgr, "FC27");
         factory.Clock.SetTehran(2026, 8, 8, 20, 0);
         var start = await op.PostAsJsonAsync("/api/operator/stations/PS5-OL/start", new { gameTitleId = gameId });

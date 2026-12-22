@@ -41,8 +41,10 @@ public sealed class AuditService(AppDbContext db, IClock clock, Operator.Operato
     }
 }
 
-public sealed class StationService(AppDbContext db, AuditService audit)
+public sealed class StationService(AppDbContext db, AuditService audit, Operator.OperatorContext context)
 {
+    public const string DefaultsAuditAction = "settings.station_defaults";
+
     public async Task<IReadOnlyList<StationEntity>> ListAsync(CancellationToken ct)
         => await db.Stations.AsNoTracking().Include(s => s.Group).OrderBy(s => s.Id).ToListAsync(ct);
 
@@ -51,6 +53,60 @@ public sealed class StationService(AppDbContext db, AuditService audit)
         var id = StationIdNormalizer.Normalize(stationId);
         return await db.Stations.AsNoTracking().Include(s => s.Group).FirstOrDefaultAsync(s => s.Id == id, ct)
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+    }
+
+    /// <summary>
+    /// Manager/Owner-only station defaults update with audit on real change (Issue #13 / 049).
+    /// Role gate runs first (before normalize/lookup). Station mutate + audit share one SaveChanges.
+    /// </summary>
+    public async Task<StationEntity> UpdateDefaultsAsync(
+        string stationId,
+        int? playerCount,
+        string? mode,
+        CancellationToken ct)
+    {
+        RequireManager();
+
+        var id = StationIdNormalizer.Normalize(stationId);
+        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+
+        var beforeCount = station.DefaultPlayerCount;
+        var beforeMode = station.DefaultPlayMode;
+
+        if (playerCount is int pc && pc is >= 1 and <= 4)
+        {
+            station.DefaultPlayerCount = pc;
+        }
+
+        if (mode is not null && Enum.TryParse<PlayMode>(mode, true, out var parsed))
+        {
+            station.DefaultPlayMode = parsed;
+        }
+
+        if (station.DefaultPlayerCount == beforeCount && station.DefaultPlayMode == beforeMode)
+        {
+            return station;
+        }
+
+        await audit.AppendAsync(
+            DefaultsAuditAction,
+            new
+            {
+                stationId = id,
+                before = new { playerCount = beforeCount, mode = beforeMode.ToString() },
+                after = new { playerCount = station.DefaultPlayerCount, mode = station.DefaultPlayMode.ToString() },
+            },
+            ct);
+        return station;
+    }
+
+    private void RequireManager()
+    {
+        if (context.Role is not UserRole.Manager and not UserRole.Owner)
+        {
+            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
+        }
     }
 
     public async Task<StationEntity> RegisterAsync(string rawId, string name, string groupId, CancellationToken ct)

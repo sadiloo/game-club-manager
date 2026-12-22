@@ -102,6 +102,20 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    /// <summary>
+    /// ADJ-1 helper: Manager cookie client from the most recent live factory (RegisterConsole defaults PATCH).
+    /// </summary>
+    internal static async Task<HttpClient> CreateLiveManagerClientAsync()
+    {
+        if (LiveFactories.IsEmpty)
+        {
+            throw new InvalidOperationException("No live GameClubWebApplicationFactory for RegisterConsole defaults PATCH.");
+        }
+
+        var factory = LiveFactories.OrderByDescending(kv => kv.Key).First().Value;
+        return await factory.CreateOperatorClientAsync("manager", "1234");
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         var dedicated = DedicatedConnectionString;
@@ -504,7 +518,13 @@ internal static class S3TestHelpers
     {
         var response = await client.PostAsJsonAsync("/api/stations", new { id, name = id, groupId = GameClub.Billing.GameTimerReference.Ps5GroupId });
         response.EnsureSuccessStatusCode();
-        await op.PatchAsJsonAsync($"/api/operator/stations/{id}/defaults", new { playerCount = defaultPlayers, mode = "Offline" });
+        // ADJ-1 / Issue #13: defaults PATCH is Manager/Owner-only — use a live factory manager client.
+        _ = op;
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        var patch = await mgr.PatchAsJsonAsync(
+            $"/api/operator/stations/{id}/defaults",
+            new { playerCount = defaultPlayers, mode = "Offline" });
+        patch.EnsureSuccessStatusCode();
     }
 
     public static async Task RegisterPc(HttpClient client, string id, string groupId)
