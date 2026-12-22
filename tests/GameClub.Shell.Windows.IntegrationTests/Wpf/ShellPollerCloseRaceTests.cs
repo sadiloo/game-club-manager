@@ -1397,30 +1397,30 @@ public sealed class ShellPollerCloseRaceTests
 
     private static async Task AwaitCompletedOrTimeoutAsync(Task task, TimeSpan timeout, string timeoutId, string detail)
     {
-        var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        var finished = await Task.WhenAny(task, Task.Delay(timeout));
         if (finished != task)
         {
             throw new Xunit.Sdk.XunitException($"CLOSE_ABORT_TIMEOUT_{timeoutId} {detail}");
         }
 
-        await task.ConfigureAwait(false);
+        await task;
     }
 
     private static async Task<T> AwaitCompletedOrTimeoutAsync<T>(Task<T> task, TimeSpan timeout, string timeoutId, string detail)
     {
-        var finished = await Task.WhenAny(task, Task.Delay(timeout)).ConfigureAwait(false);
+        var finished = await Task.WhenAny(task, Task.Delay(timeout));
         if (finished != task)
         {
             throw new Xunit.Sdk.XunitException($"CLOSE_ABORT_TIMEOUT_{timeoutId} {detail}");
         }
 
-        return await task.ConfigureAwait(false);
+        return await task;
     }
 
     /// <summary>Bounded optional wait: returns true if <paramref name="signal"/> completed, false if bound elapsed (no throw).</summary>
     private static async Task<bool> TryAwaitSignalAsync(Task signal, TimeSpan bound)
     {
-        var finished = await Task.WhenAny(signal, Task.Delay(bound)).ConfigureAwait(false);
+        var finished = await Task.WhenAny(signal, Task.Delay(bound));
         return ReferenceEquals(finished, signal) && signal.IsCompleted;
     }
 
@@ -1669,6 +1669,9 @@ public sealed class ShellPollerCloseRaceTests
                 ShellEnvironment.ForceExit = true;
                 window.Close();
                 ShellEnvironment.ForceExit = false;
+                // ADJ-8 / AC-4: start post-close counting at Close (entry-time counters already ran
+                // for the pre-close held probe before Close, so that entry is not miscounted).
+                holdingProbe.MarkClosed();
 
                 Assert.True(
                     ReadMainWindowClosed(window),
@@ -1683,8 +1686,11 @@ public sealed class ShellPollerCloseRaceTests
                     ReadPanelNavigated(window),
                     "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_STILL_NOT_NAVIGATED _panelNavigated still false "
                     + "right before post-close NavigatePanelAsync");
+                Assert.False(
+                    window.RunningPanelLoadFailingForTests,
+                    "CLOSE_ABORT_PRECONDITION_NAV_ASYNC_NOT_LOAD_FAILING _runningPanelLoadFailing must be false "
+                    + "right before post-close NavigatePanelAsync");
 
-                holdingProbe.MarkClosed();
                 var logBefore = ReadShellLogTail();
                 await window.NavigatePanelAsync();
                 var logAfter = ReadShellLogTail();
@@ -1697,9 +1703,11 @@ public sealed class ShellPollerCloseRaceTests
                     "CLOSE_ABORT_NEEDLE_NAV_ASYNC_ENTER navigate-panel-async-enter must not log after close "
                     + $"(delta={logDelta})");
                 Assert.True(
-                    holdingProbe.PostCloseOperatorProbeEntries == 0,
+                    holdingProbe.PostCloseOperatorProbeEntries == 0
+                    && holdingProbe.PostClosePanelProbeEntries == 0,
                     "CLOSE_ABORT_OBS_NAV_ASYNC_NO_HTTP_PROBE_AFTER_CLOSE zero HttpProbe seam entries after Close "
-                    + $"(postCloseEntries={holdingProbe.PostCloseOperatorProbeEntries})");
+                    + $"(postCloseOperator={holdingProbe.PostCloseOperatorProbeEntries} "
+                    + $"postClosePanel={holdingProbe.PostClosePanelProbeEntries})");
             }, TimeSpan.FromSeconds(90));
         }
         finally
@@ -1809,28 +1817,109 @@ public sealed class ShellPollerCloseRaceTests
             $"MainWindow._closed={mainClosed} ServerStatePoller._disposed={pollerDisposed}");
     }
 
-    private static bool ReadMainWindowClosed(MainWindow window)
-    {
-        var field = typeof(MainWindow).GetField("_closed", BindingFlags.Instance | BindingFlags.NonPublic);
-        return field is not null && (bool)field.GetValue(window)!;
-    }
+    private static bool ReadMainWindowClosed(MainWindow window) =>
+        ReadBoolInstanceField(
+            typeof(MainWindow),
+            window,
+            "_closed",
+            "CLOSE_ABORT_PRECONDITION_REFLECT_MAIN_CLOSED");
 
-    private static bool ReadPanelNavigated(MainWindow window)
-    {
-        var field = typeof(MainWindow).GetField("_panelNavigated", BindingFlags.Instance | BindingFlags.NonPublic);
-        return field is not null && (bool)field.GetValue(window)!;
-    }
+    private static bool ReadPanelNavigated(MainWindow window) =>
+        ReadBoolInstanceField(
+            typeof(MainWindow),
+            window,
+            "_panelNavigated",
+            "CLOSE_ABORT_PRECONDITION_REFLECT_PANEL_NAVIGATED");
 
     private static bool ReadPollerDisposed(MainWindow window)
     {
         var poller = GetPoller(window);
         if (poller is null)
         {
+            // Poller absent is a real state; only a missing reflection field throws (ADJ-6).
             return false;
         }
 
-        var field = typeof(ServerStatePoller).GetField("_disposed", BindingFlags.Instance | BindingFlags.NonPublic);
-        return field is not null && (bool)field.GetValue(poller)!;
+        return ReadBoolInstanceField(
+            typeof(ServerStatePoller),
+            poller,
+            "_disposed",
+            "CLOSE_ABORT_PRECONDITION_REFLECT_POLLER_DISPOSED");
+    }
+
+    /// <summary>
+    /// ADJ-6: type-parameterized field lookup so a runtime demo can pass a type lacking the field
+    /// and observe the named precondition throw (public readers pass the real type).
+    /// </summary>
+    internal static bool ReadBoolInstanceField(Type type, object instance, string fieldName, string preconditionId)
+    {
+        var field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is null)
+        {
+            throw new Xunit.Sdk.XunitException(
+                $"{preconditionId} missing field '{fieldName}' on type '{type.FullName}'");
+        }
+
+        return (bool)field.GetValue(instance)!;
+    }
+
+    [Fact]
+    public void shell_close_abort_reflection_readers_throw_named_precondition_when_field_missing()
+    {
+        // ADJ-6 / AC-2 / R-2: demo against a type that lacks the product fields.
+        var probe = new object();
+        var missingPanel = Assert.Throws<Xunit.Sdk.XunitException>(
+            () => ReadBoolInstanceField(
+                typeof(object),
+                probe,
+                "_panelNavigated",
+                "CLOSE_ABORT_PRECONDITION_REFLECT_PANEL_NAVIGATED"));
+        Assert.Contains("CLOSE_ABORT_PRECONDITION_REFLECT_PANEL_NAVIGATED", missingPanel.Message, StringComparison.Ordinal);
+
+        var missingClosed = Assert.Throws<Xunit.Sdk.XunitException>(
+            () => ReadBoolInstanceField(
+                typeof(object),
+                probe,
+                "_closed",
+                "CLOSE_ABORT_PRECONDITION_REFLECT_MAIN_CLOSED"));
+        Assert.Contains("CLOSE_ABORT_PRECONDITION_REFLECT_MAIN_CLOSED", missingClosed.Message, StringComparison.Ordinal);
+
+        var missingDisposed = Assert.Throws<Xunit.Sdk.XunitException>(
+            () => ReadBoolInstanceField(
+                typeof(object),
+                probe,
+                "_disposed",
+                "CLOSE_ABORT_PRECONDITION_REFLECT_POLLER_DISPOSED"));
+        Assert.Contains("CLOSE_ABORT_PRECONDITION_REFLECT_POLLER_DISPOSED", missingDisposed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void shell_running_panel_load_failing_for_tests_tracks_field()
+    {
+        // ADJ-7 / MI-6: constant observable would fail this check.
+        FakeShellSeams.Install();
+        try
+        {
+            _fixture.RunAsync(async () =>
+            {
+                var window = new MainWindow();
+                window.Show();
+                window.Hide();
+                Assert.False(window.RunningPanelLoadFailingForTests);
+                window.SetRunningPanelLoadFailingForTests(true);
+                Assert.True(window.RunningPanelLoadFailingForTests);
+                window.SetRunningPanelLoadFailingForTests(false);
+                Assert.False(window.RunningPanelLoadFailingForTests);
+                ShellEnvironment.ForceExit = true;
+                window.Close();
+                ShellEnvironment.ForceExit = false;
+                await Task.CompletedTask;
+            }, TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            FakeShellSeams.RestoreProduction();
+        }
     }
 
     private static ServerStatePoller? GetPoller(MainWindow window)
@@ -1960,14 +2049,17 @@ internal sealed class BlockingCountingHttpProbeSeam : IHttpProbeSeam
 /// <summary>
 /// r25 test-owned HttpProbe: optionally holds every TryGetOperatorOk on <paramref name="holdGate"/>
 /// so the first Running probe keeps _panelProbeInFlight and _panelNavigated stays false.
-/// After <see cref="MarkClosed"/>, counts further operator entries for the OBS assert.
+/// Counts on <b>entry</b> (before any hold wait) so a pre-close held probe is not miscounted
+/// as post-close (ADJ-8). After <see cref="MarkClosed"/>, counts further operator and panel entries.
 /// </summary>
 internal sealed class HoldingCountingHttpProbeSeam : IHttpProbeSeam
 {
     private readonly IHttpProbeSeam _inner;
     private readonly ManualResetEventSlim _holdGate;
     private int _operatorProbeEntries;
+    private int _panelProbeEntries;
     private int _postCloseOperatorProbeEntries;
+    private int _postClosePanelProbeEntries;
     private volatile bool _closedMarked;
 
     public HoldingCountingHttpProbeSeam(IHttpProbeSeam inner, ManualResetEventSlim holdGate)
@@ -1980,7 +2072,11 @@ internal sealed class HoldingCountingHttpProbeSeam : IHttpProbeSeam
 
     public int OperatorProbeEntries => Volatile.Read(ref _operatorProbeEntries);
 
+    public int PanelProbeEntries => Volatile.Read(ref _panelProbeEntries);
+
     public int PostCloseOperatorProbeEntries => Volatile.Read(ref _postCloseOperatorProbeEntries);
+
+    public int PostClosePanelProbeEntries => Volatile.Read(ref _postClosePanelProbeEntries);
 
     public void MarkClosed() => _closedMarked = true;
 
@@ -2006,7 +2102,15 @@ internal sealed class HoldingCountingHttpProbeSeam : IHttpProbeSeam
         return _inner.TryGetOperatorOk(out statusCode, timeoutMilliseconds);
     }
 
-    public bool TryGetPanelOk(out int statusCode, int timeoutMilliseconds) =>
-        _inner.TryGetPanelOk(out statusCode, timeoutMilliseconds);
+    public bool TryGetPanelOk(out int statusCode, int timeoutMilliseconds)
+    {
+        Interlocked.Increment(ref _panelProbeEntries);
+        if (_closedMarked)
+        {
+            Interlocked.Increment(ref _postClosePanelProbeEntries);
+        }
+
+        return _inner.TryGetPanelOk(out statusCode, timeoutMilliseconds);
+    }
 }
 #endif

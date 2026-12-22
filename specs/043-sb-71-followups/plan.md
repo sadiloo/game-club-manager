@@ -4,11 +4,11 @@
 
 **Input**: Feature specification from `specs/043-sb-71-followups/spec.md` (**AC-1..AC-14**; RED **R-1..R-7**; **0 open clarify questions**; locked **OC-1..OC-10**). Locked criteria sha256 `67445724a4b094f6f84a11756a9aa8a87736fe29fcd9604463a9887536480c70`.
 
-**Stage 2 status**: `plan` + `tasks` + `analyze` only. **STOP before `implement`.** **NO PR.** Stage 2 tree edits **only** `specs/043-sb-71-followups/**`.
+**Stage 3 status**: **IMPLEMENT** under Plan Review **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-9`)**. Locked mutants: `F14-M1`, `F14-M2`, `F14-M3`, `F14-M5a`, `F14-M5b`. **NO PR** this turn (push branch only).
 
 **Base**: `main` `3c52436136203f9127cdee5d2ecbdd189579d2e8`.
 
-**Clarify**: **0 open clarify questions**. `OC-1..OC-10` binding (see `spec.md`).
+**Clarify**: **0 open clarify questions**. `OC-1..OC-10` + **ADJ-1..ADJ-9** binding (see `spec.md` / `mutants.md`).
 
 ## Summary
 
@@ -131,12 +131,13 @@ scripts/windows/
 
 | ID | Exact edit intent | Killed by |
 | --- | --- | --- |
-| **F14-M1** | Delete post-CreateAsync `_closed` return | Close during CreateAsync seam → observes BrowserProcessExited re-subscribe and/or proceeds into Ensure side effects |
-| **F14-M2** | Delete post-Ensure `_closed` return | Close during Ensure seam → Wire count increases / ready true / possible navigate enter |
-| **F14-M3** | Delete **both** returns | Same observables as M1+M2; required if M1/M2 mask each other |
-| **F14-M5** | Invert one check to `if (!_closed) return;` | Open-window recreate regression (`shell_browser_process_exit_recreates_operator_panel` fails) |
+| **F14-M1** | Delete check A only | Create-seam: ensure seam must not enter after Close (`F14_ENSURE_NOT_ENTERED`) |
+| **F14-M2** | Delete check B only | Ensure-seam: `AfterWirePanelWebViewForTests` post-Close / ready / nav-async |
+| **F14-M3** | Delete A and B (**required**) | Create-seam wire/ready + ensure-entered |
+| **F14-M5a** | Invert check A | PlanA recreate open-window + `F14_M5A_RECREATE` |
+| **F14-M5b** | Invert check B | PlanA recreate open-window + `F14_M5B_RECREATE` |
 
-(MI-4 placeholder mutant **out of scope** — OC-2(a). MI-6 is test/observable, not product.)
+(MI-4 out of scope — OC-2(a). MI-6 = test-side track true/false — ADJ-7. ADJ-1..ADJ-9 binding.)
 
 ### 2. N2 load-failing precondition (AC-1)
 

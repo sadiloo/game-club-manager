@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 2 — `specify` → `clarify` → `plan` → `tasks` → `analyze` complete. **STOP before `implement`.** **NO PR.**
+**Status**: Stage 3 — **IMPLEMENT** under **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-9`)**. Locked F14 mutants `F14-M1/M2/M3/M5a/M5b`. **NO PR** this turn.
 
 **Input**: Locked Pre-Spec Criteria (`/cursor/stores/bot/briefs/sb-71-followups/criteria.md`, sha256 `67445724a4b094f6f84a11756a9aa8a87736fe29fcd9604463a9887536480c70`) — Issue #85 Lane 2; FULL gate (`F14/DEV-29` touches `src/GameClub.Shell/MainWindow.xaml.cs`).
 

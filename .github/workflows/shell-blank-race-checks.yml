@@ -14,14 +14,9 @@ on:
       - "scripts/windows/ci-shell.ps1"
       - "scripts/windows/ci-shell-integration-filter.ps1"
       - "tests/fixtures/shell-blank-race/**"
-      - "tests/GameClub.Shell.Tests/ShellBlankRace*.cs"
-      - "tests/GameClub.Shell.Tests/ShellBlankRaceCiProbeAssemblyInfo.cs"
-      - "tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj"
-      - "src/GameClub.Shell/Shell/ShellBlankRace*.cs"
-      - "src/GameClub.Shell/MainWindow.xaml.cs"
-      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPanelNavigationFailureTests.cs"
-      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs"
-      - "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellBlankRaceCiProofTests.cs"
+      - "tests/GameClub.Shell.Tests/**"
+      - "tests/GameClub.Shell.Windows.IntegrationTests/**"
+      - "src/GameClub.Shell/**"
 
 jobs:
   shell_blank_race_static_checks:
@@ -72,6 +67,36 @@ jobs:
 
       - name: ShellBlankRace dotnet reporter tests
         run: dotnet test tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj -c Release -f net10.0 --no-restore --filter FullyQualifiedName~ShellBlankRaceArtifactReporter --nologo
+
+      - name: close-abort PreflightOnly exit 0
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -PreflightOnly
+          if ($LASTEXITCODE -ne 0) { throw "PreflightOnly expected exit 0, got $LASTEXITCODE" }
+
+      - name: F-r25-3 EndOfTableSurvivor expects exit 1
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableSurvivor
+          if ($LASTEXITCODE -ne 1) { throw "EndOfTableSurvivor expected exit 1, got $LASTEXITCODE" }
+
+      - name: F-r25-3 EndOfTableAllKilled expects exit 0
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableAllKilled
+          if ($LASTEXITCODE -ne 0) { throw "EndOfTableAllKilled expected exit 0, got $LASTEXITCODE" }
+
+      - name: F-r25-3 EndOfTableAllowedEquivalent expects exit 0
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableAllowedEquivalent
+          if ($LASTEXITCODE -ne 0) { throw "EndOfTableAllowedEquivalent expected exit 0, got $LASTEXITCODE" }
+
+      - name: F-r25-3 EndOfTableMissingRequiredId expects exit 1
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/windows/shell-close-abort-mutant-suite.ps1 -SelfTest EndOfTableMissingRequiredId
+          if ($LASTEXITCODE -ne 1) { throw "EndOfTableMissingRequiredId expected exit 1, got $LASTEXITCODE" }
 
   shell_blank_race_windows_archive_proof:
     name: shell blank race archive proof (windows)

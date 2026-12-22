@@ -30,10 +30,11 @@ $integrationFilter = @(
     "FullyQualifiedName~shell_post_close_api_calls_do_not_navigate_present_offline_or_arm_loopback",
     "FullyQualifiedName~shell_post_close_navigate_panel_async_while_first_probe_held_does_not_enter",
     "FullyQualifiedName~shell_closed_core_navigate_is_cancelled_without_pending_or_loopback",
-    "FullyQualifiedName~shell_held_operator_navigation_completed_after_close_is_noop"
+    "FullyQualifiedName~shell_held_operator_navigation_completed_after_close_is_noop",
+    "FullyQualifiedName~shell_recreate_panel_webview_aborts_when_closed_during_awaits"
 ) -join "|"
 $unitFilter = "FullyQualifiedName~ShellEnsureWebViewClosedAbortTests"
-$expectedIntegrationPassed = 6
+$expectedIntegrationPassed = 7
 $expectedUnitPassed = 7
 
 Write-Host "=== SHELL-CLOSE-ABORT STABILITY LOOP iterations=$Iterations ==="
@@ -73,7 +74,7 @@ for ($i = 1; $i -le $Iterations; $i++) {
     $failedCount = [int]$counts.Failed
     $passedCount = [int]$counts.Passed
     Write-Host "STABILITY_ITER label=integration tfm=net48 i=$i exit=$exit passedCount=$passedCount failedCount=$failedCount kind=$($counts.Kind)"
-    $passedNames = [regex]::Matches($text, '(?m)^\s*Passed\s+(\S*shell_(?:close_during_ensure|close_after_loading|post_close_api|post_close_navigate_panel_async|closed_core_navigate|held_operator)\S*)') |
+    $passedNames = [regex]::Matches($text, '(?m)^\s*Passed\s+(\S*shell_(?:close_during_ensure|close_after_loading|post_close_api|post_close_navigate_panel_async|closed_core_navigate|held_operator|recreate_panel_webview)\S*)') |
         ForEach-Object { $_.Groups[1].Value }
     foreach ($n in $passedNames) { Write-Host "STABILITY_PASS label=integration tfm=net48 i=$i test=$n" }
     if ($exit -ne 0 -or $failedCount -ne 0 -or $passedCount -lt $expectedIntegrationPassed) {
@@ -106,5 +107,5 @@ for ($i = 1; $i -le $Iterations; $i++) {
     Write-Host "STABILITY_PASS label=unit tfm=net10.0 i=$i passedCount=$passedCount"
 }
 
-Write-Host "SHELL-CLOSE-ABORT STABILITY LOOP PASS iterations=$Iterations frameworks=net48(integration x6),net10.0(unit x7)"
+Write-Host "SHELL-CLOSE-ABORT STABILITY LOOP PASS iterations=$Iterations frameworks=net48(integration x7),net10.0(unit x7)"
 exit 0

@@ -2,10 +2,10 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md) + [mutants.md](./mutants.md)  
 **Branch**: `cursor/sb-71-followups`  
-**Status**: Stage 2 — tasks authored. **STOP before `implement`.** **NO PR.**  
-**Rule**: FULL-gate TDD under allow-list **only**. Stage 2 tree may contain **only** `specs/043-sb-71-followups/**`.  
-Cover **AC-1..AC-14**, **OC-1..OC-10**, RED **R-1..R-7**, F14 mutants **F14-M1/M2/M3/M5**.  
-Gate: exact-SHA Windows `shell-blank-race-checks` + `windows-2022 shell` green; required mutants KILLED; 27 needles; 20× 20/20.
+**Status**: Stage 3 — **IMPLEMENT** under **ADJ-1..ADJ-9**. **NO PR** this turn.  
+**Rule**: FULL-gate TDD under allow-list **only**.  
+Cover **AC-1..AC-14**, **OC-1..OC-10**, **ADJ-1..ADJ-9**, RED **R-1..R-7**, locked F14 mutants **F14-M1/M2/M3/M5a/M5b**.  
+Gate: exact-SHA Windows `shell-blank-race-checks` + `windows-2022 shell` green; required mutants KILLED; needles once; 20× 20/20 (`expectedIntegrationPassed=7`).
 
 ### Implementation file fence (verbatim — Stage 3)
 
@@ -29,11 +29,11 @@ No Skip; no retry; no `|| true`; no `continue-on-error`; no sleep-as-settle; no 
 
 ## Phase 0 — Gate (before any src/test/script edit)
 
-- [ ] T000 Confirm explicit Stage 3 GO / `APPROVED: implement specs/043-sb-71-followups` before writing production/test/script/workflow code
-- [ ] T001 [P] Re-read allow-list / forbidden list in `plan.md` / spec fence; working tree has no accidental out-of-fence edits
-- [ ] T002 [P] Confirm **0 open clarify questions**; **OC-1..OC-10** unchanged; criteria sha256 `67445724a4b094f6f84a11756a9aa8a87736fe29fcd9604463a9887536480c70` unchanged
-- [ ] T003 [P] Confirm base SHA `3c52436136203f9127cdee5d2ecbdd189579d2e8` ancestry; ground-truth pins still match (recreate **1560–1638**, readers **1812–1834**, PreflightOnly **504–507**, decision **803–861**, paths **3–24**)
-- [ ] T004 [P] Confirm review has locked [mutants.md](./mutants.md) F14 table (or record ADJ if review adjusts ids)
+- [x] T000 Confirm explicit Stage 3 GO / `APPROVED: implement specs/043-sb-71-followups` before writing production/test/script/workflow code
+- [x] T001 [P] Re-read allow-list / forbidden list in `plan.md` / spec fence; working tree has no accidental out-of-fence edits
+- [x] T002 [P] Confirm **0 open clarify questions**; **OC-1..OC-10** + **ADJ-1..ADJ-9**; criteria sha256 `67445724a4b094f6f84a11756a9aa8a87736fe29fcd9604463a9887536480c70` unchanged
+- [x] T003 [P] Confirm base SHA `3c52436136203f9127cdee5d2ecbdd189579d2e8` ancestry
+- [x] T004 [P] Locked mutants `F14-M1/M2/M3/M5a/M5b` per stage2 REPORT
 
 **Checkpoint**: Implement unlocked; fence + OC locks confirmed. No code yet.
 

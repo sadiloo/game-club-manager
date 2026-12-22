@@ -1,102 +1,58 @@
-# Proposed F14 product mutants — SB #71 follow-ups (Issue #85)
+# Locked F14 product mutants — SB #71 follow-ups (Issue #85)
 
-**Status**: Stage 2 proposal for **review lock** before Stage 3 `implement`.  
-**Base**: `3c524361` — `RecreatePanelWebViewAsync` at `MainWindow.xaml.cs` **1560–1638**.  
-**Scope**: App-code mutants only for **F14/DEV-29** close-checks (**OC-2** option **(a)**). Placeholder mutant **out of scope**.  
-**Kill proof**: Behavioural runtime asserts / existing open-window recreate test — **not** source-text regex alone.
-
-After Stage 3 implements the two `_closed` returns + seams, mutants delete/invert those returns in the suite’s mutated source.
+**Status**: Stage 3 — locked by Plan Review (`ADJ-1..ADJ-9`).  
+**Base**: `3c524361` — `RecreatePanelWebViewAsync` in `MainWindow.xaml.cs`.  
+**Report**: `/cursor/stores/bot/briefs/sb-71-followups/stage2/REPORT.md` sha256 `d54aa181d322e6aa6f6cf0bf4a7f625ce617dc22ee30397dd3071d19dc7a4d6d`.
 
 ---
 
-## Target product shape (post-implement, for mutant targeting)
-
-Inside `RecreatePanelWebViewAsync` (illustrative; exact formatting locked at implement):
+## Post-implement shape (targeting anchors)
 
 ```csharp
-_webViewEnvironment = await CoreWebView2Environment.CreateAsync(userDataFolder: ShellPaths.WebView2UserData);
+_webViewEnvironment = await CoreWebView2Environment.CreateAsync(...);
 if (ShellSeams.AfterRecreateCreateEnvironmentAsync is { } afterCreate)
 {
     await afterCreate();
 }
-if (_closed)
-{
-    return; // <-- F14 check A (post-CreateAsync, before BrowserProcessExited +=)
-}
+if (_closed) { return; } // check A — F14-M1 / F14-M5a
 _webViewEnvironment.BrowserProcessExited += OnEnvironmentBrowserProcessExited;
 await PanelWebView.EnsureCoreWebView2Async(_webViewEnvironment);
+if (PanelWebView.CoreWebView2 is null) { ...; return; }
 if (ShellSeams.AfterRecreateEnsureCoreWebView2Async is { } afterEnsure)
 {
-    await afterEnsure();
+    await afterEnsure(); // ADJ-4: after null-core check
 }
-if (_closed)
-{
-    return; // <-- F14 check B (post-Ensure, before Wire)
-}
-WirePanelWebView(...);
-// ... ready / visibility / navigate branches ...
+if (_closed) { return; } // check B — F14-M2 / F14-M5b
+WirePanelWebView(...); // AfterWirePanelWebViewForTests fires (ADJ-2)
 ```
+
+Mutant regexes MUST anchor on `await afterCreate()` / `await afterEnsure()` so each apply prints `APPLY_OK id=… hash=…`.
 
 ---
 
-## Mutant table (proposed)
+## Locked required product table (zero survivors)
 
-| ID | Criteria MI | Exact mutant intent | Observable kill | Required? |
-| --- | --- | --- | --- | --- |
-| **F14-M1** | MI-1 | Remove check **A** only (`if (_closed) return;` after CreateAsync seam) | Close while `AfterRecreateCreateEnvironmentAsync` held → after release, environment re-subscribes `BrowserProcessExited` and/or proceeds into Ensure path side effects that check A was meant to stop | **Yes** |
-| **F14-M2** | MI-2 | Remove check **B** only | Close while `AfterRecreateEnsureCoreWebView2Async` held → after release, `PanelWebViewWireCountForTests` increases and/or `WebViewReadyForTests == true` and/or `_panelNavigated` reset / Visibility change / `navigate-panel-async-enter` or HttpProbe post-close | **Yes** |
-| **F14-M3** | MI-3 | Remove **both** A and B | Same suite as M1+M2 combined; add **only if** review/QA shows M1 or M2 masked when the other remains | **Conditional** |
-| **F14-M5** | MI-5 | Invert **one** check to `if (!_closed) return;` (prefer check B) | Window stays open → recreate aborts → `shell_browser_process_exit_recreates_operator_panel` fails (ready/panel URL never recovers) | **Yes** |
+| ID | Mutant | Killer / needles | Required |
+| --- | --- | --- | --- |
+| **F14-M1** | Delete check A only | Create-seam phase: `CLOSE_ABORT_NEEDLE_F14_ENSURE_NOT_ENTERED` (ensure seam entry after Close) | **Yes** |
+| **F14-M2** | Delete check B only | Ensure-seam phase: `F14_ENSURE_NO_WIRE` / `F14_ENSURE_NOT_READY` / `F14_ENSURE_NO_NAV_ASYNC` via `AfterWirePanelWebViewForTests` post-Close count + ready | **Yes** |
+| **F14-M3** | Delete A and B | Create-seam phase: ensure-entered and/or create wire/ready needles | **Yes (required, not conditional)** |
+| **F14-M5a** | Invert check A → `if (!_closed)` | `shell_browser_process_exit_recreates_operator_panel` + `CLOSE_ABORT_NEEDLE_F14_M5A_RECREATE` | **Yes** |
+| **F14-M5b** | Invert check B → `if (!_closed)` | same PlanA test + `CLOSE_ABORT_NEEDLE_F14_M5B_RECREATE` | **Yes** |
 
-### Explicitly out of scope
+### Out of scope
 
 | ID | Reason |
 | --- | --- |
-| **MI-4** (skip placeholder on recreate) | **OC-2**(a) — no placeholder change |
-| **MI-6** (constant read-only observable) | Test/observable mutant, not product; catch with a test-side check under N2 if desired |
+| MI-4 | OC-2(a) — no placeholder |
+| MI-6 | Test-side: `shell_running_panel_load_failing_for_tests_tracks_field` (ADJ-7) |
 
 ---
 
-## Behavioural test contract (kills M1/M2/M3)
+## ADJ summary affecting mutants
 
-**Test** (proposed name): `shell_recreate_panel_webview_aborts_when_closed_during_awaits`  
-**File**: `ShellPlanAIntegrationTests.cs` or new `Wpf/ShellRecreateCloseAbortTests.cs`  
-**Hook**: deterministic seams (**OC-10**), not `ShellBrowserProcessExitHarness` timing kill.
-
-**Asserts after Close-during-await + release (AC-8)**:
-- `PanelWebViewWireCountForTests` unchanged vs post-unwire / pre-Wire baseline for that recreate attempt
-- `WebViewReadyForTests == false`
-- zero post-close HttpProbe entries (operator **and** panel)
-- log delta has no `navigate-panel-async-enter`
-
-**Arrange**: FakeShellSeams Install; Running + answers; arm the appropriate seam with a TaskCompletionSource gate; trigger recreate (recovery path or test-accessible recreate); Close on STA while gate held; release; bounded wait.
-
-**M1-specific**: hold **create** seam; prove check A absence allows BrowserProcessExited re-subscribe / Ensure progression that clean build blocks.  
-**M2-specific**: hold **ensure** seam; prove Wire/ready/nav side effects.
-
----
-
-## Open-window control (kills M5)
-
-**Test**: existing `shell_browser_process_exit_recreates_operator_panel` (`ShellPlanAIntegrationTests.cs` **761**)  
-**Mutant F14-M5**: inverted `_closed` check aborts recreate while open → test fails.
-
----
-
-## Suite integration notes
-
-- Add mutant ids to `shell-close-abort-mutant-suite.ps1` kill table / `$requiredKilled` when F14 rows are required (or document a dedicated F14 required list that the end-of-table decision includes).
-- If F14 rows join `$requiredKilled`, update **F-r25-3** self-test fixtures so “all required KILLED” still includes them as KILLED in the control table.
-- Needles: prefer behavioural OBS ids already listed in AC-8; do not add UI-copy needles.
-
----
-
-## Review lock checklist
-
-Before Stage 3 implement, review confirms:
-
-1. [ ] F14-M1 / F14-M2 / F14-M5 required as above  
-2. [ ] F14-M3 required or deferred-until-masking  
-3. [ ] Exact seam property names (`AfterRecreateCreateEnvironmentAsync`, `AfterRecreateEnsureCoreWebView2Async`) accepted or renamed once  
-4. [ ] Whether F14 test joins the 20× stability loop filter list  
-5. [ ] Whether F14 mutant ids are appended to `$requiredKilled` vs a separate required set consumed by the same decision function  
+- **ADJ-1**: M1 killed by ensure-seam-not-entered; M3 required.
+- **ADJ-2**: Post-Close wires via `AfterWirePanelWebViewForTests`, not net `_panelWebViewWireCount`.
+- **ADJ-3**: Trigger = reflection invoke `RecreatePanelWebViewAsync` on STA (recorded in test).
+- **ADJ-4**: Ensure seam after null-core check; precondition `CLOSE_ABORT_PRECONDITION_RECREATE_*`.
+- **ADJ-9**: All five IDs in `$script:RequiredKilledIds`; F14 needles in `plannedNeedles`; F14 test in 20× loop (`expectedIntegrationPassed = 7`).

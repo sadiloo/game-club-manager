@@ -5,7 +5,16 @@ param(
     # Loud-failure self-tests (not used on the real push CI job):
     #   MissingNeedle — expect red with check=needle-once and printed output
     #   BrokenBuild   — expect red with check=mutated-build and printed output
-    [ValidateSet("", "MissingNeedle", "BrokenBuild")]
+    #   EndOfTableSurvivor / EndOfTableAllKilled / EndOfTableAllowedEquivalent / EndOfTableMissingRequiredId
+    #     — exercise the real end-of-table decision (no WebView2)
+    [ValidateSet(
+        "",
+        "MissingNeedle",
+        "BrokenBuild",
+        "EndOfTableSurvivor",
+        "EndOfTableAllKilled",
+        "EndOfTableAllowedEquivalent",
+        "EndOfTableMissingRequiredId")]
     [string] $SelfTest = "",
     # Linux / local gate: run Assert-NeedlePreflight only (no WebView2 mutant execution).
     [switch] $PreflightOnly
@@ -29,8 +38,122 @@ $heldNavCompletedFilter = "FullyQualifiedName~shell_held_operator_navigation_com
 $orig = [System.IO.File]::ReadAllText($mainPath)
 $script:KillTable = New-Object System.Collections.Generic.List[object]
 
+# ADJ-5 / ADJ-9: single shared definition of required + allowed-equivalent lists.
+# Live suite and EndOfTable self-tests both read these script-scope lists (never pass a private copy).
+$script:RequiredKilledIds = @(
+    "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
+    "OnNavCompleted-_closed",
+    "L1", "L2", "L3", "L4", "L5",
+    "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed",
+    "NavigatePanelFromProbe+RunningGate-_closed",
+    "N1", "N2", "N3", "N4", "N5", "N6",
+    "F14-M1", "F14-M2", "F14-M3", "F14-M5a", "F14-M5b"
+)
+$script:AllowedEquivalentSurvivors = @{
+    "NavigatePanelFromProbe-_closed" = "ALLOWED_EQUIVALENT reason=r21-FromProbe deeper-guard=RunningVisualStateGate pair=NavigatePanelFromProbe+RunningGate-_closed must be KILLED"
+}
+
 function Restore-Main {
     [System.IO.File]::WriteAllText($mainPath, $orig)
+}
+
+function New-KillTableRow {
+    param(
+        [string] $Mutant,
+        [string] $Result
+    )
+    return [pscustomobject]@{
+        Mutant      = $Mutant
+        Result      = $Result
+        Test        = "selftest"
+        AssertionId = $Result
+        Needle      = ""
+        Detail      = ""
+    }
+}
+
+function Invoke-CloseAbortEndOfTableDecision {
+    param(
+        $KillTableRows = $null
+    )
+    # Sentinel printed only by this extracted function (ADJ-5b) — must appear in Windows race-checks logs.
+    Write-Host "CLOSE_ABORT_END_OF_TABLE_DECISION_SENTINEL"
+
+    $rows = if ($null -ne $KillTableRows) { $KillTableRows } else { $script:KillTable }
+    $requiredKilled = @($script:RequiredKilledIds)
+    $allowedEquivalentSurvivors = $script:AllowedEquivalentSurvivors
+
+    $requiredPresent = $requiredKilled + @($allowedEquivalentSurvivors.Keys)
+    $fail = $false
+    $byId = @{}
+    foreach ($row in $rows) { $byId[$row.Mutant] = $row }
+    foreach ($need in $requiredPresent) {
+        if (-not $byId.ContainsKey($need)) {
+            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=missing row"
+            $fail = $true
+            continue
+        }
+        $row = $byId[$need]
+        if ($row.Result -in @("ABORTED", "UNMATCHED", "BUILD_FAIL", "HANG")) {
+            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=result=$($row.Result)"
+            $fail = $true
+        }
+        if ($requiredKilled -contains $need -and $row.Result -ne "KILLED") {
+            Write-Host "::error::MUTANT_FAIL id=$need check=required-killed detail=result=$($row.Result) want KILLED"
+            $fail = $true
+        }
+    }
+    foreach ($opt in $allowedEquivalentSurvivors.Keys) {
+        if ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "SURVIVED") {
+            Write-Host ("ALLOWED_EQUIVALENT_SURVIVOR id={0} {1}" -f $opt, $allowedEquivalentSurvivors[$opt])
+        }
+        elseif ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "KILLED") {
+            Write-Host "ALLOWED_EQUIVALENT_NOTE id=$opt result=KILLED (acceptable; pair still required)"
+        }
+    }
+    $unexpectedSurvived = @()
+    foreach ($row in $rows) {
+        if ($row.Result -eq "SURVIVED" -and -not $allowedEquivalentSurvivors.ContainsKey($row.Mutant)) {
+            $unexpectedSurvived += $row.Mutant
+        }
+    }
+    if ($unexpectedSurvived.Count -gt 0) {
+        Write-Host ("::error::MUTANT_FAIL check=unexpected-survived detail={0}" -f ($unexpectedSurvived -join ","))
+        $fail = $true
+    }
+    if ($fail) {
+        Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE FAIL"
+        exit 1
+    }
+    Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE PASS"
+    exit 0
+}
+
+function Build-SelfTestKillTable {
+    param(
+        [string] $Mode
+    )
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($id in $script:RequiredKilledIds) {
+        $result = "KILLED"
+        if ($Mode -eq "Survivor" -and $id -eq "NavigatePanelAsync-_closed") {
+            $result = "SURVIVED"
+        }
+        if ($Mode -eq "MissingRequiredId" -and $id -eq "F14-M1") {
+            continue
+        }
+        $list.Add((New-KillTableRow -Mutant $id -Result $result)) | Out-Null
+    }
+    $fromProbeResult = if ($Mode -eq "AllowedEquivalent") { "SURVIVED" } else { "KILLED" }
+    $list.Add((New-KillTableRow -Mutant "NavigatePanelFromProbe-_closed" -Result $fromProbeResult)) | Out-Null
+    return $list
+}
+
+function Invoke-SelfTest-EndOfTable {
+    param([string] $Mode)
+    Write-Host "=== SELFTEST EndOfTable mode=$Mode ==="
+    $table = Build-SelfTestKillTable -Mode $Mode
+    Invoke-CloseAbortEndOfTableDecision -KillTableRows $table
 }
 
 function Write-OutputTail {
@@ -341,6 +464,15 @@ function Invoke-MutantKill {
                 -Detail "mutant regex did not change MainWindow.xaml.cs" -Output ""
             return
         }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($MutatedSource))
+            $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace "-", "").ToLowerInvariant()
+        }
+        finally {
+            $sha.Dispose()
+        }
+        Write-Host "APPLY_OK id=$MutantId hash=$hashHex"
         [System.IO.File]::WriteAllText($mainPath, $MutatedSource)
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
@@ -461,12 +593,30 @@ try {
         Invoke-SelfTest-BrokenBuild
         throw "SELFTEST BrokenBuild should have failed the job"
     }
+    if ($SelfTest -eq "EndOfTableSurvivor") {
+        Invoke-SelfTest-EndOfTable -Mode "Survivor"
+        throw "SELFTEST EndOfTableSurvivor should have exited"
+    }
+    if ($SelfTest -eq "EndOfTableAllKilled") {
+        Invoke-SelfTest-EndOfTable -Mode "AllKilled"
+        throw "SELFTEST EndOfTableAllKilled should have exited"
+    }
+    if ($SelfTest -eq "EndOfTableAllowedEquivalent") {
+        Invoke-SelfTest-EndOfTable -Mode "AllowedEquivalent"
+        throw "SELFTEST EndOfTableAllowedEquivalent should have exited"
+    }
+    if ($SelfTest -eq "EndOfTableMissingRequiredId") {
+        Invoke-SelfTest-EndOfTable -Mode "MissingRequiredId"
+        throw "SELFTEST EndOfTableMissingRequiredId should have exited"
+    }
 
     $firstNavFilter = "FullyQualifiedName~shell_first_panel_navigation_is_loading_placeholder_not_about_blank"
     $l5Filter = "FullyQualifiedName~shell_poller_running_branch_does_not_navigate_before_webview_ready"
     $alreadyShownFilter = "FullyQualifiedName~shell_offline_already_shown_skips_second_present"
     $restoreTrackedFilter = "FullyQualifiedName~shell_restore_running_panel_offline_uses_tracked_nav"
     $staleFailFilter = "FullyQualifiedName~shell_failed_or_stale_completion_does_not_count_as_offline_shown"
+    $recreateCloseFilter = "FullyQualifiedName~shell_recreate_panel_webview_aborts_when_closed_during_awaits"
+    $recreateOpenFilter = "FullyQualifiedName~shell_browser_process_exit_recreates_operator_panel"
 
     $plannedNeedles = @(
         "CLOSE_ABORT_NEEDLE_P1_WIRE",
@@ -495,15 +645,26 @@ try {
         "CLOSE_ABORT_NEEDLE_RESTORE_OFFLINE_TRACKED",
         "CLOSE_ABORT_NEEDLE_OFFLINE_NOT_SHOWN_ON_FAIL",
         "CLOSE_ABORT_NEEDLE_OFFLINE_STALE_NOT_SHOWN",
-        "CLOSE_ABORT_NEEDLE_N2_STALE_SUCCESS_NOT_TRACKED"
+        "CLOSE_ABORT_NEEDLE_N2_STALE_SUCCESS_NOT_TRACKED",
+        "CLOSE_ABORT_NEEDLE_F14_ENSURE_NOT_ENTERED",
+        "CLOSE_ABORT_NEEDLE_F14_CREATE_NO_WIRE",
+        "CLOSE_ABORT_NEEDLE_F14_CREATE_NOT_READY",
+        "CLOSE_ABORT_NEEDLE_F14_CREATE_NO_NAV_ASYNC",
+        "CLOSE_ABORT_NEEDLE_F14_ENSURE_NO_WIRE",
+        "CLOSE_ABORT_NEEDLE_F14_ENSURE_NOT_READY",
+        "CLOSE_ABORT_NEEDLE_F14_ENSURE_NO_NAV_ASYNC",
+        "CLOSE_ABORT_NEEDLE_F14_M5A_RECREATE",
+        "CLOSE_ABORT_NEEDLE_F14_M5B_RECREATE"
     )
     $testSources = @(
-        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs")
+        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPollerCloseRaceTests.cs"),
+        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellRecreateCloseAbortTests.cs"),
+        (Join-Path $RepoRoot "tests/GameClub.Shell.Windows.IntegrationTests/Wpf/ShellPlanAIntegrationTests.cs")
     )
     Assert-NeedlePreflight -Needles $plannedNeedles -SearchRoots $testSources
     if ($PreflightOnly) {
         Write-Host "PREFLIGHT_ONLY exit (skipping mutant execution)"
-        return
+        exit 0
     }
 
     Write-Host "=== BASELINE GREEN (close-during-ensure) ==="
@@ -538,6 +699,12 @@ try {
 
     Write-Host "=== BASELINE GREEN (stale/fail not shown) ==="
     Assert-Green (Invoke-CloseAbortTest -Label "baseline-stale-fail" -Filter $staleFailFilter)
+
+    Write-Host "=== BASELINE GREEN (recreate close-during-awaits F14) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-recreate-close" -Filter $recreateCloseFilter)
+
+    Write-Host "=== BASELINE GREEN (recreate open-window PlanA) ==="
+    Assert-Green (Invoke-CloseAbortTest -Label "baseline-recreate-open" -Filter $recreateOpenFilter)
 
     # P1: remove the _closed guard after await EnsureCoreWebView2Async (and its seam).
     $p1 = [regex]::Replace(
@@ -785,6 +952,51 @@ try {
         -NeedleIds @("OFFLINE_STALE_NOT_SHOWN") `
         -KilledByTest "shell_failed_or_stale_completion_does_not_count_as_offline_shown"
 
+    # F14 mutants: patterns anchored on recreate seam locals afterCreate / afterEnsure (ADJ-1).
+    $f14m1 = [regex]::Replace(
+        $orig,
+        '(?s)(await afterCreate\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Invoke-MutantKill -MutantId "F14-M1" -MutatedSource $f14m1 -Filter $recreateCloseFilter `
+        -NeedleIds @("F14_ENSURE_NOT_ENTERED") `
+        -KilledByTest "shell_recreate_panel_webview_aborts_when_closed_during_awaits"
+
+    $f14m2 = [regex]::Replace(
+        $orig,
+        '(?s)(await afterEnsure\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Invoke-MutantKill -MutantId "F14-M2" -MutatedSource $f14m2 -Filter $recreateCloseFilter `
+        -NeedleIds @("F14_ENSURE_NO_WIRE", "F14_ENSURE_NOT_READY", "F14_ENSURE_NO_NAV_ASYNC") `
+        -KilledByTest "shell_recreate_panel_webview_aborts_when_closed_during_awaits"
+
+    $f14m3 = [regex]::Replace(
+        $orig,
+        '(?s)(await afterCreate\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    $f14m3 = [regex]::Replace(
+        $f14m3,
+        '(?s)(await afterEnsure\(\);\s*\}\s*)if \(_closed\)\s*\{\s*return;\s*\}',
+        '$1')
+    Invoke-MutantKill -MutantId "F14-M3" -MutatedSource $f14m3 -Filter $recreateCloseFilter `
+        -NeedleIds @("F14_ENSURE_NOT_ENTERED", "F14_CREATE_NO_WIRE", "F14_CREATE_NOT_READY", "F14_CREATE_NO_NAV_ASYNC") `
+        -KilledByTest "shell_recreate_panel_webview_aborts_when_closed_during_awaits"
+
+    $f14m5a = [regex]::Replace(
+        $orig,
+        '(?s)(await afterCreate\(\);\s*\}\s*)if \(_closed\)',
+        '$1if (!_closed)')
+    Invoke-MutantKill -MutantId "F14-M5a" -MutatedSource $f14m5a -Filter $recreateOpenFilter `
+        -NeedleIds @("F14_M5A_RECREATE") `
+        -KilledByTest "shell_browser_process_exit_recreates_operator_panel"
+
+    $f14m5b = [regex]::Replace(
+        $orig,
+        '(?s)(await afterEnsure\(\);\s*\}\s*)if \(_closed\)',
+        '$1if (!_closed)')
+    Invoke-MutantKill -MutantId "F14-M5b" -MutatedSource $f14m5b -Filter $recreateOpenFilter `
+        -NeedleIds @("F14_M5B_RECREATE") `
+        -KilledByTest "shell_browser_process_exit_recreates_operator_panel"
+
     Write-Host "=== FINAL GREEN ==="
     Assert-Green (Invoke-CloseAbortTest -Label "final-close-race" -Filter $closeRaceFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-placeholder-close" -Filter $placeholderCloseFilter)
@@ -797,68 +1009,13 @@ try {
     Assert-Green (Invoke-CloseAbortTest -Label "final-already-shown" -Filter $alreadyShownFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-restore-tracked" -Filter $restoreTrackedFilter)
     Assert-Green (Invoke-CloseAbortTest -Label "final-stale-fail" -Filter $staleFailFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-recreate-close" -Filter $recreateCloseFilter)
+    Assert-Green (Invoke-CloseAbortTest -Label "final-recreate-open" -Filter $recreateOpenFilter)
 
     Write-KillTable
 
-    # R25 criteria item 5: requiredKilled mirrors the full required list.
-    $requiredKilled = @(
-        "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9",
-        "OnNavCompleted-_closed",
-        "L1", "L2", "L3", "L4", "L5",
-        "TryProbe-_closed", "ShowOffline-_closed", "NavigatePanelAsync-_closed",
-        "NavigatePanelFromProbe+RunningGate-_closed",
-        "N1", "N2", "N3", "N4", "N5", "N6"
-    )
-    # FromProbe-_closed alone is an allowed/equivalent row (r21-FromProbe): masked by Running
-    # VisualState gate; pair NavigatePanelFromProbe+RunningGate-_closed is required KILLED.
-    $allowedEquivalentSurvivors = @{
-        "NavigatePanelFromProbe-_closed" = "ALLOWED_EQUIVALENT reason=r21-FromProbe deeper-guard=RunningVisualStateGate pair=NavigatePanelFromProbe+RunningGate-_closed must be KILLED"
-    }
-    $requiredPresent = $requiredKilled + @($allowedEquivalentSurvivors.Keys)
-    $fail = $false
-    $byId = @{}
-    foreach ($row in $script:KillTable) { $byId[$row.Mutant] = $row }
-    foreach ($need in $requiredPresent) {
-        if (-not $byId.ContainsKey($need)) {
-            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=missing row"
-            $fail = $true
-            continue
-        }
-        $row = $byId[$need]
-        if ($row.Result -in @("ABORTED", "UNMATCHED", "BUILD_FAIL", "HANG")) {
-            Write-Host "::error::MUTANT_FAIL id=$need check=table-complete detail=result=$($row.Result)"
-            $fail = $true
-        }
-        if ($requiredKilled -contains $need -and $row.Result -ne "KILLED") {
-            Write-Host "::error::MUTANT_FAIL id=$need check=required-killed detail=result=$($row.Result) want KILLED"
-            $fail = $true
-        }
-    }
-    foreach ($opt in $allowedEquivalentSurvivors.Keys) {
-        if ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "SURVIVED") {
-            Write-Host ("ALLOWED_EQUIVALENT_SURVIVOR id={0} {1}" -f $opt, $allowedEquivalentSurvivors[$opt])
-        }
-        elseif ($byId.ContainsKey($opt) -and $byId[$opt].Result -eq "KILLED") {
-            Write-Host "ALLOWED_EQUIVALENT_NOTE id=$opt result=KILLED (acceptable; pair still required)"
-        }
-    }
-    # Non-allowed SURVIVED rows fail the suite (table must not contradict 0 SURVIVED without a label).
-    $unexpectedSurvived = @()
-    foreach ($row in $script:KillTable) {
-        if ($row.Result -eq "SURVIVED" -and -not $allowedEquivalentSurvivors.ContainsKey($row.Mutant)) {
-            $unexpectedSurvived += $row.Mutant
-        }
-    }
-    if ($unexpectedSurvived.Count -gt 0) {
-        Write-Host ("::error::MUTANT_FAIL check=unexpected-survived detail={0}" -f ($unexpectedSurvived -join ","))
-        $fail = $true
-    }
-    if ($fail) {
-        Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE FAIL"
-        exit 1
-    }
-    Write-Host "SHELL-CLOSE-ABORT-MUTANT-SUITE PASS"
-    exit 0
+    # ADJ-5: live path calls the extracted decision (same RequiredKilledIds / AllowedEquivalentSurvivors).
+    Invoke-CloseAbortEndOfTableDecision
 }
 catch {
     Write-Host "::error::$($_.Exception.Message)"

@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, `follow-ups.md`, `mutants.md`, criteria sha256 `67445724a4b094f6f84a11756a9aa8a87736fe29fcd9604463a9887536480c70`  
 **Clarify lock:** **0 open clarify questions** (spec § Clarifications; **OC-1..OC-10** verbatim)  
 **Base:** `3c52436136203f9127cdee5d2ecbdd189579d2e8`  
-**Verdict:** **PASS** — Stage 2 complete; **STOP before implement**; **NO PR**
+**Verdict:** **PASS** — Stage 2 complete; Stage 3 **IMPLEMENT** under **ADJ-1..ADJ-9** (locked F14-M1/M2/M3/M5a/M5b); **NO PR** this turn
 
 ## Executive summary
 
