@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace GameClub.Server.Tests;
@@ -288,6 +289,14 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         Assert.True(titleBox!.Width <= panelBox.Width + 1,
             $"M-OVERFLOW-390 title width {titleBox.Width} <= panel {panelBox.Width}");
 
+        var closeBox = await page.Locator("[data-cp='close']").BoundingBoxAsync();
+        Assert.NotNull(closeBox);
+        // AC-2: title entirely to the right of × under RTL + row-reverse
+        Assert.True(titleBox.X >= closeBox!.X + closeBox.Width - 1,
+            $"AC-2 title left of close titleX={titleBox.X} closeR={closeBox.X + closeBox.Width}");
+        Assert.True(titleBox.X + titleBox.Width > closeBox.X + closeBox.Width,
+            $"AC-2 title right edge > close right edge titleR={titleBox.X + titleBox.Width} closeR={closeBox.X + closeBox.Width}");
+
         var primaryBox = await page.Locator("[data-cp='primary']").BoundingBoxAsync();
         var cancelBox = await page.Locator("[data-cp='cancel']").BoundingBoxAsync();
         Assert.NotNull(primaryBox);
@@ -304,6 +313,65 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         Assert.NotNull(toastBox);
         Assert.True(toastBox!.Y > 500, "toast near bottom");
         Assert.True(toastBox.X < 40, "phone toast left inset ~16");
+    }
+
+    [Fact]
+    public async Task e2e_s51_04_history_during_drop_handoff()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await LoginAsync(390);
+        await page.EvaluateAsync("() => history.pushState({marker:'pre'}, '', location.href)");
+        await page.EvaluateAsync(
+            @"() => {
+                window.__firstP = cpConfirm({
+                  title: 'first-drop',
+                  confirmLabel: 'a',
+                  cancelLabel: 'انصراف',
+                  tone: 'danger',
+                });
+              }");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
+        Assert.Equal("first-drop", await page.Locator(".cp-title").InnerTextAsync());
+
+        // One evaluate turn: cancel + immediate cpAlert; ADJ-1 sync probe before return
+        var probe = await page.EvaluateAsync<JsonElement>(
+            @"() => {
+                const cancel = document.querySelector('[data-cp=cancel]');
+                cancel.click();
+                window.__duringP = cpAlert({
+                  title: 'during-drop',
+                  tone: 'info',
+                  okLabel: 'بستن',
+                  body: 'q',
+                });
+                const panel = document.querySelector('.cp-panel:not(.hidden)');
+                const title = document.querySelector('.cp-title');
+                return {
+                  panelVisible: !!panel,
+                  titleText: title ? title.textContent : null,
+                };
+              }");
+        Assert.False(probe.GetProperty("panelVisible").GetBoolean(),
+            "ADJ-1 sync: no panel visible right after cpAlert (queued during pendingDrop)");
+        Assert.NotEqual("during-drop", probe.GetProperty("titleText").GetString() ?? "");
+
+        await page.WaitForFunctionAsync(
+            "() => document.querySelector('.cp-title') && document.querySelector('.cp-title').textContent === 'during-drop'");
+        Assert.True(await page.IsVisibleAsync(".cp-panel:not(.hidden)"));
+        var ownsEntry = await page.EvaluateAsync<bool>(
+            "() => !!(history.state && history.state.cpLayer)");
+        Assert.True(ownsEntry, "AC-4 during-drop owns exactly one history entry while open");
+
+        var firstResolved = await page.EvaluateAsync<bool?>("() => window.__firstP");
+        Assert.False(firstResolved, "AC-4 first confirm resolves false");
+
+        await page.GoBackAsync();
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+        Assert.Equal("pre", await page.EvaluateAsync<string>("() => (history.state && history.state.marker) || ''"));
+        var tokenLeft = await page.EvaluateAsync<string>("() => JSON.stringify(history.state || {})") ?? "";
+        Assert.DoesNotContain("cpLayer", tokenLeft);
+        var path = await page.EvaluateAsync<string>("() => location.pathname");
+        Assert.Contains("/operator", path, StringComparison.Ordinal);
     }
 
     [Fact]

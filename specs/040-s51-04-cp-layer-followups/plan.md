@@ -4,11 +4,20 @@
 
 **Input**: Feature specification from `specs/040-s51-04-cp-layer-followups/spec.md` (**AC-1..AC-10**, Items 1–7, mutants A-*/T-*; **0 open clarify questions**; **OC-1..OC-4** locked). Locked criteria sha256 `cf9edcf678e9a5de29f6b06abe5fe9cc0195c7d3227640cca1c5d52e947b94f6`.
 
-**Plan + tasks + analyze stage only.** Do **not** `/speckit.implement` until an explicit implement approval for `specs/040-s51-04-cp-layer-followups`. Stage 1 may push this specs branch; **NO PR**.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (ADJ-1..ADJ-4)**. **NO PR** this stage (single push to feature branch).
 
 **Base**: `main` `fd5a4f9705f6a0edd296e94ef7f2d7ada6cb5ee2`.
 
 **Clarify**: **0 open clarify questions** (recorded in `spec.md` § Clarifications). **OC-1..OC-4** locked. No `clarify-questions.md`.
+
+## Stage 2 binding adjustments (ADJ-1..ADJ-4)
+
+| ADJ | Binding |
+| --- | --- |
+| **ADJ-1** | AC-4 same-turn probe after `cpAlert` (no panel / title ≠ during-drop) + owns `cpLayer` while open / none after Back |
+| **ADJ-2** | Success `refreshGrid()` **after** try/catch (not inside try) |
+| **ADJ-3** | AC-5 timeout ≥5000; distinct raw; exact TIMEOUT_MSG; control plain Error shows raw |
+| **ADJ-4** | AC-7 three fixtures: login+app, app-only, no-app (open+close) |
 
 ## Summary
 
@@ -130,14 +139,13 @@ try {
 }
 ```
 
-**Target** (behavioural):
+**Target** (behavioural; **ADJ-2**):
 
 ```javascript
 try {
   await api(/* transfer POST */);
   document.getElementById("sessionActions").classList.add("hidden");
   if (showFault && faultChk) faultChk.checked = markSourceBroken;
-  await refreshGrid(); // success path only
 } catch (e) {
   await refreshGrid(); // keep — load-bearing for rebuild
   if (e && F4_TARGET_ERROR_CODES.has(e.code) && sheetApi) {
@@ -145,7 +153,7 @@ try {
   }
   throw e;
 }
-// no finally refresh
+await refreshGrid(); // success path only — AFTER try/catch (ADJ-2)
 ```
 
 Notes:

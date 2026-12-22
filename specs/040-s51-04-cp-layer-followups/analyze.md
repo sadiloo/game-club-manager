@@ -4,7 +4,7 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `cf9edcf678e9a5de29f6b06abe5fe9cc0195c7d3227640cca1c5d52e947b94f6`  
 **Clarify lock:** **0 open clarify questions**; **OC-1..OC-4** locked (spec § Clarifications)  
 **Base:** `fd5a4f9705f6a0edd296e94ef7f2d7ada6cb5ee2`  
-**Verdict:** **PASS** (Stage 1). Ready for parent implement approval only.
+**Verdict:** **PASS** (Stage 1). Stage 2 returned **PLAN GO WITH ADJUSTMENTS (ADJ-1..ADJ-4)** — binding for Stage 3.
 
 ## Executive summary
 

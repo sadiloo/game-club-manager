@@ -285,12 +285,9 @@
 
   function setPageInert(on) {
     var doc = global.document;
-    var app = doc.getElementById("app") || doc.body;
     var targets = [];
     if (doc.getElementById("app")) {
       targets.push(doc.getElementById("login"), doc.getElementById("app"));
-    } else {
-      targets.push(doc.body);
     }
     targets.forEach(function (t) {
       if (!t || t === root) return;
@@ -618,9 +615,6 @@
       timedOut = true;
       setBusy(layer, false);
       setServerError(TIMEOUT_MSG);
-      if (layer.abortController) {
-        try { layer.abortController.abort(); } catch (_) {}
-      }
     }, ms);
     return Promise.resolve()
       .then(function () { return asyncFn(); })

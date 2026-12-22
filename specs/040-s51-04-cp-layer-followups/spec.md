@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Stage 1 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Single push of specs only; **no PR**.
+**Status**: Stage 3 implement — Stage 2 **PLAN GO WITH ADJUSTMENTS (ADJ-1..ADJ-4)** on Stage 1 SHA `1ecf1c29248e71b09c551fb72ce5779f8ccfe93d`. Binding ADJ folded into implement. **No PR** this stage (single push to feature branch).
 
 **Input**: Locked Pre-Spec Criteria (`/cursor/stores/bot/s51-04-cp-layer-followups/criteria.md`, sha256 `cf9edcf678e9a5de29f6b06abe5fe9cc0195c7d3227640cca1c5d52e947b94f6`) — non-blocking follow-ups **Items 1–7** from PR #93 / S51-04 (review-notes §5; QA FU-1..FU-4; survivors QA-NEW-2c, M-REJ-TIMEOUT-LAYER, M-HIST-QUEUE-HANDOFF). Issue **#95**. Gate: **FULL gate / `speed-1`**.
 
@@ -105,6 +105,15 @@ Rationale (locked criteria + pre-locked technical choices; status: locked after 
 - No `clarify-questions.md` produced.
 
 Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.**
+
+### Stage 2 binding adjustments (ADJ-1..ADJ-4) — 2026-12-22
+
+| ADJ | Binding implement rule |
+| --- | --- |
+| **ADJ-1** | AC-4: same-turn probe after `cpAlert` — panel not visible / title ≠ `during-drop`; assert alert owns `history.state.cpLayer` while open and none after Back; zero sleeps. |
+| **ADJ-2** | OC-1: success `refreshGrid()` **after** the `try/catch` block (not inside `try`). |
+| **ADJ-3** | AC-5: timeout ≥5000 ms; AbortError with distinct Persian raw ≠ TIMEOUT_MSG; exact TIMEOUT_MSG shown; control plain `Error` shows raw (kills always-map). |
+| **ADJ-4** | AC-7: three fixtures — `#login`+`#app`, `#app` only, no `#app` (open + after close). |
 
 ---
 

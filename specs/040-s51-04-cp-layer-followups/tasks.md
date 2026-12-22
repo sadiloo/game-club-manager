@@ -2,8 +2,8 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/s51-04-cp-layer-followups`  
-**Status**: Stage 1 — tasks authored; **STOP before implement.**  
-**Rule**: TDD — **RED** AC-1 (error path count=2) + AC-7 (body inert) on base first, then **GREEN** product hunks (OC-1/OC-2/OC-3), then assertion-only coverage + mutants.  
+**Status**: Stage 3 implement — Stage 2 **ADJ-1..ADJ-4** binding.  
+**Rule**: TDD — **RED** AC-1 (error path count=2) + AC-7 (body inert) on base first, then **GREEN** product hunks (OC-1/OC-2/OC-3 + **ADJ-2** post-try refresh), then assertion-only coverage (**ADJ-1/3/4**) + mutants.  
 
 **Fence (Stage 3)**:
 - `src/GameClub.Server/wwwroot/operator/app.js` — F4 try/catch/finally `:1640–1666` + delete `:4054–4082` only
@@ -46,7 +46,7 @@ Specs-only push this stage; **no PR** until parent GO for implement. Cover **AC-
 
 **Allow-list hunks only.**
 
-- [ ] T2.1 [US1] Apply **OC-1**: keep catch `await refreshGrid()`; move success refresh out of `finally` onto success path after successful `api` call; remove `finally` refresh (**FR-001**; kills A-F4-DOUBLE)
+- [ ] T2.1 [US1] Apply **OC-1** + **ADJ-2**: keep catch `await refreshGrid()`; place success `refreshGrid()` **after** the `try/catch` (not inside `try`); remove `finally` refresh (**FR-001**; kills A-F4-DOUBLE)
 - [ ] T2.2 [US1] Confirm rebuild + `throw e` unchanged (**A-F4-NO-CATCH-REFRESH** / **A-F4-SWALLOW** guards)
 - [ ] T2.3 [US1] Re-run AC-1 → **GREEN** (error count 1, success count 1, radios reflect refreshed grid)
 - [ ] T2.4 [US3] Apply **OC-3**: remove body fallback + unused `var app` in `setPageInert`; never push body (**FR-008**)
@@ -64,7 +64,7 @@ Specs-only push this stage; **no PR** until parent GO for implement. Cover **AC-
 
 - [ ] T3.1 [US4] **AC-3**: no-`onConfirm` primary → `true`; cancel / Esc / scrim / × → `false`; once each; focus restore; inert cleared (**A-CONFIRM-NOCB-FALSE** / **T-NOCB**)
 - [ ] T3.2 [US6] **AC-2**: in `e2e_s51_04_overflow_and_rtl_and_toast_phone`, add title vs close X asserts; keep existing asserts (**T-RTL**)
-- [ ] T3.3 [US5] **AC-4**: new Chromium fact — one evaluate cancel+`cpAlert({title:'during-drop'})`; waitForFunction; GoBack → `marker==='pre'`; no cpLayer token; no sleeps; wording ≤500 ms (**OC-4**, **A-DROP-GUARD**, **T-DROP**)
+- [ ] T3.3 [US5] **AC-4** + **ADJ-1**: one evaluate cancel+`cpAlert({title:'during-drop'})`; same-turn probe (no panel / title≠during-drop); waitForFunction; owns `cpLayer` while open; GoBack → `marker==='pre'`; no cpLayer; no sleeps; wording ≤500 ms (**OC-4**, **A-DROP-GUARD**, **T-DROP**)
 - [ ] T3.4 [P] Confirm **no** product edits to `enqueueOrRun` / `cpConfirm` / `awaitDrop` / `buildHeader` / `index.html`
 
 **Checkpoint**: AC-2/3/4 killable; fence still clean.
