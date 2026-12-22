@@ -4,25 +4,29 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 1 — **Specify complete; Clarify OPEN**. **STOP before plan / tasks / analyze / implement.** Do **not** write `APPROVED: implement 051-openapi-operator-routes`. **NO PR**.
+**Status**: Stage 2 — **`plan` / `tasks` / `analyze` complete**. Clarify **Q1=B / Q2=B / Q3=B / Q4=A / Q5=A** locked (بن, 2026-12-22 16:18 Tehran). **STOP before implement.** Do **not** write `APPROVED: implement 051-openapi-operator-routes`. **NO PR**.
 
-**Input**: Spec Kit Stage 1+2 brief — Issue **#16** (`[PR5 review D11] openapi.json not updated for /api/operator/*`). Committed OpenAPI must document live operator routes; automated drift-guard must fail RED when `openapi.json` misses or drifts from live `/api/operator/*` endpoints.
+**Input**: Spec Kit Stage 1+2 — Issue **#16** (`[PR5 review D11] openapi.json not updated for /api/operator/*`). Committed OpenAPI must document live operator routes; automated bidirectional drift-guard must fail RED when `openapi.json` misses or drifts from live `/api/operator/*` endpoints.
 
 **Base commit (this branch root)**: `37b8711285af306cc7ef26b0b7e5221cf66a5b43` (`main`, Merge PR #141).
 
-**Classification**: Documentation + contract-test gate for server OpenAPI. **Not** a Money behavioural product change. TDD for the drift-guard (RED on base first). Zero Persian UI copy expected. `PackageRemoval*` untouched.
+**Classification**: Documentation + contract-test gate for server OpenAPI. **Not** a Money behavioural product change. TDD for the drift-guard (RED on base first). Accurate contract docs (**Q3=B**). Bidirectional route/method drift + JSON/`$ref` checks (**Q2=B**). Cookie operator-session security (**Q5=A**). Non-operator paths untouched (**Q4=A**). Omit 3 package tombstones (**Q1=B**). English descriptions + exact API error **codes** only — **zero invented Persian**. `PackageRemoval*` untouched.
 
-**Strict Lane Fence (MANDATORY — also required in `plan.md` when Stage 2 runs)**:
+**Clarify lock**: **Q1=B / Q2=B / Q3=B / Q4=A / Q5=A** + Persian = English/codes-only (بن, 2026-12-22 16:18 Tehran). **0 open clarify questions.**
 
-### Stage 1/2 this push — ONLY
+**Coverage arithmetic (normative)**: Live MVC `/api/operator/*` = **122**. Tombstones (Q1=B) = **3**. Documented + drift-expected = **119** (`122 − 3`).
 
-- `specs/051-openapi-operator-routes/**` (this turn: `spec.md` + `clarify-questions.md` only while clarify is open)
+**Strict Lane Fence (MANDATORY — mirrored in `plan.md`)**:
+
+### Stage 2 this push — ONLY
+
+- `specs/051-openapi-operator-routes/**`
 
 ### Stage 3 allow-list (planned; locked by fence — implement only after explicit approve)
 
 - `specs/051-openapi-operator-routes/**`
 - `src/GameClub.Server/openapi.json`
-- Tests under `tests/GameClub.Server.Tests/` for the OpenAPI operator-routes drift guard (new file name TBD in plan after clarify; e.g. `OpenApiOperatorRoutesDriftTests.cs`)
+- `tests/GameClub.Server.Tests/OpenApiOperatorRoutesDriftTests.cs` (NEW; name locked in plan)
 
 ### Strictly READ-ONLY in Stage 3 (zero edits)
 
@@ -44,8 +48,8 @@
 
 ## Goal
 
-1. Update committed `src/GameClub.Server/openapi.json` so every live `/api/operator/*` route exposed by the ASP.NET Core app is documented (exact path template, HTTP method, and — subject to Clarify — path/query parameters, request/response schemas, auth/role requirements, success status codes, and error codes matching live controllers/services).
-2. Add an automated drift-guard test that boots `GameClubWebApplicationFactory`, inspects live endpoint metadata (`EndpointDataSource` and/or `IApiDescriptionGroupCollectionProvider`), and asserts `openapi.json` covers every live `/api/operator/*` route/method (fails RED when missing or drifted — exact depth of “drifted” is a Clarify question).
+1. Update committed `src/GameClub.Server/openapi.json` so every **in-scope** live `/api/operator/*` route (**119** = all live minus **3** Q1 tombstones) is documented with accurate path template, HTTP method, path/query parameters, request body schemas when present, primary success responses, auth/security (`OperatorSession` cookie vs `security: []` on login), Manager|Owner notes where enforced, and error responses/**codes** (English descriptions; **no** Persian message text) aligned with live controllers/services (**Q3=B**, **Q5=A**).
+2. Add an automated bidirectional drift-guard that boots `GameClubWebApplicationFactory`, inspects live endpoint metadata (`EndpointDataSource` and/or `IApiDescriptionGroupCollectionProvider`), asserts `openapi.json` covers every in-scope live `(path, method)` **and** has no stale/extra `/api/operator/*` operations, validates JSON/OpenAPI structure and resolving `$ref`s, and keeps the 3 tombstones in an explicit commented exclusion list while asserting they are **absent** from `openapi.json` (**Q1=B**, **Q2=B**).
 
 ---
 
@@ -56,12 +60,12 @@
 | Base SHA | **PASS** — `37b8711285af306cc7ef26b0b7e5221cf66a5b43` |
 | Feature dir | **PASS** — `specs/051-openapi-operator-routes` |
 | Git branch | **PASS** — `cursor/openapi-operator-routes` |
-| Goal already met on base? | **NO** — `openapi.json` has **6** `/api/operator/*` operations; live controllers expose **122** |
+| Goal already met on base? | **NO** — `openapi.json` has **6** `/api/operator/*` operations; live controllers expose **122**; in-scope document set = **119** |
 | `OperatorControllers.cs` / `DomainServices.cs` edits? | **FORBIDDEN** — READ-ONLY fence |
 | `wwwroot/**` / migrations / `PackageRemoval*` | **PASS** — out of Stage 3 allow-list |
 | Existing OpenAPI/endpoint drift tests? | **NONE** found under `tests/GameClub.Server.Tests/` |
 | Spec Kit installed | **PASS** — `.specify/` present |
-| Clarify | **OPEN** — see `clarify-questions.md` (**do not answer here**) |
+| Clarify | **PASS** — **0 open**; **Q1=B / Q2=B / Q3=B / Q4=A / Q5=A** locked |
 
 ### Observed base (`37b87112`) ground truth (read-only)
 
@@ -75,7 +79,7 @@
 | Operator session auth | Cookie `gameclub_operator` via `OperatorSessionMiddleware`; `OperatorAuthorizationMiddleware` returns **401** plain text `"Operator login required."` for unauthenticated `/api/operator/*` except `/api/operator/auth/login` |
 | API key middleware | `/api/operator/auth/login` and authenticated operator session skip `X-Api-Key`; unauthenticated non-login `/api/operator/*` still hits operator-auth middleware first |
 | JSON errors | `ApiExceptionMiddleware` writes `{ error, code, message, ...extras }` for `ApiException` / mapped `BillingException` (operator API → catalog via `BillingExceptionUserMessages` except money-slice-later codes) |
-| Always-404 live stubs | `GET/PUT .../members/packages*`, `POST .../members/customers/{customerId}/packages/sell` → `NotFound()` |
+| Always-404 package tombstones (**Q1=B omit**) | `GET .../members/packages`, `PUT .../members/packages/{productId}`, `POST .../members/customers/{customerId}/packages/sell` → `NotFound()`; **exclude** from openapi; list in drift-guard exclusion comments; assert **not** in openapi |
 | Hard-forbidden customer edit | `PUT /api/operator/customers/{customerId}` → **403** `{ code: forbidden, ... }` |
 | Drift-guard harness | `GameClubWebApplicationFactory` exists; no current OpenAPI coverage test |
 
@@ -94,7 +98,7 @@ A maintainer or API consumer opens committed `openapi.json` and finds every live
 **Acceptance Scenarios**:
 
 1. **Given** base `openapi.json`, **When** compared to live `/api/operator/*` endpoints, **Then** at least 116 operations are missing (characterization on `37b87112`).
-2. **Given** Stage 3 complete (after approve), **When** the same comparison runs, **Then** every live `/api/operator/*` `(method, path)` is present in `openapi.json`.
+2. **Given** Stage 3 complete (after approve), **When** the same comparison runs, **Then** every **in-scope** live `/api/operator/*` `(method, path)` (**119**) is present in `openapi.json`, and the **3** tombstones are absent.
 
 ### User Story 2 — Drift-guard fails RED on missing/drifted operator routes (Priority: P1)
 
@@ -109,27 +113,30 @@ CI / `scripts/agent/test.sh` runs a Server.Tests drift-guard that discovers live
 1. **Given** current base `openapi.json` and live app, **When** drift-guard runs, **Then** it fails RED (missing coverage).
 2. **Given** openapi updated to cover all live operator routes (Clarify depth), **When** drift-guard runs, **Then** GREEN.
 3. **Given** a mutant that deletes one covered operator path/method from `openapi.json`, **When** drift-guard runs, **Then** RED.
+4. **Given** a mutant that adds a stale `/api/operator/*` operation not live on the host, **When** drift-guard runs, **Then** RED (**Q2=B**).
+5. **Given** a mutant that documents a Q1 tombstone in `openapi.json`, **When** drift-guard runs, **Then** RED (**Q1=B**).
+6. **Given** a mutant that breaks a `$ref` or JSON structure, **When** drift-guard runs, **Then** RED (**Q2=B**).
 
 ### User Story 3 — Non-operator OpenAPI surface stays stable (Priority: P2)
 
-Subject to Clarify: non-`/api/operator/*` paths and unrelated schemas in `openapi.json` are not rewritten as part of this issue.
+Non-`/api/operator/*` paths stay untouched (**Q4=A**). Only add needed `components.schemas` / `components.securitySchemes` entries.
 
 **Why this priority**: Keeps the PR reviewable and avoids unrelated contract churn.
 
-**Independent Test**: `git diff` of `openapi.json` shows only operator-path (and agreed components) changes.
+**Independent Test**: `git diff` of `openapi.json` shows operator path changes + allowed component additions only.
 
 **Acceptance Scenarios**:
 
-1. **Given** Clarify locks non-operator untouched, **When** Stage 3 lands, **Then** non-operator path keys remain byte-stable aside from formatting only if explicitly allowed (default: no drive-by edits).
+1. **Given** **Q4=A**, **When** Stage 3 lands, **Then** non-operator `paths` keys are unchanged; new components are limited to schemas/securitySchemes required by operator ops.
 
 ### Edge Cases
 
 - ASP.NET route constraints (`{sessionId:guid}`) vs OpenAPI templates (`{sessionId}`) — inventory uses OpenAPI form; drift-guard must normalize equivalently.
 - Duplicate path keys / method merge under one OpenAPI path object.
 - Stale operator entries in openapi that are **not** live (none today among the 6; future risk — Clarify).
-- Always-404 package stubs still appear in `EndpointDataSource` — Clarify whether to document.
-- Middleware **401** plain text vs JSON `ApiException` **401/403** bodies.
-- Manager/Owner gates enforced in controllers **or** in services (`OperatorUserService`, `DestinationCardService`, panel-login services, member settings, etc.) while those service files stay READ-ONLY — OpenAPI must still describe the live gate by reading them.
+- Always-404 package tombstones still appear in `EndpointDataSource` — **Q1=B**: exclude from openapi; explicit commented exclusion + assert absent from openapi.
+- Middleware **401** plain text vs JSON `ApiException` **401/403** bodies — document both shapes with English descriptions + codes where JSON.
+- Manager/Owner gates enforced in controllers **or** in services while those service files stay READ-ONLY — OpenAPI still describes the live gate from read-only inspection.
 
 ---
 
@@ -137,14 +144,17 @@ Subject to Clarify: non-`/api/operator/*` paths and unrelated schemas in `openap
 
 ### Functional Requirements
 
-- **FR-001**: Committed `openapi.json` MUST document every live `/api/operator/*` route/method from the running app’s endpoint metadata (inventory § Route inventory — **122** on base).
+- **FR-001**: Committed `openapi.json` MUST document every **in-scope** live `/api/operator/*` route/method (**119** = inventory **122** minus **3** Q1 tombstones).
 - **FR-002**: Path templates in OpenAPI MUST use unconstrained parameter names consistent with existing file style (`{sessionId}`, not `{sessionId:guid}`).
 - **FR-003**: A Server.Tests drift-guard MUST discover live `/api/operator/*` endpoints via `GameClubWebApplicationFactory` + `EndpointDataSource` and/or `IApiDescriptionGroupCollectionProvider` and compare against committed `openapi.json`.
-- **FR-004**: Drift-guard MUST fail RED when a live operator route/method is missing from `openapi.json` (TDD: RED on base before openapi update).
-- **FR-005**: Drift-guard MUST fail RED on an intentional mutant that removes a previously covered operator route/method from `openapi.json`.
-- **FR-006**: Stage 3 MUST NOT edit `OperatorControllers.cs`, `DomainServices.cs`, `wwwroot/**`, EF migrations, or `PackageRemoval*`.
-- **FR-007**: Request/response schemas, status codes, auth/role, error-code documentation depth, stale-extra handling, and non-operator path policy are **bound by Clarify answers** (see `clarify-questions.md`) — not invented here.
-- **FR-008**: No new user-visible Persian strings. OpenAPI description language / embedding of existing Persian catalog text is a Clarify/`PERSIAN UI COPY` item.
+- **FR-004**: Drift-guard MUST fail RED when an in-scope live operator route/method is missing from `openapi.json` (TDD: RED on base before openapi update).
+- **FR-005**: Drift-guard MUST fail RED when `openapi.json` lists any `/api/operator/*` operation that is not live (**Q2=B** stale-extra), and when any Q1 tombstone appears in `openapi.json` (**Q1=B**).
+- **FR-006**: Drift-guard MUST validate `openapi.json` parses as JSON, is structurally OpenAPI 3.x compatible with this file’s `openapi: 3.0.1`, and every `$ref` resolves inside the document (**Q2=B**).
+- **FR-007**: Stage 3 MUST NOT edit `OperatorControllers.cs`, `DomainServices.cs`, `wwwroot/**`, EF migrations, or `PackageRemoval*`.
+- **FR-008**: Documentation depth is **accurate contract** (**Q3=B**): params, request schemas, primary success responses, auth/security, Manager|Owner notes, error responses/**codes** (English only).
+- **FR-009**: Non-operator `paths` untouched (**Q4=A**); may add `components.schemas` / `components.securitySchemes` only as needed.
+- **FR-010**: Security: add cookie `OperatorSession` (`gameclub_operator`); apply to authenticated operator ops; login (and any live anonymous operator route — on base: **only** login) uses `security: []`; preserve existing `ApiKey` for non-operator paths (**Q5=A**).
+- **FR-011**: Zero invented Persian; openapi uses English descriptions and exact API error **codes** only.
 
 ### Key Entities
 
@@ -157,10 +167,10 @@ Subject to Clarify: non-`/api/operator/*` paths and unrelated schemas in `openap
 
 ## Success Criteria
 
-- **SC-001**: Live inventory count equals openapi operator operation count for the agreed coverage set (122 on this base if all live routes are in scope).
-- **SC-002**: Drift-guard RED on unmodified base; GREEN after openapi update; RED again under path/method deletion mutant.
+- **SC-001**: `openapi.json` operator operation count = **119**; live discovered operator routes = **122**; tombstone exclusion list length = **3**; `122 = 119 + 3`.
+- **SC-002**: Drift-guard RED on unmodified base; GREEN after openapi update; RED on missing-route, wrong-method, stale-extra, tombstone-documented, and broken-`$ref` mutants.
 - **SC-003**: Stage 3 diff touches only the allow-list; zero edits to `OperatorControllers.cs` / `DomainServices.cs` / `wwwroot/**` / migrations / `PackageRemoval*`.
-- **SC-004**: `scripts/agent/build.sh` + targeted Server.Tests + full `scripts/agent/test.sh all` green on implement SHA (Stage 3).
+- **SC-004**: `scripts/agent/build.sh` + targeted Server.Tests + full `scripts/agent/test.sh all` green; Release `-warnaserror` 0W/0E on implement SHA (Stage 3).
 
 ---
 
@@ -233,7 +243,14 @@ Use these C# records as the schema source of truth when Clarify requires request
 
 ## Route inventory (live `/api/operator/*` on `37b87112`)
 
-**Count: 122** — GET 49, POST 44, PUT 24, PATCH 2, DELETE 3.
+**Live count: 122** — GET 49, POST 44, PUT 24, PATCH 2, DELETE 3.  
+**Document / drift-expected (Q1=B): 119** — exclude inventory rows **#89–#91** (packages tombstones; tombstone paths are authoritative):
+
+| Tombstone (omit from openapi; keep in test exclusion list) |
+| --- |
+| `GET /api/operator/members/packages` |
+| `PUT /api/operator/members/packages/{productId}` |
+| `POST /api/operator/members/customers/{customerId}/packages/sell` |
 
 OpenAPI path templates below strip ASP.NET constraints. Success column is the primary happy-path status from the action (not the full error matrix). Auth/role notes combine controller checks and known service-level `RequireManager`/`EnsureManager` (services remain READ-ONLY).
 
@@ -366,33 +383,47 @@ OpenAPI path templates below strip ASP.NET constraints. Success column is the pr
 
 ## Drift-guard requirements (TDD)
 
-### RED → GREEN plan (Stage 3; after Clarify + approve)
+### RED → GREEN plan (Stage 3; after explicit implement approve)
 
-1. **RED (base)**: Add drift-guard test first against unmodified `openapi.json` → assert fails because live operator endpoints are not covered.
-2. **GREEN**: Update `openapi.json` per Clarify-locked documentation depth until the guard passes.
-3. **Mutants (must stay RED)**:
-   - **M1**: Remove one live operator path’s method from `openapi.json`.
-   - **M2**: Change one documented method verb (e.g. `get` → `post`) for a live path.
-   - **M3** (only if Clarify requires stale-extra detection): Add a fake `/api/operator/__drift_probe` operation → fail; or leave as N/A if out of scope.
+1. **RED (base)**: Add `OpenApiOperatorRoutesDriftTests` first against unmodified `openapi.json` → fails (missing coverage vs **119** in-scope live routes).
+2. **GREEN**: Update `openapi.json` to accurate-contract docs for **119** ops + `OperatorSession` scheme + schemas until the guard passes; tombstones absent.
+3. **Mutants (must stay RED)** — see plan/tasks:
+   - Missing in-scope route/method
+   - Wrong method verb
+   - Stale/extra `/api/operator/*` op
+   - Tombstone accidentally documented
+   - Broken `$ref` / invalid JSON structure
 4. Guard must use live app metadata — **not** source-regex over controller `.cs` files.
+5. Explicit commented exclusion list of the **3** tombstones in the test; assert each is live on host (or at least listed) and **not** present in openapi.
 
-### Implementation notes (non-binding until plan)
+### Implementation notes
 
-- Prefer `IApiDescriptionGroupCollectionProvider` for method+path+parameters; `EndpointDataSource` acceptable for route/method discovery.
+- Prefer `IApiDescriptionGroupCollectionProvider` for method+path; `EndpointDataSource` acceptable.
 - Normalize templates (strip `:guid`/`:int`/`:long`) before compare.
 - Filter to paths starting with `/api/operator` (case-insensitive).
+- Load committed `openapi.json` from the Server content root / embedded path used by the app (same file Stage 3 edits).
 
 ---
 
-## Assumptions (non-Clarify defaults used only for inventory)
+## Assumptions
 
-- Inventory includes every MVC action under `[Route("api/operator...")]` including always-404 package stubs and hard-403 customer update.
+- Inventory includes every MVC action under `[Route("api/operator...")]` including tombstones and hard-403 customer update.
 - OpenAPI path parameter style matches existing file (`{id}` not `{id:int}`).
-- Stage 3 will not regenerate the entire openapi document from Swashbuckle unless Clarify says so; expected approach is surgical edits to committed JSON plus the new test.
+- Stage 3 surgically edits committed JSON (does not regenerate whole file from Swashbuckle) plus the new test.
+- On base, the only anonymous `/api/operator/*` route is `POST /api/operator/auth/login`.
 
 ---
 
 ## Clarifications
 
-**Status: OPEN** — numbered questions in [`clarify-questions.md`](./clarify-questions.md). **Do not invent answers.** Stage 2 (`plan.md` / `tasks.md` / `analyze.md`) waits until **0** open clarify questions.
+**Status: RESOLVED — 0 open questions.** Answers locked by بن, **2026-12-22 16:18 Tehran**. Roster retained in [`clarify-questions.md`](./clarify-questions.md).
+
+| ID | Ruling | Meaning |
+| --- | --- | --- |
+| **Q1 = B** | Omit 3 always-404 removed hourly-package tombstone routes from `openapi.json` (packages explicitly out of Checkpoint product scope). Keep them in an **explicit, commented exclusion list** in the drift-guard test and **assert they are NOT** in `openapi.json`. Paths: `GET /api/operator/members/packages`, `PUT /api/operator/members/packages/{productId}`, `POST /api/operator/members/customers/{customerId}/packages/sell`. |
+| **Q2 = B** | **Bidirectional** drift guard: fail if any live `/api/operator/*` `(normalized path, HTTP method)` **minus the 3 tombstones** is missing from `openapi.json`, **and** fail if `openapi.json` lists any stale/extra `/api/operator/*` operation that is not live. Also validate JSON/OpenAPI structure and that every `$ref` resolves cleanly. |
+| **Q3 = B** | **Accurate contract** — document path/query parameters, request body schemas when present, primary success responses, auth/security requirements (noting Manager/Owner where enforced), and error responses/codes aligned with live controllers/services. |
+| **Q4 = A** | Leave non-`/api/operator/*` paths untouched (only add needed `components/schemas` and `components/securitySchemes` entries). |
+| **Q5 = A** | Document cookie/operator-session scheme (`gameclub_operator`) in `components.securitySchemes`, apply it to authenticated `/api/operator/*` operations, mark unauthenticated endpoints (login and any live anonymous operator routes) as `security: []`, and preserve existing `ApiKey` for non-operator paths. |
+| **Persian UI copy** | Confirmed — English descriptions and exact API error **codes** only in `openapi.json`; **zero** invented Persian text. |
 

@@ -1,11 +1,10 @@
-# /speckit.clarify — 051-openapi-operator-routes (**OPEN**)
+# /speckit.clarify — 051-openapi-operator-routes (**RESOLVED**)
 
 **Feature dir**: `specs/051-openapi-operator-routes`  
-**Spec**: `spec.md`  
-**Round**: Stage 1 Specify done; **Clarify OPEN**.  
-**Instruction**: Humans answer; agents must **not** pick options. Until every question below is answered, do **not** write `plan.md` / `tasks.md` / `analyze.md`, do **not** implement, do **not** open a PR.
+**Spec**: `spec.md` § Clarifications — **answers locked** (Q1=B, Q2=B, Q3=B, Q4=A, Q5=A + Persian English/codes-only = بن, **2026-12-22 16:18 Tehran**).  
+**Round**: clarify complete. This file remains the question roster; do **not** edit options to “pick” winners here. Answers are recorded verbatim in `spec.md`.
 
-**Open clarify question count: 5**
+**0 open clarify questions.** Proceed through `plan` → `tasks` → `analyze`. **STOP before implement.**
 
 ---
 
@@ -15,19 +14,21 @@
 
 **Tag**: BUSINESS (صادق) / TECHNICAL (بن)
 
-Three live MVC actions always return `NotFound()` today:
+**Answer (بن, 2026-12-22 16:18 Tehran): Q1 = B**
+
+Omit the 3 always-404 removed hourly-package tombstone routes from `openapi.json`, since hourly time packages were explicitly removed from Checkpoint's product scope. Keep them in an explicit, commented exclusion list in the drift-guard test (and assert they are NOT in `openapi.json`).
+
+Paths:
 
 - `GET /api/operator/members/packages`
 - `PUT /api/operator/members/packages/{productId}`
 - `POST /api/operator/members/customers/{customerId}/packages/sell`
 
-They still appear in endpoint metadata (counted in the **122** inventory).
+**Options** (historical)
 
-**Options**
-
-- **A)** **Document all three** in `openapi.json` as live routes with success/response **404** (and keep them in the drift-guard expected set).
-- **B)** **Omit** them from `openapi.json` and from the drift-guard expected set (treat as non-product / stub surface).
-- **C)** بن/صادق name an exact include/exclude list (may be a subset of the three).
+- **A)** Document all three in `openapi.json` as live routes with **404**
+- **B)** **Omit** from `openapi.json` + exclusion list in drift-guard; assert NOT in openapi ← **LOCKED**
+- **C)** بن/صادق name an exact include/exclude list
 
 ---
 
@@ -37,54 +38,62 @@ They still appear in endpoint metadata (counted in the **122** inventory).
 
 **Tag**: TECHNICAL (بن)
 
-Issue text asks openapi to document paths, methods, parameters, schemas, auth/roles, status codes, and error codes, while the automated guard is described as verifying every route/method (and failing when missing or drifted).
+**Answer (بن, 2026-12-22 16:18 Tehran): Q2 = B**
 
-**Options**
+Bidirectional drift guard — fail if any live `/api/operator/*` `(normalized path, HTTP method)` (minus the 3 Q1 tombstones) is missing from `openapi.json`, AND fail if `openapi.json` lists any stale/extra `/api/operator/*` operation that is not live. Also validate JSON/OpenAPI structure and that every `$ref` resolves cleanly.
 
-- **A)** **Route+method only** — assert every live `/api/operator/*` `(normalized path, HTTP method)` exists in `openapi.json`. Do **not** assert schemas, status codes, parameters, auth, or error codes in the test. (Documentation richness for those fields is still guided by Q3, but not machine-checked.)
-- **B)** **Route+method + stale-extra** — same as A, and also fail if `openapi.json` lists any `/api/operator/*` operation that is **not** live.
-- **C)** **Deep contract** — A or B **plus** machine-check of at least request/response schema presence and/or declared success status codes (بن specifies the exact fields if C).
+**Options** (historical)
+
+- **A)** Route+method only (no stale-extra / no `$ref` checks)
+- **B)** Route+method + stale-extra + JSON/OpenAPI/`$ref` resolve ← **LOCKED**
+- **C)** Deep contract machine-check of schemas/status beyond route+method
 
 ### Q3. OpenAPI documentation richness for newly added operator operations
 
 **Tag**: TECHNICAL (بن)
 
-Existing `openapi.json` operator entries are mostly sparse (`tags` + one status description; little or no request/response schema). Non-operator legacy entries are similarly thin, with a few `$ref` request schemas.
+**Answer (بن, 2026-12-22 16:18 Tehran): Q3 = B**
 
-**Options**
+Accurate contract — document path/query parameters, request body schemas when present, primary success responses, auth/security requirements (noting Manager/Owner role requirements where enforced), and error responses/codes aligned with live controllers/services.
 
-- **A)** **Sparse parity** — match existing operator style: tags + primary success status (and path params only as needed). No full DTO schemas / error matrices required in this issue.
-- **B)** **Accurate contract** — for every operator operation: path/query params, request body schema when present, primary success response, auth/security requirement, and documented error responses/codes aligned with live controllers/services (may add many `components.schemas`).
-- **C)** **Hybrid** — sparse for all operations **except** a بن-named subset that gets full schemas (name the subset if C).
+**Options** (historical)
+
+- **A)** Sparse parity with existing thin operator entries
+- **B)** Accurate contract (params, schemas, success, auth, errors/codes) ← **LOCKED**
+- **C)** Hybrid sparse + بن-named full subset
 
 ### Q4. Non-`/api/operator/*` content in `openapi.json`
 
 **Tag**: TECHNICAL (بن)
 
-**Options**
+**Answer (بن, 2026-12-22 16:18 Tehran): Q4 = A**
 
-- **A)** **Leave untouched** — do not add/remove/edit non-operator paths or unrelated schemas except what is strictly required to `$ref` from new operator operations (if Q3 needs shared schemas).
-- **B)** **Allow drive-by cleanup** of non-operator paths/schemas in the same Stage 3 change.
-- **C)** بن lists exact non-operator keys that may change.
+Leave non-`/api/operator/*` paths untouched (only add needed `components/schemas` and `components/securitySchemes` entries).
+
+**Options** (historical)
+
+- **A)** Leave non-operator paths untouched; add needed components only ← **LOCKED**
+- **B)** Allow drive-by cleanup of non-operator paths/schemas
+- **C)** بن lists exact non-operator keys that may change
 
 ### Q5. Security scheme documentation for `/api/operator/*`
 
 **Tag**: TECHNICAL (بن)
 
-Live behaviour: operator session cookie `gameclub_operator` (login public); document-level OpenAPI currently declares only `ApiKey` (`X-Api-Key`). Unauthenticated operator calls get middleware **401** plain text; JSON `401`/`403` appear from some controller/service `ApiException` paths.
+**Answer (بن, 2026-12-22 16:18 Tehran): Q5 = A**
 
-**Options**
+Document the cookie/operator-session scheme (`gameclub_operator`) in `components.securitySchemes`, apply it to authenticated `/api/operator/*` operations, mark unauthenticated endpoints (login and any live anonymous operator routes) as `security: []`, and preserve existing `ApiKey` for non-operator paths.
 
-- **A)** Document operator routes with a **cookie / operator-session** security scheme (and mark login as security `[]`); leave global ApiKey as-is for non-operator paths.
-- **B)** Keep document-level **ApiKey only** in openapi (even if live operator auth is cookie-based) — no new security scheme.
-- **C)** بن specifies exact `security` / `securitySchemes` text for operator vs login vs other paths.
+**Options** (historical)
+
+- **A)** Cookie `OperatorSession` + `security: []` on anonymous; keep ApiKey for non-operator ← **LOCKED**
+- **B)** Keep document-level ApiKey only
+- **C)** بن specifies exact security text
 
 ---
 
 ## PERSIAN UI COPY
 
-None expected for OpenAPI JSON + drift-guard tests.
+**Answer (بن, 2026-12-22 16:18 Tehran): Confirmed**
 
-**Confirm**: Stage 3 must **not** invent new operator-visible Persian strings. If Q3=B would copy existing Persian `message` text from `BillingExceptionUserMessages` / controllers into openapi description fields, treat that as **embedding existing catalog text** (not new copy) only if بن explicitly allows it when answering Q3; otherwise keep openapi descriptions English and codes-only.
-
-No separate open `PERSIAN UI COPY` question unless بن wants Persian message text embedded — if so, reply under Q3 or add a follow-up.
+English descriptions and exact API error **codes** only in `openapi.json`; **zero** invented Persian text. Do **not** embed Persian catalog `message` strings into openapi descriptions.
