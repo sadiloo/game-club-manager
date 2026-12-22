@@ -435,7 +435,12 @@ internal class GameClubPrefixedTestDatabase : IDisposable
 
         var template = new NpgsqlConnectionStringBuilder(raw);
         EnsureAllowedTestPort(template);
-        var admin = new NpgsqlConnectionStringBuilder(template.ConnectionString) { Database = "postgres" };
+        // Short timeout so ProcessExit cannot hang past the handler budget before writing the marker.
+        var admin = new NpgsqlConnectionStringBuilder(template.ConnectionString)
+        {
+            Database = "postgres",
+            Timeout = Math.Min(template.Timeout == 0 ? 15 : template.Timeout, 5),
+        };
         IReadOnlyList<string> leftovers;
         try
         {

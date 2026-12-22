@@ -119,27 +119,50 @@ public sealed class S51_01_LeftoverGateFollowupTests
     [Fact]
     public void precleanup_marker_written_with_assembly_name_for_clean_scan()
     {
-        var prior = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
-        if (string.IsNullOrWhiteSpace(prior))
-        {
-            // Local without template: still writes durable precleanup (note=no_template).
-            GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
-                Console.Out,
-                failLoudOverride: false,
-                throwOnLeftover: false);
-        }
-        else
-        {
-            GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
-                Console.Out,
-                failLoudOverride: false,
-                throwOnLeftover: false);
-        }
+        GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+            Console.Out,
+            failLoudOverride: false,
+            throwOnLeftover: false);
 
         Assert.True(File.Exists(GameClubPrefixedTestDatabase.PrecleanupMarkerPath), PrecleanupMarkerPathHint());
         var line = File.ReadAllText(GameClubPrefixedTestDatabase.PrecleanupMarkerPath).Trim().Split('\n')[0].Trim();
         Assert.StartsWith("LEFTOVER_GAMECLUB_TEST_DATABASES", line, StringComparison.Ordinal);
         Assert.Contains("assembly=" + GameClubPrefixedTestDatabase.GetAssemblyDisplayName(), line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void precleanup_scan_error_writes_note_scan_error_marker()
+    {
+        var prior = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        try
+        {
+            // Closed port (not CI 55432) → ListLeftover throws → note=scan_error.
+            Environment.SetEnvironmentVariable(
+                "GAMECLUB_TEST_DATABASE",
+                "Host=127.0.0.1;Port=59999;Database=gameclub_test_1_1_linux;Username=postgres;Password=postgres;Timeout=1");
+            if (File.Exists(GameClubPrefixedTestDatabase.PrecleanupMarkerPath))
+            {
+                File.Delete(GameClubPrefixedTestDatabase.PrecleanupMarkerPath);
+            }
+
+            using var output = new StringWriter();
+            var ex = Assert.ThrowsAny<Exception>(() =>
+                GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+                    output,
+                    failLoudOverride: false,
+                    throwOnLeftover: false));
+            Assert.False(ex is InvalidOperationException && ex.Message.Contains("GAMECLUB_TEST_DATABASE is required", StringComparison.Ordinal));
+
+            Assert.True(File.Exists(GameClubPrefixedTestDatabase.PrecleanupMarkerPath), PrecleanupMarkerPathHint());
+            var line = File.ReadAllText(GameClubPrefixedTestDatabase.PrecleanupMarkerPath).Trim().Split('\n')[0].Trim();
+            Assert.Contains("note=scan_error", line, StringComparison.Ordinal);
+            Assert.Contains("count=0", line, StringComparison.Ordinal);
+            Assert.Contains("note=scan_error", output.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", prior);
+        }
     }
 
     private static string PrecleanupMarkerPathHint()

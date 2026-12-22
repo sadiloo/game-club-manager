@@ -102,9 +102,10 @@ jobs:
             fi
             line=$(head -n 1 "$mark" | tr -d '\r')
             echo "LEFTOVER_MARKER path=$mark line=$line"
+            # B-2: any note= (no_template, scan_error, …) fails closed — clean markers have no note=.
             case "$line" in
-              *note=no_template*)
-                echo "LEFTOVER_MARKER_NO_TEMPLATE path=$mark"
+              *note=*)
+                echo "LEFTOVER_MARKER_NOTE path=$mark line=$line"
                 marker_rc=1
                 ;;
             esac
