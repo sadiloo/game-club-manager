@@ -163,21 +163,7 @@ public sealed class OperatorPanelController(
     [HttpPatch("stations/{stationId}/defaults")]
     public async Task<IActionResult> UpdateDefaults(string stationId, UpdateDefaultsRequest body, CancellationToken ct)
     {
-        var db = HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-        var id = StationIdNormalizer.Normalize(stationId);
-        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
-        if (body.PlayerCount is int pc && pc is >= 1 and <= 4)
-        {
-            station.DefaultPlayerCount = pc;
-        }
-
-        if (body.Mode is not null && Enum.TryParse<GameClub.Billing.PlayMode>(body.Mode, true, out var mode))
-        {
-            station.DefaultPlayMode = mode;
-        }
-
-        await db.SaveChangesAsync(ct);
+        var station = await stations.UpdateDefaultsAsync(stationId, body.PlayerCount, body.Mode, ct);
         return Ok(new { station.Id, station.DefaultPlayerCount, mode = station.DefaultPlayMode.ToString() });
     }
 
