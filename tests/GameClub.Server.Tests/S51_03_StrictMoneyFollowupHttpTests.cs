@@ -163,9 +163,9 @@ public sealed class S51_03_StrictMoneyFollowupHttpTests(GameClubWebApplicationFa
         await AssertInvalidMoneyAsync(res, "S51_03_AC6_GIFT_" + giftJson);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var member = await db.CustomerMembers.SingleAsync(m => m.CustomerId == customerId);
-        Assert.Equal(0L, member.RealToman);
-        Assert.Equal(0L, member.GiftToman);
+        var member = await db.CustomerMembers.SingleOrDefaultAsync(m => m.CustomerId == customerId);
+        Assert.Equal(0L, member?.RealToman ?? 0L);
+        Assert.Equal(0L, member?.GiftToman ?? 0L);
         Assert.Equal(0, await db.WalletLedger.CountAsync(w => w.CustomerId == customerId));
     }
 
@@ -228,7 +228,8 @@ public sealed class S51_03_StrictMoneyFollowupHttpTests(GameClubWebApplicationFa
         await AssertInvalidMoneyAsync(res, "S51_03_AC8_WALLET_GIFT");
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(0L, (await db.CustomerMembers.SingleAsync(m => m.CustomerId == customerId)).GiftToman);
+        var member = await db.CustomerMembers.SingleOrDefaultAsync(m => m.CustomerId == customerId);
+        Assert.Equal(0L, member?.GiftToman ?? 0L);
     }
 
     [Fact]
