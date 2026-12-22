@@ -46,6 +46,13 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.ClickAsync("#addC2cLineBtn");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
         await page.FillAsync(".cp-panel [data-cp-field='amountToman'] input", amount);
+        // Spec 050: CardToCard requires an active destination card; pick first non-blank option.
+        var destSelect = page.Locator(".cp-panel [data-cp-field='destinationCardId'] select");
+        await page.WaitForFunctionAsync(
+            "() => document.querySelectorAll(\".cp-panel [data-cp-field='destinationCardId'] select option\").length > 1");
+        var cardId = await destSelect.EvaluateAsync<string>(
+            "el => { const opt = [...el.options].find(o => o.value !== \"\"); if (!opt) throw new Error(\"no destination card option\"); return opt.value; }");
+        await destSelect.SelectOptionAsync(cardId);
         await page.ClickAsync(".cp-panel [data-cp='primary']");
         await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
     }

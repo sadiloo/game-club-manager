@@ -7,6 +7,9 @@ namespace GameClub.Server.Operator;
 
 public static class CounterPaymentRecording
 {
+    public const string DestinationCardRequiredCode = "destination_card_required";
+    public const string DestinationCardInvalidCode = "destination_card_invalid";
+
     public static List<PaymentLineEntity> BuildPaymentLines(
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
         AllocationResult? allocation,
@@ -21,6 +24,9 @@ public static class CounterPaymentRecording
             }
         }
 
+        // ADJ-1 / Q3=A: normalise CardToCard destination ids once for all three branches.
+        var trimmedDestByIndex = NormalizeCardToCardDestinations(payments);
+
         var lines = new List<PaymentLineEntity>(payments.Count);
         if (allocation is { IsValid: true, Tenders.Count: > 0 })
         {
@@ -34,11 +40,31 @@ public static class CounterPaymentRecording
                 var input = tender.Index >= 0 && tender.Index < payments.Count
                     ? payments[tender.Index]
                     : null;
+                string? destId;
+                if (tender.Method == PaymentMethod.CardToCard)
+                {
+                    if (tender.Index < 0
+                        || tender.Index >= trimmedDestByIndex.Length
+                        || trimmedDestByIndex[tender.Index] is null)
+                    {
+                        throw new ApiException(
+                            StatusCodes.Status400BadRequest,
+                            DestinationCardRequiredCode,
+                            "Destination card is required for card-to-card payments.");
+                    }
+
+                    destId = trimmedDestByIndex[tender.Index];
+                }
+                else
+                {
+                    destId = input?.DestinationCardId;
+                }
+
                 lines.Add(new PaymentLineEntity
                 {
                     Method = tender.Method,
                     AmountToman = tender.AmountToman,
-                    DestinationCardId = input?.DestinationCardId,
+                    DestinationCardId = destId,
                     Reference = input?.Reference,
                     ConfirmationStatus = tender.Method == PaymentMethod.CardToCard
                         ? PaymentConfirmationStatus.Pending
@@ -78,14 +104,18 @@ public static class CounterPaymentRecording
                     continue;
                 }
 
-                var pay = tender.Index >= 0 && tender.Index < payments.Count
-                    ? payments[tender.Index]
-                    : payments[0];
+                var index = tender.Index >= 0 && tender.Index < payments.Count
+                    ? tender.Index
+                    : 0;
+                var pay = payments[index];
+                var destId = tender.Method == PaymentMethod.CardToCard
+                    ? trimmedDestByIndex[index]
+                    : pay.DestinationCardId;
                 lines.Add(new PaymentLineEntity
                 {
                     Method = tender.Method,
                     AmountToman = tender.AmountToman,
-                    DestinationCardId = pay.DestinationCardId,
+                    DestinationCardId = destId,
                     Reference = pay.Reference,
                     ConfirmationStatus = tender.Method == PaymentMethod.CardToCard
                         ? PaymentConfirmationStatus.Pending
@@ -99,14 +129,17 @@ public static class CounterPaymentRecording
             return lines;
         }
 
-        foreach (var pay in payments)
+        for (var i = 0; i < payments.Count; i++)
         {
+            var pay = payments[i];
             var method = OperatorPaymentMethods.Parse(pay.Method);
             lines.Add(new PaymentLineEntity
             {
                 Method = method,
                 AmountToman = pay.AmountToman,
-                DestinationCardId = pay.DestinationCardId,
+                DestinationCardId = method == PaymentMethod.CardToCard
+                    ? trimmedDestByIndex[i]
+                    : pay.DestinationCardId,
                 Reference = pay.Reference,
                 ConfirmationStatus = method == PaymentMethod.CardToCard
                     ? PaymentConfirmationStatus.Pending
@@ -118,5 +151,35 @@ public static class CounterPaymentRecording
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// For each CardToCard payment: null/empty/whitespace → <see cref="DestinationCardRequiredCode"/>;
+    /// otherwise store the trimmed id at that index. Non-CardToCard slots stay null.
+    /// </summary>
+    private static string?[] NormalizeCardToCardDestinations(
+        IReadOnlyList<OperatorBillService.PaymentInput> payments)
+    {
+        var trimmed = new string?[payments.Count];
+        for (var i = 0; i < payments.Count; i++)
+        {
+            var pay = payments[i];
+            if (OperatorPaymentMethods.Parse(pay.Method) != PaymentMethod.CardToCard)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(pay.DestinationCardId))
+            {
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    DestinationCardRequiredCode,
+                    "Destination card is required for card-to-card payments.");
+            }
+
+            trimmed[i] = pay.DestinationCardId.Trim();
+        }
+
+        return trimmed;
     }
 }
