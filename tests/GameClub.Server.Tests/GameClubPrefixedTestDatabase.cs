@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Npgsql;
 
 namespace GameClub.Server.Tests;
@@ -8,9 +9,16 @@ namespace GameClub.Server.Tests;
 internal class GameClubPrefixedTestDatabase : IDisposable
 {
     public const string NamePrefix = "gameclub_test_";
+    public const string Pr4MigPrefix = "gc_pr4_mig_";
+    public const string LeftoverMarkerFileName = "LEFTOVER_GAMECLUB_TEST_DATABASES.txt";
+    /// <summary>Pre-cleanup marker (ADJ-1): never overwritten by post-cleanup WriteLeftoverLine.</summary>
+    public const string PrecleanupMarkerFileName = "LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt";
 
     private static readonly ConcurrentDictionary<string, byte> LiveMintedNames = new(StringComparer.Ordinal);
     private static string? SharedAdminConnectionString;
+    private static readonly Regex CiTemplateLabel = new(
+        @"^gameclub_test_\d+_\d+_(linux|win|shell)$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly object _gate = new();
     private string? _databaseName;
@@ -230,9 +238,21 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         EnsureAllowedTestDatabaseName(builder.Database);
     }
 
-    public static string FormatLeftoverDatabasesLine(IReadOnlyList<string> leftoverNames)
-        => "LEFTOVER_GAMECLUB_TEST_DATABASES count=" + leftoverNames.Count
-           + " names=[" + string.Join(", ", leftoverNames) + "]";
+    public static string GetAssemblyDisplayName()
+        => typeof(GameClubPrefixedTestDatabase).Assembly.GetName().Name ?? "GameClub.Server.Tests";
+
+    public static string FormatLeftoverDatabasesLine(IReadOnlyList<string> leftoverNames, string? note = null)
+    {
+        var line = "LEFTOVER_GAMECLUB_TEST_DATABASES count=" + leftoverNames.Count
+                   + " names=[" + string.Join(", ", leftoverNames) + "]";
+        if (!string.IsNullOrEmpty(note))
+        {
+            line += " note=" + note;
+        }
+
+        line += " assembly=" + GetAssemblyDisplayName();
+        return line;
+    }
 
     public static bool ShouldFailLoudOnLeftovers(string? ciEnvironmentVariable, bool isReleaseConfiguration)
     {
@@ -297,27 +317,159 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         return true;
     }
 
+    /// <summary>CI/local template labels that must never count as leftovers (ADJ-3).</summary>
+    public static bool IsCiOrLocalTemplateDatabaseName(string databaseName)
+    {
+        if (string.IsNullOrEmpty(databaseName))
+        {
+            return false;
+        }
+
+        if (string.Equals(databaseName, "gameclub_test", StringComparison.Ordinal)
+            || string.Equals(databaseName, "gameclub_test_ci", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (CiTemplateLabel.IsMatch(databaseName))
+        {
+            return true;
+        }
+
+        return databaseName.EndsWith("_localdev", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Test-created DB names eligible for leftover counting (ADJ-3): <c>gameclub_test_*</c> and
+    /// <c>gc_pr4_mig_*</c>, excluding shared/template labels and the process-original template.
+    /// Never consults the mutated runtime <c>GAMECLUB_TEST_DATABASE</c> env datname (ADJ-3).
+    /// </summary>
+    /// <param name="originalTemplateDatabaseName">
+    /// Optional override of the module-init original template name (unit tests). When null, uses
+    /// <see cref="GameClubTestDatabaseOriginalTemplateCapture.TryGetDatabaseName"/>.
+    /// </param>
+    public static bool ShouldCountAsLeftoverDatabaseName(
+        string databaseName,
+        string? originalTemplateDatabaseName = null)
+    {
+        if (string.IsNullOrEmpty(databaseName))
+        {
+            return false;
+        }
+
+        if (!databaseName.StartsWith(NamePrefix, StringComparison.Ordinal)
+            && !databaseName.StartsWith(Pr4MigPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (IsCiOrLocalTemplateDatabaseName(databaseName))
+        {
+            return false;
+        }
+
+        // QA-133-B3 / ADJ-4: module-init capture is the caller's pre-existing template (before any
+        // mint in this process) — exclude it unconditionally (e.g. installer B-6 gameclub_test_b6*).
+        // Do not require IsCiOrLocalTemplateDatabaseName; do not use the runtime env datname.
+        var original = originalTemplateDatabaseName
+                       ?? GameClubTestDatabaseOriginalTemplateCapture.TryGetDatabaseName()
+                       ?? GameClubWebApplicationFactory.TryGetCapturedProcessLevelTemplateDatabaseName();
+        if (!string.IsNullOrEmpty(original)
+            && string.Equals(databaseName, original, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     public static IReadOnlyList<string> ListLeftoverGameClubTestDatabases(string adminConnectionString)
     {
         EnsureAllowedTestPort(adminConnectionString);
         var names = new List<string>();
         using var conn = new NpgsqlConnection(adminConnectionString);
         conn.Open();
+        // ADJ-3 / OC-2: every gameclub_test_* and gc_pr4_mig_*; filter templates in ShouldCountAsLeftoverDatabaseName.
         using var cmd = new NpgsqlCommand(
-            """SELECT datname FROM pg_database WHERE datname LIKE 'gameclub\_test\_%' ESCAPE '\' ORDER BY 1""",
+            """
+            SELECT datname FROM pg_database
+            WHERE datname LIKE 'gameclub\_test\_%' ESCAPE '\'
+               OR datname LIKE 'gc\_pr4\_mig\_%' ESCAPE '\'
+            ORDER BY 1
+            """,
             conn);
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
             var name = reader.GetString(0);
-            // Only minted gameclub_test_<12hex> leftovers; ignore template labels like *_linux / localdev.
-            if (IsMintedGameClubTestDatabaseName(name))
+            if (ShouldCountAsLeftoverDatabaseName(name))
             {
                 names.Add(name);
             }
         }
 
         return names;
+    }
+
+    public static string PrecleanupMarkerPath
+        => Path.Combine(AppContext.BaseDirectory, PrecleanupMarkerFileName);
+
+    /// <summary>
+    /// ADJ-1: record leftovers before DisposeLeaked/DropTracked into a durable precleanup marker
+    /// that post-cleanup WriteLeftoverLine never overwrites. Recording only — does not FailFast
+    /// (ProcessExit must still clean up; CI fails closed via the marker per ADJ-2).
+    /// When <paramref name="throwOnLeftover"/> is true, throws after writing so in-process callers redden.
+    /// </summary>
+    public static void RecordPrecleanupLeftoverCheck(
+        TextWriter? output = null,
+        bool? failLoudOverride = null,
+        bool throwOnLeftover = false)
+    {
+        output ??= Console.Out;
+        GameClubTestDatabaseLeftoverSuiteHook.EnsureRegistered();
+        var failLoud = failLoudOverride ?? ShouldFailLoudOnLeftovers();
+        var raw = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            var skipped = FormatLeftoverDatabasesLine(Array.Empty<string>(), note: "no_template");
+            WritePrecleanupMarkerLine(skipped, output);
+            if (failLoud && throwOnLeftover)
+            {
+                throw new InvalidOperationException(
+                    "GAMECLUB_TEST_DATABASE is required for leftover check (unset or blank template).");
+            }
+
+            return;
+        }
+
+        var template = new NpgsqlConnectionStringBuilder(raw);
+        EnsureAllowedTestPort(template);
+        // Short timeout so ProcessExit cannot hang past the handler budget before writing the marker.
+        var admin = new NpgsqlConnectionStringBuilder(template.ConnectionString)
+        {
+            Database = "postgres",
+            Timeout = Math.Min(template.Timeout == 0 ? 15 : template.Timeout, 5),
+        };
+        IReadOnlyList<string> leftovers;
+        try
+        {
+            leftovers = ListLeftoverGameClubTestDatabases(admin.ConnectionString);
+        }
+        catch (Exception ex)
+        {
+            var err = FormatLeftoverDatabasesLine(Array.Empty<string>(), note: "scan_error");
+            WritePrecleanupMarkerLine(err, output);
+            Console.Error.WriteLine("precleanup scan failed: " + ex.GetType().Name + ": " + ex.Message);
+            throw;
+        }
+
+        var line = FormatLeftoverDatabasesLine(leftovers);
+        WritePrecleanupMarkerLine(line, output);
+        if (failLoud && throwOnLeftover && leftovers.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers));
+        }
     }
 
     public static void RunSuiteLeftoverCheck(
@@ -327,11 +479,13 @@ internal class GameClubPrefixedTestDatabase : IDisposable
     {
         output ??= Console.Out;
         GameClubTestDatabaseLeftoverSuiteHook.EnsureRegistered();
+        var failLoud = failLoudOverride ?? ShouldFailLoudOnLeftovers();
         var raw = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(raw))
         {
-            var skipped = "LEFTOVER_GAMECLUB_TEST_DATABASES count=0 names=[] note=no_template";
+            var skipped = FormatLeftoverDatabasesLine(Array.Empty<string>(), note: "no_template");
             WriteLeftoverLine(skipped, output);
+            FailOnUnsetTemplateIfRequired(failLoud, throwOnLeftover);
             return;
         }
 
@@ -340,31 +494,67 @@ internal class GameClubPrefixedTestDatabase : IDisposable
         EnsureAllowedTestPort(template);
         var admin = new NpgsqlConnectionStringBuilder(template.ConnectionString) { Database = "postgres" };
         var leftovers = ListLeftoverGameClubTestDatabases(admin.ConnectionString);
-        var failLoud = failLoudOverride ?? ShouldFailLoudOnLeftovers();
         var line = FormatLeftoverDatabasesLine(leftovers);
         WriteLeftoverLine(line, output);
-        if (failLoud && leftovers.Count > 0)
-        {
-            var message = "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers);
-            Console.Error.WriteLine(message);
-            if (throwOnLeftover)
-            {
-                // Collection/assembly fixture Dispose: xUnit records Collection Cleanup Failure → exit ≠ 0.
-                throw new InvalidOperationException(message);
-            }
+        FailOnLeftoversIfRequired(leftovers, failLoud, throwOnLeftover);
+    }
 
-            // ProcessExit backup only — FailFast prints but cannot redden vstest (results already finalized).
-            Environment.FailFast(message);
+    private static void FailOnUnsetTemplateIfRequired(bool failLoud, bool throwOnLeftover)
+    {
+        if (!failLoud)
+        {
+            // OC-4: local Debug keeps list-only note=no_template line.
+            return;
         }
+
+        const string message =
+            "GAMECLUB_TEST_DATABASE is required for leftover check (unset or blank template).";
+        Console.Error.WriteLine(message);
+        if (throwOnLeftover)
+        {
+            throw new InvalidOperationException(message);
+        }
+
+        Environment.FailFast(message);
+    }
+
+    private static void FailOnLeftoversIfRequired(
+        IReadOnlyList<string> leftovers,
+        bool failLoud,
+        bool throwOnLeftover)
+    {
+        if (!failLoud || leftovers.Count == 0)
+        {
+            return;
+        }
+
+        var message = "Leftover gameclub_test_* databases after suite: " + string.Join(", ", leftovers);
+        Console.Error.WriteLine(message);
+        if (throwOnLeftover)
+        {
+            // Collection/assembly fixture Dispose: xUnit records Collection Cleanup Failure → exit ≠ 0.
+            throw new InvalidOperationException(message);
+        }
+
+        // ProcessExit backup only — FailFast prints but cannot redden vstest (results already finalized).
+        Environment.FailFast(message);
+    }
+
+    private static void WritePrecleanupMarkerLine(string line, TextWriter output)
+    {
+        output.WriteLine(line);
+        Console.Error.WriteLine(line);
+        // Durable precleanup file only — never written by WriteLeftoverLine (ADJ-1).
+        TryWriteLeftoverMarker(PrecleanupMarkerPath, line, overwrite: true);
     }
 
     private static void WriteLeftoverLine(string line, TextWriter output)
     {
         output.WriteLine(line);
         Console.Error.WriteLine(line);
-        TryWriteLeftoverMarker(Path.Combine(AppContext.BaseDirectory, "LEFTOVER_GAMECLUB_TEST_DATABASES.txt"), line, overwrite: true);
+        TryWriteLeftoverMarker(Path.Combine(AppContext.BaseDirectory, LeftoverMarkerFileName), line, overwrite: true);
         TryWriteLeftoverMarker(
-            Path.Combine(Path.GetTempPath(), "LEFTOVER_GAMECLUB_TEST_DATABASES.txt"),
+            Path.Combine(Path.GetTempPath(), LeftoverMarkerFileName),
             line,
             overwrite: false);
     }
@@ -440,11 +630,51 @@ internal sealed class GameClubTestDatabaseAssemblyTeardown : IDisposable
 
     internal static void RunSuiteTeardown(bool? failLoudOverride = null, bool throwOnLeftover = false)
     {
+        // ADJ-1 / OC-1: record leftovers BEFORE DisposeLeaked/DropTracked so ProcessExit cannot hide leaks.
+        // ProcessExit uses throwOnLeftover: false — CI reads the durable precleanup marker (ADJ-2).
+        GameClubPrefixedTestDatabase.RecordPrecleanupLeftoverCheck(
+            Console.Out,
+            failLoudOverride,
+            throwOnLeftover: false);
+
         // Undisposed factories (e.g. PcSpecialBandHarnessTests locals) leak otherwise.
         GameClubWebApplicationFactory.DisposeLeakedFactoriesForSuiteTeardown();
         NpgsqlConnection.ClearAllPools();
         GameClubPrefixedTestDatabase.DropTrackedMintedDatabasesForSuiteTeardown();
         GameClubPrefixedTestDatabase.RunSuiteLeftoverCheck(Console.Out, failLoudOverride, throwOnLeftover);
+    }
+}
+
+/// <summary>
+/// ADJ-4: capture GAMECLUB_TEST_DATABASE at module init before any factory rewrites the env.
+/// </summary>
+internal static class GameClubTestDatabaseOriginalTemplateCapture
+{
+    private static readonly string? RawAtModuleInit =
+        Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+
+    [ModuleInitializer]
+    internal static void Touch()
+    {
+        // Force static initialization ordering ahead of factory env rewrites.
+        _ = RawAtModuleInit;
+    }
+
+    internal static string? TryGetDatabaseName()
+    {
+        if (string.IsNullOrWhiteSpace(RawAtModuleInit))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new NpgsqlConnectionStringBuilder(RawAtModuleInit).Database;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 }
 
@@ -462,6 +692,7 @@ internal static class GameClubTestDatabaseLeftoverSuiteHook
             return;
         }
 
+        GameClubTestDatabaseOriginalTemplateCapture.Touch();
         // Force assembly teardown registration (ALC Unloading + ProcessExit).
         GameClubTestDatabaseAssemblyTeardown.Touch();
     }

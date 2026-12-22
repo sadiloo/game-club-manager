@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
 
+// Process-wide GAMECLUB_TEST_DATABASE rewrite (GameClubWebApplicationFactory), process-level
+// template statics, LiveFactories/LiveMintedNames, and the cluster-wide leftover scan make
+// parallel execution unsafe without redesign. Keep this assembly serial (OC-3 / AC-6).
 [assembly: CollectionBehavior(DisableTestParallelization = true, MaxParallelThreads = 1)]
 
 namespace GameClub.Server.Tests;

@@ -76,6 +76,10 @@ jobs:
         run: |
           set +e
           set -o pipefail
+          # ADJ-2 / OC-1 / OC-5 / OC-6: durable per-process precleanup markers (not shared temp).
+          SERVER_MARK="tests/GameClub.Server.Tests/bin/Release/net10.0/LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt"
+          KIOSK_MARK="tests/GameClub.Kiosk.Windows.IntegrationTests/bin/Release/net10.0/LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt"
+          rm -f "$SERVER_MARK" "$KIOSK_MARK"
           # Keep both: ShellBlankRaceCiMetadataProbe (shell-blank) and MutantRed (S51-k1 from main).
           dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
           rc=${PIPESTATUS[0]}
@@ -87,6 +91,31 @@ jobs:
             echo "GAMECLUB_SHELL_TESTS_COUNT passed=${passed:-?} failed=${failed:-?} total=${total:-?}"
           else
             echo "GAMECLUB_SHELL_TESTS_COUNT missing"
+            rc=1
+          fi
+          marker_rc=0
+          for mark in "$SERVER_MARK" "$KIOSK_MARK"; do
+            if [ ! -r "$mark" ]; then
+              echo "LEFTOVER_MARKER_MISSING path=$mark"
+              marker_rc=1
+              continue
+            fi
+            line=$(head -n 1 "$mark" | tr -d '\r')
+            echo "LEFTOVER_MARKER path=$mark line=$line"
+            # B-2: any note= (no_template, scan_error, …) fails closed — clean markers have no note=.
+            case "$line" in
+              *note=*)
+                echo "LEFTOVER_MARKER_NOTE path=$mark line=$line"
+                marker_rc=1
+                ;;
+            esac
+            count=$(echo "$line" | sed -n 's/.*count=\([0-9][0-9]*\).*/\1/p')
+            if [ -z "$count" ] || [ "$count" -gt 0 ]; then
+              echo "LEFTOVER_MARKER_NONEMPTY path=$mark count=${count:-?}"
+              marker_rc=1
+            fi
+          done
+          if [ "$marker_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
             rc=1
           fi
           exit $rc
