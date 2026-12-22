@@ -125,12 +125,14 @@ Per-operation security:
 | Class | Count (in-scope) | OpenAPI |
 | --- | --- | --- |
 | Anonymous | **1** — `POST /api/operator/auth/login` | `"security": []` |
-| Authenticated operator session | **87** | `"security": [{ "OperatorSession": [] }]` |
-| Manager\|Owner (still cookie auth; role noted) | **31** | `"security": [{ "OperatorSession": [] }]` + description/note `Manager or Owner role required` (403 `forbidden` when Operator) |
+| Authenticated operator session (non-manager) | **68** | `"security": [{ "OperatorSession": [] }]` |
+| Manager\|Owner (still cookie auth; role noted) | **50** on base `37b87112` (**ADJ-1**; **51** if PR #140 merged — **ADJ-8**) | `"security": [{ "OperatorSession": [] }]` + description/note; 403 `forbidden` (or `free_idle_forbidden` / `correction_window_closed` as noted) |
 
 **Anonymous on base:** only login. No other live anonymous `/api/operator/*` routes.
 
-### Manager|Owner gated operations (document role note + 403 `forbidden`)
+**Split of 119:** 1 anonymous + 50 Manager\|Owner + 68 other authenticated = 119 (**ADJ-1**).
+
+### Manager|Owner gated operations (document role note + 403) — **50** on base (**ADJ-1**)
 
 ```text
 PUT  /api/operator/stations/{stationId}/kiosk-profile
@@ -157,14 +159,36 @@ PUT  /api/operator/members/settings/level-ladder
 PUT  /api/operator/members/settings/birthday
 PUT  /api/operator/members/settings/discount-cap
 PUT  /api/operator/members/settings/pc-writeoff-cap
+GET  /api/operator/members/settings/discount-cap
+GET  /api/operator/members/settings/pc-writeoff-cap
 POST /api/operator/members/wallet/top-ups/{topUpGroupId}/correct
+     # CONDITIONAL: any operator within correction window; Manager|Owner after close → 409 correction_window_closed
 GET  /api/operator/members/wallet/corrections
 POST /api/operator/members/customers/{customerId}/opening-balance
+POST /api/operator/members/customers/{customerId}/wallet/gift
+PUT  /api/operator/members/customers/{customerId}/birthday
 GET  /api/operator/pc-rates
 GET  /api/operator/pc-rates/{groupId}
 PUT  /api/operator/pc-rates/{groupId}
 PUT  /api/operator/settings/rounding
+POST /api/operator/invoices/{number}/void
+PUT  /api/operator/catalog/items/{id}
+POST /api/operator/catalog/items/{id}/stock-adjust
+PUT  /api/operator/shift/settings
+PUT  /api/operator/shift/settings/kiosk-free-idle   # 403 code free_idle_forbidden
+GET  /api/operator/reports/income/monthly-days
+GET  /api/operator/reports/income/daily
+GET  /api/operator/reports/income/monthly
+GET  /api/operator/reports/income/yearly
+GET  /api/operator/reports/history
+GET  /api/operator/reports/history/export
+GET  /api/operator/reports/usage
+GET  /api/operator/reports/free-use
+GET  /api/operator/reports/wallet/cu8
+GET  /api/operator/reports/close/{closeRecordId}/income
 ```
+
+**ADJ-8:** On base `37b87112`, `PATCH /api/operator/stations/{stationId}/defaults` has **no** role check (document as any authenticated). If PR #140 is on `main` before merge, document it as Manager\|Owner and set Manager = **51**.
 
 (Gates live in controllers and/or services — document from read-only inspection; do not edit those files.)
 
@@ -239,12 +263,12 @@ Upgrade in place to accurate-contract depth (params/schemas/security/errors) rat
 
 ## Drift-guard design (`OpenApiOperatorRoutesDriftTests.cs`)
 
-### Discovery
+### Discovery (**ADJ-9**)
 
-1. Create `GameClubWebApplicationFactory` (server collection).
-2. Resolve `IApiDescriptionGroupCollectionProvider` (and/or `EndpointDataSource`).
-3. Collect live `/api/operator` endpoints → normalize template (strip `:guid`/`:int`/`:long`) + HTTP method upper-invariant.
-4. Load committed `openapi.json` from Server project output/content (same file as `src/GameClub.Server/openapi.json`).
+Prefer **DB-free** compiled MVC reflection over `typeof(Program).Assembly` (`ControllerBase` + `HttpMethodAttribute`) — never source-text regex. Factory + `IApiDescriptionGroupCollectionProvider` remains acceptable but needs Postgres `:55432` / `[Collection("server")]`.
+
+1. Discover live `/api/operator` endpoints → normalize template (strip `:guid`/`:int`/`:long`) + HTTP method upper-invariant.
+2. Load committed **source** `src/GameClub.Server/openapi.json` by walking up from `AppContext.BaseDirectory` to the directory containing `GameClub.sln*` (**ADJ-4**). Never read `bin/` copies. Failure messages must print the resolved path.
 
 ### Expected set
 

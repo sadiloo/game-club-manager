@@ -14,7 +14,7 @@
 
 **Clarify lock**: **Q1=B / Q2=B / Q3=B / Q4=A / Q5=A** + Persian = English/codes-only (بن, 2026-12-22 16:18 Tehran). **0 open clarify questions.**
 
-**Coverage arithmetic (normative)**: Live MVC `/api/operator/*` = **122**. Tombstones (Q1=B) = **3**. Documented + drift-expected = **119** (`122 − 3`).
+**Coverage arithmetic (normative)**: Live MVC `/api/operator/*` = **122**. Tombstones (Q1=B) = **3**. Documented + drift-expected = **119** (`122 − 3`). Auth split of 119 on base `37b87112` (**ADJ-1**): **1** anonymous (login) + **50** Manager\|Owner + **68** other authenticated. **ADJ-8:** `PATCH .../stations/{stationId}/defaults` is any-authenticated on this base (becomes Manager\|Owner if PR #140 is merged).
 
 **Strict Lane Fence (MANDATORY — mirrored in `plan.md`)**:
 
