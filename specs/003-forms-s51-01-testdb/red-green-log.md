@@ -34,9 +34,9 @@ Guards live in `GameClubPrefixedTestDatabase.cs`:
 
 ## Full suite (local)
 
-- Server.Tests Release + `DisableTestParallelization`: **959/959** passed (`/tmp/server-tests-release-final.log`); leftover marker `LEFTOVER_GAMECLUB_TEST_DATABASES count=0 names=[]`
+- Server.Tests Release + `DisableTestParallelization`: **superseded** — early local note said 959/959 (`/tmp/*.log` not preserved). At d2db2f6 / fix-round evidence: **960/960** (see below).
 - PackageRemoval*: **59/59** (`FullyQualifiedName~PackageRemoval`)
-- `src/**` diff vs `origin/main`: empty; `ci.yml` numstat `4 4` (exactly the four port remaps)
+- `src/**` diff vs `origin/main`: empty; `ci.yml` numstat was recorded as `4 4` here but the accepted port-remap edit is **+8/−6** (AMENDMENT 4) — do not treat `4 4` as current fact.
 
 ## Fix round (NO-GO 49591650723)
 
@@ -57,7 +57,11 @@ Root cause: [fix-round-root-cause.md](./fix-round-root-cause.md).
 | `FailFast` instead of `Exit` on suite leftover | G2 hang root |
 | Marker write via `Path.GetTempPath()` + tolerate missing BaseDirectory | installer B-6 DirectoryNotFound |
 | ci.yml orphan-writers `Port=55432` + Database from env | criterion (c) |
-| Server.Tests after fix | **960/960**, leftover DBs on PG **0** (`/tmp/server-tests-fix2.log`) |
+| Server.Tests after fix | **960/960**, leftover DBs on PG **0** (`/tmp/server-tests-fix2.log`; `/tmp` evidence not preserved long-term) |
+
+## Superseded counts (Issue #87 / AC-7)
+
+Do **not** treat the older local **959/959** note or `ci.yml` numstat **`4 4`** as current facts. Accepted historical correction: **960/960** at d2db2f6; `ci.yml` port remaps **+8/−6** (AMENDMENT 4).
 
 ## Notes
 

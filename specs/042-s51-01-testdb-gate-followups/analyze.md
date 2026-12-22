@@ -4,11 +4,11 @@
 **Inputs:** `spec.md`, `plan.md`, `tasks.md`, criteria sha256 `3b79973d8b43d0293b1e5576214e876cca68a95e0cadebd3356ede82a68afaa1`  
 **Clarify lock:** **0 open clarify questions** (spec § Clarifications; **OC-1..OC-6** verbatim)  
 **Base:** `9cd993d3e2515c8832be54551d75d626cd97431a`  
-**Verdict:** **PASS** — Stage 1 artifacts consistent; **STOP before implement**; **NO PR**
+**Verdict:** **PASS** — Stage 2 ADJ-1..ADJ-6 locked; Stage 3 implement in progress; **NO PR**
 
 ## Executive summary
 
-Spec ↔ plan ↔ tasks are consistent with criteria **AC-1..AC-10**, locked **OC-1..OC-6**, and RED intents **R-1..R-8** + control. Classification (**Test/CI-only `t1566` lean / `speed-1`**) is respected: Stage 3 fence matches criteria §3 exactly, with **`0 src/**`**, **0** Lane 1 (`S51_03_*` / `specs/009-*`), **0** app-code mutants, **0** 20× loops. Ground-truth line pins on `9cd993d3` (`ci.yml` 75–92, PrefixedTestDatabase scan/teardown/marker, gate fixture on `server` only, bypass prefixes, unset-template fail-open) match criteria §1. Scratch-workflow rule (separate script, no `run: |` embed, `yaml.safe_load`, delete `agent/scratch/*`) is documented in plan + tasks. **No CRITICAL / HIGH findings. No blockers. No `[NEEDS CLARIFICATION]`.**
+Spec ↔ plan ↔ tasks are consistent with criteria **AC-1..AC-10**, locked **OC-1..OC-6**, Stage 2 **ADJ-1..ADJ-6**, and RED intents **R-1..R-8** + control. Classification (**Test/CI-only `t1566` lean / `speed-1`**) is respected: Stage 3 fence matches criteria §3 exactly, with **`0 src/**`**, **0** Lane 1 (`S51_03_*` / `specs/009-*`), **0** app-code mutants, **0** 20× loops. ADJ-1 durable precleanup marker + ADJ-2 dual marker CI contract close the fake-green holes from Stage 2 §3. **No CRITICAL / HIGH findings. No blockers. No `[NEEDS CLARIFICATION]`.**
 
 ## Severity rubric
 

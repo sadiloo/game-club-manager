@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/s51-01-testdb-gate-followups`  
-**Status**: Stage 1 — tasks written; **STOP before implement.** **NO PR** this stage.  
+**Status**: Stage 3 — implement under **ADJ-1..ADJ-6**. **NO PR** this turn.  
 **Rule**: Test/CI-only TDD under **`t1566` lean / `speed-1`**. Fence = criteria §3 allow-list **only**.  
 **`0 src/**`**, **0** `S51_03_*` / `specs/009-s51-03-strict-money-input/**` (Lane 1), **0** other feature tests, **0** `scratch-ci.yml` / other ci.yml steps, **0** `tests/GameClub.Kiosk.Windows.IntegrationTests/**`, **0** `installer/**` / `scripts/**` / `wwwroot/**` / `*.csproj` package changes.  
 `ci.yml` edits **only** inside `"test net10"` lines **75–92** (**OC-6**).  

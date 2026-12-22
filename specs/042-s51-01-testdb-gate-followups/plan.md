@@ -4,11 +4,11 @@
 
 **Input**: Feature specification from `specs/042-s51-01-testdb-gate-followups/spec.md` (**AC-1..AC-10**; RED **R-1..R-8**; **0 open clarify questions**; locked **OC-1..OC-6**). Locked criteria sha256 `3b79973d8b43d0293b1e5576214e876cca68a95e0cadebd3356ede82a68afaa1`.
 
-**Plan + tasks + analyze stage only.** Do **not** `/speckit.implement` until explicit implement approval. Stage 1 may push this specs branch; **NO PR**.
+**Stage 3 implement** under Stage 2 **PLAN GO WITH ADJUSTMENTS (`ADJ-1..ADJ-6`)**. **NO PR** this turn.
 
 **Base**: `main` `9cd993d3e2515c8832be54551d75d626cd97431a`.
 
-**Clarify**: **0 open clarify questions** (recorded in `spec.md` § Clarifications). No `clarify-questions.md`.
+**Clarify**: **0 open clarify questions**. Stage 2 ADJ-1..ADJ-6 are binding (see `spec.md`).
 
 ## Summary
 
@@ -100,15 +100,14 @@ specs/003-forms-s51-01-testdb/red-green-log.md  # EDIT — AC-7 stale facts
 
 ## Detailed design
 
-### 1. Pre-cleanup leftover record + CI fail-closed (OC-1, OC-5, OC-6, AC-1, AC-2)
+### 1. Pre-cleanup leftover record + CI fail-closed (OC-1, OC-5, OC-6, AC-1, AC-2, ADJ-1, ADJ-2)
 
-**Today**: `RunSuiteTeardown` (**441–448**) disposes/drops **then** checks with `throwOnLeftover: false`. Gate fixture only on `server`. `"test net10"` never reads markers.
+**Today**: `RunSuiteTeardown` disposes/drops **then** checks with `throwOnLeftover: false`. Gate fixture only on `server`. `"test net10"` never reads markers.
 
-**Plan**:
-1. Record leftover scan result (and write marker line) **before** DisposeLeaked (**444**) / DropTracked (**446**), so ProcessExit cannot hide leaks.
+**Implement (locked)**:
+1. **ADJ-1:** `RecordPrecleanupLeftoverCheck` writes `LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt` under `AppContext.BaseDirectory` **before** DisposeLeaked/DropTracked; line includes `assembly=…`; post-cleanup `WriteLeftoverLine` never touches this file.
 2. Keep `GameClubTestDatabaseLeftoverGateFixture` throw on `server` (**AC-9**).
-3. Inside `"test net10"` (**75–92** only): after `dotnet test` (preserve `rc=${PIPESTATUS[0]}` and Shell-count block), echo/check LEFTOVER marker(s) attributable to Server.Tests (and any Kiosk IT testhost in the same step per **OC-5**); fail if missing/unreadable/stale or `count > 0`; then `exit $rc` (or elevated rc).
-4. Stale-file defense: prefer BaseDirectory per-testhost marker and/or require marker freshness tied to this step (e.g. truncate/remove before test, or require step-local path). Missing marker ⇒ fail (**AC-1**, **AC-5**).
+3. **ADJ-2:** Inside `"test net10"` only: `rm` both Server.Tests and Kiosk IT precleanup markers before `dotnet test`; after tests require both files, echo each with path; fail on missing/unreadable, `count>0`, or `note=no_template`; never reset a non-zero `PIPESTATUS[0]`; do not use shared temp marker as source of truth.
 
 ### 2. Widen leftover name coverage (OC-2, AC-3)
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 1 — specify + clarify + plan + tasks + analyze complete. **STOP before `implement`.** Specs committed + pushed; **NO PR**.
+**Status**: Stage 3 — implement under Stage 2 **PLAN GO WITH ADJUSTMENTS (ADJ-1..ADJ-6)**. Specs may be updated; **NO PR** this turn.
 
 **Input**: Locked Pre-Spec Criteria (`/cursor/stores/bot/s51-01-testdb-gate-followups/criteria.md`, sha256 `3b79973d8b43d0293b1e5576214e876cca68a95e0cadebd3356ede82a68afaa1`) — Issue #87 Lane 2; Test/CI-only (`t1566` lean gate / `speed-1`).
 
@@ -101,6 +101,17 @@ Recorded here as the locked answers for Issue #87 open choices (criteria §2). *
 **0 open clarify questions.**
 
 Rationale: `OC-1..OC-6` are pre-locked in the brief and recorded verbatim above. Criteria **AC-1..AC-10**, RED intents **R-1..R-8**, file fence, non-weakening (**AC-9**), and zero UI copy are fully specified. No new business/product ambiguity surfaced during specify (no pricing, Persian UI, operator policy, or API contract choice). No `[NEEDS CLARIFICATION]` markers remain. No `clarify-questions.md` produced. Proceed to `/speckit.plan`.
+
+### Stage 2 locked adjustments (`ADJ-1..ADJ-6`) — 2026-12-22
+
+From `/cursor/stores/bot/s51-01-testdb-gate-followups/stage2/REPORT.md` (sha256 `e63cb61d89f2620e4fdb3746adbe2289c9f4f6d06bd218d82a08da1ee357c51e`):
+
+- **ADJ-1:** Durable per-process precleanup marker file (never overwritten by post-cleanup); include assembly name.
+- **ADJ-2:** `"test net10"` deletes stale precleanup markers before `dotnet test`; requires **both** Server.Tests and Kiosk IT markers; echo with path; fail on missing / `count>0` / `note=no_template`; never mask non-zero `dotnet test` rc; no shared temp marker as source of truth.
+- **ADJ-3:** Exclude only `gameclub_test`, `gameclub_test_ci`, and original template / `gameclub_test_<digits>_<digits>_(linux|win|shell)` (+ `*_localdev`); never exclude current-env test-created name; count only `gameclub_test_*` and `gc_pr4_mig_*`.
+- **ADJ-4:** Module-init capture of original template (implemented); label rule from ADJ-3 also applied.
+- **ADJ-5:** R-6 leaves shared `server` DB present while factory still live; log shows that exact name failing.
+- **ADJ-6:** Base RED-first on `9cd993d3` required; R-3/R-4/R-5 logs show precleanup `count>0` naming the leak; R-3 leak outside `server`.
 
 ---
 

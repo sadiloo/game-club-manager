@@ -295,6 +295,37 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
             ProcessLevelTemplateGameClubTestDatabase);
     }
 
+    /// <summary>
+    /// ADJ-3/ADJ-4: database name from the captured process-level template connection string, if any.
+    /// Returns null when unset, unparsable, or Database=postgres (admin rewrite).
+    /// </summary>
+    internal static string? TryGetCapturedProcessLevelTemplateDatabaseName()
+    {
+        lock (ProcessTemplateGate)
+        {
+            if (string.IsNullOrWhiteSpace(ProcessLevelTemplateGameClubTestDatabase))
+            {
+                return null;
+            }
+
+            try
+            {
+                var db = new Npgsql.NpgsqlConnectionStringBuilder(ProcessLevelTemplateGameClubTestDatabase).Database;
+                if (string.IsNullOrEmpty(db)
+                    || string.Equals(db, "postgres", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                return db;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+    }
+
     /// <summary>Drops DBs for factories that tests constructed but never disposed (allow-list cleanup).</summary>
     internal static void DisposeLeakedFactoriesForSuiteTeardown()
     {
