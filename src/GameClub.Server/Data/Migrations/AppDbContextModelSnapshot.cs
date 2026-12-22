@@ -34,6 +34,10 @@ namespace GameClub.Server.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ActorKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid?>("ActorUserId")
                         .HasColumnType("uuid");
 
@@ -105,12 +109,6 @@ namespace GameClub.Server.Data.Migrations
                     b.Property<bool>("GraceMinuteEnabled")
                         .HasColumnType("boolean");
 
-                    b.Property<long>("PcOvershootWriteOffCapToman")
-                        .HasColumnType("bigint");
-
-                    b.Property<bool>("PcOvershootWriteOffEnabled")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("LevelLadderJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -123,6 +121,12 @@ namespace GameClub.Server.Data.Migrations
 
                     b.Property<long>("OperatorGiftMaxToman")
                         .HasColumnType("bigint");
+
+                    b.Property<long>("PcOvershootWriteOffCapToman")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("PcOvershootWriteOffEnabled")
+                        .HasColumnType("boolean");
 
                     b.Property<long?>("WalletDebtFloorToman")
                         .HasColumnType("bigint");

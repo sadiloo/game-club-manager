@@ -310,6 +310,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.ToTable("audit_log");
             e.HasKey(x => x.Id);
+            e.Property(x => x.ActorKind).HasMaxLength(32);
         });
 
         modelBuilder.Entity<RateCardSnapshotEntity>(e =>

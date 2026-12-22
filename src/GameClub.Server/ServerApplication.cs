@@ -152,6 +152,7 @@ public static class ServerApplication
         builder.Services.AddSingleton<IKioskServerProcessStartClock, KioskServerProcessStartClock>();
         builder.Services.AddOptions<PcSpecialBandHarnessOptions>();
         builder.Services.AddScoped<OperatorContext>();
+        builder.Services.AddScoped<AuditActorContext>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<OperatorPolicies>();
         builder.Services.Configure<DeadPcSweepOptions>(builder.Configuration.GetSection(DeadPcSweepOptions.SectionName));

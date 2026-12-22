@@ -118,7 +118,7 @@ public sealed class SessionsController(SessionService sessions, IDeadPcMonitor d
     [HttpPost("{id:guid}/stop")]
     public async Task<IActionResult> Stop(Guid id, CancellationToken ct)
     {
-        var body = await sessions.StopAsync(id, ct);
+        var body = await sessions.StopFromMachineKeyAsync(id, ct);
         return Ok(body);
     }
 
