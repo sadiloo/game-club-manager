@@ -4,60 +4,62 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify`**. **Open clarify questions remain.** **STOP.** Do **not** run `plan` / `tasks` / `analyze`. **NO implementation.** **NO PR**.
+**Status**: Stage 2 Spec Kit — **`specify` + `clarify` + `plan` + `tasks` + `analyze`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
 
-**Input**: Issue **#24** (`[PR5 r2] Station tile showing a new session hides an older bill waiting for payment`) — Lane A. Locked `@Ui/Ux` strip + `cpPick` design and Persian copy from the Stage 1 brief. Product panel rules: `docs/specs/S3-operator-panel.md` (station grid + bill screen). Spec Kit constitution on this repo is an unfilled template; this round follows the Stage 1 brief, KERNEL-SK / Checkpoint standing rules, and `AGENTS.md` except where those sources override PR handling.
+**Input**: Issue **#24** (`[PR5 r2] Station tile showing a new session hides an older bill waiting for payment`) — Lane A. Locked `@Ui/Ux` strip + `cpPick` design and Persian copy. Product panel rules: `docs/specs/S3-operator-panel.md` (station grid + bill screen). Spec Kit constitution on this repo is an unfilled template; this round follows the Stage 1/2 briefs, KERNEL-SK / Checkpoint standing rules, and `AGENTS.md` except where those sources override PR handling.
 
-**Base commit (Stage 1 branch root)**: `b39e40ce3a81ffae540abd689343bddbec568fa1` (`main`).
+**Base commit (Stage 1/2 branch root)**: `b39e40ce3a81ffae540abd689343bddbec568fa1` (`main`). Stage 2 parent: `51c94ce7b2d76f651a18a1d5bd19b6b36d31bd0f`.
 
-**Classification (planned Stage 3, after clarify + `APPROVED: implement specs/052-station-tile-awaiting-bill`)**: **FULL gate**. Behavioural tests. TDD RED→GREEN. DDD (waiting-bill selection in grid service; thin controller). Additive grid JSON only. Zero new `/api/operator/*` routes. Zero migrations. `PackageRemoval*` untouched. Zero invented Persian copy. Zero source-regex proofs.
+**Classification (planned Stage 3, after `APPROVED: implement specs/052-station-tile-awaiting-bill`)**: **FULL gate**. Behavioural tests. TDD RED→GREEN. DDD (waiting-bill selection in `OperatorGridService`; thin controller). Additive grid JSON only. Zero new `/api/operator/*` routes. Zero migrations. `PackageRemoval*` untouched. Zero invented Persian copy. Zero source-regex proofs.
 
 **Parallel Lane Fence (MANDATORY)**:
 
 - Keep this lane strictly **OFF** `src/GameClub.Server/openapi.json` and **OFF** `tests/GameClub.Server.Tests/OpenApiOperatorRoutesDriftTests.cs` (Lane B / PR #142).
 - Backward-compatible API only: additive fields on the existing `GET /api/operator/grid` tile payload. Do **not** add any new `/api/operator/*` routes.
 - Zero migrations. Zero edits to `PackageRemoval*`.
-- Stage 1 (this push): touch **ONLY** `specs/052-station-tile-awaiting-bill/**`.
+- Stage 2 (this push): touch **ONLY** `specs/052-station-tile-awaiting-bill/**`.
 
 **Scope fence**:
 
-### Stage 1 (this push) — ONLY
+### Stage 2 (this push) — ONLY
 
 - `specs/052-station-tile-awaiting-bill/**`
 
-### Stage 3 allow-list (planned; **not implemented this Stage 1 push**; frozen only after clarify)
+### Stage 3 allow-list (planned; **not implemented this Stage 2 push**)
 
 - `src/GameClub.Server/Operator/OperatorBillService.cs` — `OperatorGridService.GetGridAsync` / waiting-bill selection beside `PickTileSession`
-- `src/GameClub.Server/wwwroot/operator/app.js` — `.tile` strip + `cpPick` + `openBillScreen`
-- `src/GameClub.Server/wwwroot/operator/index.html` — `.tile-awaiting-bill-chip` warning styles (and phone `max-width` 767px touch target)
-- `src/GameClub.Server/wwwroot/operator/cp-layer.js` — **only if** existing `cpPick` cannot host the locked dialog without a change
-- New behavioural tests under `tests/GameClub.Server.Tests/**`
+- `src/GameClub.Server/wwwroot/operator/app.js` — `.tile` strip + `cpPick` + `openBillScreen` error/`refreshGrid`
+- `src/GameClub.Server/wwwroot/operator/index.html` — `.tile-awaiting-bill-chip` warning styles (phone `max-width: 767px` touch target)
+- New behavioural tests under `tests/GameClub.Server.Tests/**` (HTTP grid + jsdom selftest + xUnit wrapper)
 - `specs/052-station-tile-awaiting-bill/**`
 
 ### Strictly forbidden
 
 - `src/GameClub.Server/openapi.json`, `tests/GameClub.Server.Tests/OpenApiOperatorRoutesDriftTests.cs`
+- `src/GameClub.Server/Controllers/OperatorControllers.cs` (grid action stays a thin `GetGridAsync` delegate; no new routes)
+- `src/GameClub.Server/wwwroot/operator/cp-layer.js` (existing `cpPick` already accepts `title` / `prompt`|`body` / `rows` / `cancelLabel`)
 - New `/api/operator/*` routes
 - `Data/Migrations/**`, `AppDbContext` model changes
 - `PackageRemoval*` (any path)
 - Invented Persian UI copy; source-regex proofs; new `Skip=`; sleeps/retries; weakened asserts
-- Opening / closing / merging a PR in Stage 1
-- Implementation, `plan.md`, `tasks.md`, `analyze.md` while clarify questions remain open
+- Opening / closing / merging a PR in Stage 2
+- Implementation in Stage 2
 
 ---
 
 ## Goal
 
-On live `main` (`b39e40ce`), `OperatorGridService.PickTileSession` returns **one** non-`Closed` session per station. Priority is `Open` (0) > `Paused` (1) > `BillOpen` (2) > `AwaitingPayment` (3) > `ManualSettle` (4), then newest `StartedAtUtc`. When a station has a newer live session **and** one or more older waiting bills, the `.tile` shows only the live session. The operator cannot open the hidden bill from the tile.
+On live `main` (`b39e40ce`), `OperatorGridService.PickTileSession` returns **one** non-`Closed` session per station. Priority is `Open` (0) > `Paused` (1) > `BillOpen` (2) > `AwaitingPayment` (3) > `ManualSettle` (4), then newest `StartedAtUtc`. When a station has a newer live session **and** one or more older waiting bills, the `.tile` shows only the live session.
 
-Issue **#24** expected behaviour: a station tile must not hide an older bill still waiting for payment when a newer session is shown; the waiting bill stays reachable from the station tile without depending only on the queue screen or on the new session ending.
+Issue **#24**: a station tile must not hide an older bill still waiting for payment when a newer session is shown; the waiting bill stays reachable from the station tile without depending only on the queue screen or on the new session ending.
 
-Locked `@Ui/Ux` direction (copy frozen; remaining product/tech gaps in § Clarifications):
+Locked behaviour after clarify **2026-12-22 18:33 Tehran**:
 
-1. Active session stays primary on `.tile`. Tile-body click keeps today’s `onTileClick` path.
-2. When the station also has waiting bill(s) that are **not** the primary displayed session, render a full-width warning `<button type="button" class="tile-awaiting-bill-chip">` at the **bottom** of `.tile`.
-3. `count === 1`: strip click opens that waiting bill in `#bill` via existing `openBillScreen(sessionId)`.
-4. `count >= 2`: strip click opens `cpPick` (same `cp-layer.js` pattern as F03 wallet-correct), oldest first; row select closes `cpPick` and opens that bill in `#bill`.
+1. Active/primary session stays on `.tile`. Tile-body click keeps today’s `onTileClick` path. `PickTileSession` is unchanged.
+2. Waiting-bill set (**Q1=B**) = station sessions whose status is `AwaitingPayment` **or** `BillOpen` **and** that have a `PendingBill`. Unresolved `ManualSettle` stays out.
+3. Strip set (**Q2=A**, **Q3=C**) = waiting-bill set **minus** the primary displayed session. Show `.tile-awaiting-bill-chip` iff that remaining set is non-empty.
+4. Remaining count `=== 1`: strip click opens that bill in `#bill` via `openBillScreen(sessionId)`.
+5. Remaining count `>= 2`: strip click opens `cpPick` oldest-first (`StartedAtUtc` asc, `SessionId` asc); row select closes `cpPick` and opens that bill in `#bill`.
 
 ---
 
@@ -69,31 +71,27 @@ Locked `@Ui/Ux` direction (copy frozen; remaining product/tech gaps in § Clarif
 | Feature dir | **PASS** — `specs/052-station-tile-awaiting-bill` |
 | Git branch | **PASS** — `cursor/station-tile-awaiting-bill` |
 | Goal already met on base? | **NO** — tile renders only `PickTileSession`; no waiting-bill strip |
-| Spec Kit installed | **PASS** — `.specify/` present (`integration: none`; KERNEL-SK manual gates) |
-| Lane fence vs `openapi.json` / route-drift tests | **PASS** — Stage 1 writes only `specs/052-…/**` |
-| Clarify | **OPEN** — see `clarify-questions.md`. Stage 2 **not** started |
+| Spec Kit installed | **PASS** — `.specify/` present |
+| Lane fence vs `openapi.json` / route-drift tests | **PASS** — Stage 2 writes only `specs/052-…/**` |
+| Clarify | **PASS** — **0 open**; Q1=B Q2=A Q3=C Q4=B Q5=A Q6=A Q7=A Q8=A locked **2026-12-22 18:33 Tehran** |
 
 ### Observed `main` (`b39e40ce`) ground truth (read-only)
 
 | Claim | Confirmed on `b39e40ce` |
 | --- | --- |
-| Grid route | `OperatorPanelController` `[HttpGet("grid")]` `OperatorControllers.cs:50–51` → `OperatorGridService.GetGridAsync` `OperatorBillService.cs:1227–1398`. Payload is an anonymous object list, not a named DTO type. `GET /api/operator/grid` is **absent** from live `openapi.json` (Lane B owns that file). |
-| Session load | Non-`Closed` sessions, include `PendingBill` / `Customer` / `CurrentGameTitle` (`:1254–1258`). Group by `StationId`, keep **one** session via `PickTileSession` (`:1260–1262`). Other sessions on that station are dropped from the tile payload. |
-| `PickTileSession` | `:1429–1450`. One session → return it. Else order by status priority then **`StartedAtUtc` descending**. |
+| Grid route | `OperatorPanelController` `[HttpGet("grid")]` `OperatorControllers.cs:50–51` → `OperatorGridService.GetGridAsync` `OperatorBillService.cs:1227–1398`. Anonymous object list. `GET /api/operator/grid` is **absent** from live `openapi.json`. |
+| Session load | Non-`Closed` sessions, include `PendingBill` (`:1254–1258`). Group by `StationId`, keep one session via `PickTileSession` (`:1260–1262`). |
+| `PickTileSession` | `:1429–1450`. Status priority then **`StartedAtUtc` descending**. **Unchanged by this feature.** |
 | Status map | `Open`→`Playing`, `Paused`→`Paused`, `BillOpen` **or** `AwaitingPayment`→`Waiting for payment`, `ManualSettle`→`Manual settle` (`:1452–1458`). |
-| Tile amount | `Playing`/`Paused`: live amount. Else if `PendingBill` present: **`PendingBill.CollectibleToman`** (`:1317–1330`). `ManualSettle` has no pending bill until resolve. |
-| Start vs waiting bill | `SessionService.StartAsync` rejects start when the station has `Open` / `Paused` / `BillOpen` / **`AwaitingPayment`** (`DomainServices.cs:681–690`). **`ManualSettle` is not in that busy set.** Unique index `ux_sessions_station_active` covers only `Open`/`Paused` (`20261104135857_Step2Pr4Review1.cs:74–76`). |
-| Live coexistence path | B2 test `b2_grid_returns_200_when_manual_settle_and_new_session_share_station` (`Pr5ReviewRound1BlockingTests.cs:43–56`): rejected checkpoint → `ManualSettle`, then `POST …/start` succeeds. `ResolveManualSettleAsync` then creates a PC pending bill, sets `AwaitingPayment`, and **clears** `ManualSettleReason` (`DomainServices.cs:1057–1103`). Queue lists `ManualSettle` **or** (`AwaitingPayment` **and** `ManualSettleReason != null`) (`OperatorBillService.cs:1713–1717`). After resolve, that waiting bill **leaves the queue**. If a newer `Open` session is still on the station, `PickTileSession` keeps the `Open` session and the waiting bill is hidden from **both** the tile and the queue. |
-| Issue #24 text | I5 names `Open` + `AwaitingPayment`. B2 names `ManualSettle` + new session. Brief §2 names `Open` + older `AwaitingPayment`. |
-| `#bill` open | `openBillScreen(sessionId)` (`app.js:1508–1522`) sets `selectedSessionId` and `GET /api/operator/sessions/{sessionId}/bill` (`OperatorControllers.cs:179–181`). There is no bill-id route. Tile `Waiting for payment` click already calls `openBillScreen(t.sessionId)` (`app.js:1549–1551`). `Manual settle` click goes to `refreshManualSettle()`, not `#bill` (`:1553–1555`). |
-| Tile render | `refreshGrid` builds `div.tile` (`app.js:1132–1194`): station id, status, `amountToman` as Latin `String(...)`, game/internet chips, buffet icon with `stopPropagation`. `el.onclick = () => onTileClick(t)`. No strip today. |
-| `cpPick` F03 | `walletCorrectTopUp` (`app.js:774–778`) uses `cpPick({ title, prompt, rows, cancelLabel: "انصراف" })`. `cpPick` / `renderPickContent` (`cp-layer.js:1549–1649`) reads `options.prompt` **or** `options.body`; rows use `title` / optional `subtitle` / `trailing`; cancel default `انصراف`. F03 trailing currently interpolates Latin `currentAmountToman`. |
-| Time / money helpers already on panel | `fmtTehran` / `formatTehranHmFromUtc` (`app.js:236–244`, `:941–951`) use `fa-IR` + `Asia/Tehran`. `ss14FmtToman` uses `toLocaleString("fa-IR")` (`:4083–4088`). `pcInternetFormatToman` forces Persian digits + `٬` (`:4607–4612`). |
-| Pending bill clocks | `PendingBillEntity`: `FrozenAtUtc`, `OpenedAtUtc`, `CollectibleToman`, `UnroundedPayableToman` (`Entities.cs:330–367`). Session: `StartedAtUtc`, `EndedAtUtc` (`:90–92`). Bill detail JSON exposes `frozenAtUtc` and recomputed `collectibleToman` (`OperatorBillService.cs:1030–1078`). Buffet line add/remove on a session with a pending bill refreshes stored pending amounts (`OperatorBuffetServices.cs:774–785`). |
-| BillOpen | Console `OpenConsoleBillAsync` sets `BillOpen` + pending bill (`OperatorBillService.cs:565–609`). Start is blocked while `BillOpen`. Brief strip text names `AwaitingPayment` only. |
-| Transfer | Target busy check includes `AwaitingPayment` / `BillOpen` (`SessionTransfer.cs:294–305`). |
-| Existing grid tests | Several HTTP tests read `/api/operator/grid` (`S3OperatorPanelAcceptanceTests`, PC-internet grid tests, B2). **No** test asserts a waiting-bill strip or extra sessions on the tile payload. |
-| `cp-layer.js` `cpPick` public options | Documented in shipped F03 usage; S51-04 contract listed `cpPick({ title, body?, items, emptyText })`. Live code uses `prompt` / `rows`. |
+| Tile amount | `Playing`/`Paused`: live amount. Else if `PendingBill`: **`PendingBill.CollectibleToman`** (`:1317–1330`). |
+| Start vs waiting bill | `StartAsync` blocks `Open`/`Paused`/`BillOpen`/`AwaitingPayment` (`DomainServices.cs:681–690`). **`ManualSettle` is not busy.** Unique index covers only `Open`/`Paused`. |
+| Live coexistence | B2: `ManualSettle` + new start (`Pr5ReviewRound1BlockingTests.cs:43–56`). After `ResolveManualSettleAsync`, status `AwaitingPayment`, `ManualSettleReason` cleared (`DomainServices.cs:1057–1103`) so the row leaves the queue (`OperatorBillService.cs:1713–1717`). Newer `Open` then hides that bill on the tile **and** the queue. |
+| `#bill` open | `openBillScreen(sessionId)` (`app.js:1508–1522`) → `GET /api/operator/sessions/{sessionId}/bill`. `api()` paints `#error` on failure (`app.js:296–344`). |
+| Tile render | `refreshGrid` (`app.js:1126–1195`): `div.tile`, buffet icon `stopPropagation`, `el.onclick = onTileClick`. |
+| FSI/PDI helper | `wrapFsi` (`app.js:192–194`) wraps `\u2068` … `\u2069`. |
+| `cpPick` F03 | `app.js:774–778`; `renderPickContent` accepts `prompt` **or** `body` (`cp-layer.js:1549–1597`). |
+| Persian format helpers | `formatTehranHmFromUtc` (`app.js:941–951`); `pcInternetFormatToman` Persian digits + `٬` (`:4607–4612`). |
+| Pending bill | `FrozenAtUtc`, `CollectibleToman` (`Entities.cs:330–367`). Session `StartedAtUtc` (`:90`). |
 
 ---
 
@@ -101,31 +99,29 @@ Locked `@Ui/Ux` direction (copy frozen; remaining product/tech gaps in § Clarif
 
 ### User Story 1 — Open the hidden waiting bill from the station tile (Priority: P1)
 
-An operator has a station whose tile shows a live session while an older bill on that same station is still waiting for payment. The operator uses a warning strip on the tile and opens that bill in `#bill` without using the queue screen and without waiting for the live session to end.
+An operator has a station whose tile shows a primary session while one remaining `AwaitingPayment` or `BillOpen` bill is hidden. The operator uses the warning strip and opens that bill in `#bill`.
 
-**Why this priority**: This is Issue #24.
+**Why this priority**: Issue #24.
 
-**Independent Test**: Seed a station with a primary live session plus one older waiting bill; confirm the tile still shows the live session; click the strip; `#bill` shows that waiting bill’s session.
+**Independent Test**: Seed primary `Playing` plus one `AwaitingPayment` with pending bill; tile `sessionId` stays the live session; strip click opens the waiting bill; tile-body click still opens session actions.
 
 **Acceptance Scenarios**:
 
-1. **Given** station `PC-E` has primary session status shown on the tile **and** exactly one older waiting bill that is not that primary session, **When** the operator clicks the strip, **Then** `#bill` opens for that waiting bill’s `sessionId` and the tile-body click path is not fired.
-2. **Given** the same station, **When** the operator clicks the tile body (not the strip), **Then** today’s `onTileClick` behaviour for the primary session still runs.
-3. **Given** a station with **zero** waiting bills besides the primary displayed session, **When** the grid renders, **Then** `.tile-awaiting-bill-chip` is absent.
+1. **Given** remaining strip count `=== 1`, **When** the operator clicks the strip, **Then** `#bill` opens for that remaining bill’s `sessionId` and `onTileClick` does not run.
+2. **Given** the same station, **When** the operator clicks the tile body, **Then** today’s `onTileClick` for the primary session still runs.
+3. **Given** remaining strip count `=== 0` (including a primary that is the only waiting bill), **When** the grid renders, **Then** `.tile-awaiting-bill-chip` is absent.
 
 ---
 
-### User Story 2 — Pick among several waiting bills (Priority: P1)
+### User Story 2 — Pick among several remaining waiting bills (Priority: P1)
 
-When more than one waiting bill is in the strip’s set, the operator opens a `cpPick` list (oldest first), chooses a row, and lands on that bill in `#bill`. Cancel leaves `#bill` unchanged.
+When remaining count `>= 2`, the operator opens `cpPick` oldest first, chooses a row, and lands on that bill in `#bill`. Cancel leaves `#bill` unchanged.
 
-**Why this priority**: Brief §3 locks the 1-vs-many split.
-
-**Independent Test**: Seed two waiting bills in the strip set; click the strip; confirm `cpPick` lists both oldest first; select the older row; `#bill` opens that session.
+**Independent Test**: Seed remaining two waiting bills; strip opens `cpPick` with locked copy; oldest row first; select opens that `sessionId`.
 
 **Acceptance Scenarios**:
 
-1. **Given** strip count `>= 2`, **When** the operator activates the strip, **Then** `cpPick` opens with the locked title/body/cancel copy and rows oldest first.
+1. **Given** remaining count `>= 2`, **When** the operator activates the strip, **Then** `cpPick` opens with locked title/body/cancel and rows ordered by `StartedAtUtc` ascending, then `SessionId` ascending.
 2. **Given** that `cpPick` is open, **When** the operator selects a row, **Then** `cpPick` closes and `openBillScreen` runs for that row’s `sessionId`.
 3. **Given** that `cpPick` is open, **When** the operator cancels, **Then** no bill is opened.
 
@@ -133,31 +129,31 @@ When more than one waiting bill is in the strip’s set, the operator opens a `c
 
 ### User Story 3 — Primary tile stays the live session (Priority: P2)
 
-The tile continues to show the primary session’s title, status, amount, game/internet chips, and buffet icon. The strip is warning-toned and does not replace Playing / Paused / Danger visuals.
-
-**Why this priority**: Brief §3.1 locks primary-session display.
-
-**Independent Test**: With a live `Playing` primary and one waiting bill, assert tile `status` / `sessionId` / `amountToman` still belong to the live session, and the strip is present.
+The tile continues to show the primary session’s title, status, amount, game/internet chips, and buffet icon.
 
 **Acceptance Scenarios**:
 
 1. **Given** primary `Playing` plus a waiting bill, **When** the grid renders, **Then** tile `status` remains `Playing` and `sessionId` remains the live session.
-2. **Given** that tile, **When** the operator uses the buffet icon, **Then** buffet still opens and the strip click does not run.
+2. **Given** primary `Paused` plus a waiting bill, **When** the grid renders, **Then** the strip is present (**Q3=C**) and tile `status` remains `Paused`.
+3. **Given** that tile, **When** the operator uses the buffet icon, **Then** buffet still opens and the strip click does not run.
 
 ---
 
 ### Edge Cases
 
-- Station with **no** `Open` session and **`>= 2` `AwaitingPayment` bills**: `PickTileSession` currently shows one of them as primary. Whether the strip lists the remaining bill(s), all waiting bills, or stays hidden is **[NEEDS CLARIFICATION: Q2]**.
-- Primary `Paused` (console) plus older waiting bill(s): brief text says “active `Open` session”. Whether the strip appears is **[NEEDS CLARIFICATION: Q3]**.
-- `BillOpen` and unresolved `ManualSettle` beside a newer live session: brief names `AwaitingPayment`; live “Waiting for payment” includes `BillOpen`; Issue #24 B2 names `ManualSettle`. Membership of the strip set is **[NEEDS CLARIFICATION: Q1]**.
-- Two waiting bills with the same ordering timestamp: tie-break is **[NEEDS CLARIFICATION: Q6]**.
-- Waiting bill with no usable clock for `HH:mm`: locked fallback row title `صورتحساب ⁨{i}⁩`. Index origin is **[NEEDS CLARIFICATION: Q7]**.
-- Strip click after the waiting bill was settled on another poll: operator-visible failure copy is **[NEEDS CLARIFICATION: Q8]**.
-- Virtual buffet-only tile (`id` buffet station, `sessionId` null): no station sessions; strip stays hidden.
-- Idle `Free` / `FreeUse` / `Broken` / `Reserved` tiles: live start/transfer rules keep `AwaitingPayment` from sharing a station with a new start; if a waiting bill is the only non-closed session, `PickTileSession` already surfaces it as primary `Waiting for payment`.
-- Grid poll (`refreshGrid` → `replaceChildren`): strip must be re-created from the latest tile payload.
-- `openapi.json` is off-limits; additive grid fields must not require a new route.
+- **No `Open` session, `>= 2` waiting bills** (**Q2=A**): `PickTileSession` shows one waiting bill as primary. Strip lists **remaining** bills only (`remaining = total - 1`). Remaining `=== 1` → singular strip, direct `#bill`. Remaining `>= 2` → `cpPick` of remaining bills.
+- **Primary `Paused`** (**Q3=C**): strip shows when remaining set is non-empty.
+- **`BillOpen`** (**Q1=B**): included when it has a `PendingBill` and is not the primary session.
+- **Unresolved `ManualSettle`** (**Q1=B**): excluded. After resolve it becomes `AwaitingPayment` and enters the strip set if hidden.
+- **Equal `StartedAtUtc`** (**Q6=A**): `SessionId` ascending.
+- **Unusable `StartedAtUtc`** (**Q4=B** fallback): use `FrozenAtUtc` for `HH:mm`; if that is also unusable, row title `صورتحساب ⁨{i}⁩` with 1-based oldest-first `{i}` (**Q7=A**). Ordering still uses `StartedAtUtc` then `SessionId`.
+- **`GET …/bill` fails after strip/`cpPick`** (**Q8=A**): existing `api()` / `#error` mapping; then `refreshGrid()`. No new Persian.
+- Virtual buffet-only tile: `awaitingBills` is `[]`; no strip.
+- Idle `Free` / `FreeUse` / `Broken` / `Reserved`: no non-closed sessions ⇒ `awaitingBills` is `[]`.
+- Grid poll rebuilds tiles from the latest payload.
+- `openapi.json` stays untouched; no new route.
+
+**Usable clock**: a timestamp is usable when it is not `default(DateTime)` / year `< 2000`. `StartedAtUtc` is required on the entity and is usable in normal data.
 
 ---
 
@@ -165,21 +161,19 @@ The tile continues to show the primary session’s title, status, amount, game/i
 
 ### Functional Requirements
 
-- **FR-001**: `GET /api/operator/grid` MUST keep every existing tile field and meaning. Waiting-bill data MUST be additive fields on that same tile payload. MUST NOT add a new `/api/operator/*` route.
-- **FR-002**: `.tile` MUST keep showing the primary session chosen by today’s `PickTileSession` rules (title, status, amount, game/internet chips, buffet icon). Tile-body click MUST keep today’s `onTileClick` behaviour.
-- **FR-003**: When the station has waiting bill(s) that belong in the strip set and are not the primary displayed session, the UI MUST render `<button type="button" class="tile-awaiting-bill-chip">` at the bottom of `.tile`. The strip MUST use warning (amber/gold) tone, distinct from Playing green and Danger red. Touch target MUST be ≥ 40px on desktop and ≥ 44px below 768px width.
-- **FR-004**: Strip click / Enter / Space MUST call `stopPropagation` so the tile-body handler does not run.
-- **FR-005**: Strip MUST be hidden when the strip-set count is `0`. Strip MUST NOT duplicate a primary tile whose own state is already the single waiting bill in that set.
-- **FR-006**: Strip count `=== 1` MUST open that waiting bill in `#bill` through existing `openBillScreen(sessionId)` (`GET /api/operator/sessions/{sessionId}/bill`).
-- **FR-007**: Strip count `>= 2` MUST open `cpPick` listing the strip-set bills **oldest first**. Selecting a row MUST close `cpPick` and open that bill in `#bill`. Cancel MUST use locked label `انصراف`.
-- **FR-008**: Which session statuses belong in the strip set is **[NEEDS CLARIFICATION: Q1 — `AwaitingPayment` only vs also `BillOpen` vs also unresolved `ManualSettle`]**.
-- **FR-009**: When the primary tile is itself a waiting bill and other waiting bills exist on the same station, strip visibility and count are **[NEEDS CLARIFICATION: Q2]**.
-- **FR-010**: Whether a primary `Paused` session shows the strip is **[NEEDS CLARIFICATION: Q3]**.
-- **FR-011**: The clock used for oldest-first order and for row title Tehran `HH:mm` is **[NEEDS CLARIFICATION: Q4]**.
-- **FR-012**: The toman value shown as `{مبلغ}` on each `cpPick` row is **[NEEDS CLARIFICATION: Q5]**.
-- **FR-013**: Ordering tie-break when the Q4 clock values are equal is **[NEEDS CLARIFICATION: Q6]**.
-- **FR-014**: Locked Persian copy in § Locked `@Ui/Ux` copy MUST be used verbatim (Persian digits, `٬`, FSI/PDI `⁨...⁩` around LTR station ids). No other Persian operator copy may be invented.
-- **FR-015**: Implementation MUST NOT edit `openapi.json`, `OpenApiOperatorRoutesDriftTests.cs`, migrations, or `PackageRemoval*`.
+- **FR-001**: `GET /api/operator/grid` MUST keep every existing tile field and meaning. MUST add `awaitingBills` (array) on **every** tile object, including idle and buffet-only tiles. MUST NOT add a new `/api/operator/*` route. MUST NOT change `PickTileSession` primary selection.
+- **FR-002**: Each `awaitingBills` element MUST be `{ sessionId, startedAtUtc, frozenAtUtc, collectibleToman }` where `collectibleToman` is stored `PendingBill.CollectibleToman` (**Q5=A**), `startedAtUtc` is `PlaySession.StartedAtUtc`, and `frozenAtUtc` is `PendingBill.FrozenAtUtc`.
+- **FR-003**: `awaitingBills` MUST contain exactly the remaining strip set: station sessions with status `AwaitingPayment` or `BillOpen`, with a `PendingBill`, excluding the primary displayed session (**Q1=B**, **Q2=A**, **Q3=C**). Unresolved `ManualSettle` MUST NOT appear. Array order MUST be `startedAtUtc` ascending, then `sessionId` ascending (**Q4=B**, **Q6=A**).
+- **FR-004**: `.tile` MUST keep showing the primary session (title, status, amount, game/internet chips, buffet icon). Tile-body click MUST keep today’s `onTileClick`.
+- **FR-005**: When `awaitingBills.length >= 1`, the UI MUST render `<button type="button" class="tile-awaiting-bill-chip">` at the **bottom** of `.tile`. Warning amber/gold surface, strong warning border, high-contrast text; distinct from Playing green and Danger red. Touch target ≥ 40px desktop and ≥ 44px when viewport width `< 768px`.
+- **FR-006**: Strip click / Enter / Space MUST `stopPropagation` so the tile-body handler does not run.
+- **FR-007**: Strip MUST be hidden when `awaitingBills.length === 0`.
+- **FR-008**: `awaitingBills.length === 1` MUST open that `sessionId` in `#bill` via `openBillScreen`.
+- **FR-009**: `awaitingBills.length >= 2` MUST open `cpPick` listing those bills in array order. Selecting a row MUST close `cpPick` and open that bill. Cancel label `انصراف`. `cpPick` body MUST use the locked sentence (pass as `prompt` or `body`; live `cpPick` accepts both).
+- **FR-010**: Row title MUST be `جلسهٔ ⁨{زمان}⁩` with Tehran `HH:mm` Persian digits from `startedAtUtc` when usable, else from `frozenAtUtc` when usable, else `صورتحساب ⁨{i}⁩` with 1-based Persian `{i}` (**Q4=B**, **Q7=A**). Trailing MUST be `{مبلغ} تومان` with Persian digits + `٬` from `collectibleToman`.
+- **FR-011**: Locked Persian copy MUST be used verbatim, including FSI/PDI around LTR `stationId`, `{n}`, `{زمان}`, and `{i}`. `{n}` is `awaitingBills.length` in Persian digits. No other Persian operator copy may be invented.
+- **FR-012**: If `openBillScreen` fails after strip or `cpPick` select, keep existing `api()` / `#error` mapping and immediately `refreshGrid()` (**Q8=A**).
+- **FR-013**: Implementation MUST NOT edit `openapi.json`, `OpenApiOperatorRoutesDriftTests.cs`, `OperatorControllers.cs`, `cp-layer.js`, migrations, or `PackageRemoval*`.
 
 ### Locked `@Ui/Ux` copy (verbatim)
 
@@ -198,48 +192,57 @@ The tile continues to show the primary session’s title, status, amount, game/i
 
 ### Key Entities
 
-- **Station tile payload**: one JSON object per active station from `GET /api/operator/grid`, today keyed by `PickTileSession`.
-- **Play session**: `Status`, `StartedAtUtc`, `EndedAtUtc`, `StationId`, optional `PendingBill`, optional `ManualSettleReason`.
-- **Pending bill**: `FrozenAtUtc`, `OpenedAtUtc`, `CollectibleToman`, `UnroundedPayableToman`; 1:1 with a session when a bill is open / awaiting payment.
-- **`#bill`**: operator panel section opened by `sessionId`, not by pending-bill id.
+- **Station tile payload**: one JSON object per active station from `GET /api/operator/grid`, plus buffet-only virtual tile.
+- **`awaitingBills`**: remaining waiting bills for that station, oldest first.
+- **Play session**: `Status`, `StartedAtUtc`, `StationId`, optional `PendingBill`.
+- **Pending bill**: `FrozenAtUtc`, `CollectibleToman`.
+- **`#bill`**: opened by `sessionId`.
 
 ---
 
 ## Success Criteria *(mandatory)*
 
-### Measurable Outcomes
-
-- **SC-001**: With a primary live session and one strip-set waiting bill, the operator can open that bill from the station tile in one strip activation.
-- **SC-002**: With two or more strip-set waiting bills, the operator can open any listed bill from the tile via `cpPick` without using the queue screen.
-- **SC-003**: Tile-body click on a primary `Playing` / `Paused` session still opens session actions, not the waiting bill.
-- **SC-004**: Stations with no strip-set waiting bill besides the primary session show no `.tile-awaiting-bill-chip`.
-- **SC-005**: Existing `GET /api/operator/grid` consumers that ignore unknown fields still see the same primary `status` / `sessionId` / `amountToman` as today.
+- **SC-001**: Primary live session + one remaining waiting bill → one strip activation opens that bill in `#bill`.
+- **SC-002**: Remaining count `>= 2` → `cpPick` oldest first; any listed bill opens from the tile.
+- **SC-003**: Tile-body click on primary `Playing` / `Paused` still opens session actions.
+- **SC-004**: Remaining count `0` → no `.tile-awaiting-bill-chip`.
+- **SC-005**: Existing grid consumers still see the same primary `status` / `sessionId` / `amountToman`.
 - **SC-006**: Zero new operator routes; zero migrations; `openapi.json` unchanged in this lane.
+- **SC-007**: After a failed bill open from the strip, `#error` uses existing mapping and the grid refreshes.
 
 ---
 
 ## Assumptions
 
-- `#bill` continues to open by **session id** through `openBillScreen` / `GET /api/operator/sessions/{sessionId}/bill`.
-- `PickTileSession` primary selection stays as on `b39e40ce` unless a clarify answer changes it.
-- F03 `cpPick` is the dialog pattern; F03’s Latin amount digits are **not** a copy source — locked copy requires Persian digits + `٬`.
-- Stage 3 tests will seed coexistence through live flows (ManualSettle → start → resolve) and/or direct DB rows; the exact seed path is a plan concern after clarify.
-- Constitution file is unfilled; this spec does not invent constitution gates.
+- `#bill` continues to open by session id.
+- `PickTileSession` stays as on `b39e40ce`.
+- F03 `cpPick` is the dialog pattern; F03 Latin amount digits are not the copy source.
+- Stage 3 seeds live ManualSettle → start → resolve for `Open` + `AwaitingPayment`, and DB-inserts `BillOpen` / multi-`AwaitingPayment` rows the start gate would otherwise block.
+- Constitution file is unfilled.
 
 ---
 
 ## Clarifications
 
-### `/speckit.clarify` — 2026-12-22
+### Locked clarify rulings (verbatim) — 2026-12-22 18:33 Tehran
 
-**Open clarify questions: 8.** Answers must come from بن / صادق / `@Ui/Ux`. This Stage 1 round does **not** choose options.
+- **Q1 = B (صادق):** Strip set = other `AwaitingPayment` **and** `BillOpen` sessions on the station (both map to `Waiting for payment` and have a pending bill `#bill` can open). Unresolved `ManualSettle` stays out (remains in the manual-settle queue until resolved, after which it becomes `AwaitingPayment` and appears on the strip if hidden).
+- **Q2 = A (صادق + @Ui/Ux):** Strip lists only **remaining** waiting bills that are **not** the primary displayed session (`remaining = total - 1`, no duplicate). If `remaining === 1`, singular label and direct `#bill` open; if `remaining >= 2`, `cpPick` listing those remaining bills.
+- **Q3 = C (صادق):** Show the strip whenever the waiting-bill set (`Q1=B`) minus the primary displayed session is non-empty (covers `Playing`, `Paused`, and any other non-waiting primary, plus Q2=A when primary is itself one waiting bill and another exists).
+- **Q4 = B (بن + @Ui/Ux):** `PlaySession.StartedAtUtc` drives oldest-first ordering and row `HH:mm` (Tehran time, Persian digits) in `جلسهٔ ⁨{زمان}⁩`. Fallback chain: `StartedAtUtc` → `FrozenAtUtc` → `صورتحساب ⁨{i}⁩` (Q7 A).
+- **Q5 = A (بن):** Stored `PendingBill.CollectibleToman` for `{مبلغ}` (`{مبلغ} تومان`, Persian digits + `٬`), matching the waiting tile on the grid.
+- **Q6 = A (بن):** Tie-break when `StartedAtUtc` timestamps are equal: `SessionId` ascending (stable GUID order).
+- **Q7 = A (@Ui/Ux):** `{i}` in fallback `صورتحساب ⁨{i}⁩` is 1-based index in the oldest-first list (`۱` for oldest row, `۲`, …), Persian digits, wrapped in FSI/PDI.
+- **Q8 = A (@Ui/Ux):** No new copy. Keep existing `api()` / `#error` mapping on failed `GET …/bill`, then immediately call `refreshGrid()` so the strip updates.
 
-| Group | Open count | IDs |
-| --- | --- | --- |
-| BUSINESS | **3** | Q1, Q2, Q3 |
-| TECHNICAL | **3** | Q4, Q5, Q6 |
-| PERSIAN UI COPY | **2** | Q7, Q8 |
+### `/speckit.clarify` — 2026-12-22 (resolved)
 
-See [`clarify-questions.md`](./clarify-questions.md).
+**0 open clarify questions.**
 
-**STOP.** Do not write `plan.md`, `tasks.md`, or `analyze.md`. Do not implement. Do not open a PR.
+| Group | Open count |
+| --- | --- |
+| BUSINESS | **0** (Q1=B, Q2=A, Q3=C) |
+| TECHNICAL | **0** (Q4=B, Q5=A, Q6=A) |
+| PERSIAN UI COPY | **0** (Q7=A, Q8=A) |
+
+See [`clarify-questions.md`](./clarify-questions.md). Proceed through `plan.md` → `tasks.md` → `analyze.md`. **STOP before implement.** Do **not** write `APPROVED: implement specs/052-station-tile-awaiting-bill`.
