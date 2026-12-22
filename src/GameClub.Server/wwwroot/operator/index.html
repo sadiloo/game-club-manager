@@ -18,6 +18,10 @@
     .tile[data-status="Broken"] { background: #ffcdd2; }
     .tile[data-status="Reserved"] { background: #e1bee7; }
     .buffet-icon { position: absolute; left: 6px; top: 6px; font-size: 1.1rem; border: none; background: #fff; border-radius: 6px; cursor: pointer; padding: 0.15rem 0.35rem; }
+    .tile-awaiting-bill-chip { display: block; width: 100%; box-sizing: border-box; margin-top: 0.5rem; min-height: 40px; background: #ffe082; border: 2px solid #f57f17; color: #3e2723; font-weight: 600; border-radius: 6px; cursor: pointer; }
+    @media (max-width: 767px) {
+      .tile-awaiting-bill-chip { min-height: 44px; }
+    }
     .hidden { display: none; }
     #error { color: #b00020; white-space: pre-wrap; }
     #mgrFreeIdleErr { color: #b00020; }

@@ -1190,9 +1190,97 @@ async function refreshGrid() {
       };
       el.appendChild(icon);
     }
+    const awaitingBills = Array.isArray(t.awaitingBills) ? t.awaitingBills : [];
+    if (awaitingBills.length >= 1) {
+      el.appendChild(buildAwaitingBillChip(t, awaitingBills));
+    }
     el.onclick = () => onTileClick(t);
     grid.appendChild(el);
   }
+}
+
+function awaitingBillFaDigits(n) {
+  return String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
+}
+
+function awaitingBillUsableIso(iso) {
+  if (iso == null || iso === "") return false;
+  const d = new Date(iso);
+  return !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2000;
+}
+
+function awaitingBillRowTitle(bill, index1) {
+  const iso = awaitingBillUsableIso(bill.startedAtUtc)
+    ? bill.startedAtUtc
+    : awaitingBillUsableIso(bill.frozenAtUtc)
+      ? bill.frozenAtUtc
+      : null;
+  if (!iso) {
+    return "صورتحساب " + wrapFsi(awaitingBillFaDigits(index1));
+  }
+  return "جلسهٔ " + wrapFsi(formatTehranHmFromUtc(iso));
+}
+
+async function openAwaitingBillFromTile(t, sessionId) {
+  document.getElementById("sessionActions").classList.add("hidden");
+  selectedTile = { id: t.id, name: t.name, sessionId, openSaleId: null };
+  try {
+    await openBillScreen(sessionId);
+  } catch (_) {
+    await refreshGrid();
+  }
+}
+
+async function activateAwaitingBillChip(t, bills) {
+  if (bills.length === 1) {
+    await openAwaitingBillFromTile(t, bills[0].sessionId);
+    return;
+  }
+  const rows = bills.map((b, i) => ({
+    id: i,
+    title: awaitingBillRowTitle(b, i + 1),
+    trailing: pcInternetFormatToman(b.collectibleToman) + " تومان",
+    data: b,
+  }));
+  const picked = await cpPick({
+    title: "صورتحساب‌های در انتظار پرداخت — " + wrapFsi(t.id),
+    prompt: "صورتحسابی را که می‌خواهید تسویه کنید انتخاب کنید.",
+    cancelLabel: "انصراف",
+    rows,
+  });
+  if (picked && picked.data && picked.data.sessionId) {
+    await openAwaitingBillFromTile(t, picked.data.sessionId);
+  }
+}
+
+function buildAwaitingBillChip(t, bills) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "tile-awaiting-bill-chip";
+  const nFa = awaitingBillFaDigits(bills.length);
+  if (bills.length === 1) {
+    chip.textContent = "صورتحساب در انتظار پرداخت";
+    const aria = "باز کردن صورتحساب در انتظار پرداخت ایستگاه " + wrapFsi(t.id);
+    chip.title = aria;
+    chip.setAttribute("aria-label", aria);
+  } else {
+    chip.textContent = wrapFsi(nFa) + " صورتحساب در انتظار پرداخت";
+    const aria = "نمایش " + wrapFsi(nFa) + " صورتحساب در انتظار پرداخت ایستگاه " + wrapFsi(t.id);
+    chip.title = aria;
+    chip.setAttribute("aria-label", aria);
+  }
+  chip.onclick = async (ev) => {
+    ev.stopPropagation();
+    await activateAwaitingBillChip(t, bills);
+  };
+  chip.onkeydown = async (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      await activateAwaitingBillChip(t, bills);
+    }
+  };
+  return chip;
 }
 
 async function runPendingListAction(button, kind, rowId, run, refreshList, opts) {

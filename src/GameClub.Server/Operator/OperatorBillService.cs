@@ -1217,6 +1217,12 @@ public sealed class OperatorBillService(
     }
 }
 
+internal sealed record AwaitingBillTileItem(
+    Guid SessionId,
+    DateTime StartedAtUtc,
+    DateTime FrozenAtUtc,
+    long CollectibleToman);
+
 public sealed class OperatorGridService(
     AppDbContext db,
     SessionService sessions,
@@ -1259,12 +1265,12 @@ public sealed class OperatorGridService(
             .ToListAsync(ct);
         var byStation = openSessions
             .GroupBy(s => s.StationId)
-            .ToDictionary(g => g.Key, g => PickTileSession(g.ToList()));
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         var tiles = new List<object>();
         foreach (var station in stations)
         {
-            if (!byStation.TryGetValue(station.Id, out var session))
+            if (!byStation.TryGetValue(station.Id, out var onStation))
             {
                 var idleStatus = openFreeUses.ContainsKey(station.Id)
                     ? "FreeUse"
@@ -1309,10 +1315,12 @@ public sealed class OperatorGridService(
                     snapshotOfflineRatesMissing = !idleInet.SnapshotHasOfflineRates,
                     nextHourlyToman = idleInet.NextHourlyToman,
                     nextBand = idleInet.NextBand,
+                    awaitingBills = Array.Empty<AwaitingBillTileItem>(),
                 });
                 continue;
             }
 
+            var session = PickTileSession(onStation);
             var status = MapStatus(session);
             long? amount = null;
             if (status is "Playing" or "Paused")
@@ -1378,6 +1386,7 @@ public sealed class OperatorGridService(
                 snapshotOfflineRatesMissing = !playInet.SnapshotHasOfflineRates,
                 nextHourlyToman = playInet.NextHourlyToman,
                 nextBand = playInet.NextBand,
+                awaitingBills = SelectAwaitingBills(onStation, session.Id),
             });
         }
 
@@ -1392,6 +1401,7 @@ public sealed class OperatorGridService(
             amountToman = (long?)null,
             sessionId = (Guid?)null,
             openSaleId = (Guid?)null,
+            awaitingBills = Array.Empty<AwaitingBillTileItem>(),
         });
 
         return tiles;
@@ -1424,6 +1434,26 @@ public sealed class OperatorGridService(
             .Distinct()
             .OrderBy(x => x)
             .ToArray();
+    }
+
+    internal static IReadOnlyList<AwaitingBillTileItem> SelectAwaitingBills(
+        IReadOnlyList<PlaySessionEntity> onStation,
+        Guid primarySessionId)
+    {
+        static bool IsWaitingBill(PlaySessionEntity s) =>
+            (s.Status is SessionStatus.AwaitingPayment or SessionStatus.BillOpen)
+            && s.PendingBill is not null;
+
+        return onStation
+            .Where(s => IsWaitingBill(s) && s.Id != primarySessionId)
+            .OrderBy(s => s.StartedAtUtc)
+            .ThenBy(s => s.Id)
+            .Select(s => new AwaitingBillTileItem(
+                s.Id,
+                s.StartedAtUtc,
+                s.PendingBill!.FrozenAtUtc,
+                s.PendingBill!.CollectibleToman))
+            .ToList();
     }
 
     private static PlaySessionEntity PickTileSession(IReadOnlyList<PlaySessionEntity> onStation)
