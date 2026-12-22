@@ -71,6 +71,59 @@ public sealed class S51_01_LeftoverGateFollowupTests
         Assert.True(GameClubPrefixedTestDatabase.ShouldCountAsLeftoverDatabaseName(name), name);
     }
 
+    [Theory]
+    [InlineData("gameclub_test_b6aabbccddeeff")]
+    [InlineData("gameclub_test_custom_tpl")]
+    public void leftover_scan_excludes_module_init_original_even_when_not_ci_label(string originalTemplate)
+    {
+        // QA-133-B3: installer B-6 / custom local templates captured at module init must not count.
+        Assert.False(
+            GameClubPrefixedTestDatabase.IsCiOrLocalTemplateDatabaseName(originalTemplate),
+            originalTemplate);
+        Assert.False(
+            GameClubPrefixedTestDatabase.ShouldCountAsLeftoverDatabaseName(
+                originalTemplate,
+                originalTemplateDatabaseName: originalTemplate),
+            originalTemplate);
+    }
+
+    [Fact]
+    public void leftover_scan_counts_b6_and_minted_when_not_module_init_original()
+    {
+        const string moduleInitOriginal = "gameclub_test_b6aabbccddeeff";
+        // Different b6* name and a normal minted 12-hex are still leftovers.
+        Assert.True(GameClubPrefixedTestDatabase.ShouldCountAsLeftoverDatabaseName(
+            "gameclub_test_b6ffffffffffff",
+            originalTemplateDatabaseName: moduleInitOriginal));
+        Assert.True(GameClubPrefixedTestDatabase.ShouldCountAsLeftoverDatabaseName(
+            "gameclub_test_deadbeef001a",
+            originalTemplateDatabaseName: moduleInitOriginal));
+    }
+
+    [Fact]
+    public void leftover_scan_never_excludes_via_mutated_runtime_gameclub_test_database_env()
+    {
+        // ADJ-3: mutated runtime env naming a leaked DB must not cause exclusion.
+        var prior = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        const string leaked = "gameclub_test_cafebabecafe";
+        const string moduleInitOriginal = "gameclub_test_1_1_linux";
+        try
+        {
+            Environment.SetEnvironmentVariable(
+                "GAMECLUB_TEST_DATABASE",
+                "Host=localhost;Port=55432;Database=" + leaked + ";Username=u;Password=p");
+            Assert.True(
+                GameClubPrefixedTestDatabase.ShouldCountAsLeftoverDatabaseName(
+                    leaked,
+                    originalTemplateDatabaseName: moduleInitOriginal),
+                "runtime env Database must not exclude a test-created leftover");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", prior);
+        }
+    }
+
     [Fact]
     public void unset_template_leftover_check_fails_loud_in_ci_or_release_naming_variable()
     {

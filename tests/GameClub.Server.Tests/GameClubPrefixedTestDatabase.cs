@@ -341,9 +341,16 @@ internal class GameClubPrefixedTestDatabase : IDisposable
 
     /// <summary>
     /// Test-created DB names eligible for leftover counting (ADJ-3): <c>gameclub_test_*</c> and
-    /// <c>gc_pr4_mig_*</c>, excluding shared/template labels. Never consults the current env datname.
+    /// <c>gc_pr4_mig_*</c>, excluding shared/template labels and the process-original template.
+    /// Never consults the mutated runtime <c>GAMECLUB_TEST_DATABASE</c> env datname (ADJ-3).
     /// </summary>
-    public static bool ShouldCountAsLeftoverDatabaseName(string databaseName)
+    /// <param name="originalTemplateDatabaseName">
+    /// Optional override of the module-init original template name (unit tests). When null, uses
+    /// <see cref="GameClubTestDatabaseOriginalTemplateCapture.TryGetDatabaseName"/>.
+    /// </param>
+    public static bool ShouldCountAsLeftoverDatabaseName(
+        string databaseName,
+        string? originalTemplateDatabaseName = null)
     {
         if (string.IsNullOrEmpty(databaseName))
         {
@@ -361,12 +368,14 @@ internal class GameClubPrefixedTestDatabase : IDisposable
             return false;
         }
 
-        // Original process template (ADJ-4 module-init capture, else factory capture) when it is a template.
-        var original = GameClubTestDatabaseOriginalTemplateCapture.TryGetDatabaseName()
+        // QA-133-B3 / ADJ-4: module-init capture is the caller's pre-existing template (before any
+        // mint in this process) — exclude it unconditionally (e.g. installer B-6 gameclub_test_b6*).
+        // Do not require IsCiOrLocalTemplateDatabaseName; do not use the runtime env datname.
+        var original = originalTemplateDatabaseName
+                       ?? GameClubTestDatabaseOriginalTemplateCapture.TryGetDatabaseName()
                        ?? GameClubWebApplicationFactory.TryGetCapturedProcessLevelTemplateDatabaseName();
         if (!string.IsNullOrEmpty(original)
-            && string.Equals(databaseName, original, StringComparison.Ordinal)
-            && IsCiOrLocalTemplateDatabaseName(original))
+            && string.Equals(databaseName, original, StringComparison.Ordinal))
         {
             return false;
         }
