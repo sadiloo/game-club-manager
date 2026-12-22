@@ -17,7 +17,7 @@ namespace GameClub.Server.Tests;
 [Collection("server")]
 public sealed class StationDefaultsRoleAuditTests(GameClubWebApplicationFactory factory)
 {
-    internal const string AuditAction = GameClub.Server.Services.StationService.DefaultsAuditAction;
+    internal const string AuditAction = "settings.station_defaults";
     internal const string ForbiddenMsg = "شما اجازهٔ این کار را ندارید.";
 
     private static StringContent Json(string body)
