@@ -1,13 +1,10 @@
-# /speckit.clarify — 053-audit-actor-sweep-machine-stop
+# /speckit.clarify — 053-audit-actor-sweep-machine-stop (**RESOLVED**)
 
 **Feature dir**: `specs/053-audit-actor-sweep-machine-stop`  
-**Spec**: `spec.md` § Clarifications — **OPEN**.  
-**Round**: Stage 1 clarify. Questions below are unanswered. Do **not** treat any option as selected.  
-**Base inspected**: `main` `a55b3ea5145cb20a5efd8354985ae45373c02c91`.
+**Spec**: `spec.md` § Clarifications — **answers locked** (Q1=B, Q2=A, Q3=A, Q4=A, Q5=A, Q6=A, Q7=A, Q8=A, Q9=A, Q10=A, Q11=A = بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`).  
+**Round**: clarify complete. This file remains the question roster; do **not** edit options to “pick” winners here. Answers are recorded verbatim in `spec.md`.
 
-Issue #14 asks that sweep and machine-key close audit rows carry a clear actor (system / machine key / similar). Live inspection found more null-actor writers than those two paths. This file lists the open questions only.
-
-**STOP at clarify.** No `plan.md` / `tasks.md` / `analyze.md`. No implementation. No PR.
+**0 open clarify questions.** Stage 2 continues through `plan` → `tasks` → `analyze`. **STOP before implement.**
 
 ---
 
@@ -17,41 +14,43 @@ Issue #14 asks that sweep and machine-key close audit rows carry a clear actor (
 
 **Tag**: BUSINESS (صادق) / TECHNICAL (بن)
 
-**Context**: Issue #14 names sweep and machine-key close. On `a55b3ea5`, `ActorUserId` is also null for many other live writers: machine-key station/session/rate APIs, kiosk device audits, unauthenticated `user.login_locked`, kiosk `StopAsync` callers, and sweep companion rows `internet.auto_on` / `pc_overshoot`. `PanelLoginLockTests` currently **requires** `user.login_locked` to keep `ActorUserId` null.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q1 = B**
 
-**Options**
+Scope is dead-PC sweep `session.stop` (`reason=auto-close`) + machine-key `POST /api/sessions/{id}/stop` `session.stop` (`reason=stop`) **plus** companion audits written during those same closes (`internet.auto_on`, `pc_overshoot`).
 
-- **A)** Literal Issue #14 only: dead-PC sweep `session.stop` (`reason=auto-close`) and machine-key `POST /api/sessions/{id}/stop` `session.stop` (`reason=stop`). Companion and other null-actor rows stay as today.
-- **B)** Those two `session.stop` rows **plus** companion audits written on the same close (`internet.auto_on`, and `pc_overshoot` when it fires). Other null-actor writers stay as today.
-- **C)** Every live `audit_log` writer that currently persists a null / omitted actor, including kiosk, login-lock, and other machine-key APIs.
+**Options** (historical)
 
----
+- **A)** Literal Issue #14 `session.stop` rows only
+- **B)** Those two `session.stop` rows **plus** companion audits ← **LOCKED**
+- **C)** Every live null-actor writer
 
 ### Q2. What exact actor values distinguish operator vs sweep vs machine-key?
 
 **Tag**: BUSINESS (صادق) / TECHNICAL (بن)
 
-**Context**: Issue #14 says “system / machine key / similar” but does not freeze strings or enum members. Operator rows today store the operator `Guid` in `ActorUserId`. Sweep and machine-key rows store null. Tests and any future reader need frozen values.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q2 = A**
 
-**Options**
+Exact English code tokens: `"system"` (dead-PC sweep), `"machine-key"` (`POST /api/sessions/{id}/stop`), and `"operator"` (operator-authenticated rows with `ActorUserId != null`).
 
-- **A)** Two non-operator labels: `system` for sweep, `machine-key` for API-key close. Operator rows keep the operator user id and need no extra non-operator label.
-- **B)** Three non-operator labels: `system` (sweep), `machine-key` (API-key close), and `kiosk` (kiosk-originated close / kiosk audits), plus operator user id for cookie-authenticated writes.
-- **C)** Product owners name the exact actor set and spellings (including whether operator rows get an explicit operator kind).
+**Options** (historical)
 
----
+- **A)** Tokens `"system"`, `"machine-key"`, and `"operator"` ← **LOCKED**
+- **B)** Add a distinct `"kiosk"` token
+- **C)** Product owners name another set
 
 ### Q3. Which `StopAsync` callers count as “machine-key close”?
 
 **Tag**: BUSINESS (صادق) / TECHNICAL (بن)
 
-**Context**: `SessionService.StopAsync` is shared. Live callers: `POST /api/sessions/{id}/stop` (API key), kiosk logout, kiosk heartbeat grace stop, kiosk operator-lock, and operator `POST /api/operator/sessions/{id}/force-logout`. Only the operator force-logout normally has `OperatorContext.UserId`. The others all write `session.stop` with `reason=stop` and a null actor today. There is no operator `POST .../stop`.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q3 = A**
 
-**Options**
+Only `POST /api/sessions/{id}/stop` counts as `"machine-key"`. Kiosk `StopAsync` callers (`logout`, `grace`, `operator-lock`) remain unchanged in this PR.
 
-- **A)** Only `POST /api/sessions/{id}/stop` is machine-key close. Kiosk `StopAsync` callers stay unchanged unless Q1 = C.
-- **B)** Every `StopAsync` caller with a null operator user is in scope, including kiosk logout / grace / operator-lock, using the Q2 actor rules.
-- **C)** Product owners list the exact `StopAsync` callers in scope and whether kiosk callers share the machine-key actor or get a distinct actor.
+**Options** (historical)
+
+- **A)** Only `POST /api/sessions/{id}/stop` ← **LOCKED**
+- **B)** Every null-operator `StopAsync` caller
+- **C)** Product owners list callers/actors
 
 ---
 
@@ -61,97 +60,99 @@ Issue #14 asks that sweep and machine-key close audit rows carry a clear actor (
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: `audit_log` columns today are `Id`, `AtUtc`, `Action`, `DetailsJson`, `ActorUserId`. There is no actor-kind column. `AuditService.Stage` writes only `ActorUserId = operatorContext.UserId`. AGENTS.md allows at most one EF migration per PR, named after the spec ID. Lane B is the migration lane if a migration is needed. `audit_log` is append-only.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q4 = A**
 
-**Options**
+Add a single nullable `ActorKind` string column (max length 32) on `audit_log` via one clean EF migration (named after `053-audit-actor-sweep-machine-stop`; no migration conflict since Lane A `#24` has zero migrations). Keep `ActorUserId` (`Guid?`) unchanged for operator user IDs.
 
-- **A)** Add column(s) such as `ActorKind` and/or `ActorLabel` (exact names/types from the chosen Q2 values) and one EF migration named after `053-audit-actor-sweep-machine-stop`. Keep `ActorUserId` for operator users.
-- **B)** No schema change. Keep writing `ActorUserId` as today and put the non-operator actor inside `DetailsJson` on in-scope rows.
-- **C)** No new columns. Store reserved sentinel `Guid` values in existing `ActorUserId` for sweep and machine-key (operator rows keep real user ids).
+**Options** (historical)
 
----
+- **A)** New `ActorKind` column + one migration ← **LOCKED**
+- **B)** `DetailsJson` only
+- **C)** Sentinel GUIDs in `ActorUserId`
 
 ### Q5. Do hosted sweep and `POST /api/internal/dead-pc-sweep` share one actor?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: Both call `DeadPcMonitor.RunDueClosuresAsync`. The HTTP entry is API-key authenticated. The hosted service has no HTTP caller. Both write the same `session.stop` / `reason=auto-close` shape today, with a null actor.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q5 = A**
 
-**Options**
+Both hosted `DeadPcSweepBackgroundService` and `POST /api/internal/dead-pc-sweep` write `ActorKind = "system"`.
 
-- **A)** Same actor for both paths (both are sweep / system close).
-- **B)** Different actors: hosted sweep = system/sweep; internal HTTP sweep = machine-key.
-- **C)** Product owners name the actor for each of the two entry points.
+**Options** (historical)
 
----
+- **A)** Same actor `"system"` for both ← **LOCKED**
+- **B)** Hosted = system; internal HTTP = machine-key
+- **C)** Product owners name each
 
 ### Q6. Should `DeadPcMonitor` keep writing `audit_log` directly?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: Sweep `session.stop` is the only live product path that inserts `AuditLogEntry` without `AuditService`. It omits `ActorUserId`. `AuditService` is scoped and would see an empty `OperatorContext` inside the sweep’s new DI scope. Companion sweep audits already go through `AuditService` via `CreatePcPendingBillAsync`. Lane B fence stays off `OperatorBillService.cs` grid/tile work; companion rows already originate there.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q6 = A**
 
-**Options**
+Route `DeadPcMonitor` sweep `session.stop` through `AuditService.Stage`/`AppendAsync` with explicit `actorKind` support (remove the direct `db.AuditLog.Add` bypass in `DeadPcMonitor`).
 
-- **A)** Route sweep `session.stop` through `AuditService.Stage` / `AppendAsync`, and make `AuditService` able to record the clarified non-operator actor.
-- **B)** Keep the direct `db.AuditLog.Add` in `DeadPcMonitor`, and set the clarified actor fields on that insert.
-- **C)** Product owners name another write path (for example a dedicated sweep audit helper) that still stays inside the Lane B fence.
+**Options** (historical)
 
----
+- **A)** Route through `AuditService` ← **LOCKED**
+- **B)** Keep direct insert
+- **C)** Product owners name another path
 
 ### Q7. How must operator-authenticated rows look after this change?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: Operator actions, including `force-logout`, currently store `ActorUserId = OperatorContext.UserId`. Several operator audits also echo `actor` / `actorUserId` inside `DetailsJson`. Issue #14 does not ask to change operator attribution. A new actor-kind column would still need a value (or null) on operator rows.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q7 = A**
 
-**Options**
+When `OperatorContext.UserId` is present, `AuditService.Stage` writes both `ActorUserId = userId` and `ActorKind = "operator"`. Never allow a non-operator `actorKind` override to erase a real operator `ActorUserId` (or vice versa — keep operator vs non-operator attribution mutually consistent and explicit).
 
-- **A)** Operator rows keep `ActorUserId =` acting operator user. If Q4 adds kind/label columns, those columns mark the row as operator.
-- **B)** Operator rows stay byte-for-byte as today (`ActorUserId` only). New actor representation is written only on in-scope non-operator rows.
-- **C)** Product owners name the operator-row representation, including whether JSON actor echoes stay.
+**Options** (historical)
 
----
+- **A)** Operator rows keep `ActorUserId` and set `ActorKind = "operator"` ← **LOCKED**
+- **B)** Operator rows unchanged (`ActorKind` left null)
+- **C)** Product owners name another representation
 
 ### Q8. Existing rows with null `ActorUserId`: backfill or forward-only?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: Live DBs can already contain null-actor rows from sweep, machine-key APIs, kiosk, login-lock, and the historical `rate.migrate_pc_online` insert. Postgres trigger `audit_log_no_update` rejects `UPDATE` and `DELETE`. EF also rejects Modified/Deleted `AuditLogEntry`. A backfill cannot be a normal application update.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q8 = A**
 
-**Options**
+Forward-only. Do NOT backfill historical null rows and do NOT alter the Postgres `audit_log_no_update` append-only trigger.
 
-- **A)** Forward-only. New in-scope rows get the clarified actor. Existing null rows stay null.
-- **B)** Backfill in-scope historical rows only (Q1 set), using a migration/SQL path that respects or deliberately suspends the append-only trigger.
-- **C)** Backfill every existing `audit_log` row whose `ActorUserId` is null, including login-lock and historical migration inserts.
+**Options** (historical)
 
----
+- **A)** Forward-only ← **LOCKED**
+- **B)** Backfill in-scope historical rows
+- **C)** Backfill every null `ActorUserId` row
 
 ### Q9. Must any audit read API expose the new actor field(s)?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: `GET /api/audit` returns `{ Id, Action }` only. `openapi.json` documents that GET as 200 OK with no schema. There is no `/api/operator/audit`. `wwwroot` does not call `/api/audit` on this SHA. Lane B says do not add new `/api/operator/*` routes or touch `openapi.json` unless strictly required. Tests today read actor from EF, not from `GET /api/audit`.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q9 = A**
 
-**Options**
+Leave `GET /api/audit` and `openapi.json` completely untouched in this PR (DB schema + audit writers + tests only).
 
-- **A)** Leave `GET /api/audit` and `openapi.json` unchanged. Actor is stored and asserted from the database / tests only.
-- **B)** Extend `GET /api/audit` to return the clarified actor field(s), and update `openapi.json` only as required for that existing route.
-- **C)** Product owners name the exact read contract (fields, route, OpenAPI) if neither A nor B is acceptable.
+**Options** (historical)
 
----
+- **A)** Leave read API and OpenAPI untouched ← **LOCKED**
+- **B)** Extend `GET /api/audit`
+- **C)** Product owners name another contract
 
 ### Q10. May `user.login_locked` keep `ActorUserId` null?
 
 **Tag**: TECHNICAL (بن)
 
-**Context**: `PanelLoginLockTests.login_locked_audit_has_user_id_no_actor_no_pin` asserts `Assert.Null(row.ActorUserId)`. Login is unauthenticated, so `AuditService` stores null today. A global “null actor is forbidden” rule would break that locked test. Issue #14 does not mention login-lock.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q10 = A**
 
-**Options**
+Leave `user.login_locked` and `PanelLoginLockTests` unchanged (`ActorUserId = null`, `ActorKind = null`).
 
-- **A)** Leave `user.login_locked` unchanged, including the existing null-actor test, unless Q1 = C.
-- **B)** Give `user.login_locked` an explicit non-operator actor and update that test to the clarified representation.
-- **C)** Product owners state whether login-lock is in or out, and the required actor if it is in.
+**Options** (historical)
+
+- **A)** Leave login-lock unchanged ← **LOCKED**
+- **B)** Give login-lock an explicit actor
+- **C)** Product owners decide
 
 ---
 
@@ -161,16 +162,18 @@ Issue #14 asks that sweep and machine-key close audit rows carry a clear actor (
 
 **Tag**: PERSIAN UI COPY (@Ui/Ux) / BUSINESS (صادق)
 
-**Context**: Lane B fence forbids invented Persian copy. This lane stays off `app.js` / `index.html` / `wwwroot/**`. `GET /api/audit` currently returns English action strings only. No live operator screen renders audit actors on this SHA.
+**Answer (بن, 2026-12-22 19:40 Tehran, `ask-fasfrv`): Q11 = A**
 
-**Options**
+Zero UI, zero Persian copy, zero `wwwroot/**` edits.
 
-- **A)** No UI and no Persian copy in this lane. Stored actor values stay the English/code tokens chosen in Q2.
-- **B)** If Q9 exposes actor on `GET /api/audit`, the HTTP payload still uses English/code tokens only; no Persian labels.
-- **C)** @Ui/Ux later supplies Persian labels for a future UI; this lane still ships zero Persian strings and does not touch `wwwroot/**`.
+**Options** (historical)
+
+- **A)** No UI and no Persian copy ← **LOCKED**
+- **B)** HTTP English/code tokens only if a read API changed
+- **C)** @Ui/Ux later; this lane still ships zero Persian
 
 ---
 
 ## Stop condition
 
-**11 open clarify questions (Q1–Q11).** Do **not** write `plan.md`, `tasks.md`, or `analyze.md`. Do **not** implement. Do **not** open a PR.
+**0 open clarify questions.** Stage 2 `plan` / `tasks` / `analyze` follow. **STOP before implement.**

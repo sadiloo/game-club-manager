@@ -4,45 +4,58 @@
 
 **Created**: 2026-12-22
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` only**. Clarify questions are **OPEN**. **STOP at clarify.** Do **not** write `plan.md`, `tasks.md`, or `analyze.md`. Do **not** implement. Do **not** open / close / merge a PR. Only `develop` writes `APPROVED: implement specs/053-audit-actor-sweep-machine-stop`.
+**Status**: Stage 2 Spec Kit — **`specify` + `clarify` + `plan` + `tasks` + `analyze`**. Clarify **Q1–Q11 locked** (2026-12-22 19:40 Tehran, `ask-fasfrv` via بن). **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO product / test / migration code this push**. Only `develop` writes `APPROVED: implement specs/053-audit-actor-sweep-machine-stop`.
 
-**Input**: GitHub Issue **#14** (`[PR5 review D9] Sweep and machine-key close audit rows have no actor`) — Lane B. Issue body: sweep and machine-key close audit rows should carry a clear actor (system / machine key / similar).
+**Input**: GitHub Issue **#14** (`[PR5 review D9] Sweep and machine-key close audit rows have no actor`) — Lane B.
 
-**Base commit (Stage 1 branch root)**: `a55b3ea5145cb20a5efd8354985ae45373c02c91` (`main`, Merge PR #142).
+**Base commit (branch root)**: `a55b3ea5145cb20a5efd8354985ae45373c02c91` (`main`, Merge PR #142).
 
-**Classification (planned later stages; not this push)**: backend audit attribution. Behavioural tests. At most one EF migration if clarify requires a schema change, named after this spec ID. Zero invented Persian copy. `PackageRemoval*` untouched.
+**Classification (planned Stage 3)**: backend audit attribution. Behavioural tests. **One** EF migration named after this spec ID. TDD RED→GREEN. DDD (actor logic in `AuditService` / session-sweep services, not controllers). Zero invented Persian copy. `PackageRemoval*` untouched.
 
 **Parallel Lane B fence (MANDATORY — zero overlap with Lane A Issue #24)**:
 
-- Stay **OFF** `OperatorBillService.cs` (grid/tile), **OFF** `app.js`, **OFF** `index.html`.
-- Stay strictly in backend audit / sweep / machine-key stop paths.
+- **OFF** `OperatorBillService.cs` (100% untouched). Companion audits `internet.auto_on` / `pc_overshoot` stay inside `CreatePcPendingBillAsync`; actor is propagated by scoped ambient context read in `AuditService`.
+- **OFF** `wwwroot/**` (`app.js`, `index.html`, …).
+- **OFF** `openapi.json` and `OpenApiOperatorRoutesDriftTests.cs`.
 - Do **not** add new `/api/operator/*` routes.
-- Do **not** touch `openapi.json` unless clarify later marks that strictly required.
 - `PackageRemoval*` untouched. Zero invented Persian copy anywhere.
 
 **Scope fence**:
 
-### Stage 1 (this push) — ONLY
+### Stage 2 (this push) — ONLY
 
-- `specs/053-audit-actor-sweep-machine-stop/spec.md`
-- `specs/053-audit-actor-sweep-machine-stop/clarify-questions.md`
+- `specs/053-audit-actor-sweep-machine-stop/**`
 
-### Strictly forbidden this Stage 1 push
+### Stage 3 allow-list (planned; **not implemented this Stage 2 push**)
 
-- Any product / test / migration / OpenAPI / UI change
-- `plan.md`, `tasks.md`, `analyze.md`
-- Opening / closing / merging a PR
-- Answering clarify questions in this spec
+See `plan.md`. Summary: `AuditLogEntry`, `AppDbContext` audit mapping, one EF migration + snapshot/designer, `AuditService`, new scoped `AuditActorContext`, `DeadPcMonitor`, `SessionService` machine-key stop entry, thin `SessionsController.Stop`, `ServerApplication` DI, new Server.Tests, this feature dir.
+
+### Strictly forbidden (Stage 3)
+
+- `src/GameClub.Server/Operator/OperatorBillService.cs`
+- `src/GameClub.Server/wwwroot/**`
+- `src/GameClub.Server/openapi.json`
+- `tests/GameClub.Server.Tests/OpenApiOperatorRoutesDriftTests.cs`
+- `tests/GameClub.Server.Tests/PanelLoginLockTests.cs` (**Q10 = A**)
+- `src/GameClub.Server/Program.cs` append-only trigger (**Q8 = A**)
+- `src/GameClub.Server/Controllers/ApiControllers.cs` `AuditController` / `GET /api/audit` (**Q9 = A**)
+- Kiosk `StopAsync` callers (`KioskServices.cs`, `KioskOperatorLockService.cs`, kiosk logout/grace/operator-lock) (**Q3 = A**)
+- `PackageRemoval*`
+- Invented Persian UI copy; source-regex proofs; new `Skip=`; sleeps/retries; weakened asserts
+- Opening / closing / merging a PR in Stage 2
 
 ---
 
 ## Goal
 
-On live `main` (`a55b3ea5`), automated dead-PC sweep closes and machine-key session closes write `audit_log` rows whose actor is missing. `AuditService.Stage` always copies `OperatorContext.UserId`, which is `null` when no operator cookie is present. Dead-PC sweep writes `session.stop` **without** `AuditService` and omits `ActorUserId` entirely.
+On live `main` (`a55b3ea5`), dead-PC sweep closes and machine-key `POST /api/sessions/{id}/stop` write `audit_log` rows with no actor. After Stage 3 (post-GO):
 
-Issue #14 expected behaviour: audit rows for sweep and machine-key close should carry a clear actor (system / machine key / similar).
-
-This Stage 1 spec records the live writers, the missing-actor problem, a candidate scope, functional requirements that stay blocked on clarify, edge cases, and the Lane B fence. Design choices are **not** decided here.
+1. In-scope sweep rows carry `ActorKind = "system"` and `ActorUserId = null`.
+2. In-scope machine-key close rows carry `ActorKind = "machine-key"` and `ActorUserId = null`.
+3. Operator-authenticated `AuditService` rows carry `ActorKind = "operator"` and the existing operator `ActorUserId`.
+4. Companion `internet.auto_on` / `pc_overshoot` written during those same closes inherit the same actor, without editing `OperatorBillService.cs`.
+5. Out-of-scope null-actor writers (kiosk closes, login-lock, other machine-key APIs) stay `ActorKind = null`.
+6. Historical rows are not backfilled. `GET /api/audit` and `openapi.json` stay unchanged.
 
 ---
 
@@ -53,236 +66,139 @@ This Stage 1 spec records the live writers, the missing-actor problem, a candida
 | Base SHA | **PASS** — `a55b3ea5145cb20a5efd8354985ae45373c02c91` |
 | Feature dir | **PASS** — `specs/053-audit-actor-sweep-machine-stop` |
 | Git branch | **PASS** — `cursor/audit-actor-sweep-machine-stop` |
-| Goal already met on base? | **NO** — sweep `session.stop` omits `ActorUserId`; machine-key close `AuditService.Stage` stores `ActorUserId = null` |
-| Spec Kit installed | **PASS** — `.specify/` present |
-| Parallel fence vs Lane A #24 | **PASS** — Stage 1 touches only this feature dir; planned later work stays off `OperatorBillService.cs` / `app.js` / `index.html` |
-| Clarify | **OPEN** — questions listed in `clarify-questions.md`; this spec does **not** answer them |
+| Goal already met on base? | **NO** — no `ActorKind` column; sweep omits actor; machine-key close stores `ActorUserId = null` |
+| Clarify | **PASS** — **0 open**; Q1=B Q2=A Q3=A Q4=A Q5=A Q6=A Q7=A Q8=A Q9=A Q10=A Q11=A locked 2026-12-22 19:40 Tehran (`ask-fasfrv` via بن) |
+| Lane B fence vs #24 | **PASS** — planned Stage 3 allow-list has **0** overlap with `OperatorBillService.cs` / `wwwroot/**` / `openapi.json` |
 
----
-
-## Live state (`a55b3ea5`, read-only)
-
-### Schema and writer
+### Observed `main` (`a55b3ea5`) ground truth (read-only)
 
 | Claim | Confirmed on `a55b3ea5` |
 | --- | --- |
-| Entity | `AuditLogEntry` (`Entities.cs:439–450`): `Id` (`long`), `AtUtc`, `Action`, `DetailsJson`, `ActorUserId` (`Guid?`) |
-| Table | `audit_log` (`AppDbContext.cs:309–312`). Snapshot columns: `Id`, `Action`, `ActorUserId`, `AtUtc`, `DetailsJson` |
-| Original table | `20261104133321_Step2Initial` created `audit_log` **without** `ActorUserId` |
-| Actor column added | `20261105050352_S3OperatorPanel` added nullable `ActorUserId` |
-| No actor-kind column | Live schema has **no** `ActorKind` / `ActorLabel` / machine-key id column |
-| Append-only (EF) | `AppDbContext.RejectAuditLogMutations` throws `AuditLogAppendOnlyException` on Modified/Deleted `AuditLogEntry` |
-| Append-only (Postgres) | `Program.ApplyAuditImmutabilityAsync` installs trigger `audit_log_no_update` — `BEFORE UPDATE OR DELETE` raises `audit_log is append-only` |
-| Central writer | `AuditService` (`DomainServices.cs:24–42`): `Stage` / `AppendAsync` set `ActorUserId = operatorContext.UserId` |
-| Direct writer | `DeadPcMonitor.RunDueClosuresAsync` (`DomainServices.cs:1256–1261`) `db.AuditLog.Add` with `Action = "session.stop"` and `DetailsJson = { sessionId, reason = "auto-close" }` and **no** `ActorUserId` assignment |
-| Historical SQL writer | Migration `20261118175351_PcInternetRates` `INSERT INTO audit_log (... "ActorUserId")` with `NULL` for `rate.migrate_pc_online` |
-| DI | `AuditService` and `OperatorContext` are **scoped** (`ServerApplication.cs:154`, `:160`) |
+| Entity | `AuditLogEntry` (`Entities.cs:439–450`): `Id`, `AtUtc`, `Action`, `DetailsJson`, `ActorUserId` (`Guid?`). **No** `ActorKind` |
+| Table | `audit_log` (`AppDbContext.cs:309–312`); snapshot columns `Id`, `Action`, `ActorUserId`, `AtUtc`, `DetailsJson` |
+| Writer | `AuditService.Stage` (`DomainServices.cs:32–41`) sets `ActorUserId = operatorContext.UserId` only |
+| Sweep bypass | `DeadPcMonitor` (`DomainServices.cs:1256–1261`) `db.AuditLog.Add` `session.stop` `{ sessionId, reason = "auto-close" }` with **no** actor fields |
+| Companion owner | `CreatePcPendingBillAsync` lives in **`OperatorBillService.cs:855–911`**. It `AppendAsync`s `pc_overshoot` when `OvershootAlert` is present and always `AppendAsync`s `internet.auto_on` |
+| Machine-key stop | `SessionsController.Stop` (`ApiControllers.cs:118–122`) → `SessionService.StopAsync` → `session.stop` `{ sessionId, reason = "stop", pendingBillId }` |
+| Shared `StopAsync` callers | machine-key stop; kiosk logout; kiosk grace; kiosk operator-lock; operator `force-logout` |
+| Sweep entries | hosted `DeadPcSweepBackgroundService` and `POST /api/internal/dead-pc-sweep` both call `DeadPcMonitor.RunDueClosuresAsync` |
+| Read API | `GET /api/audit` returns `{ Id, Action }` only |
+| Append-only | EF `RejectAuditLogMutations` + Postgres trigger `audit_log_no_update` |
+| Latest migration | `20261220140000_PcOvershootWriteOffCap` |
+| Login-lock test | `PanelLoginLockTests.login_locked_audit_has_user_id_no_actor_no_pin` asserts `ActorUserId` is null |
 
-### Operator identity source
-
-| Claim | Confirmed on `a55b3ea5` |
-| --- | --- |
-| `OperatorContext` | `UserId` (`Guid?`), `Role`, `IsAuthenticated => UserId.HasValue` (`OperatorPolicies.cs:24–31`) |
-| Cookie fill | `OperatorSessionMiddleware` sets `UserId` / `Role` only when cookie `gameclub_operator` parses to an **active** operator user |
-| Machine-key auth | `ApiKeyMiddleware` checks header `X-Api-Key` against `GAMECLUB_API_KEY` / `ApiKey` / `"dev-key"`. It does **not** set `OperatorContext` |
-| Operator API gate | `/api/operator/*` (except login) requires `OperatorAuthenticated` |
-| Machine-key routes | `/api/stations`, `/api/rates`, `/api/sessions`, `/api/audit`, `/api/internal/dead-pc-sweep` require API key and typically have **no** operator cookie, so `OperatorContext.UserId` stays `null` |
-| Kiosk routes | `/api/kiosk/*` skip API-key middleware; `KioskDeviceAuthMiddleware` uses `X-Device-Id` / `X-Device-Key`. Device auth does **not** set `OperatorContext.UserId` |
-| Sweep scope | `DeadPcSweepBackgroundService` and `DeadPcMonitor` create a **new** DI scope per run/item, so `OperatorContext` is empty even if some other request had a cookie |
-
-### Issue-named close paths
-
-| Path | Live behaviour | Actor today |
-| --- | --- | --- |
-| Hosted sweep | `DeadPcSweepBackgroundService` every `DeadPc:SweepIntervalSeconds` (default 30) calls `IDeadPcMonitor.RunDueClosuresAsync` | `session.stop` row has **null** `ActorUserId` |
-| Internal sweep HTTP | `POST /api/internal/dead-pc-sweep` (`SessionsController`, API key) calls the same `RunDueClosuresAsync` | same direct insert; **null** actor |
-| Sweep companion audits | Sweep calls `OperatorBillService.CreatePcPendingBillAsync(..., "auto_close", "auto-close")`, which may `AppendAsync` `pc_overshoot` and always `AppendAsync` `internet.auto_on` | `AuditService` stores `ActorUserId = null` |
-| Machine-key close | `POST /api/sessions/{id}/stop` → `SessionService.StopAsync` → `AppendAsync("session.stop", { sessionId, reason = "stop", pendingBillId })` | `ActorUserId = null` |
-| Machine-key PC stop companions | PC branch of `StopAsync` also calls `CreatePcPendingBillAsync(..., "pc_stop", "logout")` | `pc_overshoot` / `internet.auto_on` with **null** actor |
-| Machine-key console stop | `StopAsync` calls `CreateMachineStopPendingBillAsync` (no extra audit in that helper) then `session.stop` | `session.stop` with **null** actor |
-
-`StopAsync` (`DomainServices.cs:834–862`) is shared. Live callers:
-
-| Caller | Auth surface | Typical `OperatorContext.UserId` |
-| --- | --- | --- |
-| `POST /api/sessions/{id}/stop` | machine key | `null` |
-| `POST /api/kiosk/sessions/{sessionId}/logout` | kiosk device | `null` |
-| Kiosk heartbeat grace stop (`KioskServices.cs:681`) | kiosk device | `null` |
-| Kiosk operator-lock (`KioskOperatorLockService.LockOpenSessionAsync`) | kiosk device | `null`; also writes `kiosk.operator_lock` |
-| `POST /api/operator/sessions/{sessionId}/force-logout` | operator cookie | operator user id |
-
-There is **no** `POST /api/operator/sessions/{id}/stop`. Console operator close uses `POST /api/operator/sessions/{id}/bill/open` (`bill.open`), which is a different action.
-
-### Read / expose surfaces
-
-| Surface | Live behaviour |
-| --- | --- |
-| `GET /api/audit` | `AuditController.List` returns `{ Id, Action }` only. Does **not** return `ActorUserId`, `AtUtc`, or `DetailsJson` |
-| `openapi.json` | `/api/audit` GET documents 200 OK only |
-| Operator UI | `wwwroot` has **no** `/api/audit` consumer on this SHA |
-| `/api/operator/audit` | **does not exist** |
-| Tests reading actor | Operator-path tests assert `ActorUserId` from EF (`S3OperatorPanelAcceptanceTests` `session.start`; rounding / station-defaults tests). `PanelLoginLockTests.login_locked_audit_has_user_id_no_actor_no_pin` asserts `ActorUserId` **is null** |
-| Sweep tests | `AcceptanceScenarioTests.scenario_13_*` and `ScopeGapIntegrationTests.hosted_dead_pc_sweep_*` assert `session.stop` `DetailsJson` contains `auto-close`. They do **not** assert actor |
-
-### `AuditService.Stage` / `AppendAsync` inventory
-
-Live `src/GameClub.Server` has **102** `audit.AppendAsync(` / `audit.Stage(` call sites, plus the two `db.AuditLog.Add(new AuditLogEntry` sites (`AuditService.Stage` and `DeadPcMonitor`).
-
-`AppendAsync` always calls `Stage`, then `SaveChangesAsync`. `Stage` is also used directly when the caller saves later (`GameTariffService`, `RoundingSettingsService`, `PanelLoginIpLockSettingsService`).
-
-#### A. Shared session / station / rate writers (operator cookie **or** machine key / kiosk, depending on caller)
-
-| File | Lines | Actions |
-| --- | --- | --- |
-| `DomainServices.cs` `StationService` | 92, 135, 182, 199 | `settings.station_defaults`, `station.register`, `station.update`, `station.deactivate` |
-| `DomainServices.cs` `SessionService` | 761, 801, 831, 854, 860, 901, 920, 954, 961, 1026, 1103 | `session.start`, `session.pause`, `session.resume`, `session.stop` (PC + console), `session.manual_settle` (2), `session.checkpoint` (2), `session.player_count`, `session.manual_settle_resolve` |
-| `RateConfigService.cs` | 95 | `rate.change` |
-| `SessionGameSupport.cs` | 164 | `session.game` |
-| `SessionInternetSupport.cs` | 155, 180 | `prepaid.duration_converted`, `session.internet` |
-| `SessionTransfer.cs` | 185, 211 | `prepaid.duration_converted`, `session.transfer` |
-| `OperatorBillService.cs` | 876, 887 | `pc_overshoot`, `internet.auto_on` (also reached from sweep / machine-key / kiosk `StopAsync`) |
-
-Station defaults (`settings.station_defaults`) is operator-only (Manager/Owner). Other `StationService` / `SessionService` / `RateConfigService` methods are reachable from machine-key controllers in `ApiControllers.cs`.
-
-#### B. Operator-authenticated writers (cookie normally present)
-
-| File | Count | Actions (representative) |
-| --- | --- | --- |
-| `OperatorBillService.cs` | 10 besides the 2 companions above | `bill.open`, `bill.cancel`, `bill.surcharge`, `bill.confirm`, `invoice.operator_note`, `invoice.void`, `payment.card_to_card_*` |
-| `OperatorBuffetServices.cs` | 9 | catalog / sale / buffet-only |
-| `OperatorCustomerService.cs` | 3 | `customer.create`, `customer.link` / `unlink` |
-| `OperatorMemberServices.cs` | 12 | wallet / member settings |
-| `OperatorMemberWalletGiftCorrection.cs` | 2 | `settings.operator_gift_cap`, `wallet.topup.correction` |
-| `OperatorPrepaidService.cs` | 2 | `prepaid.duration`, `prepaid.amount` |
-| `OperatorAuthService.cs` | 4 besides login-lock | `operator.user_create`, `user.unlocked`, `user.unlock_noop`, `settings.destination_card` |
-| `OperatorShiftCloseService.cs` | 4 | `cafe.settings`, `cafe.settings.kiosk_free_idle`, `shift.open`, `shift.close` / `working_day.close` |
-| `PanelLoginIpLockSettingsService.cs` | 1 | `panel_login_ip_lock.settings_changed` (also echoes `actorUserId` in JSON) |
-| `PanelLoginLockAdminService.cs` | 2 | `panel_login_ip_lock.client_ip_unlocked`, `..._noop` |
-| `GameTariffService.cs` | 4 | `game_title.*`, `game_rate.change` |
-| `RoundingSettingsService.cs` | 1 | `rounding.settings` |
-| `OperatorPcRatesController.cs` | 1 | `rate.change` (echoes `actor` in JSON) |
-| `KioskControllers.cs` `KioskOperatorController` | 1 | `kiosk.profile` (echoes `actor = op.UserId`) |
-| `KioskCredentialService.cs` | 1 | `kiosk.credential_set` |
-| `KioskServices.cs` `GameCatalogService` | 2 | `game_catalog.create`, `game_catalog.update` |
-
-#### C. Non-operator writers that also persist `ActorUserId = null` today
-
-| File | Lines | Actions | Why actor is null |
-| --- | --- | --- | --- |
-| `OperatorAuthService.cs` | 168, 194 | `user.login_locked` | login is unauthenticated; tests **require** null actor |
-| `KioskServices.cs` pairing / customer login | 69, 119 | `kiosk.pair`, `kiosk.login_locked` | kiosk / customer, no operator cookie |
-| `KioskServices.cs` heartbeat | 598 | `internet.applied` / `internet.apply_failed` | kiosk device |
-| `KioskServices.cs` guest start | 820 | `kiosk.guest_start` | kiosk device |
-| `KioskServices.cs` reconcile | 1003, 1030, 1038, 1045–1047, 1053, 1066, 1082 | `process_violation`, `client_lock_grace_exhausted`, `kiosk.offline_*`, `pc_offline_after_autoclose`, `kiosk.offline_free_use_end` | kiosk device |
-| `KioskOperatorLockService.cs` | 37, 64, 84 | `kiosk.operator_lock`, `kiosk.free_use.start`, `kiosk.free_use.end` | kiosk device; free-use JSON already has `actorRole` |
-| `KioskPcPrepaidService.cs` | 38, 91 | `kiosk.prepaid.duration`, `kiosk.prepaid.amount` | kiosk device |
-| `DeadPcMonitor` | 1256 | `session.stop` `reason=auto-close` | direct insert; actor omitted |
-
-`KioskCredentialService.GetCredentialsVersionAsync` counts `kiosk.credential_set` rows. Actor attribution must not change that action string or count semantics.
-
-Wallet / loyalty `ActorUserId` columns on **other** entities (`WalletLedger`, `LoyaltyHourLedger`, pending top-ups) are **not** `audit_log` and are out of this issue unless clarify expands scope.
+`StopAsync` PC branch calls `CreatePcPendingBillAsync(..., "pc_stop", "logout")`. Sweep calls `CreatePcPendingBillAsync(..., "auto_close", "auto-close")`. Console machine-key stop uses `CreateMachineStopPendingBillAsync` and writes **no** `internet.auto_on`.
 
 ---
 
-## Problem
-
-1. Sweep close is invisible as a system actor: `session.stop` with `reason=auto-close` has `ActorUserId` null, and the row never goes through `AuditService`.
-2. Machine-key `POST /api/sessions/{id}/stop` writes `session.stop` through `AuditService`, which stores `ActorUserId = OperatorContext.UserId` = `null`.
-3. `null` currently means several different live situations: unauthenticated login-lock, machine-key API, kiosk device, background sweep, and historical migration inserts. A reader cannot tell those apart from `ActorUserId` alone.
-4. `GET /api/audit` does not return actor fields at all, so even a stored operator `ActorUserId` is not visible on that HTTP list.
-
-Issue #14 names **sweep** and **machine-key close**. Live inspection found additional null-actor writers. Whether those extra writers are in this change is a clarify question.
-
----
-
-## User scenarios (draft; blocked on clarify)
+## User scenarios
 
 ### US1 — Sweep close is attributable (P1)
 
-A dead PC session is auto-closed by the hosted sweep or by `POST /api/internal/dead-pc-sweep`. The resulting audit row(s) identify a non-operator actor instead of a blank actor.
+A dead PC session auto-closes via hosted sweep or `POST /api/internal/dead-pc-sweep`. In-scope rows (`session.stop` with `reason=auto-close`, plus `internet.auto_on` and `pc_overshoot` when written) have `ActorKind = "system"` and `ActorUserId = null`.
 
-**Independent test**: force a due dead-PC close; read the `session.stop` row (`reason=auto-close`) and any in-scope companion rows; assert the clarified actor representation.
+**Independent test**: force a due dead-PC close on both entry points; read EF `AuditLog`; assert actor fields. Do not use `GET /api/audit` as the actor oracle (**Q9 = A**).
 
 ### US2 — Machine-key close is attributable (P1)
 
-A client with `X-Api-Key` calls `POST /api/sessions/{id}/stop`. The `session.stop` row identifies a machine-key actor, distinct from a logged-in operator.
+`POST /api/sessions/{id}/stop` with `X-Api-Key` and **no** operator cookie writes `session.stop` (`reason=stop`) with `ActorKind = "machine-key"` and `ActorUserId = null`. PC close companions inherit `"machine-key"`. Console close writes `session.stop` only.
 
-**Independent test**: machine-key stop of an open session; assert the clarified actor representation on `session.stop`.
+**Independent test**: machine-key client stop of an open PC session and an open console session.
 
-### US3 — Operator close / operator actions stay attributable to the operator (P1)
+### US3 — Operator attribution stays consistent (P1)
 
-An authenticated operator action that already stores `ActorUserId` continues to identify that operator user. Operator `force-logout` remains distinguishable from machine-key stop.
+When `OperatorContext.UserId` is present, every `AuditService.Stage` row stores `ActorUserId = userId` and `ActorKind = "operator"`. Operator `force-logout` is **not** `"machine-key"`. A mixed request (API key + valid operator cookie) on `POST /api/sessions/{id}/stop` stays operator, never a non-operator kind with a real user id.
 
-**Independent test**: operator `force-logout` (or another existing operator audit) still yields the operator user id.
+**Independent test**: operator `force-logout` and operator `POST /api/operator/stations/{id}/start`; mixed-cookie machine-key stop.
 
-### US4 — Existing login-lock null-actor contract (P2)
+### US4 — Out-of-scope writers unchanged (P2)
 
-`user.login_locked` currently **must** have `ActorUserId` null (`PanelLoginLockTests`). Whether this feature may change that row is a clarify question.
+Kiosk `StopAsync` callers, `user.login_locked`, and other non-close machine-key audits keep `ActorUserId` as today and `ActorKind = null`. `PanelLoginLockTests` is not edited.
+
+**Independent test**: kiosk logout `session.stop`; machine-key `POST /api/sessions` `session.start`; login-lock row `ActorKind` null (new test file; do not edit `PanelLoginLockTests.cs`).
 
 ---
 
 ## Functional requirements
 
-Requirements that depend on unanswered clarify questions are marked **NEEDS CLARIFICATION**. This spec does **not** choose among the options.
+- **FR-001 (Q1=B, Q2=A, Q5=A, Q6=A)**: Sweep `session.stop` (`reason=auto-close`) MUST persist `ActorKind = "system"` and `ActorUserId = null` for both hosted sweep and `POST /api/internal/dead-pc-sweep`. The row MUST be written through `AuditService`, not a direct `AuditLog.Add` in `DeadPcMonitor`.
+- **FR-002 (Q1=B, Q2=A, Q3=A)**: Machine-key `POST /api/sessions/{id}/stop` `session.stop` (`reason=stop`) MUST persist `ActorKind = "machine-key"` and `ActorUserId = null` when no operator user is present.
+- **FR-003 (Q1=B)**: Companion audits written during those same closes (`internet.auto_on` always on PC close; `pc_overshoot` when `CreatePcPendingBillAsync` fires it) MUST carry the same `ActorKind` / `ActorUserId` pair as the close.
+- **FR-004 (Q4=A)**: `audit_log` MUST gain a single nullable `ActorKind` string column with max length **32**, via **one** EF migration named after `053-audit-actor-sweep-machine-stop`. `ActorUserId` (`Guid?`) stays unchanged.
+- **FR-005 (Q7=A)**: When `OperatorContext.UserId` is present, `AuditService.Stage` MUST write `ActorUserId = userId` **and** `ActorKind = "operator"`. A non-operator ambient kind MUST NOT erase a real operator `ActorUserId`. `ActorKind = "operator"` MUST NOT be written with a null `ActorUserId`.
+- **FR-006 (Q3=A, Q10=A)**: Kiosk `StopAsync` callers and `user.login_locked` MUST remain `ActorKind = null` (and login-lock `ActorUserId = null`). Other out-of-scope null-actor writers MUST NOT receive `"system"` or `"machine-key"`.
+- **FR-007 (Q8=A)**: Forward-only. MUST NOT backfill historical rows. MUST NOT alter the Postgres `audit_log_no_update` trigger.
+- **FR-008 (Q9=A)**: `GET /api/audit` and `openapi.json` MUST stay untouched. Tests MUST assert actor fields from EF.
+- **FR-009 (Q11=A)**: Zero UI, zero Persian copy, zero `wwwroot/**` edits.
+- **FR-010**: Existing in-scope `Action` strings and `DetailsJson` shapes MUST stay (`session.stop` reasons `auto-close` / `stop`; companion payloads unchanged).
+- **FR-011**: Lane B fence MUST hold: **zero** edits to `OperatorBillService.cs`. Companion attribution MUST use scoped ambient propagation read by `AuditService`.
+- **FR-012**: Stage 3 MUST follow TDD (RED behavioural tests first) and DDD (controllers stay thin). Mutants MUST be killed by behavioural tests, never source regex.
 
-- **FR-001**: Sweep-produced close audit rows MUST carry a clear non-operator actor. **NEEDS CLARIFICATION**: Q1 (which rows), Q2 (actor values), Q4 (schema), Q5 (hosted vs internal HTTP), Q6 (`DeadPcMonitor` write path).
-- **FR-002**: Machine-key close audit rows MUST carry a clear non-operator actor. **NEEDS CLARIFICATION**: Q1, Q2, Q3 (which `StopAsync` callers), Q4.
-- **FR-003**: A reader MUST be able to distinguish operator vs sweep vs machine-key actors for in-scope rows. **NEEDS CLARIFICATION**: Q2, Q4, Q7.
-- **FR-004**: Operator-authenticated in-scope writes MUST remain attributable to the acting operator user. Exact representation **NEEDS CLARIFICATION**: Q7.
-- **FR-005**: Persistence of the new actor representation MUST respect `audit_log` append-only rules. Historical-row treatment **NEEDS CLARIFICATION**: Q8.
-- **FR-006**: HTTP exposure of actor fields on `GET /api/audit` (or any other read API) is **NEEDS CLARIFICATION**: Q9. No new `/api/operator/*` route is assumed.
-- **FR-007**: `openapi.json` stays untouched unless Q9 makes a contract change strictly required.
-- **FR-008**: Lane B fence MUST hold: no `OperatorBillService.cs` grid/tile edits, no `app.js`, no `index.html`, no `PackageRemoval*`, no invented Persian copy.
-- **FR-009**: Existing `Action` strings and `DetailsJson` shapes for in-scope closes MUST stay unless clarify explicitly changes them. **NEEDS CLARIFICATION** only if Q4 stores actor solely inside JSON.
-- **FR-010**: Behavioural tests MUST cover the clarified in-scope sweep and machine-key close rows. Exact asserts wait for clarify.
+### Worked examples
 
----
-
-## Edge cases (live; resolution blocked on clarify)
-
-- Hosted sweep and `POST /api/internal/dead-pc-sweep` share `DeadPcMonitor`. Same actor vs different actors: Q5.
-- Sweep `DeadPcMonitor` uses a fresh scope: `OperatorContext.UserId` is empty even if an operator is logged in elsewhere.
-- A machine-key request that also sends a valid operator cookie would currently populate `OperatorContext.UserId`. Whether that mixed request is in scope: Q3 / Q7.
-- PC `StopAsync` writes companion `internet.auto_on` and maybe `pc_overshoot` in addition to `session.stop`. Companion inclusion: Q1.
-- Console machine-key stop writes `session.stop` only (no `internet.auto_on` in `CreateMachineStopPendingBillAsync`).
-- Kiosk logout, kiosk grace stop, and kiosk operator-lock all call `StopAsync` and today look like machine-key close at the audit-actor layer (`ActorUserId` null, `reason=stop`). Inclusion / distinct kiosk actor: Q3.
-- Operator `force-logout` also calls `StopAsync` but with an operator cookie, so `ActorUserId` is the operator today.
-- `user.login_locked` tests require null `ActorUserId`. Changing all null actors globally would break that test: Q1 / Q10.
-- `audit_log` UPDATE/DELETE is rejected in EF and by Postgres trigger. Any backfill is not a normal EF update: Q8.
-- `GET /api/audit` currently hides actor even for operator rows: Q9.
-- `kiosk.credential_set` row count is the kiosk credentials version. Attribution work must not change that count rule.
-- Historical `rate.migrate_pc_online` inserts used `ActorUserId` NULL.
+1. **Sweep PC, no overshoot**: last checkpoint 15:00, sweep at 15:10 → `session.stop` `{ reason: "auto-close" }` + `internet.auto_on` `{ reason: "auto_close" }` both `ActorKind="system"`, `ActorUserId=null`.
+2. **Machine-key PC stop, no cookie**: `POST /api/sessions/{id}/stop` → `session.stop` `{ reason: "stop" }` + `internet.auto_on` `{ reason: "pc_stop" }` both `ActorKind="machine-key"`, `ActorUserId=null`.
+3. **Machine-key console stop**: `session.stop` `{ reason: "stop" }` `ActorKind="machine-key"`; **no** `internet.auto_on`.
+4. **Operator force-logout**: `session.stop` `ActorKind="operator"`, `ActorUserId=` operator user id.
+5. **Kiosk logout**: `session.stop` `ActorKind=null`, `ActorUserId=null` (unchanged).
+6. **Login lock**: `user.login_locked` `ActorUserId=null`, `ActorKind=null`.
+7. **pc_overshoot companion**: when PC close produces `OvershootAlert`, that `pc_overshoot` row uses the same actor pair as the close (`system` or `machine-key`).
 
 ---
 
-## Out of scope (unless clarify expands)
+## Edge cases
 
-- Lane A Issue #24 tile / grid / `OperatorBillService.cs` / `app.js` / `index.html`
-- New `/api/operator/*` routes
-- Persian UI copy and `wwwroot/**`
+- Hosted sweep and internal HTTP sweep share `DeadPcMonitor` → both `"system"` (**Q5 = A**). Internal sweep MUST NOT be labelled `"machine-key"` merely because it uses `X-Api-Key`.
+- Sweep creates a **new DI scope** per due session. Ambient `"system"` MUST be set on **that** scope, not a parent request scope.
+- `CreatePcPendingBillAsync` is in fenced `OperatorBillService.cs`. It already calls `AuditService.AppendAsync`. Scoped `AuditActorContext` set by `DeadPcMonitor` / machine-key stop entry is visible to those `AppendAsync` calls. **Zero** `OperatorBillService.cs` edits.
+- If `CreatePcPendingBillAsync` finds an existing pending bill, it returns early and writes **no** companion audits. Tests that need companions MUST use a first close.
+- Console machine-key stop has no `internet.auto_on`.
+- Mixed API-key + operator cookie on machine-key stop: operator wins (**Q7 = A**).
+- Ambient kind MUST be set only on in-scope close paths, **not** in `ApiKeyMiddleware` (that would stamp other machine-key APIs).
+- `user.login_locked` and kiosk writers call `AuditService` with empty operator context and **no** ambient kind → `ActorKind` stays null.
+- New column is nullable; existing rows stay null (**Q8 = A**).
+- `GET /api/audit` still returns only `{ Id, Action }`.
+
+---
+
+## Out of scope
+
+- Lane A Issue #24 / `OperatorBillService.cs` / `wwwroot/**`
+- Kiosk close actor labels (**Q3 = A**)
+- Login-lock actor labels (**Q10 = A**)
+- Other machine-key APIs (`session.start`, station CRUD, checkpoints, …)
+- Backfill / trigger changes (**Q8 = A**)
+- `GET /api/audit` / `openapi.json` (**Q9 = A**)
+- Persian copy / UI (**Q11 = A**)
 - `PackageRemoval*`
-- Wallet / loyalty ledger `ActorUserId` columns
-- Changing billing, stop pricing, or sweep timeout
-- Stage 1 implementation, plan, tasks, analyze, PR
-
----
-
-## Assumptions (non-binding; clarify may replace)
-
-- Issue #14 is the product request: sweep and machine-key close rows need a clear non-operator actor.
-- Live code, not older PR #5 notes, is the inspection source.
-- This Stage 1 push writes only the two spec files named above.
+- Stage 2 implementation or PR
 
 ---
 
 ## Clarifications
 
-**OPEN.** See `clarify-questions.md`. Do not treat any option as selected. Answers, when given by the product owners, will be recorded here in a later round.
+**LOCKED** 2026-12-22 19:40 Tehran, `ask-fasfrv` via بن. **0 open questions.**
+
+- **Q1 = B:** Scope is dead-PC sweep `session.stop` (`reason=auto-close`) + machine-key `POST /api/sessions/{id}/stop` `session.stop` (`reason=stop`) **plus** companion audits written during those same closes (`internet.auto_on`, `pc_overshoot`).
+- **Q2 = A:** Exact English code tokens: `"system"` (dead-PC sweep), `"machine-key"` (`POST /api/sessions/{id}/stop`), and `"operator"` (operator-authenticated rows with `ActorUserId != null`).
+- **Q3 = A:** Only `POST /api/sessions/{id}/stop` counts as `"machine-key"`. Kiosk `StopAsync` callers (`logout`, `grace`, `operator-lock`) remain unchanged in this PR.
+- **Q4 = A:** Add a single nullable `ActorKind` string column (max length 32) on `audit_log` via one clean EF migration (named after `053-audit-actor-sweep-machine-stop`; no migration conflict since Lane A `#24` has zero migrations). Keep `ActorUserId` (`Guid?`) unchanged for operator user IDs.
+- **Q5 = A:** Both hosted `DeadPcSweepBackgroundService` and `POST /api/internal/dead-pc-sweep` write `ActorKind = "system"`.
+- **Q6 = A:** Route `DeadPcMonitor` sweep `session.stop` through `AuditService.Stage`/`AppendAsync` with explicit `actorKind` support (remove the direct `db.AuditLog.Add` bypass in `DeadPcMonitor`).
+- **Q7 = A:** When `OperatorContext.UserId` is present, `AuditService.Stage` writes both `ActorUserId = userId` and `ActorKind = "operator"`. Never allow a non-operator `actorKind` override to erase a real operator `ActorUserId` (or vice versa — keep operator vs non-operator attribution mutually consistent and explicit).
+- **Q8 = A:** Forward-only. Do NOT backfill historical null rows and do NOT alter the Postgres `audit_log_no_update` append-only trigger.
+- **Q9 = A:** Leave `GET /api/audit` and `openapi.json` completely untouched in this PR (DB schema + audit writers + tests only).
+- **Q10 = A:** Leave `user.login_locked` and `PanelLoginLockTests` unchanged (`ActorUserId = null`, `ActorKind = null`).
+- **Q11 = A:** Zero UI, zero Persian copy, zero `wwwroot/**` edits.
 
 ---
 
-## Success criteria (Stage 1)
+## Success criteria
 
-- Live writers, schema, read APIs, and tests are described from `a55b3ea5`.
-- Clarify questions are numbered, unanswered, and each has 2–3 concrete options.
-- No product code changed. No PR opened.
+- **SC-001**: In-scope sweep rows persist `ActorKind="system"`, `ActorUserId=null`.
+- **SC-002**: In-scope machine-key close rows persist `ActorKind="machine-key"`, `ActorUserId=null`.
+- **SC-003**: Operator-authenticated `AuditService` rows persist `ActorKind="operator"` and the operator `ActorUserId`.
+- **SC-004**: Companion `internet.auto_on` / `pc_overshoot` on in-scope PC closes match the close actor, with `OperatorBillService.cs` untouched.
+- **SC-005**: Out-of-scope writers remain `ActorKind=null`; login-lock test file unchanged.
+- **SC-006**: One migration; no backfill; trigger unchanged; `GET /api/audit` and `openapi.json` unchanged.
+- **SC-007**: Behavioural tests + mutant kill; zero regex proofs; fence holds.
