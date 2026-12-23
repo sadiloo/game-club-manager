@@ -9,22 +9,18 @@ public sealed class OperatorSessionMiddleware(RequestDelegate next)
 {
     public const string CookieName = "gameclub_operator";
 
-    public async Task InvokeAsync(HttpContext context, AppDbContext db, OperatorContext operatorContext, IConfiguration config)
+    public async Task InvokeAsync(HttpContext context, AppDbContext db, OperatorContext operatorContext, OperatorAuthService auth)
     {
-        if (context.Request.Cookies.TryGetValue(CookieName, out var token))
+        if (context.Request.Cookies.TryGetValue(CookieName, out var token)
+            && auth.TryAuthenticate(token, out var userId))
         {
-            var secret = config["OperatorSessionSecret"] ?? "dev-operator-secret";
-            var userId = OperatorAuthService.ParseSessionToken(token, secret);
-            if (userId.HasValue)
+            var user = await db.OperatorUsers.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
+            if (user is not null)
             {
-                var user = await db.OperatorUsers.AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.Id == userId.Value && u.IsActive);
-                if (user is not null)
-                {
-                    operatorContext.UserId = user.Id;
-                    operatorContext.Role = user.Role;
-                    context.Items["OperatorAuthenticated"] = true;
-                }
+                operatorContext.UserId = user.Id;
+                operatorContext.Role = user.Role;
+                context.Items["OperatorAuthenticated"] = true;
             }
         }
 
@@ -42,7 +38,8 @@ public sealed class OperatorAuthorizationMiddleware(RequestDelegate next)
             return;
         }
 
-        if (context.Request.Path.StartsWithSegments("/api/operator/auth/login"))
+        if (context.Request.Path.StartsWithSegments("/api/operator/auth/login")
+            || context.Request.Path.StartsWithSegments("/api/operator/auth/logout"))
         {
             await next(context);
             return;

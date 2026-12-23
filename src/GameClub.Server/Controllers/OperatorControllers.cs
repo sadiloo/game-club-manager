@@ -19,13 +19,29 @@ public sealed class OperatorAuthController(OperatorAuthService auth) : Controlle
     public async Task<IActionResult> Login(LoginRequest body, CancellationToken ct)
     {
         var user = await auth.LoginAsync(body.Username, body.Pin, HttpContext.Connection.RemoteIpAddress, ct);
-        var secret = HttpContext.RequestServices.GetRequiredService<IConfiguration>()["OperatorSessionSecret"] ?? "dev-operator-secret";
-        var token = OperatorAuthService.CreateSessionToken(user.Id, secret);
+        var issued = auth.IssueSession(user.Id);
         Response.Cookies.Append(
             OperatorSessionMiddleware.CookieName,
-            token,
-            new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/" });
+            issued.Token,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Path = "/",
+                MaxAge = issued.Lifetime,
+            });
         return Ok(new { user.Id, user.Username, role = user.Role.ToString() });
+    }
+
+    [HttpPost("logout")]
+    public IActionResult Logout()
+    {
+        Request.Cookies.TryGetValue(OperatorSessionMiddleware.CookieName, out var token);
+        auth.RevokePresentedToken(token);
+        Response.Cookies.Delete(
+            OperatorSessionMiddleware.CookieName,
+            new CookieOptions { Path = "/", HttpOnly = true, SameSite = SameSiteMode.Lax });
+        return NoContent();
     }
 }
 
