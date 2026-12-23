@@ -137,7 +137,7 @@ public sealed class S51_14_DiscountCapTests(GameClubWebApplicationFactory factor
             (await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId }))
                 .EnsureSuccessStatusCode();
             factory.Clock.SetTehran(2026, 6, 3, 14, 2);
-            (await _api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+            (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
             var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
             var timeGross = bill.GetProperty("timeGrossToman").GetInt64();
             Assert.Equal(100_000, timeGross);

@@ -79,11 +79,13 @@ public sealed class ReviewProbes(GameClubWebApplicationFactory factory, ITestOut
             {
                 factory.Clock.SetTehran(2026, 6, 3, 15, 0);
                 var ids = Db(d => d.Sessions.Where(s => s.StationId == "PS5-C" && s.Status != SessionStatus.Closed).Select(s => s.Id).ToList());
-                foreach (var id in ids) Log("  stop " + id + ": " + await Show(await c.PostAsync($"/api/sessions/{id}/stop", null)));
+                var opCleanup = await factory.CreateOperatorClientAsync();
+                foreach (var id in ids) Log("  bill/open " + id + ": " + await Show(await opCleanup.PostAsync($"/api/operator/sessions/{id}/bill/open", null)));
                 Log("  total collectible for one station-hour: " + Db(d => d.Invoices.Sum(i => i.CollectibleToman)));
                 break;
             }
-            foreach (var id in Db(d => d.Sessions.Where(s => s.Status != SessionStatus.Closed).Select(s => s.Id).ToList())) await c.PostAsync($"/api/sessions/{id}/stop", null);
+            var opRound = await factory.CreateOperatorClientAsync();
+            foreach (var id in Db(d => d.Sessions.Where(s => s.Status != SessionStatus.Closed).Select(s => s.Id).ToList())) await opRound.PostAsync($"/api/operator/sessions/{id}/bill/open", null);
         }
     }
 
@@ -184,19 +186,23 @@ public sealed class ReviewProbes(GameClubWebApplicationFactory factory, ITestOut
         Log("S9 live while paused@14:50 (expect 55,000): " + await Show(await c.GetAsync($"/api/sessions/{s11}/live-amount")));
         Log("S9 resume: " + await Show(await c.PostAsync($"/api/sessions/{s11}/resume", null)));
         factory.Clock.SetTehran(2026, 6, 3, 15, 20);
-        Log("S9 stop@15:20: " + await Show(await c.PostAsync($"/api/sessions/{s11}/stop", null)));
+        Log("S9 machine-key stop@15:20: " + await Show(await c.PostAsync($"/api/sessions/{s11}/stop", null)));
         Log("stop again: " + await Show(await c.PostAsync($"/api/sessions/{s11}/stop", null)));
+        var opS9 = await factory.CreateOperatorClientAsync();
+        Log("S9 bill/open@15:20: " + await Show(await opS9.PostAsync($"/api/operator/sessions/{s11}/bill/open", null)));
         await Reg("PS5-S2", GameTimerReference.Ps5GroupId);
         var s2 = await Start("PS5-S2");
         factory.Clock.SetTehran(2026, 6, 3, 15, 50);
         await c.PostAsync($"/api/sessions/{s2}/pause", null);
         factory.Clock.SetTehran(2026, 6, 3, 16, 50);
-        Log("stop while paused (15:20-15:50 played, 1p) expect 55,000: " + await Show(await c.PostAsync($"/api/sessions/{s2}/stop", null)));
+        Log("machine-key stop while paused (expect 403): " + await Show(await c.PostAsync($"/api/sessions/{s2}/stop", null)));
+        Log("bill/open while paused (15:20-15:50 played, 1p) expect 55,000: " + await Show(await opS9.PostAsync($"/api/operator/sessions/{s2}/bill/open", null)));
         await Reg("PS5-S3", GameTimerReference.Ps5GroupId);
         factory.Clock.SetTehran(2026, 6, 4, 2, 0);
         var s3 = await Start("PS5-S3");
         factory.Clock.SetTehran(2026, 6, 4, 3, 0);
-        Log("PS5 1p 02:00-03:00 special expect 160,000: " + await Show(await c.PostAsync($"/api/sessions/{s3}/stop", null)));
+        Log("PS5 machine-key stop 02:00-03:00 (expect 403): " + await Show(await c.PostAsync($"/api/sessions/{s3}/stop", null)));
+        Log("PS5 1p 02:00-03:00 special expect 160,000: " + await Show(await opS9.PostAsync($"/api/operator/sessions/{s3}/bill/open", null)));
         Log("player-count on PC → " + await Task.Run(async () => { await Reg("PC-PC", PilotSeed.PcNormalGroupId); var p = await Start("PC-PC"); return await Show(await c.PatchAsJsonAsync($"/api/sessions/{p}/player-count", new { playerCount = 2 })); }));
         Log("invoice numbers: " + string.Join(",", Db(d => d.Invoices.OrderBy(i => i.IssuedAtUtc).Select(i => i.Number).ToList())));
         Log("audit: " + string.Join(",", Db(d => d.AuditLog.OrderBy(a => a.Id).Select(a => a.Action).ToList())));

@@ -144,10 +144,8 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await StartSession("PS5-1", 2);
         factory.Clock.SetTehran(2026, 6, 3, 17, 36);
-        var stop = await _client.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        var stopBody = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(stopBody.GetProperty("pending").GetBoolean());
-        AssertInvoice(stopBody, 450_000, 450_000);
+        var billBody = await OpenConsoleBillAsync(sessionId);
+        AssertInvoice(billBody, 450_000, 450_000);
         await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, 450_000);
     }
 
@@ -159,10 +157,8 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await StartSession("PS5-2", 3);
         factory.Clock.SetTehran(2026, 6, 3, 15, 45);
-        var stop = await _client.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        var stopBody = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(stopBody.GetProperty("pending").GetBoolean());
-        AssertInvoice(stopBody, 280_000, 280_000);
+        var billBody = await OpenConsoleBillAsync(sessionId);
+        AssertInvoice(billBody, 280_000, 280_000);
         await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, 280_000);
     }
 
@@ -178,9 +174,8 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         factory.Clock.SetTehran(2026, 6, 3, 14, 50);
         Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsync($"/api/sessions/{sessionId}/resume", null)).StatusCode);
         factory.Clock.SetTehran(2026, 6, 3, 15, 20);
-        var stop = await _client.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        var stopBody = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        AssertInvoice(stopBody, 110_000, 110_000);
+        var billBody = await OpenConsoleBillAsync(sessionId);
+        AssertInvoice(billBody, 110_000, 110_000);
         await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, 110_000);
         using var scope = factory.Services.CreateScope();
         var actions = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditLog.Select(a => a.Action).ToListAsync();
@@ -228,9 +223,8 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         factory.Clock.SetTehran(2026, 6, 3, 14, 0, 0);
         var sessionId = await StartSession("PS5-5", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 1, 5);
-        var stop = await _client.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        var stopBody = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        AssertInvoice(stopBody, 3_667, 5_000);
+        var billBody = await OpenConsoleBillAsync(sessionId);
+        AssertInvoice(billBody, 3_667, 5_000);
         await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, 5_000);
     }
 
@@ -321,9 +315,8 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         factory.Clock.SetTehran(2026, 6, 3, 15, 0);
         await _client.PatchAsJsonAsync($"/api/sessions/{sessionId}/player-count", new { playerCount = 1 });
         factory.Clock.SetTehran(2026, 6, 3, 16, 0);
-        var stop = await _client.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        var stopBody = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        AssertInvoice(stopBody, 235_000, 235_000);
+        var billBody = await OpenConsoleBillAsync(sessionId);
+        AssertInvoice(billBody, 235_000, 235_000);
         await S3TestHelpers.FinishPcPaymentAsync(factory, sessionId, 235_000);
     }
 
@@ -362,5 +355,13 @@ public sealed class AcceptanceScenarioTests(GameClubWebApplicationFactory factor
         response.EnsureSuccessStatusCode();
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         return json.GetProperty("id").GetGuid();
+    }
+
+    private async Task<JsonElement> OpenConsoleBillAsync(Guid sessionId)
+    {
+        var op = await factory.CreateOperatorClientAsync();
+        var bill = await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        bill.EnsureSuccessStatusCode();
+        return await bill.Content.ReadFromJsonAsync<JsonElement>();
     }
 }

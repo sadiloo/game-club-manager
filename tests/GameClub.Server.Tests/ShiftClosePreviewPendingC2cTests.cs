@@ -357,7 +357,7 @@ public sealed class ShiftClosePreviewPendingC2cTests(GameClubWebApplicationFacto
         factory.Clock.SetTehran(2026, 12, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-ST", 1);
         factory.Clock.SetTehran(2026, 12, 3, 15, 0);
-        await _api.PostAsync($"/api/sessions/{sessionId}/stop", null);
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
         (await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm", new
         {
             payments = new[] { new { method = "CardToCard", amountToman = 110_000L, destinationCardId = "card-1", reference = "st" } },

@@ -154,12 +154,11 @@ public sealed class AuditActorSweepMachineStopTests(GameClubWebApplicationFactor
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-MK");
         factory.Clock.SetTehran(2026, 6, 3, 14, 5);
-        (await _api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
-
-        var stop = await SingleAuditAsync("session.stop", sessionId);
-        Assert.Equal("machine-key", stop.ActorKind);
-        Assert.Null(stop.ActorUserId);
-        AssertReason(stop, "stop");
+        var stopResponse = await _api.PostAsync($"/api/sessions/{sessionId}/stop", null);
+        Assert.Equal(HttpStatusCode.Forbidden, stopResponse.StatusCode);
+        var body = await stopResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("machine_console_stop_forbidden", body.GetProperty("code").GetString());
+        Assert.Empty(await AuditsAsync("session.stop", sessionId));
         Assert.Empty(await AuditsAsync("internet.auto_on", sessionId));
     }
 
@@ -287,6 +286,25 @@ public sealed class AuditActorSweepMachineStopTests(GameClubWebApplicationFactor
         var ex = await Assert.ThrowsAsync<ApiException>(() =>
             sessions.StopFromMachineKeyAsync(Guid.NewGuid(), CancellationToken.None));
         Assert.Equal(404, ex.Status);
+        Assert.Null(actor.NonOperatorKind);
+    }
+
+    [Fact]
+    public async Task stop_from_machine_key_clears_ambient_kind_after_pc_awaiting_payment_conflict()
+    {
+        var sessionId = await SeedOpenPcAsync("PC-AMB");
+        factory.Clock.SetTehran(2026, 6, 3, 15, 0);
+        await S3TestHelpers.CheckpointAsync(_api, sessionId, TestTimes.T(2026, 6, 3, 15, 0));
+        (await _api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+
+        using var scope = factory.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<SessionService>();
+        var actor = scope.ServiceProvider.GetRequiredService<AuditActorContext>();
+
+        var ex = await Assert.ThrowsAsync<ApiException>(() =>
+            sessions.StopFromMachineKeyAsync(sessionId, CancellationToken.None));
+        Assert.Equal(409, ex.Status);
+        Assert.Equal("awaiting_payment", ex.Code);
         Assert.Null(actor.NonOperatorKind);
     }
 

@@ -857,6 +857,20 @@ public sealed class SessionService(
 
     public async Task<object> StopFromMachineKeyAsync(Guid sessionId, CancellationToken ct)
     {
+        var session = await db.Sessions
+            .AsNoTracking()
+            .Include(s => s.Station)!.ThenInclude(st => st!.Group)
+            .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Session not found.");
+
+        if (session.Station?.Group?.Kind == StationKind.Console)
+        {
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "machine_console_stop_forbidden",
+                "Console sessions cannot be stopped with the machine key.");
+        }
+
         using var _ = auditActorContext.BeginScope("machine-key");
         return await StopAsync(sessionId, ct);
     }
