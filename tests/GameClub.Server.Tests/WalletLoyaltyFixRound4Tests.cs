@@ -64,7 +64,7 @@ public sealed class WalletLoyaltyFixRound4Tests(GameClubWebApplicationFactory fa
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-R4DISC", 1);
         await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId });
         factory.Clock.SetTehran(2026, 6, 3, 14, 1);
-        (await _api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
         var bill = await op.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/operator/sessions/{sessionId}/bill");
         Assert.Equal(91, bill.GetProperty("levelDiscountToman").GetInt64());
         Assert.Equal(183, bill.GetProperty("birthdayDiscountToman").GetInt64());
@@ -98,7 +98,7 @@ public sealed class WalletLoyaltyFixRound4Tests(GameClubWebApplicationFactory fa
             await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/sale/lines",
                 new { catalogItemId = CatalogSeed.ChipsId });
             factory.Clock.SetTehran(2026, 6, 3, 14, 2);
-            (await _api.PostAsync($"/api/sessions/{sessionId}/stop", null)).EnsureSuccessStatusCode();
+            (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
             var bill = await op.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/operator/sessions/{sessionId}/bill");
             Assert.Equal(100_000, bill.GetProperty("timeGrossToman").GetInt64());
             Assert.Equal(20_000, bill.GetProperty("buffetGrossToman").GetInt64());
