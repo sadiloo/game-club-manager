@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace GameClub.Server.Services;
@@ -572,6 +573,19 @@ public sealed class SessionCloser(
     }
 }
 
+public sealed class ManualSettleLockOptions
+{
+    public const int DefaultLockWaitTimeoutMs = 2000;
+
+    private int lockWaitTimeoutMs = DefaultLockWaitTimeoutMs;
+
+    public int LockWaitTimeoutMs
+    {
+        get => lockWaitTimeoutMs <= 0 ? DefaultLockWaitTimeoutMs : lockWaitTimeoutMs;
+        set => lockWaitTimeoutMs = value;
+    }
+}
+
 public sealed class SessionService(
     AppDbContext db,
     IClock clock,
@@ -584,7 +598,8 @@ public sealed class SessionService(
     Operator.OperatorShiftGate shiftGate,
     StationInternetStateService internetStates,
     IOperatorPanelNotifier panelNotifier,
-    AuditActorContext auditActorContext)
+    AuditActorContext auditActorContext,
+    IOptions<ManualSettleLockOptions> manualSettleLock)
 {
     public Task<SessionGameChangeResult> ChangeGameAsync(
         Guid sessionId,
@@ -1132,7 +1147,7 @@ public sealed class SessionService(
             await db.SaveChangesAsync(innerCt);
             await audit.AppendAsync("session.manual_settle_resolve", new { sessionId, endUtc, reason }, innerCt);
             return pending;
-        }, ct);
+        }, ct, TimeSpan.FromMilliseconds(manualSettleLock.Value.LockWaitTimeoutMs));
     }
 
     private async Task<PlaySessionEntity> LoadOpenSession(Guid id, CancellationToken ct)
@@ -1154,22 +1169,44 @@ public sealed class SessionService(
     private async Task ExecuteWithSessionWriteLockAsync(
         Guid sessionId,
         Func<PlaySessionEntity, CancellationToken, Task> action,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? lockWaitTimeout = null)
     {
         _ = await ExecuteWithSessionWriteLockAsync(sessionId, async (session, innerCt) =>
         {
             await action(session, innerCt);
             return false;
-        }, ct);
+        }, ct, lockWaitTimeout);
     }
 
-    private async Task LockSessionRowForUpdateAsync(Guid sessionId, CancellationToken ct)
+    private async Task LockSessionRowForUpdateAsync(Guid sessionId, TimeSpan? lockWaitTimeout, CancellationToken ct)
     {
         try
         {
+            if (lockWaitTimeout is null)
+            {
+                await db.Database.ExecuteSqlRawAsync(
+                    """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE NOWAIT""",
+                    [sessionId],
+                    ct);
+                return;
+            }
+
+            var timeout = lockWaitTimeout.Value;
+            if (timeout <= TimeSpan.Zero)
+            {
+                timeout = TimeSpan.FromMilliseconds(ManualSettleLockOptions.DefaultLockWaitTimeoutMs);
+            }
+
+            var timeoutMs = Math.Max(1, (int)Math.Ceiling(timeout.TotalMilliseconds));
             await db.Database.ExecuteSqlRawAsync(
-                """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE NOWAIT""",
-                sessionId);
+                "SELECT set_config('lock_timeout', {0}, true)",
+                [$"{timeoutMs}ms"],
+                ct);
+            await db.Database.ExecuteSqlRawAsync(
+                """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE""",
+                [sessionId],
+                ct);
         }
         catch (Exception ex) when (PostgresErrors.IsLockNotAvailable(ex))
         {
@@ -1180,13 +1217,14 @@ public sealed class SessionService(
     private async Task<T> ExecuteWithSessionWriteLockAsync<T>(
         Guid sessionId,
         Func<PlaySessionEntity, CancellationToken, Task<T>> action,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? lockWaitTimeout = null)
     {
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await LockSessionRowForUpdateAsync(sessionId, ct);
+            await LockSessionRowForUpdateAsync(sessionId, lockWaitTimeout, ct);
 
             var session = await db.Sessions
                 .Include(s => s.Station)!.ThenInclude(st => st!.Group)

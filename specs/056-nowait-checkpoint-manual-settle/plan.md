@@ -19,7 +19,7 @@ Stage 3 (after explicit implement approval) will:
 1. Write RED PostgreSQL tests first in new `ManualSettleCheckpointConcurrencyTests.cs`. Case 1 MUST fail on base with `409 session_busy`.
 2. Add options with production default **2000ms**, DI registration, and test override (plan default **250ms**).
 3. Extend `ExecuteWithSessionWriteLockAsync` with `TimeSpan? lockWaitTimeout`. `null` keeps `FOR UPDATE NOWAIT`. `ResolveManualSettleAsync` alone passes the options timeout.
-4. On the wait path: `SET LOCAL lock_timeout` to the validated millisecond integer, then `SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE`. Keep the existing `55P03` → `409 session_busy` catch.
+4. On the wait path (**ADJ-1**): `SELECT set_config('lock_timeout', {0}, true)` with `{timeoutMs}ms`, then `SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE`. Keep the existing `55P03` → `409 session_busy` catch. **ADJ-3:** normalize `LockWaitTimeoutMs <= 0` to `2000ms`.
 5. Leave controllers, OpenAPI, UI, migrations, `SessionGameSupport.cs`, `SessionInternetSupport.cs`, `StopFromMachineKeyAsync`, and `DeadPcMonitor` NOWAIT untouched.
 
 ## Technical context
