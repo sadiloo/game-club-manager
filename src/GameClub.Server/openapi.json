@@ -646,6 +646,20 @@
         }
       }
     },
+    "/api/operator/auth/logout": {
+      "post": {
+        "tags": [
+          "OperatorAuth"
+        ],
+        "summary": "POST /api/operator/auth/logout",
+        "responses": {
+          "204": {
+            "description": "No content"
+          }
+        },
+        "security": []
+      }
+    },
     "/api/operator/buffet-only/start": {
       "post": {
         "tags": [

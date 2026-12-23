@@ -529,7 +529,7 @@
     closedTokens[histId] = true;
     hideChrome();
     var finish = function () {
-      if (opener && typeof opener.focus === "function") {
+      if (!opts.skipOpenerFocus && opener && typeof opener.focus === "function") {
         try { opener.focus(); } catch (_) {}
       }
       if (typeof layer.onClosed === "function") layer.onClosed(reason);
@@ -1705,6 +1705,10 @@
     cpJalaliIsValidDate: cpJalaliIsValidDate,
     cpCurrentJalaliYear: cpCurrentJalaliYear,
     normalizeLayerError: normalizeLayerError,
+    closeAll: function () {
+      queue.length = 0;
+      if (active) closeActive("cancel", { force: true, skipOpenerFocus: true });
+    },
     get active() {
       return active
         ? {

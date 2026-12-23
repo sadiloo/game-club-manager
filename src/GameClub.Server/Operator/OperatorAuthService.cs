@@ -9,6 +9,7 @@ using GameClub.Server.Data.Entities;
 using GameClub.Server.Time;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace GameClub.Server.Operator;
 
@@ -17,7 +18,9 @@ public sealed class OperatorAuthService(
     OperatorContext context,
     LoginAttemptTracker tracker,
     IClock clock,
-    AuditService audit)
+    AuditService audit,
+    IConfiguration config,
+    OperatorSessionRevocationStore revocation)
 {
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
     private static readonly OperatorUserEntity DummyUser = new() { Id = Guid.Empty, Username = "__dummy__" };
@@ -229,35 +232,124 @@ public sealed class OperatorAuthService(
 
     public static string HashPin(OperatorUserEntity user, string pin) => Hasher.HashPassword(user, pin);
 
-    public static string CreateSessionToken(Guid userId, string secret)
+    internal static TimeSpan DefaultSessionLifetime => TimeSpan.FromHours(12);
+
+    internal static TimeSpan ResolveSessionLifetime(string? configured)
     {
-        var payload = userId.ToString("N");
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return DefaultSessionLifetime;
+        }
+
+        if (!TimeSpan.TryParse(configured, System.Globalization.CultureInfo.InvariantCulture, out var lifetime)
+            || lifetime <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("OperatorSessionLifetime must be a positive TimeSpan.");
+        }
+
+        return lifetime;
+    }
+
+    internal static string ResolveSessionSecret(IConfiguration configuration)
+        => configuration["OperatorSessionSecret"] ?? "dev-operator-secret";
+
+    internal static string CreateSessionToken(Guid userId, string secret, DateTimeOffset now, TimeSpan lifetime, Guid jti)
+    {
+        var expUnix = now.Add(lifetime).ToUnixTimeSeconds();
+        var payload = $"{userId:N}.{expUnix}.{jti:N}";
         var sig = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
         return $"{payload}.{sig}";
     }
 
-    public static Guid? ParseSessionToken(string? token, string secret)
+    internal static bool TryParseSessionToken(
+        string? token,
+        string secret,
+        DateTimeOffset now,
+        out OperatorSessionTicket ticket)
     {
+        if (!TryReadSessionTicket(token, secret, out ticket))
+        {
+            return false;
+        }
+
+        return now < ticket.ExpiresAtUtc;
+    }
+
+    internal static bool TryReadSessionTicket(string? token, string secret, out OperatorSessionTicket ticket)
+    {
+        ticket = default;
         if (string.IsNullOrWhiteSpace(token))
         {
-            return null;
+            return false;
         }
 
         var parts = token.Split('.');
-        if (parts.Length != 2)
+        if (parts.Length != 4)
         {
-            return null;
+            return false;
         }
 
-        var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(parts[0])));
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(parts[1])))
+        if (!Guid.TryParseExact(parts[0], "N", out var userId)
+            || !long.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var expUnix)
+            || !Guid.TryParseExact(parts[2], "N", out var jti))
         {
-            return null;
+            return false;
         }
 
-        return Guid.TryParseExact(parts[0], "N", out var id) ? id : null;
+        var payload = $"{parts[0]}.{parts[1]}.{parts[2]}";
+        var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(parts[3]);
+        if (expectedBytes.Length != actualBytes.Length
+            || !CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+        {
+            return false;
+        }
+
+        ticket = new OperatorSessionTicket(userId, DateTimeOffset.FromUnixTimeSeconds(expUnix), jti);
+        return true;
+    }
+
+    internal OperatorIssuedSession IssueSession(Guid userId)
+    {
+        var secret = ResolveSessionSecret(config);
+        var lifetime = ResolveSessionLifetime(config["OperatorSessionLifetime"]);
+        var now = clock.UtcNow;
+        var token = CreateSessionToken(userId, secret, now, lifetime, Guid.NewGuid());
+        return new OperatorIssuedSession(token, now.Add(lifetime), lifetime);
+    }
+
+    internal bool TryAuthenticate(string? token, out Guid userId)
+    {
+        userId = default;
+        var secret = ResolveSessionSecret(config);
+        if (!TryParseSessionToken(token, secret, clock.UtcNow, out var ticket))
+        {
+            return false;
+        }
+
+        if (revocation.IsRevoked(ticket.Jti, clock.UtcNow))
+        {
+            return false;
+        }
+
+        userId = ticket.UserId;
+        return true;
+    }
+
+    internal void RevokePresentedToken(string? token)
+    {
+        var secret = ResolveSessionSecret(config);
+        if (TryReadSessionTicket(token, secret, out var ticket))
+        {
+            revocation.Revoke(ticket.Jti, ticket.ExpiresAtUtc);
+        }
     }
 }
+
+internal readonly record struct OperatorSessionTicket(Guid UserId, DateTimeOffset ExpiresAtUtc, Guid Jti);
+
+internal readonly record struct OperatorIssuedSession(string Token, DateTimeOffset ExpiresAtUtc, TimeSpan Lifetime);
 
 public sealed class OperatorUserService(
     AppDbContext db,

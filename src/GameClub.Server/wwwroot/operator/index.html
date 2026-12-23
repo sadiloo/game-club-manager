@@ -22,6 +22,12 @@
     @media (max-width: 767px) {
       .tile-awaiting-bill-chip { min-height: 44px; }
     }
+    #appHeader { display: flex; justify-content: space-between; align-items: center; }
+    #logoutBtn { min-height: 40px; padding: 0.4rem 0.75rem; border: 1px solid #bbb; border-radius: 8px; background: #f5f5f5; color: inherit; cursor: pointer; }
+    @media (max-width: 767px) {
+      #logoutBtn { min-height: 44px; }
+    }
+    #sessionExpiryBanner { margin: 0.5rem 0; }
     .hidden { display: none; }
     #error { color: #b00020; white-space: pre-wrap; }
     #mgrFreeIdleErr { color: #b00020; }
@@ -233,13 +239,17 @@
 <body>
   <section id="login">
     <h1>ورود اپراتور</h1>
+    <p id="sessionExpiryBanner" class="alert hidden" role="alert">نشست شما منقضی شد. دوباره وارد شوید.</p>
     <label>نام کاربری <input id="username" autocomplete="username" /></label>
     <label>رمز <input id="pin" type="password" autocomplete="current-password" /></label>
     <button id="loginBtn" type="button">ورود</button>
     <p id="loginError" class="hidden"></p>
   </section>
   <section id="app" class="hidden">
-    <h1>سالن</h1>
+    <div id="appHeader">
+      <h1>سالن</h1>
+      <button id="logoutBtn" type="button" aria-label="خروج از حساب">خروج</button>
+    </div>
     <p id="serverStatusChip" aria-live="polite"></p>
     <p id="prepaidGlobalAlert" class="hidden" role="alert"></p>
     <p id="error" role="alert"></p>

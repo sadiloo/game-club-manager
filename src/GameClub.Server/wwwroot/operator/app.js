@@ -307,6 +307,14 @@ async function api(path, options = {}) {
   });
   const text = await res.text();
   if (!res.ok) {
+    const pathOnly = String(path).split("?")[0];
+    const isLoginPath = /\/api\/operator\/auth\/login$/.test(pathOnly);
+    if (res.status === 401 && !isLoginPath && (isOperatorAppVisible() || sessionExpiryHandling)) {
+      handleOperatorSessionExpired();
+      const expired = new Error("session_expired");
+      expired.status = 401;
+      throw expired;
+    }
     let msg = text;
     let code;
     let body = null;
@@ -996,7 +1004,88 @@ async function refreshServerStatusChip() {
   }
 }
 
+let operatorStatusInterval = null;
+let operatorPollInterval = null;
+let operatorHub = null;
+let prepaidInterval = null;
+let sessionExpiryHandling = false;
+
+function isOperatorAppVisible() {
+  const app = document.getElementById("app");
+  return !!(app && !app.classList.contains("hidden"));
+}
+
+function hideSessionExpiryBanner() {
+  const banner = document.getElementById("sessionExpiryBanner");
+  if (banner) banner.classList.add("hidden");
+}
+
+function showSessionExpiryBanner() {
+  const banner = document.getElementById("sessionExpiryBanner");
+  if (banner) banner.classList.remove("hidden");
+}
+
+function startPrepaidPolling() {
+  if (prepaidInterval) return;
+  prepaidInterval = setInterval(() => {
+    if (!isOperatorAppVisible()) return;
+    refreshPrepaidStatus().catch(() => {});
+    refreshPrepaidGlobalAlerts().catch(() => {});
+  }, prepaidRefreshMs);
+  if (typeof prepaidInterval?.unref === "function") prepaidInterval.unref();
+}
+
+function stopOperatorSessionActivity() {
+  if (operatorStatusInterval) {
+    clearInterval(operatorStatusInterval);
+    operatorStatusInterval = null;
+  }
+  if (operatorPollInterval) {
+    clearInterval(operatorPollInterval);
+    operatorPollInterval = null;
+  }
+  if (prepaidInterval) {
+    clearInterval(prepaidInterval);
+    prepaidInterval = null;
+  }
+  if (typeof pllStopTimers === "function") pllStopTimers();
+  if (typeof usersStopTick === "function") usersStopTick();
+  if (operatorHub) {
+    try {
+      operatorHub.stop();
+    } catch (_) {}
+    operatorHub = null;
+  }
+  if (typeof cpLayer !== "undefined" && cpLayer && typeof cpLayer.closeAll === "function") {
+    cpLayer.closeAll();
+  }
+  lastGridTiles = [];
+  selectedSessionId = null;
+  selectedTile = null;
+}
+
+function showLoginAfterSessionEnd(showExpiryBanner) {
+  stopOperatorSessionActivity();
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("login").classList.remove("hidden");
+  if (showExpiryBanner) showSessionExpiryBanner();
+  else hideSessionExpiryBanner();
+  const pin = document.getElementById("pin");
+  if (pin) pin.value = "";
+  const username = document.getElementById("username");
+  if (username) username.focus();
+}
+
+async function handleOperatorSessionExpired() {
+  if (sessionExpiryHandling) return;
+  sessionExpiryHandling = true;
+  await Promise.resolve();
+  showLoginAfterSessionEnd(true);
+}
+
 document.getElementById("loginBtn").onclick = async () => {
+  hideSessionExpiryBanner();
+  sessionExpiryHandling = false;
   try {
     const user = await api("/api/operator/auth/login", {
       method: "POST",
@@ -1011,6 +1100,8 @@ document.getElementById("loginBtn").onclick = async () => {
       currentUserId = user && user.id != null ? String(user.id) : null;
       currentUsername = user && user.username != null ? String(user.username) : null;
     }
+    stopOperatorSessionActivity();
+    hideSessionExpiryBanner();
     document.getElementById("login").classList.add("hidden");
     document.getElementById("app").classList.remove("hidden");
     const mgr = document.getElementById("managerPanel");
@@ -1028,29 +1119,42 @@ document.getElementById("loginBtn").onclick = async () => {
     if (typeof kioskpwRefreshForRole === "function") kioskpwRefreshForRole(currentRole);
     if (typeof usersRefreshForRole === "function") usersRefreshForRole(currentRole);
     await refreshServerStatusChip();
-    setInterval(refreshServerStatusChip, 60000);
+    operatorStatusInterval = setInterval(() => {
+      if (!isOperatorAppVisible()) return;
+      refreshServerStatusChip();
+    }, 60000);
     const pollMs =
       typeof window !== "undefined" && window.__operatorPollIntervalMs != null
         ? window.__operatorPollIntervalMs
         : 10000;
-    setInterval(async () => {
-      await refreshGrid();
-      await refreshLowStock();
-      await refreshPendingC2c();
-      await refreshPendingWalletTopups();
+    operatorPollInterval = setInterval(() => {
+      if (!isOperatorAppVisible()) return;
+      refreshGrid().catch(() => {});
+      refreshLowStock().catch(() => {});
+      refreshPendingC2c().catch(() => {});
+      refreshPendingWalletTopups().catch(() => {});
     }, pollMs);
+    startPrepaidPolling();
     if (typeof signalR !== "undefined") {
-      const hub = new signalR.HubConnectionBuilder()
+      operatorHub = new signalR.HubConnectionBuilder()
         .withUrl("/hubs/operator", { withCredentials: true })
         .withAutomaticReconnect()
         .build();
-      hub.on("gridRefresh", () => refreshGrid().catch(() => {}));
-      hub.start().catch(() => {});
+      operatorHub.on("gridRefresh", () => refreshGrid().catch(() => {}));
+      operatorHub.start().catch(() => {});
     }
   } catch (e) {
     document.getElementById("loginError").textContent = String(e.message);
     document.getElementById("loginError").classList.remove("hidden");
   }
+};
+
+document.getElementById("logoutBtn").onclick = async () => {
+  sessionExpiryHandling = false;
+  showLoginAfterSessionEnd(false);
+  try {
+    await api("/api/operator/auth/logout", { method: "POST", suppressError: true });
+  } catch (_) {}
 };
 
 document.getElementById("buffetCloseBtn").onclick = () => {
@@ -1102,6 +1206,7 @@ document.getElementById("openBuffetFromBillBtn").onclick = async () => {
 let lastGridTiles = [];
 
 async function refreshPrepaidGlobalAlerts() {
+  if (!isOperatorAppVisible()) return;
   const banner = document.getElementById("prepaidGlobalAlert");
   if (!banner) return;
   const alertStations = [];
@@ -2187,10 +2292,6 @@ const prepaidRefreshMs =
   typeof window !== "undefined" && window.__prepaidRefreshIntervalMs != null
     ? window.__prepaidRefreshIntervalMs
     : 5000;
-setInterval(() => {
-  refreshPrepaidStatus().catch(() => {});
-  refreshPrepaidGlobalAlerts().catch(() => {});
-}, prepaidRefreshMs);
 
 bindClick("prepaidDurationBtn", async () => {
   if (!selectedSessionId) return;

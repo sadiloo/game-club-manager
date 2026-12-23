@@ -80,6 +80,8 @@ public static class ServerApplication
             }
         }
 
+        _ = OperatorAuthService.ResolveSessionLifetime(builder.Configuration["OperatorSessionLifetime"]);
+
         builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
         var app = builder.Build();
@@ -176,6 +178,7 @@ public static class ServerApplication
         builder.Services.AddScoped<RoundingSettingsService>();
         builder.Services.AddScoped<PanelLoginLockAdminService>();
         builder.Services.AddHostedService<PanelLoginIpLockSettingsBootstrap>();
+        builder.Services.AddSingleton<OperatorSessionRevocationStore>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
         builder.Services.AddScoped<DestinationCardService>();

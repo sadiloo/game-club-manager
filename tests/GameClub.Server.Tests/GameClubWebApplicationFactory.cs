@@ -145,6 +145,9 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting($"{DeadPcSweepOptions.SectionName}:SweepIntervalSeconds", "1");
         builder.UseSetting("OperatorSessionSecret", "test-operator-secret");
+        // Existing HTTP tests jump IClock by days; keep those sessions alive.
+        // Expiry tests opt into the production 12h default or a short override.
+        builder.UseSetting("OperatorSessionLifetime", "3650.00:00:00");
         if (KioskLeaseBuildTrace)
         {
             builder.UseSetting($"{KioskOptions.SectionName}:LeaseBuildTrace", "true");
