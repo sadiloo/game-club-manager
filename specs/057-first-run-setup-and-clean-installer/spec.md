@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` only**. **STOP before `plan`**. **2 open clarify questions** (Persian installer / install-guide copy). **NO PR**. **NO product / test / installer / script code this push**.
+**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks` + `analyze`**. Clarify **Q1=C**, **Q2=C**, **T1..T10 approved** (`@Ui/Ux` locked copy via بن, `ask-wpy2zo`, `2026-12-24 03:09 UTC+3:30`). **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO product / test / installer / docs / script code this push**.
 
 **Input**: Stage 1 brief for feature `057-first-run-setup-and-clean-installer` — simplify server installer + first-run account setup in the operator panel + move secondary backup folder to Settings.
 
@@ -14,7 +14,7 @@
 
 **UI/UX spec**: `/cursor/stores/bot/briefs/first-run-setup-and-clean-installer/spec-mvp-panel-firstrun-backup.md` sha256 `a61392ced6b1fdd0fa071a1fc53a7ce5e07ff7e542bf95b60f01c1cf700ef108`.
 
-**Classification (planned Stage 3, after implement approval)**: installer + server + operator panel. TDD RED→GREEN. DDD: first-run rules in `FirstRunSetupService`; backup-folder rules in a backup settings service; thin controllers. At most one EF migration, named after this spec ID. Zero invented Persian copy.
+**Classification (planned Stage 3, after implement approval)**: installer + server + operator panel. TDD RED→GREEN. DDD: first-run rules in `FirstRunSetupService`; backup-folder rules in `BackupSettingsService`; thin controllers. At most one EF migration, named after this spec ID. Zero invented Persian copy.
 
 **Scope fence**:
 
@@ -24,8 +24,7 @@
 
 ### Strictly forbidden in Stage 1
 
-- Any edit under `src/**`, `tests/**`, `installer/**`, or `scripts/**`
-- `plan.md`, `tasks.md`, `analyze.md` while clarify questions remain open
+- Any edit under `src/**`, `tests/**`, `installer/**`, `docs/**`, or `scripts/**`
 - Opening / closing / merging a PR
 - Implementation
 
@@ -35,7 +34,7 @@
 
 On live `main` (`e59b7d4c`), a first install still asks for Manager 1, Manager 2, Operator, and a secondary backup folder, then writes `{tmp}\checkpoint-accounts.json`. Silent `/ACCOUNTS=` skips those pages. Postinstall `accounts` requires exactly three accounts and writes `InitialUsers` into `C:\ProgramData\Checkpoint\config\server.json`. If `operator_users` is empty and `InitialUsers` is missing, an installed server throws and does not start. There is no first-run API and no panel backup setting. Secondary backup lives only as `-SecondaryBackupDir` on scheduled task `CheckpointDailyBackup`.
 
-After this feature (once open copy questions are answered and Stage 3 is approved):
+After this feature (Stage 3, after implement approval):
 
 1. Interactive install, and silent install without `/ACCOUNTS=`, show no account pages and no secondary-backup page. `InitialUsers` stays empty. The server starts with zero panel users (`0-user setup mode`).
 2. On the server machine, `/operator` offers first-run account setup. After submit, the panel does **not** auto-login.
@@ -48,7 +47,7 @@ After this feature (once open copy questions are answered and Stage 3 is approve
 
 | Check | Result |
 | --- | --- |
-| Base SHA | **PASS** — `e59b7d4c4b92cfe3b5d4555db996f2a925fb98cd` (`origin/main` after fetch) |
+| Base SHA | **PASS** — `e59b7d4c4b92cfe3b5d4555db996f2a925fb98cd` |
 | Stage 0 sha256 | **PASS** — `e1eb221092ce90efe07e5d205e82949d5497efe22e461f431939f87ea1b580df` |
 | UI/UX sha256 | **PASS** — `a61392ced6b1fdd0fa071a1fc53a7ce5e07ff7e542bf95b60f01c1cf700ef108` |
 | Feature dir | **PASS** — `specs/057-first-run-setup-and-clean-installer` |
@@ -56,7 +55,7 @@ After this feature (once open copy questions are answered and Stage 3 is approve
 | Spec Kit | **PASS** — `.specify/` present; constitution is an unfilled template |
 | `docs/CONTEXT.md` | Unfilled. README Domain through Still open has no installer / first-run / backup-folder rule |
 | Goal already met on base? | **NO** — seed still throws; wizard still creates account and backup pages; no setup routes |
-| Clarify | **STOP** — **2 open** Persian copy questions (see `clarify-questions.md`) |
+| Clarify | **PASS** — **0 open**; Q1=C, Q2=C, T1..T10 approved |
 | Stage 1 fence | **PASS** — specs only |
 
 ### Observed `main` (`e59b7d4c`) ground truth (read-only)
@@ -67,6 +66,7 @@ After this feature (once open copy questions are answered and Stage 3 is approve
 | Silent skip | `ShouldSkipPage` skips those four pages when `/ACCOUNTS` is set (`:857–860`) |
 | Upgrade backup page | `NeedUpgradeBackupPage` when not first install and `backup-secondary-missing.flag` exists (`:499–502`, `:1192–1214`) |
 | Upgrade default-PIN pages | Created in `InitializeWizard` else-branch (`:1174–1189`); silent `/DEFAULTPINS=` |
+| First-install welcome | `ServerWizard.inc.iss:1100` still says accounts are created in later steps |
 | Accounts JSON | `SaveAccountsJson` writes manager1/manager2/operator + `secondaryBackupDir` (`:690–704`) |
 | Accounts file path | `GetAccountsFile` prefers `{param:ACCOUNTS}` else `{tmp}\checkpoint-accounts.json` (`:1295–1301`) |
 | Postinstall accounts arg | `ServerPostinstallRun.iss` always passes `-AccountsFile` from `GetAccountsFile` (`:6–8`, `:61`) |
@@ -75,31 +75,38 @@ After this feature (once open copy questions are answered and Stage 3 is approve
 | Task registration | `Register-CheckpointDailyBackup.ps1` appends `-SecondaryBackupDir` only when non-empty; task `CheckpointDailyBackup`, SYSTEM, 09:00 Tehran |
 | Daily copy | `backup-daily.ps1:62–71` copies only when `-SecondaryBackupDir` is non-empty; missing dir writes `پوشهٔ دوم پشتیبان در زمان اجرا در دسترس نیست.` and throws. Empty secondary does **not** write the missing flag |
 | Seed throw | `DatabaseSeed.EnsureAsync` throws when users are empty, `InitialUsers` is empty, and `allowDefaultDevelopmentUsers` is false (`DomainServices.cs:1515–1564`) |
+| Seed tests today | `DatabaseSeedInitialUsersValidationTests.empty_initial_users_is_refused_and_never_creates_default_pins` and `null_configuration_without_development_defaults_is_refused` expect that throw |
 | Dev/test seed | Development or `gameclub_test_*` seeds `manager`/`1234` and `operator`/`1111` (`ServerApplication.cs:37–51`, `DomainServices.cs:1565–1572`) |
 | Login | `POST /api/operator/auth/login` (`OperatorControllers.cs:18–34`); username lookup is exact (`OperatorLoginUsername.NormalizeForLoginLookup`) |
 | Create user | `OperatorAuthService.CreateAsync` requires non-blank username/PIN, valid role, exact duplicate check; no installer PIN policy (`:384–416`) |
 | Unique index | `IX_operator_users_Username` is case-sensitive (`AppDbContext.cs:288–293`) |
 | Operator auth allow-list | `OperatorAuthorizationMiddleware` exempts only `/api/operator/auth/login` and `/api/operator/auth/logout` (`OperatorMiddleware.cs:41–42`) |
 | API-key allow-list | `ApiKeyMiddleware` exempts `/operator`, login, logout (`ApiMiddleware.cs:21–27`) |
-| No forwarded headers | No `UseForwardedHeaders` in server source. Loopback helper exists: `LocalOpenSessionsController.IsLoopbackAddress` uses `Connection.RemoteIpAddress` and mapped IPv4 (`:49–66`) |
+| Operator error map | `MapOperatorMessage` replaces operator API messages with `BillingExceptionUserMessages.ForCode` (`ApiMiddleware.cs:144–154`) |
+| No forwarded headers | No `UseForwardedHeaders` in server source. Loopback helper: `LocalOpenSessionsController.IsLoopbackAddress` (`:49–66`) |
 | Test non-loopback | `NonLoopbackRemoteIpStartupFilter` sets `Connection.RemoteIpAddress` |
-| Advisory lock precedent | `pg_advisory_xact_lock` in `OperatorShiftCloseService.cs:151` and `OperatorMemberServices.cs:264` |
+| Advisory locks in use | `884_2001` (`OpenShiftAdvisoryLock`), `884_2002` (`WorkingDayCloseAdvisoryLock` and `OperatorMemberServices.cs:264`) |
 | Panel login | `#login` in `index.html:240–246`; `loginBtn` posts login then shows `#app` (`app.js:1086–1149`) |
 | Manager panel | `#managerPanel` shown for Manager and Owner (`app.js:1107–1108`). `#usersAdminSection` is inserted after `#kioskPasswordsSection` (`app.js:6815–6831`) |
 | Settings pattern | Manager-only routes such as `GET/PUT /api/operator/settings/rounding` (`OperatorRoundingSettingsController`) |
 | Backup UI today | No backup settings API. `#serverStatusChip` only |
 | Latest migration | `20261222162335_053AuditActorSweepMachineStop` |
-| OpenAPI drift | `OpenApiOperatorRoutesDriftTests` requires every live `/api/operator/*` route in `openapi.json`; login/logout use `"security": []` |
+| OpenAPI drift | `OpenApiOperatorRoutesDriftTests` requires every live `/api/operator/*` route except login/logout POST to use `OperatorSession`; login/logout use `"security": []` |
 | CI installer job | `.github/workflows/ci.yml` job `windows-2022 installer` runs `scripts/windows/ci-installer.ps1 -Phase Acceptance` |
 | Leg table pin | `scripts/windows/ci-installer-acceptance.ps1:91–126`; pin `15ff5b7a49b449ef9845da60d3f587f6123de038784b93e62ba8ced4c6264442` |
+| Ledger self-check | `scripts/windows/Test-CiInstallerAcceptanceLedger.ps1` `$markers` must list every acceptance `Invoke-*.ps1` |
+| Unused-script gate | Acceptance folder `Invoke-*.ps1` / `Reset-*.ps1` not named in the leg table fails the driver (`ci-installer-acceptance.ps1:137–143`) |
 | B1 | Silent `/ACCOUNTS=` ; asserts `InitialUsers.Count -eq 3` and fixture login (`Invoke-B1-CleanServerInstall.ps1`) |
 | Invalid accounts | `Invoke-R8f-InvalidAccounts.ps1` expects exit 132 |
 | Silent accounts fixture | `installer/ci/accounts-silent.json` includes `secondaryBackupDir` `C:\ProgramData\Checkpoint\backups\secondary-ci` |
+| B13 | Silent upgrade with `/DEFAULTPINS=` (`Invoke-B13-DefaultPinUpgrade.ps1`) |
 | Encoding today | `.iss` UTF-8 no BOM + LF. `server-postinstall.ps1`, `backup-daily.ps1`, `Register-CheckpointDailyBackup.ps1` UTF-8 **with BOM** + LF |
-| Welcome copy | First-install welcome still says accounts are created in later steps (`ServerWizard.inc.iss:1100`) |
-| Install guide | `docs/install/server-install.fa.md:39` says an empty initial-user list means install failure. The file is copied into the installer payload (`CheckpointServer.iss:65`) |
+| Install guide | `docs/install/server-install.fa.md:39` says an empty initial-user list means install failure. Copied into the installer payload (`CheckpointServer.iss:65`) |
+| English installer README | `installer/README.md:38` says empty `InitialUsers` makes the server refuse to start |
 | Listen URL | Installed `server.json` sets `Urls` `http://0.0.0.0:5000` (`server-postinstall.ps1:305`) |
 | Service identity | `New-Service CheckpointServer` with no custom account (LocalSystem default) (`server-postinstall.ps1:337`) |
+| Acceptance helper | `Install-ServerSetup` always passes `/ACCOUNTS=` (`Invoke-AcceptanceCommon.ps1:548–549`) |
+| InitialUsers repair | `Invoke-AcceptanceCommon.ps1:961–962` throws if `server.json` `InitialUsers` is missing |
 
 ---
 
@@ -119,6 +126,19 @@ After this feature (once open copy questions are answered and Stage 3 is approve
     (This explicitly overrides and replaces any phone/LAN setup note in the `@Ui/Ux` spec.)
   - Include dedicated behavioural tests AND an explicit must-kill app-code mutant (`M-19`) for this localhost-only security check (including spoofed `Host: localhost` / `X-Forwarded-For: 127.0.0.1` headers).
 
+### Locked clarify answers (verbatim) — `@Ui/Ux` via بن, `ask-wpy2zo`, `2026-12-24 03:09 UTC+3:30`
+
+1. **`Q1` (`installer/server/ServerWizard.inc.iss:1100` — Option C, exact locked copy):**
+   `این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید.`
+
+2. **`Q2` (`docs/install/server-install.fa.md:39` — Option C, exact locked copy):**
+   `سرور نصب‌شده هرگز رمزهای پیش‌فرض ۱۲۳۴/۱۱۱۱ نمی‌سازد. در نصب تازه بدون /ACCOUNTS= (با فهرست کاربران خالی)، سرور در حالت راه‌اندازی اولیه بالا می‌آید تا در اولین اجرای پنل (/operator) روی خود رایانهٔ سرور، حساب‌های مدیر و اپراتور را بسازید. اگر /ACCOUNTS= با فهرست کاربر داده شود، باید دست‌کم یک مدیر (Manager) داشته باشد و نقش فقط با نام پذیرفته می‌شود (Owner، Manager، Operator؛ عددهایی مثل 0 رد می‌شوند).`
+
+3. **Localhost-only message in `#firstRunSetup` (confirmed verbatim):**
+   `راه‌اندازی اولیه فقط از خود رایانهٔ سرور قابل انجام است. پنل را روی رایانهٔ سرور باز کنید و حساب‌ها را بسازید.`
+
+4. **Technical defaults `T1..T10`:** Approved as written.
+
 ### UI spec items closed by the locked decisions or by the UI spec itself
 
 | UI spec item | Ruling |
@@ -132,11 +152,7 @@ After this feature (once open copy questions are answered and Stage 3 is approve
 | ب-۴ installer username/PIN rules on setup | UI spec §1.7 / §1.8 already requires the installer rules on the setup endpoint. |
 | ب-۵ upgrade secondary-backup page | **BQ-5** “interactive installs” includes upgrade. The upgrade secondary-backup page is not shown. Existing installs set the folder in Settings. |
 | §1.11 no auto-login | **BQ-1** |
-| Panel strings marked «متن تازه» in the UI spec | Used **verbatim** from the UI spec. The Stage 1 brief names that spec as the Persian copy source. |
-
-### Open (blocks `plan`)
-
-See `clarify-questions.md`. **Q1** first-install welcome sentence. **Q2** shipped install-guide sentence that an empty initial-user list fails install.
+| Panel strings marked «متن تازه» in the UI spec | Used **verbatim** from the UI spec. |
 
 ---
 
@@ -144,7 +160,7 @@ See `clarify-questions.md`. **Q1** first-install welcome sentence. **Q2** shippe
 
 ### User Story 1 — Clean interactive install starts with zero users (Priority: P1)
 
-A cafe owner runs the server installer on the server PC and clicks through Welcome → Ready → Install → Finish. No manager, operator, or secondary-backup page appears. The service starts. `operator_users` is empty.
+A cafe owner runs the server installer on the server PC and clicks through Welcome → Ready → Install → Finish. No manager, operator, or secondary-backup page appears. The welcome body is the Q1 locked sentence. The service starts. `operator_users` is empty.
 
 **Why this priority**: Without a running 0-user server, first-run setup cannot happen.
 
@@ -152,7 +168,7 @@ A cafe owner runs the server installer on the server PC and clicks through Welco
 
 **Acceptance Scenarios**:
 
-1. **Given** a clean machine, **When** interactive server setup runs Next → Install, **Then** account pages and the secondary-backup page are absent, setup exits 0, `CheckpointServer` is running, and `operator_users` count is 0. (**AC-1**)
+1. **Given** a clean machine, **When** interactive server setup runs Next → Install, **Then** account pages and the secondary-backup page are absent, setup exits 0 with no runtime error, `CheckpointServer` is running, and `operator_users` count is 0. (**AC-1**)
 2. **Given** silent `/VERYSILENT` without `/ACCOUNTS=`, **When** setup finishes, **Then** `server.json` has empty or omitted `InitialUsers`, the server is running, and `GET /api/operator/setup/status` from loopback is `{ "needsSetup": true, "canSetupHere": true }` with no other fields. (**AC-3**)
 
 ---
@@ -262,9 +278,9 @@ After login, Manager or Owner sees «پشتیبان‌گیری» in `#managerPan
 - **FR-016**: Secondary folder validation MUST follow UI spec §2.5. Empty is allowed. Same-drive is a warning. The folder is not auto-created.
 - **FR-017**: Daily backup MUST use the saved secondary folder without reinstall. Clearing the folder MUST stop copying and MUST write `backup-secondary-missing.flag`. (**AC-12**)
 - **FR-018**: Panel backup warnings and saved path MUST match UI spec §2.6 and MUST survive reload. (**AC-13**)
-- **FR-019**: Every user-visible Persian string MUST be copied verbatim from the UI spec, BQ-6, or an existing live panel/installer string already cited by the UI spec. No new Persian sentence may be invented.
+- **FR-019**: Every user-visible Persian string MUST be copied verbatim from the UI spec, BQ-6, Q1, Q2, or an existing live panel/installer string already cited by the UI spec. No new Persian sentence may be invented.
 - **FR-020**: `.iss` edits MUST stay UTF-8 without BOM and LF. Any edited `.ps1` / `.psm1` that contains Persian MUST stay UTF-8 with BOM.
-- **FR-021**: First-install welcome copy and the install-guide empty-list sentence MUST follow the answers to clarify Q1 and Q2. Until those answers exist, those strings stay unchanged. **[NEEDS CLARIFICATION: Q1, Q2]**
+- **FR-021**: First-install welcome body MUST be the Q1 locked sentence. `docs/install/server-install.fa.md` line 39 MUST be the Q2 locked paragraph.
 
 ### Key Entities
 
@@ -290,7 +306,7 @@ After login, Manager or Owner sees «پشتیبان‌گیری» in `#managerPan
 
 | ID | Covered by |
 | --- | --- |
-| AC-1 | US1, FR-001, FR-004, SC-001 |
+| AC-1 | US1, FR-001, FR-004, FR-021, SC-001 |
 | AC-2 | US4, FR-003, SC-002 |
 | AC-3 | US1, FR-002, FR-007 |
 | AC-4 | US2, FR-014 |
@@ -306,7 +322,7 @@ After login, Manager or Owner sees «پشتیبان‌گیری» in `#managerPan
 | AC-14 | SC-007, FR-020 |
 | BQ-6 localhost AC | US3, FR-007, FR-008, FR-014, SC-004 |
 
-### Candidate mutants (killers planned after clarify; not implemented in Stage 1)
+### Candidate mutants
 
 | ID | Mutant |
 | --- | --- |
@@ -339,7 +355,7 @@ After login, Manager or Owner sees «پشتیبان‌گیری» in `#managerPan
 - `/ACCOUNTS=` keeps accepting the current three-account JSON, including optional `secondaryBackupDir`, so current silent CI legs stay valid.
 - One EF migration may add the backup-settings row. First-run setup needs no new user table.
 - `docs/CONTEXT.md` is unfilled; README Domain through Still open does not change this feature.
-- Stage 3 allow-list, Windows CI legs, and mutant killers will be written in `plan.md` / `tasks.md` only after Q1 and Q2 are answered.
+- Stage 3 allow-list, Windows CI legs, and mutant killers are in `plan.md` and `tasks.md`.
 
 ## Out of scope
 

@@ -1,15 +1,11 @@
-# /speckit.clarify — 057-first-run-setup-and-clean-installer (**OPEN**)
+# /speckit.clarify — 057-first-run-setup-and-clean-installer (**RESOLVED**)
 
 **Feature dir**: `specs/057-first-run-setup-and-clean-installer`  
-**Spec**: `spec.md` § Clarifications — BQ-1..BQ-6 recorded verbatim.  
-**Round**: clarify stopped. **2 open questions.**  
-**STOP before `plan`.** Do not write `plan.md`, `tasks.md`, or `analyze.md` until Q1 and Q2 are answered.
+**Spec**: `spec.md` § Clarifications — BQ-1..BQ-6, Q1, Q2, localhost-only message, and T1..T10 recorded verbatim.  
+**Round**: clarify complete. This file remains the question roster. Answers are recorded verbatim in `spec.md`.  
+**Lock**: `@Ui/Ux` locked copy via بن, `ask-wpy2zo`, `2026-12-24 03:09 UTC+3:30`.
 
-Locked sources already used, and not re-asked:
-
-- BQ-1..BQ-6 from the Stage 1 brief
-- `@Ui/Ux` panel copy, taken verbatim, except the phone/LAN note replaced by BQ-6
-- Live `e59b7d4c` behaviour named in `spec.md`
+**0 open clarify questions.** Stage 1 continues through `plan` → `tasks` → `analyze`. **STOP before implement.**
 
 ---
 
@@ -21,7 +17,7 @@ None open. BQ-1..BQ-6 close the Stage 0 business list and UI-spec items ب-۱, �
 
 ## TECHNICAL
 
-None open. These are locked here as technical defaults and will be copied into `plan.md` after Q1 and Q2 are answered:
+None open. **T1..T10 approved as written.**
 
 - **T1.** Already-completed setup returns **409** (`setup_already_done`). Non-loopback setup returns **403**. UI spec §1.10 uses 409 for the race banner. BQ-6 uses 403 for non-loopback.
 - **T2.** Setup uses one DB transaction, `pg_advisory_xact_lock` with a new constant, then re-checks `operator_users` count inside the lock. Precedent: `OperatorShiftCloseService` and `OperatorMemberServices`.
@@ -42,42 +38,46 @@ None open. These are locked here as technical defaults and will be copied into `
 
 **Tag**: PERSIAN UI COPY
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-Live `ServerWizard.inc.iss:1100` sets the first-install welcome body to:
+**Answer (`@Ui/Ux` locked copy via بن, `ask-wpy2zo`, `2026-12-24 03:09 UTC+3:30`): Q1 = C**
 
-`این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. در چند مرحلهٔ بعد، حساب‌های مدیر و اپراتور را با رمز تازه می‌سازید.`
+**`Q1` (`installer/server/ServerWizard.inc.iss:1100` — Option C, exact locked copy):**
+`این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید.`
 
-After BQ-5 the later steps no longer create those accounts. The UI spec and BQ-1..BQ-6 do not give a replacement welcome sentence. Stage 1 must not invent Persian copy.
-
-**Options**
+**Options** (historical)
 
 - **A)** Leave the current welcome sentence unchanged.
-- **B)** Keep only the first existing sentence and delete the second sentence, adding no new words: `این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند.`
-- **C)** Owner supplies the exact replacement welcome sentence.
+- **B)** Keep only the first existing sentence and delete the second sentence, adding no new words.
+- **C)** Owner supplies the exact replacement welcome sentence. ← **LOCKED**
 
 ### Q2. Install-guide sentence that an empty initial-user list fails install
 
 **Tag**: PERSIAN UI COPY
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-Shipped guide `docs/install/server-install.fa.md:39` (copied to `{app}\docs` by `CheckpointServer.iss:65`) says:
+**Answer (`@Ui/Ux` locked copy via بن, `ask-wpy2zo`, `2026-12-24 03:09 UTC+3:30`): Q2 = C**
 
-`سرور نصب‌شده هرگز رمزهای پیش‌فرض ۱۲۳۴/۱۱۱۱ نمی‌سازد: فهرست کاربران اولیه باید دست‌کم یک مدیر (Manager) داشته باشد، نقش فقط با نام پذیرفته می‌شود (`Owner`، `Manager`، `Operator`؛ عددهایی مثل `0` رد می‌شوند) و فهرست خالی یعنی شکست نصب.`
+**`Q2` (`docs/install/server-install.fa.md:39` — Option C, exact locked copy):**
+`سرور نصب‌شده هرگز رمزهای پیش‌فرض ۱۲۳۴/۱۱۱۱ نمی‌سازد. در نصب تازه بدون /ACCOUNTS= (با فهرست کاربران خالی)، سرور در حالت راه‌اندازی اولیه بالا می‌آید تا در اولین اجرای پنل (/operator) روی خود رایانهٔ سرور، حساب‌های مدیر و اپراتور را بسازید. اگر /ACCOUNTS= با فهرست کاربر داده شود، باید دست‌کم یک مدیر (Manager) داشته باشد و نقش فقط با نام پذیرفته می‌شود (Owner، Manager، Operator؛ عددهایی مثل 0 رد می‌شوند).`
 
-After BQ-5, a clean install with empty `InitialUsers` starts in 0-user setup mode. The last clause is then false. The UI spec and BQ-1..BQ-6 do not give replacement guide copy. The guide also does not tell the owner to open `/operator` on the server machine.
-
-**Options**
+**Options** (historical)
 
 - **A)** Leave `docs/install/server-install.fa.md:39` unchanged.
 - **B)** Delete only the existing clause `و فهرست خالی یعنی شکست نصب` and add no new words.
-- **C)** Owner supplies the exact replacement paragraph, including any first-run instruction that `/operator` must be opened on the server machine.
+- **C)** Owner supplies the exact replacement paragraph. ← **LOCKED**
+
+### Localhost-only message in `#firstRunSetup`
+
+**Tag**: PERSIAN UI COPY
+
+**Status**: RESOLVED (confirmed verbatim)
+
+`راه‌اندازی اولیه فقط از خود رایانهٔ سرور قابل انجام است. پنل را روی رایانهٔ سرور باز کنید و حساب‌ها را بسازید.`
 
 ---
 
 ## Stop condition
 
-**2 open clarify questions (Q1, Q2).**  
-**STOP before `plan`.**  
-`plan.md`, `tasks.md`, and `analyze.md` are not written in this round.
+**0 open clarify questions.** Stage 1 `plan` / `tasks` / `analyze` follow. **STOP before implement.**
