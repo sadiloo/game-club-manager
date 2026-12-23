@@ -153,6 +153,7 @@ public static class ServerApplication
         builder.Services.AddSingleton<IClock, SystemClock>();
         builder.Services.AddSingleton<IKioskServerProcessStartClock, KioskServerProcessStartClock>();
         builder.Services.AddOptions<PcSpecialBandHarnessOptions>();
+        builder.Services.AddOptions<ManualSettleLockOptions>();
         builder.Services.AddScoped<OperatorContext>();
         builder.Services.AddScoped<AuditActorContext>();
         builder.Services.AddHttpContextAccessor();
