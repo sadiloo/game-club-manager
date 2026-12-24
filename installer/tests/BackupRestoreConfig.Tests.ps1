@@ -230,6 +230,7 @@ return proc.ExitCode;
     & dotnet build (Join-Path $buildDir "stub.csproj") -c Release -o (Join-Path $buildDir "out") --nologo -v q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "BackupRestoreConfig: stub launcher build failed" }
     $script:StubLauncherExe = Join-Path $buildDir "out\stub.exe"
+    $script:StubLauncherDir = Join-Path $buildDir "out"
     if (-not (Test-Path -LiteralPath $script:StubLauncherExe)) { throw "BackupRestoreConfig: stub launcher exe missing" }
     return $script:StubLauncherExe
 }
@@ -243,7 +244,15 @@ function Publish-StubPgLayout {
     foreach ($name in @("pg_dump", "pg_restore", "psql")) {
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $Stub.Dir "$name.cmd") -Destination (Join-Path $bin "$name.cmd") -Force
-            Copy-Item -LiteralPath (Get-StubLauncherExe) -Destination (Join-Path $bin "$name.exe") -Force
+            $null = Get-StubLauncherExe
+            Copy-Item -LiteralPath $script:StubLauncherExe -Destination (Join-Path $bin "$name.exe") -Force
+            foreach ($sidecar in @("stub.dll", "stub.runtimeconfig.json", "stub.deps.json")) {
+                $src = Join-Path $script:StubLauncherDir $sidecar
+                if (-not (Test-Path -LiteralPath $src)) { throw "BackupRestoreConfig: stub sidecar missing: $sidecar" }
+                Copy-Item -LiteralPath $src -Destination (Join-Path $bin $sidecar) -Force
+                $renamed = $sidecar -replace '^stub', $name
+                Copy-Item -LiteralPath $src -Destination (Join-Path $bin $renamed) -Force
+            }
         } else {
             Copy-Item -LiteralPath (Join-Path $Stub.Dir $name) -Destination (Join-Path $bin $name) -Force
             & chmod +x (Join-Path $bin $name)
