@@ -403,15 +403,31 @@ begin
   end;
 end;
 
+function CmdLineHasSwitch(const Name: String): Boolean;
+var I: Integer; P, Prefix: String;
+begin
+  Result := False;
+  Prefix := '/' + Name;
+  for I := 1 to ParamCount do
+  begin
+    P := ParamStr(I);
+    if (CompareText(P, Prefix) = 0) or (CompareText(Copy(P, 1, Length(Prefix) + 1), Prefix + '=') = 0) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 function PurgeDataRequested: Boolean;
 var V: String;
 begin
-  V := ExpandConstant('{param:PURGEDATA|__ABSENT__}');
-  if CompareText(V, '__ABSENT__') = 0 then
+  if not CmdLineHasSwitch('PURGEDATA') then
   begin
     Result := False;
     Exit;
   end;
+  V := ExpandConstant('{param:PURGEDATA|}');
   if (CompareText(V, '0') = 0) or (CompareText(V, 'false') = 0) or (CompareText(V, 'no') = 0) then
   begin
     Result := False;
@@ -482,6 +498,60 @@ begin
     Failed := True;
 end;
 
+var
+  GUninstallLayoutCaptured: Boolean;
+  GUninstallUnified: Boolean;
+
+function InitializeUninstall: Boolean;
+begin
+  GUninstallUnified := not IsLegacyInstallLayout;
+  GUninstallLayoutCaptured := True;
+  Log('CHECKPOINT_UNINSTALL_LAYOUT unified=' + IntToStr(Ord(GUninstallUnified)));
+  Result := True;
+end;
+
+function UninstallUsesUnifiedLayout: Boolean;
+begin
+  if GUninstallLayoutCaptured then
+    Result := GUninstallUnified
+  else
+    Result := not IsLegacyInstallLayout;
+end;
+
+function WaitForCheckpointServicesGone: Boolean;
+var I: Integer;
+begin
+  for I := 1 to 40 do
+  begin
+    if (not WindowsServiceExists('CheckpointServer')) and (not WindowsServiceExists('CheckpointPostgres')) then
+    begin
+      Result := True;
+      Exit;
+    end;
+    Sleep(500);
+  end;
+  Result := (not WindowsServiceExists('CheckpointServer')) and (not WindowsServiceExists('CheckpointPostgres'));
+end;
+
+procedure DeleteDataFolderWithRetry(const Path: String; var Failed: Boolean);
+var Attempt: Integer; ThisFailed: Boolean;
+begin
+  for Attempt := 1 to 8 do
+  begin
+    ThisFailed := False;
+    DeleteDataFolderSafe(Path, ThisFailed);
+    if not ThisFailed then
+    begin
+      Log('CHECKPOINT_UNINSTALL_PURGE deleted=' + Path);
+      Exit;
+    end;
+    Log('CHECKPOINT_UNINSTALL_PURGE retry=' + IntToStr(Attempt) + ' path=' + Path);
+    Sleep(500);
+  end;
+  Failed := True;
+  Log('CHECKPOINT_UNINSTALL_PURGE failed=' + Path);
+end;
+
 procedure MaybePurgeUninstallData;
 var
   Root, Secondary: String;
@@ -490,9 +560,21 @@ var
   Lines: TArrayOfString;
 begin
   Root := ExpandConstant('{app}');
-  if IsLegacyInstallLayout then Exit;
-  if not DataFoldersExist(Root) then Exit;
-  if WindowsServiceExists('CheckpointServer') or WindowsServiceExists('CheckpointPostgres') then Exit;
+  if not UninstallUsesUnifiedLayout then
+  begin
+    Log('CHECKPOINT_UNINSTALL_PURGE skip=legacy');
+    Exit;
+  end;
+  if not DataFoldersExist(Root) then
+  begin
+    Log('CHECKPOINT_UNINSTALL_PURGE skip=no_data_folders');
+    Exit;
+  end;
+  if not WaitForCheckpointServicesGone then
+  begin
+    Log('CHECKPOINT_UNINSTALL_PURGE skip=services_still_present');
+    Exit;
+  end;
 
   if UninstallSilent then
   begin
@@ -526,12 +608,19 @@ begin
   end;
 
   Failed := False;
-  DeleteDataFolderSafe(AddBackslash(Root) + 'pgdata', Failed);
-  DeleteDataFolderSafe(AddBackslash(Root) + 'config', Failed);
-  DeleteDataFolderSafe(AddBackslash(Root) + 'backups', Failed);
-  DeleteDataFolderSafe(AddBackslash(Root) + 'logs', Failed);
+  DeleteDataFolderWithRetry(AddBackslash(Root) + 'pgdata', Failed);
+  DeleteDataFolderWithRetry(AddBackslash(Root) + 'config', Failed);
+  DeleteDataFolderWithRetry(AddBackslash(Root) + 'backups', Failed);
+  DeleteDataFolderWithRetry(AddBackslash(Root) + 'logs', Failed);
   if (not Failed) and DirExists(Root) and (not FolderIsNonEmpty(Root)) then
-    RemoveDir(Root);
+  begin
+    if not RemoveDir(Root) then
+      Log('CHECKPOINT_UNINSTALL_PURGE root_remove_failed=' + Root)
+    else
+      Log('CHECKPOINT_UNINSTALL_PURGE root_removed=' + Root);
+  end;
+  if not Failed then
+    Log('CHECKPOINT_UNINSTALL_PURGE done');
   if Failed and (not UninstallSilent) then
     MsgBox('برخی فایل‌های پوشهٔ ' + WrapPath(Root) + ' در حال استفاده بودند و پاک نشدند. پس از بستن برنامه‌های باز، می‌توانید این پوشه را دستی پاک کنید.', mbInformation, MB_OK);
 end;
