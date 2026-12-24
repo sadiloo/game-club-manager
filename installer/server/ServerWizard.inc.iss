@@ -97,15 +97,26 @@ begin
   Sleep(2000);
 end;
 
+#include "ServerInstallPath.inc.iss"
+
 procedure CaptureFirstInstallState;
 var ConfigPath: String;
 begin
   if not GFirstInstallCaptured then
   begin
-    ConfigPath := ExpandConstant('{commonappdata}\Checkpoint\config\server.json');
-    GFirstInstall := (not FileExists(ConfigPath))
+    ConfigPath := GetPreviousInstallLocation;
+    GFirstInstall := (ConfigPath = '')
       or (not WindowsServiceExists('CheckpointServer'))
       or (not WindowsServiceExists('CheckpointPostgres'));
+    if (not GFirstInstall) then
+    begin
+      if FileExists(AddBackslash(ConfigPath) + 'GameClub.Server.exe') then
+        ConfigPath := ExpandConstant('{commonappdata}\Checkpoint\config\server.json')
+      else
+        ConfigPath := AddBackslash(ConfigPath) + 'config\server.json';
+      if not FileExists(ConfigPath) then
+        GFirstInstall := True;
+    end;
     GFirstInstallCaptured := True;
   end;
 end;
@@ -158,12 +169,12 @@ procedure AbortExistingDataKept(const Reason: String);
 var
   PgPath, LogPath: String;
 begin
-  PgPath := ExpandConstant('{commonappdata}\Checkpoint\pgdata');
+  PgPath := AddBackslash(ExpandConstant('{app}')) + 'pgdata';
   Log('CHECKPOINT_EXISTING_DATA_KEPT reason=' + Reason + ' pgdata=' + PgPath);
   LogPath := ExpandConstant('{log}');
   if not WizardSilent then
     MsgBox(
-      Format('پوشهٔ دادهٔ PostgreSQL از قبل وجود دارد و دست نخورده نگه داشته شد.%nمسیر: %s%nگزارش: %s', [PgPath, LogPath]),
+      Format('پوشهٔ دادهٔ PostgreSQL از قبل وجود دارد و دست نخورده نگه داشته شد.%nمسیر: %s%nگزارش: %s', [WrapPath(PgPath), WrapPath(LogPath)]),
       mbError, MB_OK);
   ExitProcess(CHECKPOINT_EXIT_EXISTING_DATA_KEPT);
 end;
@@ -174,7 +185,7 @@ var
   Content: AnsiString;
 begin
   if not IsFirstInstall then Exit;
-  PgPath := ExpandConstant('{commonappdata}\Checkpoint\pgdata');
+  PgPath := AddBackslash(ExpandConstant('{app}')) + 'pgdata';
   if not DirExists(PgPath) then Exit;
   VerFile := PgPath + '\PG_VERSION';
   if not FileExists(VerFile) then
@@ -213,7 +224,7 @@ end;
 
 function SetupFailureIniPath: String;
 begin
-  Result := ExpandConstant('{commonappdata}\Checkpoint\logs\checkpoint-setup-failure.ini');
+  Result := AddBackslash(GetInstallDataRoot) + 'logs\checkpoint-setup-failure.ini';
 end;
 
 function ParseIniInteger(const Line, Key: String; var Value: Integer): Boolean;
@@ -344,7 +355,7 @@ end;
 
 function PreUpgradeDumpMarkerPath: String;
 begin
-  Result := ExpandConstant('{commonappdata}\Checkpoint\logs\preupgrade-dump.current');
+  Result := AddBackslash(GetInstallDataRoot) + 'logs\preupgrade-dump.current';
 end;
 
 { server-postinstall.ps1 upgrade-backup writes the marker (dump path) only after pg_dump succeeded. }
@@ -370,7 +381,7 @@ end;
 function CheckpointRecoveryCommandLine: String;
 begin
   Result := '"' + ExpandConstant('{srcexe}') + '" /SKIPSESSIONCHECK=1 /LOG="' +
-    ExpandConstant('{commonappdata}') + '\Checkpoint\logs\setup-recovery.log"';
+    AddBackslash(GetInstallDataRoot) + 'logs\setup-recovery.log"';
 end;
 
 { F6: after the post-install phases started on an upgrade, the upgraded binaries are on disk and
@@ -498,7 +509,7 @@ end;
 
 function NeedUpgradeBackupPage: Boolean;
 begin
-  Result := (not IsFirstInstall) and FileExists(ExpandConstant('{commonappdata}\Checkpoint\logs\backup-secondary-missing.flag'));
+  Result := (not IsFirstInstall) and FileExists(AddBackslash(GetInstallDataRoot) + 'logs\backup-secondary-missing.flag');
 end;
 
 function NormalizeDigits(const S: String): String;
@@ -724,7 +735,7 @@ begin
   DefaultPinUserCount := 0;
   SetArrayLength(DefaultPinUsernames, 0);
   if IsFirstInstall then Exit;
-  ServerExe := ExpandConstant('{pf}\Checkpoint\Server\GameClub.Server.exe');
+  ServerExe := AddBackslash(GetInstalledServerDir) + 'GameClub.Server.exe';
   if not FileExists(ServerExe) then Exit;
   OutFile := ExpandConstant('{tmp}\default-pins.txt');
   if Exec('cmd.exe', '/c ""' + ServerExe + '" --check-default-pins > "' + OutFile + '" 2>nul"', '', SW_HIDE, ewWaitUntilTerminated, Rc) then
@@ -852,6 +863,8 @@ begin
     for I := 0 to DefaultPinUserCount - 1 do
       if PageID = DefaultPinPageIds[I] then
         Result := ShouldSkipDefaultPinPage(I);
+    if PageID = wpSelectDir then
+      Result := True;
     Exit;
   end;
   if UseSilentAccounts then
@@ -870,7 +883,7 @@ begin
   Unknown := False;
   Count := 0;
   Result := False;
-  ScriptPath := ExpandConstant('{pf}\Checkpoint\Server\tools\Get-InstallerOpenSessionCount.ps1');
+  ScriptPath := ExpandConstant('{app}\tools\Get-InstallerOpenSessionCount.ps1');
   if not FileExists(ScriptPath) then
   begin
     Log('CHECKPOINT_OPEN_SESSION_COUNT reason=open_session_count_unknown_server_unreachable');
@@ -1035,6 +1048,18 @@ var Others: TArrayOfString;
 begin
   Result := True;
 
+  if (CurPageID = wpSelectDir) and IsFirstInstall then
+  begin
+    WizardForm.DirEdit.Text := NormalizeInstallDir(WizardForm.DirEdit.Text);
+    if not ValidateInstallDirValue(WizardForm.DirEdit.Text) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    EvaluatePgDataForFreshInstall;
+    Exit;
+  end;
+
   if (CurPageID = wpReady) and (not IsFirstInstall) then
   begin
     Result := ConfirmUpgradeDespiteOpenSessions;
@@ -1082,6 +1107,8 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 var BaseWelcome, Wv2Line: String; Idx: Integer; FailPhase: String;
 begin
+  if CurPageID = wpSelectDir then
+    WizardForm.DirEdit.BiDiMode := bdLeftToRight;
   if CurPageID = wpReady then Exit;
 
   if (Manager1Page <> nil) and (CurPageID = Manager1Page.ID) then ClearQuery3Errors(M1Err0, M1Err1, M1Err2);
@@ -1167,20 +1194,27 @@ begin
     Wv2Line := 'WebView2: همراه نصاب نصب می‌شود'
   else
     Wv2Line := 'WebView2: نصب است';
-  if IsFirstInstall and not UseSilentAccounts then
+  if IsFirstInstall then
   begin
     Result :=
-      'محل برنامه: C:\Program Files\Checkpoint' + NewLine +
-      'محل داده‌ها: C:\ProgramData\Checkpoint' + NewLine +
+      'محل نصب (برنامه و داده‌ها): ' + WrapPath(ExpandConstant('{app}')) + NewLine +
+      'پوشهٔ پشتیبان روزانه: ' + WrapPath(AddBackslash(ExpandConstant('{app}')) + 'backups') + NewLine +
+      Wv2Line;
+  end
+  else if IsLegacyInstallLayout then
+  begin
+    Result :=
+      'محل برنامه: ' + WrapPath(ExpandConstant('{app}')) + NewLine +
+      'محل داده‌ها: ' + WrapPath(GetInstallDataRoot) + NewLine +
       Wv2Line;
   end
   else
+  begin
     Result :=
-      MemoDirInfo + NewLine + NewLine +
-      MemoTypeInfo + NewLine + NewLine +
-      MemoComponentsInfo + NewLine + NewLine +
-      MemoGroupInfo + NewLine + NewLine +
-      MemoTasksInfo;
+      'محل نصب (برنامه و داده‌ها): ' + WrapPath(ExpandConstant('{app}')) + NewLine +
+      'پوشهٔ پشتیبان روزانه: ' + WrapPath(AddBackslash(GetInstallDataRoot) + 'backups') + NewLine +
+      Wv2Line;
+  end;
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);

@@ -7,12 +7,12 @@ $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path $PSScriptRoot -Parent) "CheckpointDbConfig.ps1")
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
-$backupDir = "C:\ProgramData\Checkpoint\backups"
+$backupDir = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "backups")
 $latest = Get-ChildItem -LiteralPath $backupDir -Filter "checkpoint-*.dump" -ErrorAction Stop |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $latest) { throw "B-3-restore: no checkpoint dump in $backupDir" }
 
-$serverJson = "C:\ProgramData\Checkpoint\config\server.json"
+$serverJson = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config\server.json")
 $cfg = Read-CheckpointServerJsonConfig -ServerJsonPath $serverJson
 $env:PGPASSWORD = $cfg.Password
 $psql = Get-CheckpointPgExecutable -Name "psql"
@@ -36,7 +36,7 @@ if ((([string]($upd | Out-String)).Trim()) -ne "UPDATE 1") {
 }
 
 $restoreLog = Join-Path $LogsDir "b3-restore.log"
-$restoreScript = "C:\Program Files\Checkpoint\Server\tools\restore.ps1"
+$restoreScript = (Join-Path (Get-AcceptanceInstallLayout).ToolsDir "restore.ps1")
 if (-not (Test-Path -LiteralPath $restoreScript)) {
     $restoreScript = Join-Path (Split-Path $PSScriptRoot -Parent) "restore.ps1"
 }

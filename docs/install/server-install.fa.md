@@ -2,10 +2,7 @@
 
 نصاب امضا ندارد؛ در صورت نمایش **Windows protected your PC** گزینهٔ **More info → Run anyway** را بزنید.
 
-مسیرها ثابت‌اند:
-
-- برنامه: `C:\Program Files\Checkpoint\Server\`
-- داده: `C:\ProgramData\Checkpoint\`
+محل نصب را هنگام نصب انتخاب می‌کنید (پیش‌فرض ⁨C:\Checkpoint\⁩). برنامه، پایگاه داده، پشتیبان‌ها و گزارش‌ها همه داخل همین پوشه قرار می‌گیرند. در ارتقا، محل نصب عوض نمی‌شود.
 
 پس از نصب، آدرس سرور را از صفحهٔ پایان نصاب یادداشت کنید (مثلاً `http://192.168.1.10:5000`). قبل از راه‌اندازی کیوسک‌ها، رمزهای کیوسک را از پیشخوان بسازید.
 
@@ -31,6 +28,8 @@
 | 142 | ارتقا: توقف سرویس‌ها (upgrade-stop) |
 | 143 | ارتقا: پشتیبان پیش از ارتقا (upgrade-backup) |
 | 144 | ارتقا: استارت پس از ارتقا (upgrade-start) |
+| 145 | مسیر نصب نامعتبر (`/DIR=`) |
+| 146 | ارتقا: `/DIR=` با مسیر نصب‌شده فرق دارد |
 
 با اولین شکست در پس‌نصب، مراحل بعدی اجرا نمی‌شوند. در نصب تازهٔ ناموفق، سرویس‌ها در صورت نیاز متوقف می‌مانند (`CHECKPOINT_POSTINSTALL_ABORT_SERVICES_STOPPED` در گزارش). در ارتقای ناموفق، تلاش می‌شود داده و پشتیبان قبلی دست‌نخورده بماند و سرویس‌ها تا حد ممکن به وضعیت قبل برگردند. اگر پشتیبان پیش از ارتقای همین اجرا ساخته شده باشد، سرور دوباره روشن می‌شود (`CHECKPOINT_POSTINSTALL_UPGRADE_RESTORE`). اگر ارتقا پیش از ساخته شدن این پشتیبان شکست بخورد (upgrade-pins، upgrade-stop یا upgrade-backup)، سرور چک‌پوینت **خاموش می‌ماند** تا پایگاه داده بدون پشتیبان به‌روز نشود (`CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED reason=no_preupgrade_backup`). در این حالت علت را در گزارش نصب برطرف کنید و همان نصاب را دوباره اجرا کنید؛ سرور را دستی روشن نکنید.
 
@@ -43,15 +42,15 @@
 در این نسخه **برگشت خودکار به فایل‌های نسخهٔ قبل وجود ندارد** (پس از MVP). اگر در گزارش `CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED` آمد، Setup فرمان دقیق بازیابی را هم در گزارش می‌نویسد:
 
 ```
-CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="D:\CheckpointServerSetup-1.2.3.exe" /SKIPSESSIONCHECK=1 /LOG="C:\ProgramData\Checkpoint\logs\setup-recovery.log"
+CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="D:\CheckpointServerSetup-1.2.3.exe" /SKIPSESSIONCHECK=1 /LOG="<محل نصب>\logs\setup-recovery.log"
 ```
 
 یکی از این دو راه:
 
-1. **اجرای دوبارهٔ نصاب جدید** پس از رفع علت: همان فرمان `recovery_command=` را با دسترسی Administrator اجرا کنید (`"<نصاب جدید>" /SKIPSESSIONCHECK=1 /LOG="C:\ProgramData\Checkpoint\logs\setup-recovery.log"`). این اجرا پیش از به‌روزرسانی پایگاه داده، پشتیبان خودش را می‌گیرد.
+1. **اجرای دوبارهٔ نصاب جدید** پس از رفع علت: همان فرمان `recovery_command=` را با دسترسی Administrator اجرا کنید (`"<نصاب جدید>" /SKIPSESSIONCHECK=1 /LOG="<محل نصب>\logs\setup-recovery.log"`). این اجرا پیش از به‌روزرسانی پایگاه داده، پشتیبان خودش را می‌گیرد.
 2. **برگشت به نسخهٔ قبل**. ترتیب مهم است: سرور نسخهٔ قدیمی هرگز نباید روی طرح (schema) جدیدتر پایگاه داده روشن شود؛ پس اول، در حالی که هیچ CheckpointServer روشن نیست، پشتیبان پیش از ارتقا بازیابی می‌شود و فقط بعد از آن نسخهٔ قدیمی نصب و روشن می‌شود. با دسترسی Administrator:
    1. سرور را متوقف کنید و جلوی روشن شدن دوباره‌اش را بگیرید: `sc.exe config CheckpointServer start= disabled` و سپس `sc.exe stop CheckpointServer` (سرویس CheckpointPostgres روشن می‌ماند).
-   2. آخرین پشتیبان پیش از ارتقا (`C:\ProgramData\Checkpoint\backups\pre-upgrade-<نسخهٔ قبل>-<زمان>.dump` یا تازه‌ترین `checkpoint-*.dump` پیش از ارتقا) را با ابزار نصب‌شده بازیابی کنید: `powershell -ExecutionPolicy Bypass -File "C:\Program Files\Checkpoint\Server\tools\restore.ps1" -DumpPath "<فایل پشتیبان>"`. restore.ps1 اول پشتیبان `pre-restore-*.dump` خودش را می‌نویسد و خوانا بودن آن و فایل پشتیبان شما را بررسی می‌کند (`pg_restore --list`)؛ اگر هر کدام شکست بخورد متوقف می‌شود و به پایگاه داده دست نمی‌زند. فقط پس از آن طرح (schema) پایگاه داده را حذف و دوباره ساخته (`CHECKPOINT_RESTORE_SCHEMA_RECREATE ...` در `C:\ProgramData\Checkpoint\logs\restore.log`) و پشتیبان شما را در آن بازیابی می‌کند؛ پس هیچ جدول یا سابقهٔ مهاجرتی از نسخهٔ جدیدتر باقی نمی‌ماند و ارتقای بعدیِ نسخهٔ بازیابی‌شده بدون خطای `42P07 relation already exists` انجام می‌شود. اگر خود بازیابی شکست بخورد، خط `CHECKPOINT_RESTORE_FAILED ... recovery=restore.ps1 -DumpPath <پشتیبان pre-restore>` پشتیبان امنیتی را برای بازیابی نام می‌برد. تلاش آن برای روشن کردن CheckpointServer در پایان، تا وقتی سرویس غیرفعال است، اثری ندارد.
+   2. آخرین پشتیبان پیش از ارتقا (`<محل نصب>\backups\pre-upgrade-<نسخهٔ قبل>-<زمان>.dump` یا تازه‌ترین `checkpoint-*.dump` پیش از ارتقا) را با ابزار نصب‌شده بازیابی کنید: `powershell -ExecutionPolicy Bypass -File "<محل نصب>\tools\restore.ps1" -DumpPath "<فایل پشتیبان>"`. restore.ps1 اول پشتیبان `pre-restore-*.dump` خودش را می‌نویسد و خوانا بودن آن و فایل پشتیبان شما را بررسی می‌کند (`pg_restore --list`)؛ اگر هر کدام شکست بخورد متوقف می‌شود و به پایگاه داده دست نمی‌زند. فقط پس از آن طرح (schema) پایگاه داده را حذف و دوباره ساخته (`CHECKPOINT_RESTORE_SCHEMA_RECREATE ...` در `<محل نصب>\logs\restore.log`) و پشتیبان شما را در آن بازیابی می‌کند؛ پس هیچ جدول یا سابقهٔ مهاجرتی از نسخهٔ جدیدتر باقی نمی‌ماند و ارتقای بعدیِ نسخهٔ بازیابی‌شده بدون خطای `42P07 relation already exists` انجام می‌شود. اگر خود بازیابی شکست بخورد، خط `CHECKPOINT_RESTORE_FAILED ... recovery=restore.ps1 -DumpPath <پشتیبان pre-restore>` پشتیبان امنیتی را برای بازیابی نام می‌برد. تلاش آن برای روشن کردن CheckpointServer در پایان، تا وقتی سرویس غیرفعال است، اثری ندارد.
    3. فقط حالا برنامه را حذف کنید (پوشهٔ داده باقی می‌ماند) و نصاب نسخهٔ قبلی `CheckpointServerSetup` را نصب کنید. نصاب دادهٔ PostgreSQL باقی‌مانده را که اکنون روی طرح قدیمی است دوباره به کار می‌برد (`CHECKPOINT_REINSTALL_KEPT_PGDATA`، پس از گرفتن `pre-reinstall-kept-*.dump`)، سرویس CheckpointServer را دوباره ثبت و نسخهٔ قدیمی را روشن می‌کند.
    4. پیش از باز کردن دوبارهٔ مجموعه، نسخه و داده‌ها را بررسی کنید. پس از گام ۳، restore.ps1 را بدون متوقف کردن سرور دوباره اجرا نکنید.
    گام بازیابی (بازیابی پشتیبان نسخهٔ قدیمی روی طرح جدیدتر و سپس ارتقا تا آخرین نسخه بدون 42P07) با آزمون‌های سرور `RestoreOldDumpOntoNewerSchemaTests` پوشش داده می‌شود؛ کل این راه هنوز آزمون پذیرش خودکار ندارد.
@@ -68,6 +67,6 @@ Setup و پشتیبان‌گیری روزانه هیچ پشتیبانی را پ�
 
 کیوسک: کد **۱۵۰** برای شکست پس‌نصب — [kiosk-install.fa.md](kiosk-install.fa.md).
 
-جزئیات مرحلهٔ شکست در `C:\ProgramData\Checkpoint\logs\checkpoint-setup-failure.ini`، `postinstall-phase-trace.log` و گزارش Inno (`/LOG=`) ثبت می‌شود. نصاب انتشار بدون کد هوک داخلی است؛ نصاب Hooks جداست و `/TESTFAILPHASE=` فقط در آن build فعال است.
+جزئیات مرحلهٔ شکست در `<محل نصب>\logs\checkpoint-setup-failure.ini`، `postinstall-phase-trace.log` و گزارش Inno (`/LOG=`) ثبت می‌شود. نصاب انتشار بدون کد هوک داخلی است؛ نصاب Hooks جداست و `/TESTFAILPHASE=` فقط در آن build فعال است.
 
 جدول کامل انگلیسی: [installer/README.md](../installer/README.md).

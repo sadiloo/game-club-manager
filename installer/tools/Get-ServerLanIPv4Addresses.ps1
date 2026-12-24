@@ -1,11 +1,15 @@
-﻿# Enumerate current LAN IPv4 addresses on up, non-loopback adapters (server installer finish page + CI).
+# Enumerate current LAN IPv4 addresses on up, non-loopback adapters (server installer finish page + CI).
 param(
-    [string] $ServerJsonPath = "$env:ProgramData\Checkpoint\config\server.json",
+    [string] $ServerJsonPath = "",
     [ValidateSet("ips", "verbose")]
     [string] $Format = "ips"
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($ServerJsonPath)) {
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $ServerJsonPath = Join-Path (Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot).DataRoot "config\server.json"
+}
 
 function Get-ServerListenPort {
     param([string] $Path)

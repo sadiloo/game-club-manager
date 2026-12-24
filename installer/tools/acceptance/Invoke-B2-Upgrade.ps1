@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string] $LowSetup,
     [string] $HighSetup,
     [string] $AccountsFile,
@@ -16,7 +16,7 @@ $withOpen = $Mode -eq "WithOpenSessions"
 Write-Host "B-2 ($Mode): low=$LowVersion high=$HighVersion"
 [Console]::Out.Flush()
 
-if (-not (Test-Path "C:\ProgramData\Checkpoint\config\server.json")) {
+if (-not (Test-Path (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config\server.json"))) {
     Write-AcceptanceHarnessTrace "B-2 leg low install $LowVersion" {
         Install-ServerSetup -LegLabel "b2-$Mode-low-$LowVersion" -Exe $LowSetup -Accounts $AccountsFile -FromVer ""
     } | Out-Null
@@ -98,10 +98,10 @@ if ($beforeUsers -ne $afterUsers) {
     throw "B-2: InitialUsers changed during upgrade"
 }
 
-$pre = Get-ChildItem "C:\ProgramData\Checkpoint\backups\pre-upgrade-$LowVersion-*.dump" -ErrorAction SilentlyContinue | Select-Object -First 1
+$pre = Get-ChildItem (Join-Path (Get-AcceptanceInstallLayout).DataRoot "backups\pre-upgrade-$LowVersion-*.dump") -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $pre) { throw "B-2: pre-upgrade dump missing" }
 
-$upgradeLog = "C:\ProgramData\Checkpoint\logs\upgrade.log"
+$upgradeLog = Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs\upgrade.log"
 if (-not (Test-Path $upgradeLog)) { throw "B-2: upgrade.log missing" }
 $downtimeLine = Select-String -Path $upgradeLog -Pattern "downtimeSeconds=(\d+)" | Select-Object -Last 1
 if (-not $downtimeLine) { throw "B-2: upgrade downtime not logged" }

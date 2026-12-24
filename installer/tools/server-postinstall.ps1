@@ -5,8 +5,9 @@ param(
     [string] $InstallPhase = "install-all",
     [string] $AccountsFile = "",
     [string] $DefaultPinsFile = "",
-    [string] $ServerExe = "C:\Program Files\Checkpoint\Server\GameClub.Server.exe",
+    [string] $ServerExe = "",
     [string] $SecondaryBackupDir = "",
+    [string] $InstallDir = "",
     # Path of the running Setup exe ({srcexe}); used only to print the exact recovery command (PO-F).
     [string] $SetupExe = ""
 )
@@ -16,13 +17,18 @@ Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 . (Join-Path $PSScriptRoot "checkpoint-setup-exit-codes.ps1")
 . (Join-Path $PSScriptRoot "CheckpointDbConfig.ps1")
 
-$programData = "C:\ProgramData\Checkpoint"
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir
+$programData = $layout.DataRoot
 $configDir = Join-Path $programData "config"
 $configPath = Join-Path $configDir "server.json"
-$pgRoot = "C:\Program Files\Checkpoint\PostgreSQL"
-$serverDir = "C:\Program Files\Checkpoint\Server"
+$pgRoot = $layout.PgRoot
+$serverDir = $layout.ServerDir
+$pgData = Join-Path $programData "pgdata"
 $logsDir = Join-Path $programData "logs"
 $backupsDir = Join-Path $programData "backups"
+if ([string]::IsNullOrWhiteSpace($ServerExe)) {
+    $ServerExe = Join-Path $serverDir "GameClub.Server.exe"
+}
 $stagingSecretsPath = Join-Path $configDir ".install-secrets.json"
 $phaseTrace = Join-Path $logsDir "postinstall-phase-trace.log"
 # Written by upgrade-backup only after pg_dump succeeded; cleared by Setup (InitializeSetup) on every run.
@@ -44,7 +50,7 @@ function Get-CheckpointPreUpgradeDumpForThisRun {
 function Get-CheckpointRecoveryCommandLine {
     # Same text as ServerWizard.inc.iss CheckpointRecoveryCommandLine (PO-F; README: Recovery).
     $exe = if ($SetupExe) { $SetupExe } else { "<path of this CheckpointServerSetup exe>" }
-    return "`"$exe`" /SKIPSESSIONCHECK=1 /LOG=`"C:\ProgramData\Checkpoint\logs\setup-recovery.log`""
+    return "`"$exe`" /SKIPSESSIONCHECK=1 /LOG=`"$logsDir\setup-recovery.log`""
 }
 
 function Invoke-CheckpointPostinstallAbortCleanup {
@@ -207,7 +213,7 @@ if ($InstallMode -eq "upgrade") {
         $preDump = $env:CHECKPOINT_PREUPGRADE_DUMP
         if (-not $preDump) {
             $oldVer = if ($env:CHECKPOINT_UPGRADE_FROM) { $env:CHECKPOINT_UPGRADE_FROM } else { "unknown" }
-            $preDump = (Get-ChildItem -Path $backupsDir -Filter "pre-upgrade-$oldVer-*.dump" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+            $preDump = (Get-ChildItem -LiteralPath $backupsDir -Filter "pre-upgrade-$oldVer-*.dump" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
         }
         Add-Content -LiteralPath (Join-Path $logsDir "upgrade.log") -Value "$(Get-Date -Format o) downtimeSeconds=$([int]$sw.Elapsed.TotalSeconds) preDump=$preDump"
         Complete-CheckpointPostinstallPhase
@@ -215,7 +221,8 @@ if ($InstallMode -eq "upgrade") {
 }
 
 if (Test-Phase @("webview2")) {
-    $wv2 = Get-ChildItem -Path (Join-Path $serverDir "_thirdparty") -Filter "MicrosoftEdgeWebView2RuntimeInstallerX64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $wv2Dir = if ($layout.Layout -eq "unified") { Join-Path $layout.InstallRoot "_thirdparty" } else { Join-Path $serverDir "_thirdparty" }
+    $wv2 = Get-ChildItem -LiteralPath $wv2Dir -Filter "MicrosoftEdgeWebView2RuntimeInstallerX64.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($wv2) {
         $regPath = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
         if (-not (Test-Path -LiteralPath $regPath)) {
@@ -227,7 +234,7 @@ if (Test-Phase @("webview2")) {
 }
 
 if (Test-Phase @("reinstall-kept-pg")) {
-    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -SuperPassword $dbPassword -ReinstallKeptCluster
+    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword -ReinstallKeptCluster
     $stamp = Get-Date -Format "yyyyMMdd-HHmm"
     $preDump = Get-CheckpointNewDumpPath -Directory $backupsDir -Stem "pre-reinstall-kept-$stamp"
     $env:PGPASSWORD = $dbPassword
@@ -245,7 +252,7 @@ if (Test-Phase @("reinstall-kept-pg")) {
 }
 
 if (Test-Phase @("database")) {
-    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -SuperPassword $dbPassword
+    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 
@@ -324,6 +331,8 @@ if ((Test-Phase @("accounts")) -and -not $isUpgrade) {
     $json = $serverJson | ConvertTo-Json -Depth 5
     Set-Content -LiteralPath $configPath -Value $json -Encoding UTF8
     Set-CheckpointServerJsonAcl -ConfigPath $configPath
+    Write-CheckpointInstallLayoutMarker -Layout $layout.Layout -InstallRoot $layout.InstallRoot -ServerDir $layout.ServerDir -PgRoot $layout.PgRoot -DataRoot $layout.DataRoot
+    Set-CheckpointInstallAcl -InstallRoot $layout.InstallRoot -Layout $layout.Layout
     if ($InstallPhase -eq "accounts") { Complete-CheckpointPostinstallPhase }
 }
 
@@ -373,6 +382,11 @@ if (Test-Phase @("backup")) {
     }
     & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
+}
+
+if ($InstallMode -eq "upgrade") {
+    Write-CheckpointInstallLayoutMarker -Layout $layout.Layout -InstallRoot $layout.InstallRoot -ServerDir $layout.ServerDir -PgRoot $layout.PgRoot -DataRoot $layout.DataRoot
+    Set-CheckpointInstallAcl -InstallRoot $layout.InstallRoot -Layout $layout.Layout
 }
 
 if (Test-Phase @("start", "install-all")) {

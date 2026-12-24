@@ -49,7 +49,7 @@ function Test-PhaseRanInTrace {
     return $raw -match "(?m)^phase=$([regex]::Escape($Phase)) status=begin"
 }
 
-$script:Trace = "C:\ProgramData\Checkpoint\logs\postinstall-phase-trace.log"
+$script:Trace = Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs\postinstall-phase-trace.log"
 
 function Test-AcceptanceWebView2Installed {
     # Same key/value as ServerWizard.inc.iss IsWebView2Installed.

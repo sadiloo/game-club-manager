@@ -33,7 +33,7 @@ public sealed class RealBackupFilesystemProbe : IBackupFilesystemProbe
     }
 }
 
-public sealed record BackupSettingsDto(string SecondaryBackupDir, string? Warning);
+public sealed record BackupSettingsDto(string SecondaryBackupDir, string? Warning, string PrimaryBackupDir);
 
 public sealed class BackupSettingsService(
     AppDbContext db,
@@ -49,14 +49,14 @@ public sealed class BackupSettingsService(
     {
         RequireManager();
         var path = await ReadPathAsync(ct);
-        return new BackupSettingsDto(path, ComputeWarning(path));
+        return new BackupSettingsDto(path, ComputeWarning(path), ResolvePrimaryBackupDir());
     }
 
     public BackupSettingsDto Check(string? raw)
     {
         RequireManager();
         var normalized = ValidateOrThrow(raw, requireExists: true);
-        return new BackupSettingsDto(normalized, ComputeWarning(normalized));
+        return new BackupSettingsDto(normalized, ComputeWarning(normalized), ResolvePrimaryBackupDir());
     }
 
     public async Task<BackupSettingsDto> SaveAsync(string? raw, CancellationToken ct)
@@ -74,7 +74,7 @@ public sealed class BackupSettingsService(
         await db.SaveChangesAsync(ct);
         WriteSidecar(normalized);
         SyncFlag(normalized);
-        return new BackupSettingsDto(normalized, ComputeWarning(normalized));
+        return new BackupSettingsDto(normalized, ComputeWarning(normalized), ResolvePrimaryBackupDir());
     }
 
     public void EnsureMayWrite() => RequireManager();
@@ -88,7 +88,10 @@ public sealed class BackupSettingsService(
         if (string.IsNullOrWhiteSpace(sidecar))
         {
             var root = config["Checkpoint:ProgramDataRoot"];
-            if (string.IsNullOrWhiteSpace(root)) root = @"C:\ProgramData\Checkpoint";
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                root = GameClub.Server.Hosting.CheckpointLayoutResolver.Resolve(config: config).DataRoot;
+            }
             sidecar = Path.Combine(root, "config", "backup-settings.json");
         }
 
@@ -132,7 +135,7 @@ public sealed class BackupSettingsService(
                 "مسیر کامل پوشه را روی رایانهٔ سرور بنویسید، مثل ⁨D:\\CheckpointBackup⁩.");
         }
 
-        if (IsPrimaryOrUnder(normalized))
+        if (IsPrimaryOrUnder(normalized, ResolvePrimaryBackupDir()))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "backup_path_primary",
                 "این پوشه همان پوشهٔ پشتیبان اصلی است. پوشهٔ دیگری انتخاب کنید.");
@@ -160,7 +163,7 @@ public sealed class BackupSettingsService(
             return "runtime_unavailable";
         }
 
-        if (!string.IsNullOrEmpty(path) && IsSameDriveAsProgramData(path))
+        if (!string.IsNullOrEmpty(path) && IsSameDriveAsPrimary(path, ResolvePrimaryBackupDir()))
         {
             return "same_drive";
         }
@@ -214,7 +217,14 @@ public sealed class BackupSettingsService(
     private string ProgramDataRoot()
     {
         var configured = config["Checkpoint:ProgramDataRoot"];
-        return string.IsNullOrWhiteSpace(configured) ? @"C:\ProgramData\Checkpoint" : configured;
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+        return GameClub.Server.Hosting.CheckpointLayoutResolver.Resolve(config: config).DataRoot;
+    }
+
+    private string ResolvePrimaryBackupDir()
+    {
+        var root = ProgramDataRoot().TrimEnd('\\', '/');
+        return root + "\\backups";
     }
 
     private void RequireManager()
@@ -254,19 +264,23 @@ public sealed class BackupSettingsService(
         return false;
     }
 
-    internal static bool IsPrimaryOrUnder(string path)
+    internal static bool IsPrimaryOrUnder(string path) => IsPrimaryOrUnder(path, PrimaryBackupDir);
+
+    internal static bool IsPrimaryOrUnder(string path, string primary)
     {
-        var primary = PrimaryBackupDir;
         if (path.Equals(primary, StringComparison.OrdinalIgnoreCase)) return true;
         var prefix = primary.TrimEnd('\\') + "\\";
         return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static bool IsSameDriveAsProgramData(string path)
+    internal static bool IsSameDriveAsProgramData(string path) => IsSameDriveAsPrimary(path, PrimaryBackupDir);
+
+    internal static bool IsSameDriveAsPrimary(string path, string primaryBackupDir)
     {
         if (path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
         if (path.Length < 2 || path[1] != ':' || !IsDriveLetter(path[0])) return false;
-        return char.ToUpperInvariant(path[0]) == 'C';
+        if (primaryBackupDir.Length < 2 || primaryBackupDir[1] != ':' || !IsDriveLetter(primaryBackupDir[0])) return false;
+        return char.ToUpperInvariant(path[0]) == char.ToUpperInvariant(primaryBackupDir[0]);
     }
 
     private static bool IsDriveLetter(char c) =>

@@ -39,7 +39,11 @@ const dom = new JSDOM(bareHtml, {
         return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
       }
       if (pathOnly.includes("/api/operator/settings/backup") && method === "GET") {
-        const body = { secondaryBackupDir: savedPath, warning: savedPath ? (savedPath.startsWith("C:") ? "same_drive" : null) : "empty" };
+        const body = {
+          secondaryBackupDir: savedPath,
+          warning: savedPath ? (savedPath.startsWith("D:") ? "same_drive" : null) : "empty",
+          primaryBackupDir: "D:\\Checkpoint\\backups",
+        };
         return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
       }
       if (pathOnly.includes("/api/operator/settings/backup") && method === "PUT") {
@@ -61,12 +65,30 @@ dom.window.document.getElementById("managerPanel").classList.remove("hidden");
 dom.window.backupRefreshForRole("Manager");
 await until(() => dom.window.document.getElementById("backupSecondarySection"), "backup section");
 await until(() => {
+  const section = dom.window.document.getElementById("backupSecondarySection");
+  const body = section && section.querySelector("p.backup-muted");
+  return body && body.textContent.indexOf("D:\\Checkpoint\\backups") >= 0;
+}, "primary path in body");
+assert(
+  dom.window.document.getElementById("backupSecondarySection").querySelector("p.backup-muted").textContent ===
+    "پشتیبان روزانه ساعت ۹ صبح در ⁨D:\\Checkpoint\\backups⁩ ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.",
+  "dynamic primary body",
+);
+assert(
+  dom.window.document.getElementById("backupSecondarySection").querySelector("p.backup-muted").textContent.indexOf("C:\\ProgramData") < 0,
+  "no hardcoded ProgramData path",
+);
+await until(() => {
   const warn = dom.window.document.getElementById("backupSecondaryWarn");
   return warn && warn.textContent.indexOf("بدون پوشهٔ دوم") >= 0;
 }, "empty warning");
 
 const input = dom.window.document.getElementById("backupSecondaryPath");
 input.value = "C:\\OtherBackup";
+input.dispatchEvent(new dom.window.Event("input"));
+assert(dom.window.document.getElementById("backupSecondaryWarn").textContent !== "این پوشه روی همان دیسک پشتیبان اصلی است. اگر این دیسک خراب شود، هر دو از دست می‌روند.", "C: is not same drive as D: primary");
+
+input.value = "D:\\OtherBackup";
 input.dispatchEvent(new dom.window.Event("input"));
 assert(dom.window.document.getElementById("backupSecondaryWarn").textContent === "این پوشه روی همان دیسک پشتیبان اصلی است. اگر این دیسک خراب شود، هر دو از دست می‌روند.", "same drive warning");
 

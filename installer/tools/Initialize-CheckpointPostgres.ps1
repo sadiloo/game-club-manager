@@ -1,4 +1,4 @@
-﻿# First-install PostgreSQL init for Checkpoint (port 5433, localhost only).
+# First-install PostgreSQL init for Checkpoint (port 5433, localhost only).
 param(
     [string] $PgRoot = "C:\Program Files\Checkpoint\PostgreSQL",
     [string] $PgData = "C:\ProgramData\Checkpoint\pgdata",
@@ -8,10 +8,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+if (-not $PSBoundParameters.ContainsKey("PgRoot")) { $PgRoot = $layout.PgRoot }
+if (-not $PSBoundParameters.ContainsKey("PgData")) { $PgData = Join-Path $layout.DataRoot "pgdata" }
 $initdb = Join-Path $PgRoot "bin\initdb.exe"
 $pgCtl = Join-Path $PgRoot "bin\pg_ctl.exe"
 $psql = Join-Path $PgRoot "bin\psql.exe"
-$initLog = "C:\ProgramData\Checkpoint\logs\postgres-init.log"
+$initLog = Join-Path $layout.DataRoot "logs\postgres-init.log"
 
 function Invoke-PostgresNative {
     param(

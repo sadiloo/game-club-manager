@@ -6,8 +6,9 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+Ensure-AcceptanceCiLogDir | Out-Null
 
-$legLog = "C:\ProgramData\Checkpoint\logs\acceptance-setup-b057-silent-zerouser.log"
+$legLog = "$env:TEMP\checkpoint-ci-logs\acceptance-setup-b057-silent-zerouser.log"
 if (Test-Path -LiteralPath $legLog) { Remove-Item -LiteralPath $legLog -Force }
 $result = Start-CheckpointServerSetup -LegLabel "b057-silent-zerouser" -Exe $ServerSetup -ArgumentList @(
     "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$legLog`""

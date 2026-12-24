@@ -16,6 +16,7 @@ $forbidden = @(
     "پوشهٔ دوم پشتیبان"
 )
 $q1 = "این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید."
+$dirCaption = "محل نصب"
 $tasksCaption = "انتخاب کار"
 $readyCaption = "آماده برای نصب"
 $stepTimeoutSec = 90
@@ -126,9 +127,18 @@ try {
     if (-not $welcome.Contains($q1)) { throw "B057-interactive: Q1 welcome text missing" }
     Assert-NoForbidden $win
     Click-NamedButton $win "بعدی" $stepTimeoutSec
-    $win = Wait-WindowText $tasksCaption $stepTimeoutSec
+    $win = Wait-WindowText $dirCaption $stepTimeoutSec
     Click-NamedButton $win "بعدی" $stepTimeoutSec
+    try {
+        $win = Wait-WindowText $tasksCaption 8
+        Click-NamedButton $win "بعدی" $stepTimeoutSec
+    } catch {
+        $win = Get-SetupWindow $stepTimeoutSec
+    }
     $win = Wait-WindowText $readyCaption $stepTimeoutSec
+    $readyText = Get-WindowText $win
+    if ($readyText -notmatch [regex]::Escape("C:\Checkpoint")) { throw "B057-interactive: Ready page missing chosen root" }
+    if ($readyText -match "C:\\Program Files\\Checkpoint") { throw "B057-interactive: Ready page still shows Program Files" }
     Click-NamedButton $win "نصب" $stepTimeoutSec
     $deadline = [datetime]::UtcNow.AddSeconds($installTimeoutSec)
     while ((Test-SetupStillRunning) -and [datetime]::UtcNow -lt $deadline) {

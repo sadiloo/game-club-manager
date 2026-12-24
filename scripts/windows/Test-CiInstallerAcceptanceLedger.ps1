@@ -30,6 +30,17 @@ $markers = [ordered]@{
     "Invoke-R8f-ExistingPgDataRefuse.ps1"      = "R8f-b: ok"
     "Invoke-Q5-SilentOpenSessions.ps1"         = "Q5: ok"
     "Invoke-Q5-InteractiveOpenSessionsProbe.ps1" = "Q5-interactive: ok count=2"
+    "Invoke-SP-SilentCustomDir.ps1" = "SP-SilentCustomDir: ok"
+    "Invoke-SP-CustomDirBackupRestore.ps1" = "SP-CustomDir-BackupRestore: ok"
+    "Invoke-SP-CustomDirAcl.ps1" = "SP-CustomDir-ACL: ok"
+    "Invoke-SP-CustomDirUninstallKeepsData.ps1" = "SP-CustomDir-UninstallKeepsData: ok"
+    "Invoke-SP-CustomDirUninstallPurgeData.ps1" = "SP-CustomDir-UninstallPurgeData: ok"
+    "Invoke-SP-RejectInvalidDir.ps1" = "SP-RejectInvalidDir: ok"
+    "Invoke-SP-SilentCustomDirUpgrade.ps1" = "SP-SilentCustomDir-Upgrade: ok"
+    "Invoke-SP-InteractiveDirPage.ps1" = "SP-InteractiveDirPage: ok"
+    "Invoke-SP-InteractiveUninstallKeepsData.ps1" = "SP-InteractiveUninstallKeepsData: ok"
+    "Invoke-SP-LegacyUpgradeKeepsProgramData.ps1" = "SP-LegacyUpgradeKeepsProgramData: ok"
+    "Invoke-SP-LegacyUninstallFreshDefault.ps1" = "SP-LegacyUninstallFreshDefault: ok"
 }
 
 function Invoke-LedgerCase {
@@ -39,7 +50,7 @@ function Invoke-LedgerCase {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     try {
         foreach ($k in $markers.Keys) {
-            $body = if ($Override.ContainsKey($k)) { $Override[$k] } else { "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks)`nWrite-Host `"$($markers[$k])`"" }
+            $body = if ($Override.ContainsKey($k)) { $Override[$k] } else { "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks, `$LegacySetup)`nWrite-Host `"$($markers[$k])`"" }
             Set-Content -LiteralPath (Join-Path $dir $k) -Value $body
         }
         $driverPath = $driver

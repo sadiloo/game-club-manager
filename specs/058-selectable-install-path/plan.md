@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/058-selectable-install-path/spec.md` (locked **BQ-1..BQ-10**, updated **BQ-10**, **Q1=B**, **Q2=B**, **Q3=A**, **Q4=A**, **T1..T6**; UI/UX **v1.2**; **0 open clarify questions**).
 
-**Stage 1**: `specify` + `clarify` + `plan` + `tasks` + `analyze` only. **STOP before implement.** **NO PR**. **NO product / test / installer / docs / script code this push.**
+**Stage 3**: implement in progress after `APPROVED: implement specs/058-selectable-install-path`. Stage 2 **ADJ-1..ADJ-12** folded in: legacy-aware `[Files]` dest, main `7c3d1e37` legacy installer artifact, pgdata eval after dir choice, ADJ-4 resolver order, purge safety, ACL on children, silent validation, interactive uninstall default-Enter leg, row 12 kept-data, normalized upgrade `/DIR=`, non-admin ACL probe user.
 
 **Base**: `main` `7c3d1e3742d0eeda2d8d2a8e7e75e0425e58b142`.
 

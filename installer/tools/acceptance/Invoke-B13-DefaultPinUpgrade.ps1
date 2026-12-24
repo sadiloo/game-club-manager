@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string] $ServerSetup,
     [string] $AccountsFile,
     [string] $DefaultPinsFile = (Join-Path $PSScriptRoot "..\..\ci\default-pins-silent.json")
@@ -7,7 +7,7 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
 
-$serverExe = "C:\Program Files\Checkpoint\Server\GameClub.Server.exe"
+$serverExe = (Join-Path (Get-AcceptanceInstallLayout).ServerDir "GameClub.Server.exe")
 $acc = Get-Content -LiteralPath $AccountsFile -Raw | ConvertFrom-Json
 $operatorUser = [string]$acc.operatorUser
 
@@ -50,9 +50,10 @@ if (-not (Test-Path -LiteralPath $DefaultPinsFile)) {
     throw "B-13: DefaultPinsFile missing: $DefaultPinsFile"
 }
 
-$fromVer = (Get-Item -LiteralPath "C:\Program Files\Checkpoint\Server\GameClub.Server.exe").VersionInfo.ProductVersion
+$fromVer = (Get-Item -LiteralPath (Join-Path (Get-AcceptanceInstallLayout).ServerDir "GameClub.Server.exe")).VersionInfo.ProductVersion
 $env:CHECKPOINT_UPGRADE_FROM = $fromVer
-$b13Log = "C:\ProgramData\Checkpoint\logs\acceptance-setup-b13-pins.log"
+Ensure-AcceptanceCiLogDir | Out-Null
+$b13Log = "$env:TEMP\checkpoint-ci-logs\acceptance-setup-b13-pins.log"
 if (Test-Path -LiteralPath $b13Log) { Remove-Item -LiteralPath $b13Log -Force }
 $procSetup = Start-CheckpointServerSetup -LegLabel "b13-default-pins" -Exe $ServerSetup -ArgumentList @(
     "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SKIPSESSIONCHECK=1",

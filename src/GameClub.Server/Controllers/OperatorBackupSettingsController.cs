@@ -13,7 +13,7 @@ public sealed class OperatorBackupSettingsController(BackupSettingsService setti
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         var dto = await settings.GetAsync(ct);
-        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning });
+        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning, primaryBackupDir = dto.PrimaryBackupDir });
     }
 
     [HttpPost("check")]
@@ -22,7 +22,7 @@ public sealed class OperatorBackupSettingsController(BackupSettingsService setti
         settings.EnsureMayWrite();
         var path = await ReadPathAsync(ct);
         var dto = settings.Check(path);
-        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning });
+        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning, primaryBackupDir = dto.PrimaryBackupDir });
     }
 
     [HttpPut]
@@ -31,7 +31,7 @@ public sealed class OperatorBackupSettingsController(BackupSettingsService setti
         settings.EnsureMayWrite();
         var path = await ReadPathAsync(ct);
         var dto = await settings.SaveAsync(path, ct);
-        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning });
+        return Ok(new { secondaryBackupDir = dto.SecondaryBackupDir, warning = dto.Warning, primaryBackupDir = dto.PrimaryBackupDir });
     }
 
     private async Task<string?> ReadPathAsync(CancellationToken ct)

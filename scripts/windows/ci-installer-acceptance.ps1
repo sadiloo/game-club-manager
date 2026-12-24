@@ -88,7 +88,7 @@ function Invoke-AcceptanceLeg {
 # ---- THE leg list (single source of truth) and its one pin ------------------------------------------------------
 # SHA-256 (lower-case hex) of the leg names in table order joined with "\n". Changing the leg list needs this pin too.
 # The leg count is NOT written anywhere: it is derived from the table below (R10h, rr6 report honesty).
-$script:AcceptanceLegNamesSha256 = "df33ca162841dd545422d97e56350aa4a0482d58207b2bba22e84d09e6347b3c"
+$script:AcceptanceLegNamesSha256 = "36eeaf510dadd90286e1e39186bb441999f9c19da5f058093c2bf1af5c742630"
 $script:AcceptanceLegTable = @(
     @{ Name = "Reset-1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B2-WithoutOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithoutOpenSessions\): ok$'; Params = @{
@@ -127,6 +127,25 @@ $script:AcceptanceLegTable = @(
     @{ Name = "Q5-SilentOpenSessions"; Script = "Invoke-Q5-SilentOpenSessions.ps1"; OkPattern = '^Q5: ok$'; Params = @{
         LowSetup = $serverLow; HighSetup = $serverHigh2; AccountsFile = $accounts; LowVersion = $lowVersion; LogsDir = $logRoot } }
     @{ Name = "Q5-InteractiveOpenSessionsProbe"; Script = "Invoke-Q5-InteractiveOpenSessionsProbe.ps1"; OkPattern = '^Q5-interactive: ok count=[1-9]'; Params = @{ LogsDir = $logRoot; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-Custom"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-SilentCustomDir"; Script = "Invoke-SP-SilentCustomDir.ps1"; OkPattern = '^SP-SilentCustomDir: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts; LogsDir = $logRoot } }
+    @{ Name = "SP-CustomDir-BackupRestore"; Script = "Invoke-SP-CustomDirBackupRestore.ps1"; OkPattern = '^SP-CustomDir-BackupRestore: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "SP-CustomDir-ACL"; Script = "Invoke-SP-CustomDirAcl.ps1"; OkPattern = '^SP-CustomDir-ACL: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "SP-CustomDir-UninstallKeepsData"; Script = "Invoke-SP-CustomDirUninstallKeepsData.ps1"; OkPattern = '^SP-CustomDir-UninstallKeepsData: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-Purge"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-CustomDir-UninstallPurgeData"; Script = "Invoke-SP-CustomDirUninstallPurgeData.ps1"; OkPattern = '^SP-CustomDir-UninstallPurgeData: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-Reject"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-RejectInvalidDir"; Script = "Invoke-SP-RejectInvalidDir.ps1"; OkPattern = '^SP-RejectInvalidDir: ok$'; Params = @{ ServerSetup = $serverHigh; LogsDir = $logRoot } }
+    @{ Name = "Reset-SP-Upgrade"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-SilentCustomDir-Upgrade"; Script = "Invoke-SP-SilentCustomDirUpgrade.ps1"; OkPattern = '^SP-SilentCustomDir-Upgrade: ok$'; Params = @{ LowSetup = $serverLow; HighSetup = $serverHigh; AccountsFile = $accounts; LogsDir = $logRoot } }
+    @{ Name = "Reset-SP-InteractiveDir"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-InteractiveDirPage"; Script = "Invoke-SP-InteractiveDirPage.ps1"; OkPattern = '^SP-InteractiveDirPage: ok$'; Params = @{ ServerSetup = $serverHigh; LogsDir = $logRoot } }
+    @{ Name = "Reset-SP-InteractiveUninstall"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-InteractiveUninstallKeepsData"; Script = "Invoke-SP-InteractiveUninstallKeepsData.ps1"; OkPattern = '^SP-InteractiveUninstallKeepsData: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-LegacyUpgrade"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-LegacyUpgradeKeepsProgramData"; Script = "Invoke-SP-LegacyUpgradeKeepsProgramData.ps1"; OkPattern = '^SP-LegacyUpgradeKeepsProgramData: ok$'; Params = @{ LegacySetup = $serverLegacy; HighSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-LegacyFresh"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "SP-LegacyUninstallFreshDefault"; Script = "Invoke-SP-LegacyUninstallFreshDefault.ps1"; OkPattern = '^SP-LegacyUninstallFreshDefault: ok$'; Params = @{ LegacySetup = $serverLegacy; HighSetup = $serverHigh; AccountsFile = $accounts } }
 )
 $expectedLegs = @($script:AcceptanceLegTable | ForEach-Object { $_.Name })
 $script:AcceptanceExpectedLegCount = $expectedLegs.Count

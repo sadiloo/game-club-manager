@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string] $LogsDir
 )
 
@@ -7,11 +7,11 @@ $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path $PSScriptRoot -Parent) "CheckpointDbConfig.ps1")
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
-$backupDir = "C:\ProgramData\Checkpoint\backups"
+$backupDir = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "backups")
 $handOld = Join-Path $backupDir "hand-made-old.dump"
 [System.IO.File]::WriteAllText($handOld, "not a dump", [System.Text.UTF8Encoding]::new($false))
 
-$scriptPath = "C:\Program Files\Checkpoint\Server\tools\backup-daily.ps1"
+$scriptPath = (Join-Path (Get-AcceptanceInstallLayout).ToolsDir "backup-daily.ps1")
 if (-not (Test-Path $scriptPath)) {
     $scriptPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "backup-daily.ps1")
 }

@@ -27,8 +27,14 @@ AppId={{8E5E6B2E-6B6D-4F5B-9D9A-4F4E7F8F6B6D}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-DefaultDirName={pf}\Checkpoint\Server
-DisableDirPage=yes
+DefaultDirName=C:\Checkpoint
+DisableDirPage=no
+AppendDefaultDirName=no
+UsePreviousAppDir=yes
+DirExistsWarning=no
+AllowUNCPath=no
+AllowNetworkDrive=no
+AllowRootDirectory=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 DisableWelcomePage=no
@@ -56,25 +62,38 @@ persian.inst_server_finish_dhcpNote=TODO_UIUX inst.server.finish.dhcpNote
 [LangOptions]
 RightToLeft=yes
 
+[Messages]
+WizardSelectDir=محل نصب
+SelectDirDesc=برنامه و همهٔ داده‌های چک‌پوینت در این پوشه نگهداری می‌شوند.
+SelectDirLabel3=پوشه‌ای را انتخاب کنید که چک‌پوینت در آن نصب شود. برنامه، پایگاه داده، PostgreSQL، پشتیبان‌های روزانه و گزارش‌ها همه داخل همین پوشه قرار می‌گیرند.
+SelectDirBrowseLabel=برای ادامه، روی «بعدی» کلیک کنید. برای انتخاب پوشهٔ دیگر، روی «انتخاب پوشه» کلیک کنید.
+DiskSpaceMBLabel=فضای خالی لازم: ⁨[mb]⁩ مگابایت
+DiskSpaceGBLabel=فضای خالی لازم: ⁨[gb]⁩ گیگابایت
+
 [Files]
-Source: "{#StagingServerDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingServerDir}')
-Source: "{#StagingPgDir}\*"; DestDir: "{pf}\Checkpoint\PostgreSQL"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingPgDir}') and InstallPostgreSqlPayload
-Source: "{#StagingWebView2}"; DestDir: "{app}\_thirdparty"; Flags: ignoreversion; Check: PayloadFileExists('{#StagingWebView2}')
+Source: "{#StagingServerDir}\*"; DestDir: "{code:GetServerPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingServerDir}')
+Source: "{#StagingPgDir}\*"; DestDir: "{code:GetPgPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingPgDir}') and InstallPostgreSqlPayload
+Source: "{#StagingWebView2}"; DestDir: "{code:GetThirdPartyDest}"; Flags: ignoreversion; Check: PayloadFileExists('{#StagingWebView2}')
 Source: "{#StagingServerDir}\tools\*.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\CheckpointInstall.Common.psm1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\docs\install\server-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Dirs]
-Name: "{commonappdata}\Checkpoint"; Permissions: admins-full
-Name: "{commonappdata}\Checkpoint\config"; Permissions: admins-full
-Name: "{commonappdata}\Checkpoint\pgdata"; Permissions: admins-full
-Name: "{commonappdata}\Checkpoint\backups"; Permissions: admins-full
-Name: "{commonappdata}\Checkpoint\logs"; Permissions: admins-full
+Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout
+Name: "{code:GetDataRoot}\config"; Check: IsUnifiedInstallLayout
+Name: "{code:GetDataRoot}\pgdata"; Check: IsUnifiedInstallLayout
+Name: "{code:GetDataRoot}\backups"; Check: IsUnifiedInstallLayout
+Name: "{code:GetDataRoot}\logs"; Check: IsUnifiedInstallLayout
+Name: "{commonappdata}\Checkpoint"; Check: IsLegacyInstallLayout
+Name: "{commonappdata}\Checkpoint\config"; Check: IsLegacyInstallLayout
+Name: "{commonappdata}\Checkpoint\pgdata"; Check: IsLegacyInstallLayout
+Name: "{commonappdata}\Checkpoint\backups"; Check: IsLegacyInstallLayout
+Name: "{commonappdata}\Checkpoint\logs"; Check: IsLegacyInstallLayout
 
 [Icons]
-Name: "{userdesktop}\چک‌پوینت — پیشخوان"; Filename: "{app}\GameClub.Shell.exe"; Tasks: desktopicon; Check: FileExists(ExpandConstant('{app}\GameClub.Shell.exe'))
-Name: "{group}\چک‌پوینت — پیشخوان"; Filename: "{app}\GameClub.Shell.exe"; Check: FileExists(ExpandConstant('{app}\GameClub.Shell.exe'))
+Name: "{userdesktop}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
+Name: "{group}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
 Name: "{group}\راهنمای نصب"; Filename: "{app}\docs\server-install.fa.md"
 
 [Tasks]
@@ -92,7 +111,11 @@ Filename: "schtasks.exe"; Parameters: "/Delete /TN CheckpointDailyBackup /F"; Fl
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Checkpoint Server API"""; Flags: runhidden
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{code:GetServerPayloadDest}"
+Type: filesandordirs; Name: "{code:GetPgPayloadDest}"; Check: IsUnifiedInstallLayout
+Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\docs"
+Type: filesandordirs; Name: "{code:GetThirdPartyDest}"
 
 [Code]
 #include "ServerFinish.inc.iss"
@@ -106,6 +129,48 @@ end;
 function PayloadFileExists(const Path: string): Boolean;
 begin
   Result := FileExists(Path);
+end;
+
+function GetServerPayloadDest(Param: String): String;
+begin
+  if IsLegacyInstallLayout then
+    Result := ExpandConstant('{app}')
+  else
+    Result := ExpandConstant('{app}\Server');
+end;
+
+function GetPgPayloadDest(Param: String): String;
+begin
+  if IsLegacyInstallLayout then
+    Result := ExpandConstant('{pf}\Checkpoint\PostgreSQL')
+  else
+    Result := ExpandConstant('{app}\PostgreSQL');
+end;
+
+function GetThirdPartyDest(Param: String): String;
+begin
+  if IsLegacyInstallLayout then
+    Result := ExpandConstant('{app}\_thirdparty')
+  else
+    Result := ExpandConstant('{app}\_thirdparty');
+end;
+
+function GetDataRoot(Param: String): String;
+begin
+  if IsLegacyInstallLayout then
+    Result := ExpandConstant('{commonappdata}\Checkpoint')
+  else
+    Result := ExpandConstant('{app}');
+end;
+
+function GetShellExePath(Param: String): String;
+begin
+  Result := GetServerPayloadDest('') + '\GameClub.Shell.exe';
+end;
+
+function ShellExeExists: Boolean;
+begin
+  Result := FileExists(GetShellExePath(''));
 end;
 
 
@@ -136,7 +201,11 @@ begin
       AbortDowngradeBlocked(Installed, NewVer);
     end;
   end;
-  EvaluatePgDataForFreshInstall;
+  EnforceUpgradeDirLock;
+  if WizardSilent and IsFirstInstall then
+    EnforceSilentInstallDir;
+  if WizardSilent then
+    EvaluatePgDataForFreshInstall;
   EnforceSilentUpgradeOpenSessionPolicy;
   Result := True;
 end;

@@ -12,7 +12,9 @@ internal static class WindowsServiceHosting
     public static void ConfigureServerJson(WebApplicationBuilder builder)
     {
         var overridePath = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_CONFIG");
-        var path = string.IsNullOrWhiteSpace(overridePath) ? DefaultServerConfigPath : overridePath;
+        var path = string.IsNullOrWhiteSpace(overridePath)
+            ? CheckpointLayoutResolver.Resolve(config: builder.Configuration).ServerJsonPath
+            : overridePath;
         if (File.Exists(path))
         {
             builder.Configuration.AddJsonFile(path, optional: true, reloadOnChange: false);
@@ -41,7 +43,8 @@ internal static class WindowsServiceHosting
             return;
         }
 
-        var logsDir = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_LOGS_DIR") ?? DefaultLogsDirectory;
+        var logsDir = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_LOGS_DIR")
+            ?? CheckpointLayoutResolver.Resolve(config: builder.Configuration).LogsDir;
         Directory.CreateDirectory(logsDir);
         var logPath = Path.Combine(logsDir, "server-.log");
 
