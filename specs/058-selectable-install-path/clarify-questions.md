@@ -1,13 +1,11 @@
-# /speckit.clarify — 058-selectable-install-path (**OPEN**)
+# /speckit.clarify — 058-selectable-install-path (**RESOLVED**)
 
 **Feature dir**: `specs/058-selectable-install-path`  
-**Spec**: `spec.md` § Clarifications — `BQ-1`..`BQ-10` recorded verbatim. Open items below are **not** answered.  
-**Round**: first clarify. **STOP.** Do **not** run `plan`, `tasks`, `analyze`, or `implement`.  
-**Rule**: these questions are for بن / صادق / `@Ui/Ux`. This agent does not choose an option.
+**Spec**: `spec.md` § Clarifications — `BQ-1`..`BQ-10`, updated `BQ-10`, and `Q1`..`Q4` recorded verbatim.  
+**Round**: clarify complete. This file remains the question roster. Answers are recorded verbatim in `spec.md`.  
+**Lock**: 2026-12-24 via بن / صادق / `@Ui/Ux`. UI/UX spec **v1.2** sha256 `48fcbf806bc1ddd6367b42b2a1628ee8815a3273a1133725d9f961502b5ba385`.
 
-**Open BUSINESS**: Q1, Q2.  
-**Open PERSIAN UI COPY**: Q3, Q4.  
-**TECHNICAL**: none that need an owner answer before `plan`.
+**0 open clarify questions.** Stage 1 continues through `plan` → `tasks` → `analyze`. **STOP before implement.**
 
 ---
 
@@ -17,42 +15,33 @@
 
 **Tag**: BUSINESS
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-**Why this is not already locked**
+**Answer (2026-12-24 via بن / صادق / `@Ui/Ux`): Q1 = B**
 
-- UI/UX §2.5.2 (authoritative for wizard pages): reinstall with kept pgdata (`GReinstallWithKeptPgData`) **shows** the dir page, **read-only**, locked to the previous data root, Browse disabled, with this note: `داده‌های قبلی چک‌پوینت در این پوشه نگه داشته شده‌اند، پس محل نصب قابل تغییر نیست.`
-- **BQ-9**: reinstall after uninstall **at a new path** is a fresh install at the new path and leftover data at the old path stays untouched.
-- **BQ-4** locks the dir page only on **Upgrade**, not after uninstall.
-- If the interactive page is locked, a user cannot choose the new path that BQ-9 describes, except by silent `/DIR=`. If the page stays editable, UI/UX §2.5.2 is not followed.
+**`Q1 → B` (verbatim):** چون بعد از Uninstall محصول نصب نیست، `wpSelectDir` در نصب مجدد تعاملی قابل ویرایش بماند (اگر کاربر همان مسیر قبلی با `pgdata` سالم را نگه دارد، از دادهٔ موجود استفادهٔ مجدد شود طبق `AC-13`؛ و اگر مسیر جدید خالی انتخاب کند، نصب تازه طبق `BQ-9` انجام شود و دیتای پوشهٔ قبلی دست‌نخورده بماند). اسپک Ui/Ux `v1.2` (بند ۲.۵ و معیار ۱۱) با همین تصمیم همگام شده است.
 
-**Options**
+**Options** (historical)
 
-- **A)** Follow UI/UX §2.5.2 on interactive reinstall with kept data: show `wpSelectDir` read-only, locked to the previous root, Browse disabled, show the §2.5.2 note. **BQ-9** applies only when a new path is actually used (for example silent `/DIR=` after uninstall).
-- **B)** After uninstall the product is not installed, so `wpSelectDir` stays editable. Same path + valid kept pgdata reuses that cluster (`AC-13`). A different path is **BQ-9** (fresh install; old path untouched). Do not show the §2.5.2 lock note.
-- **C)** Owner names another interactive rule for this case.
-
----
+- **A)** Follow the withdrawn v1.0 §2.5.2 lock.
+- **B)** After uninstall, `wpSelectDir` stays editable. Same path + valid kept pgdata reuses that cluster (`AC-13`). A different empty path is `BQ-9`. ← **LOCKED**
+- **C)** Owner names another interactive rule.
 
 ### Q2. Reinstall after uninstall of a **legacy split** install (Program Files + ProgramData)
 
 **Tag**: BUSINESS
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-**Why this is not already locked**
+**Answer (2026-12-24 via بن / صادق / `@Ui/Ux`): Q2 = B**
 
-- Today, uninstall keeps `C:\ProgramData\Checkpoint\pgdata`. Reinstall detects that cluster and reuses it. Default dir is `C:\Program Files\Checkpoint\Server`.
-- After this feature, a **fresh** default is `C:\Checkpoint` (`BQ-1`) and fresh installs put data under `{app}` (`BQ-2`).
-- **BQ-3** covers **upgrade** of a still-installed legacy split layout. It does not cover uninstall then reinstall.
-- **BQ-9** says a new path is a fresh install and leftovers stay untouched. Accepting the new default `C:\Checkpoint` after a legacy uninstall **is** a new path relative to Program Files / ProgramData. Treating that as fresh would leave the cafe database in ProgramData while the new server starts empty.
-- UI/UX §2.5.2 says lock to “the previous data root”. Legacy data has no single `{app}` that contains both binaries and ProgramData.
+**`Q2 → B` (verbatim):** در نصب مجدد بعد از Uninstallِ یک نصب قدیمی split (`Program Files` + `ProgramData`)، نصب تازه در مسیر انتخابی/پیش‌فرض `C:\Checkpoint` انجام شود و `C:\ProgramData\Checkpoint` دست‌نخورده بماند (هرجا اپلکیشن تازه نصب می‌شود، منبع همان‌جاست و هیچ نصب تازه‌ای مخفیانه به `ProgramData` وصل نمی‌شود).
 
-**Options**
+**Options** (historical)
 
-- **A)** Detect leftover valid ProgramData pgdata after a legacy uninstall. Treat reinstall as kept-data on the **legacy split layout** (data stays in `C:\ProgramData\Checkpoint`; binaries return to the previous Program Files locations). Do not start an empty database at `C:\Checkpoint`.
-- **B)** Treat reinstall after legacy uninstall as a fresh install at the path the user (or default `C:\Checkpoint`) selects. Leave `C:\ProgramData\Checkpoint` completely untouched (**BQ-9** + **BQ-2**). The leftover cluster is not attached automatically.
-- **C)** Owner names another rule (for example: reuse ProgramData only when the chosen path is the old Program Files root; any other path is B).
+- **A)** Reuse leftover ProgramData on the legacy split layout.
+- **B)** Fresh install at the chosen/default path; leave `C:\ProgramData\Checkpoint` untouched. ← **LOCKED**
+- **C)** Owner names another rule.
 
 ---
 
@@ -62,59 +51,55 @@
 
 **Tag**: PERSIAN UI COPY
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-**Why this is not already locked**
+**Answer (2026-12-24 via بن / صادق / `@Ui/Ux`): Q3 = A** (UI/UX v1.2 row 7ب)
 
-- **BQ-7** requires rejecting removable/**non-NTFS** locations.
-- Stage 0 **AC-17** lists non-NTFS among refused targets.
-- UI/UX §3 has **13** rules. Row 6 rejects non-`DRIVE_FIXED` (flash / removable) with: `نصب روی فلش یا دیسک جداشدنی ممکن نیست. یک پوشه روی دیسک ثابت همین رایانه انتخاب کنید.`
-- A **fixed** FAT32/exFAT volume can pass row 6. ACL hardening (`AC-15`) cannot run without NTFS. None of the 13 sentences names NTFS. Inventing a 14th sentence is forbidden.
+**`mbError`:** `درایو ⁨X:⁩ با فرمت ⁨NTFS⁩ نیست و برای ذخیرهٔ پایگاه دادهٔ چک‌پوینت مناسب نیست. یک پوشه روی درایو ⁨NTFS⁩ انتخاب کنید (مثل درایو ⁨C:⁩).`
 
-**Options**
+**Silent log:** `درایو X: با فرمت NTFS نیست.` (or `non-NTFS drive X:`)
 
-- **A)** Owner / `@Ui/Ux` supplies the exact Persian `mbError` sentence for a fixed non-NTFS volume. Silent `/DIR=` logs the same reason.
-- **B)** Reuse UI/UX row 6 verbatim for fixed non-NTFS as well as removable drives. No new sentence.
-- **C)** Reuse UI/UX row 10 verbatim (`نصاب نمی‌تواند در این پوشه بنویسد. پوشهٔ دیگری انتخاب کنید یا نصاب را با دسترسی مدیر اجرا کنید.`) when the volume cannot take the required ACLs. No new sentence.
+**Options** (historical)
 
----
+- **A)** Owner / `@Ui/Ux` supplies the exact Persian sentence. ← **LOCKED**
+- **B)** Reuse row 6.
+- **C)** Reuse row 10.
 
 ### Q4. Junction / reparse install path — which Persian sentence?
 
 **Tag**: PERSIAN UI COPY
 
-**Status**: OPEN
+**Status**: RESOLVED
 
-**Why this is not already locked**
+**Answer (2026-12-24 via بن / صادق / `@Ui/Ux`): Q4 = A** (UI/UX v1.2 row 9ب, `MI-24`)
 
-- Stage 0 **MI-24**: a junction/reparse install dir must be rejected so ACL hardening cannot be bypassed.
-- UI/UX §3 does not mention junctions. None of the 13 sentences names a junction or reparse point. Inventing a sentence is forbidden.
-- Interactive Next needs a user-visible `mbError`. Silent `/DIR=` needs a log reason.
+**`mbError`:** `این مسیر به‌جای پوشهٔ واقعی، به پوشهٔ دیگری وصل شده است و برای نصب پذیرفته نمی‌شود. یک پوشهٔ معمولی روی دیسک همین رایانه انتخاب کنید، مثل ⁨D:\Checkpoint⁩.`
 
-**Options**
+**Silent log:** `مسیر انتخابی پیوند سیستمی (junction/symlink) است.` (or `reparse point rejected`)
 
-- **A)** Owner / `@Ui/Ux` supplies the exact Persian `mbError` sentence for a junction/reparse path.
-- **B)** Reuse UI/UX row 10 verbatim when any path component is a reparse point. No new sentence.
-- **C)** Reuse UI/UX row 5 verbatim (`نصب روی پوشهٔ شبکه ممکن نیست. یک پوشه روی دیسک همین رایانه انتخاب کنید.`) for reparse paths. No new sentence.
+**Options** (historical)
+
+- **A)** Owner / `@Ui/Ux` supplies the exact Persian sentence. ← **LOCKED**
+- **B)** Reuse row 10.
+- **C)** Reuse row 5.
 
 ---
 
 ## TECHNICAL
 
-None open for owner answer.
+None open for owner answer. Develop-owned choices are locked in `plan.md`:
 
-UI/UX already assigns these to develop; they will be decided in `plan` **after** Q1–Q4 lock:
+- **T1.** Silent invalid `/DIR=` exits **145**. Upgrade `/DIR=` mismatch exits **146**.
+- **T2.** Rule 11 required free space is **2048** MB. Root length stays **120**.
+- **T3.** Layout discovery uses `{dataRoot}\config\install-layout.json` plus executable-relative `{app}\Server` → parent `{app}`. Existing env / `Checkpoint:ProgramDataRoot` overrides stay for tests. Fresh installs never attach leftover ProgramData (`Q2=B`).
+- **T4.** `DirExistsWarning=no`; `AllowUNCPath=no`; `AllowNetworkDrive=no`; `AllowRootDirectory=no`; `UsePreviousAppDir=yes`; `AppendDefaultDirName=no`.
+- **T5.** `WizardForm.DirEdit.BiDiMode := bdLeftToRight`.
+- **T6.** FSI/PDI written as `#$2068` / `#$2069` in Inno.
 
-- Exit code for upgrade `/DIR=` mismatch and for silent invalid `/DIR=`.
-- Required free-space megabytes for rule 11 (keep the 120-character root limit unless develop must change only the number inside the existing row 9 sentence).
-- Layout marker versus executable-relative discovery for Server/Shell/SetupCli.
-- `DirExistsWarning=no`; LTR path field; FSI/PDI in messages.
+Updated **BQ-10** (`t2256s8177`) is recorded in `spec.md` and follows UI/UX v1.2 §4ب.
 
 ---
 
 ## Stop condition
 
-**Open clarify questions remain (Q1, Q2, Q3, Q4).**  
-Push only `specs/058-selectable-install-path/spec.md` and `specs/058-selectable-install-path/clarify-questions.md`.  
-**Do not** write `plan.md`, `tasks.md`, or `analyze.md`.  
-**STOP before implement.** **NO PR.**
+**0 open clarify questions.** Stage 1 `plan` / `tasks` / `analyze` follow. **STOP before implement.**
