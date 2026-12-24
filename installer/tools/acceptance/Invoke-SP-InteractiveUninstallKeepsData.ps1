@@ -1,24 +1,156 @@
-param([string] $ServerSetup, [string] $AccountsFile)
+﻿param([string] $ServerSetup, [string] $AccountsFile)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
 Ensure-AcceptanceCiLogDir | Out-Null
-$custom = "C:\Checkpoint"
-$log = Join-Path (Ensure-AcceptanceCiLogDir) "acceptance-setup-sp-un-ui.log"
-$r = Start-CheckpointServerSetup -LegLabel "sp-un-ui" -Exe $ServerSetup -ArgumentList @(
-    "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACCOUNTS=$AccountsFile", "/LOG=`"$log`""
-) -LogPath $log
-if ($r.ExitCode -ne 0) { throw "SP-InteractiveUninstallKeepsData: install exit $($r.ExitCode)" }
-$unins = Get-ChildItem (Join-Path $custom "unins*.exe") | Select-Object -First 1
-$proc = Start-Process -FilePath $unins.FullName -PassThru
-$wshell = New-Object -ComObject WScript.Shell
-$deadline = [datetime]::UtcNow.AddMinutes(3)
-while ((-not $proc.HasExited) -and ([datetime]::UtcNow -lt $deadline)) {
-    $wshell.AppActivate($proc.Id) | Out-Null
-    $wshell.SendKeys("{ENTER}")
-    Start-Sleep -Milliseconds 800
+
+$root = "C:\Checkpoint"
+$step1Needle = "آیا می‌خواهید همهٔ این داده‌ها را هم برای همیشه پاک کنید؟"
+$step2Needle = "هشدار: این کار برگشت‌پذیر نیست."
+
+function Get-UninstallProcessIds([int] $RootPid) {
+    $ids = New-Object System.Collections.Generic.List[int]
+    $ids.Add($RootPid)
+    $pending = New-Object System.Collections.Generic.Queue[int]
+    $pending.Enqueue($RootPid)
+    while ($pending.Count -gt 0) {
+        $parent = $pending.Dequeue()
+        foreach ($child in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$parent" -ErrorAction SilentlyContinue)) {
+            $cid = [int]$child.ProcessId
+            if (-not $ids.Contains($cid)) {
+                $ids.Add($cid)
+                $pending.Enqueue($cid)
+            }
+        }
+    }
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "_iu*" -or $_.ProcessName -like "*unins*" })) {
+        if (-not $ids.Contains([int]$p.Id)) { $ids.Add([int]$p.Id) }
+    }
+    return $ids
 }
-if (-not $proc.HasExited) { throw "SP-InteractiveUninstallKeepsData: uninstaller still running" }
-foreach ($p in @("pgdata", "config", "backups", "logs")) {
-    if (-not (Test-Path -LiteralPath (Join-Path $custom $p))) { throw "SP-InteractiveUninstallKeepsData: $p removed by default Enter" }
+
+function Get-UninstallWindow([int] $RootPid, [int] $TimeoutSec) {
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
+    while ([datetime]::UtcNow -lt $deadline) {
+        $desk = [System.Windows.Automation.AutomationElement]::RootElement
+        foreach ($id in @(Get-UninstallProcessIds $RootPid)) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
+            $wins = $desk.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+            foreach ($win in $wins) {
+                if ($win) { return $win }
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "SP-InteractiveUninstallKeepsData: uninstall window not found"
 }
+
+function Get-WindowText($win) {
+    $texts = New-Object System.Collections.Generic.List[string]
+    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+        $name = [string]$el.Current.Name
+        if ($name) { $texts.Add($name) }
+    }
+    return ($texts -join "`n")
+}
+
+function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec, [int] $RootPid) {
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
+    while ([datetime]::UtcNow -lt $deadline) {
+        $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($el in $all) {
+            $n = [string]$el.Current.Name
+            if ($n -and $n.Contains($Name) -and $el.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {
+                $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+                $inv.Invoke()
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 250
+        try { $win = Get-UninstallWindow $RootPid 5 } catch { }
+    }
+    throw "SP-InteractiveUninstallKeepsData: button '$Name' not found"
+}
+
+function Wait-WindowText([int] $RootPid, [string] $Needle, [int] $TimeoutSec) {
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
+    while ([datetime]::UtcNow -lt $deadline) {
+        try {
+            $win = Get-UninstallWindow $RootPid 5
+            if ((Get-WindowText $win).Contains($Needle)) { return $win }
+        } catch { }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "SP-InteractiveUninstallKeepsData: text not visible: $Needle"
+}
+
+function Install-Default {
+    $log = Join-Path (Ensure-AcceptanceCiLogDir) ("acceptance-setup-sp-un-ui-" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".log")
+    $r = Start-CheckpointServerSetup -LegLabel "sp-un-ui" -Exe $ServerSetup -ArgumentList @(
+        "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACCOUNTS=$AccountsFile", "/LOG=`"$log`""
+    ) -LogPath $log
+    if ($r.ExitCode -ne 0) { throw "SP-InteractiveUninstallKeepsData: install exit $($r.ExitCode)" }
+}
+
+function Invoke-InteractiveUninstall([string] $Step1, [string] $Step2) {
+    $unins = Get-ChildItem (Join-Path $root "unins*.exe") | Select-Object -First 1
+    if (-not $unins) { throw "SP-InteractiveUninstallKeepsData: uninstaller missing" }
+    $proc = Start-Process -FilePath $unins.FullName -PassThru
+    $win = Get-UninstallWindow $proc.Id 60
+    $confirm = Wait-WindowText $proc.Id "آیا مطمئنید که می‌خواهید" 60
+    Click-NamedButton $confirm "بله" 20 $proc.Id
+    $win = Wait-WindowText $proc.Id $step1Needle 180
+    Click-NamedButton $win $Step1 20 $proc.Id
+    if ($Step1 -eq "بله") {
+        $win = Wait-WindowText $proc.Id $step2Needle 30
+        Click-NamedButton $win $Step2 20 $proc.Id
+    }
+    $deadline = [datetime]::UtcNow.AddMinutes(5)
+    while ((-not $proc.HasExited) -and ([datetime]::UtcNow -lt $deadline)) {
+        try {
+            $win = Get-UninstallWindow $proc.Id 3
+            $text = Get-WindowText $win
+            if ($text.Contains("پایان") -or $text.Contains("Finish") -or $text.Contains("تأیید")) {
+                try { Click-NamedButton $win "تأیید" 3 $proc.Id } catch {
+                    try { Click-NamedButton $win "پایان" 3 $proc.Id } catch { }
+                }
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 400
+    }
+    if (-not $proc.HasExited) { throw "SP-InteractiveUninstallKeepsData: uninstaller still running" }
+    if ($proc.ExitCode -ne 0) { throw "SP-InteractiveUninstallKeepsData: uninstall exit $($proc.ExitCode)" }
+    if (Get-Service CheckpointServer -ErrorAction SilentlyContinue) { throw "SP-InteractiveUninstallKeepsData: CheckpointServer still registered" }
+    if (Test-Path -LiteralPath (Join-Path $root "Server\GameClub.Server.exe")) { throw "SP-InteractiveUninstallKeepsData: binaries remain" }
+}
+
+function Assert-DataKept {
+    foreach ($p in @("pgdata", "config", "backups", "logs")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $p))) { throw "SP-InteractiveUninstallKeepsData: $p removed" }
+    }
+}
+
+function Assert-DataPurged {
+    foreach ($p in @("pgdata", "config", "backups", "logs")) {
+        if (Test-Path -LiteralPath (Join-Path $root $p)) { throw "SP-InteractiveUninstallKeepsData: $p remains after Yes+Yes" }
+    }
+}
+
+# Path A: default No on step 1 keeps data.
+Install-Default
+Invoke-InteractiveUninstall -Step1 "خیر" -Step2 "خیر"
+Assert-DataKept
+
+# Path B: Yes then No keeps data.
+Install-Default
+Invoke-InteractiveUninstall -Step1 "بله" -Step2 "خیر"
+Assert-DataKept
+
+# Path C: Yes then Yes purges data.
+Install-Default
+Invoke-InteractiveUninstall -Step1 "بله" -Step2 "بله"
+Assert-DataPurged
+
 Write-Host "SP-InteractiveUninstallKeepsData: ok"

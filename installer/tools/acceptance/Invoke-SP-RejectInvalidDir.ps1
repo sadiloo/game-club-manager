@@ -22,9 +22,14 @@ Remove-Item -LiteralPath $foreign -Recurse -Force
 $junction = "C:\CheckpointJunction"
 $target = "C:\CheckpointJunctionTarget"
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-if (Test-Path -LiteralPath $junction) { cmd.exe /c "rmdir `"$junction`"" | Out-Null }
+if (Test-Path -LiteralPath $junction) {
+    cmd.exe /c "rmdir `"$junction`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "SP-RejectInvalidDir: rmdir existing junction exit $LASTEXITCODE" }
+}
 cmd.exe /c "mklink /J `"$junction`" `"$target`"" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "SP-RejectInvalidDir: mklink exit $LASTEXITCODE" }
 Invoke-Reject $junction "junction"
 cmd.exe /c "rmdir `"$junction`"" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "SP-RejectInvalidDir: rmdir junction exit $LASTEXITCODE" }
 Remove-Item -LiteralPath $target -Recurse -Force
 Write-Host "SP-RejectInvalidDir: ok"

@@ -15,8 +15,12 @@ try {
         "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$custom`"", "/ACCOUNTS=$AccountsFile", "/LOG=`"$log`""
     ) -LogPath $log
     if ($r.ExitCode -ne 0) { throw "SP-CustomDir-ACL: install exit $($r.ExitCode)" }
-    $acl = Get-Acl -LiteralPath (Join-Path $custom "Server")
-    if ($acl.AreAccessRulesProtected -ne $true) { throw "SP-CustomDir-ACL: inheritance still enabled" }
+    foreach ($rel in @("", "Server", "PostgreSQL", "tools", "docs", "_thirdparty", "config", "pgdata", "backups", "logs")) {
+        $path = if ($rel) { Join-Path $custom $rel } else { $custom }
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $acl = Get-Acl -LiteralPath $path
+        if ($acl.AreAccessRulesProtected -ne $true) { throw "SP-CustomDir-ACL: inheritance still enabled on $path" }
+    }
     $secure = ConvertTo-SecureString $pass -AsPlainText -Force
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
     New-LocalUser -Name $user -Password $secure -PasswordNeverExpires | Out-Null
@@ -24,15 +28,33 @@ try {
     $probe = @"
 `$ErrorActionPreference = 'Stop'
 `$fail = 0
-try { Set-Content -LiteralPath '$custom\Server\GameClub.Server.exe' -Value 'x' -ErrorAction Stop; `$fail++ } catch {}
-try { Get-Content -LiteralPath '$custom\config\server.json' -ErrorAction Stop | Out-Null; `$fail++ } catch {}
-try { Get-ChildItem -LiteralPath '$custom\pgdata' -ErrorAction Stop | Out-Null; `$fail++ } catch {}
+function Deny-Write([string] `$Path) {
+    try { Set-Content -LiteralPath `$Path -Value 'x' -ErrorAction Stop; `$script:fail++ } catch {}
+}
+function Deny-Read([string] `$Path) {
+    try { Get-Content -LiteralPath `$Path -ErrorAction Stop | Out-Null; `$script:fail++ } catch {}
+}
+function Deny-List([string] `$Path) {
+    try { Get-ChildItem -LiteralPath `$Path -ErrorAction Stop | Out-Null; `$script:fail++ } catch {}
+}
+Deny-Write '$custom\Server\GameClub.Server.exe'
+Deny-Write '$custom\tools\backup-daily.ps1'
+Deny-Write '$custom\PostgreSQL\bin\postgres.exe'
+Deny-Read '$custom\config\server.json'
+Deny-Read '$custom\config\backup-settings.json'
+Deny-Read '$custom\config\.install-secrets.json'
+Deny-List '$custom\pgdata'
+Deny-List '$custom\backups'
+try { New-Item -ItemType File -Path '$custom\tools\probe-create.txt' -ErrorAction Stop | Out-Null; `$fail++ } catch {}
+try { Remove-Item -LiteralPath '$custom\Server\GameClub.Server.exe' -Force -ErrorAction Stop; `$fail++ } catch {}
 if (`$fail -ne 0) { exit 2 }
 exit 0
 "@
-    $probePath = Join-Path $env:TEMP "ckpt-acl-probe.ps1"
+    $probePath = Join-Path $parent "ckpt-acl-probe.ps1"
     Set-Content -LiteralPath $probePath -Value $probe -Encoding UTF8
-    $p = Start-Process -FilePath "powershell.exe" -Credential $cred -ArgumentList @("-NoProfile", "-File", $probePath) -Wait -PassThru -LoadUserProfile
+    & icacls.exe "$probePath" /grant "Users:(R)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "SP-CustomDir-ACL: probe icacls failed" }
+    $p = Start-Process -FilePath "powershell.exe" -Credential $cred -ArgumentList @("-NoProfile", "-File", "`"$probePath`"") -Wait -PassThru -WorkingDirectory $parent
     if ($p.ExitCode -ne 0) { throw "SP-CustomDir-ACL: non-admin probe exit $($p.ExitCode)" }
     Assert-InstallerServerServicesRunning
     Write-Host "SP-CustomDir-ACL: ok"

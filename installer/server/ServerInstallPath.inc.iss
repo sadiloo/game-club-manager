@@ -252,6 +252,11 @@ begin
     FailInstallDir('محل نصب را وارد کنید.', 'empty install dir');
     Exit;
   end;
+  if Copy(Dir, 1, 2) = '\\' then
+  begin
+    FailInstallDir('نصب روی پوشهٔ شبکه ممکن نیست. یک پوشه روی دیسک همین رایانه انتخاب کنید.', 'unc or network');
+    Exit;
+  end;
   if (Length(Dir) < 3) or (Dir[2] <> ':') or (Dir[3] <> '\') then
   begin
     FailInstallDir('مسیر کامل را با حرف درایو وارد کنید، مثل ' + WrapPath('D:\Checkpoint') + '.', 'relative install dir');
@@ -357,8 +362,20 @@ begin
 end;
 
 function PurgeDataRequested: Boolean;
+var V: String;
 begin
-  Result := ExpandConstant('{param:PURGEDATA|}') <> '';
+  V := ExpandConstant('{param:PURGEDATA|__ABSENT__}');
+  if CompareText(V, '__ABSENT__') = 0 then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if (CompareText(V, '0') = 0) or (CompareText(V, 'false') = 0) or (CompareText(V, 'no') = 0) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Result := True;
 end;
 
 function DataFoldersExist(const Root: String): Boolean;
@@ -373,20 +390,53 @@ function IsReparseDir(const Path: String): Boolean;
 var Attr: DWORD;
 begin
   Result := False;
-  if not DirExists(Path) then Exit;
   Attr := GetFileAttributes(Path);
   Result := (Attr <> $FFFFFFFF) and ((Attr and $400) <> 0);
 end;
 
-procedure DeleteDataFolderSafe(const Path: String; var Failed: Boolean);
+function DeleteTreeNoFollow(const Path: String): Boolean;
+var
+  F: TFindRec;
+  Child: String;
 begin
-  if not DirExists(Path) then Exit;
+  Result := True;
   if IsReparseDir(Path) then
   begin
-    Failed := True;
+    if DirExists(Path) then
+      Result := RemoveDir(Path)
+    else
+      Result := DeleteFile(Path);
     Exit;
   end;
-  if not DelTree(Path, True, True, True) then
+  if DirExists(Path) then
+  begin
+    if FindFirst(AddBackslash(Path) + '*', F) then
+    try
+      repeat
+        if (F.Name <> '.') and (F.Name <> '..') then
+        begin
+          Child := AddBackslash(Path) + F.Name;
+          if not DeleteTreeNoFollow(Child) then
+            Result := False;
+        end;
+      until not FindNext(F);
+    finally
+      FindClose(F);
+    end;
+    if Result and (not RemoveDir(Path)) then
+      Result := False;
+  end
+  else if FileExists(Path) then
+  begin
+    if not DeleteFile(Path) then
+      Result := False;
+  end;
+end;
+
+procedure DeleteDataFolderSafe(const Path: String; var Failed: Boolean);
+begin
+  if (not DirExists(Path)) and (not FileExists(Path)) then Exit;
+  if not DeleteTreeNoFollow(Path) then
     Failed := True;
 end;
 

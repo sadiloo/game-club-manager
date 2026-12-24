@@ -16,8 +16,10 @@ foreach ($rel in @("Server\GameClub.Server.exe", "PostgreSQL\bin\postgres.exe", 
 if (Test-Path -LiteralPath "C:\Program Files\Checkpoint\PostgreSQL\bin\postgres.exe") { throw "SP-SilentCustomDir: PG in Program Files" }
 if (Test-Path -LiteralPath "C:\ProgramData\Checkpoint\config\server.json") { throw "SP-SilentCustomDir: data in ProgramData" }
 $svc = & sc.exe qc CheckpointServer | Out-String
+if ($LASTEXITCODE -ne 0) { throw "SP-SilentCustomDir: sc qc CheckpointServer exit $LASTEXITCODE" }
 if ($svc -notmatch [regex]::Escape((Join-Path $custom "Server\GameClub.Server.exe"))) { throw "SP-SilentCustomDir: binPath $svc" }
 $pg = & sc.exe qc CheckpointPostgres | Out-String
+if ($LASTEXITCODE -ne 0) { throw "SP-SilentCustomDir: sc qc CheckpointPostgres exit $LASTEXITCODE" }
 if ($pg -notmatch [regex]::Escape((Join-Path $custom "pgdata"))) { throw "SP-SilentCustomDir: pg -D $pg" }
 Assert-InstallerServerServicesRunning
 Wait-InstallerServerApiPort

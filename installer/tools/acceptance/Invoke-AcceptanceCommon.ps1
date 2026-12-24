@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "Get-CheckpointSetupUiText.ps1")
 . (Join-Path $PSScriptRoot "..\..\ci\checkpoint-setup-exit-codes.ps1")
