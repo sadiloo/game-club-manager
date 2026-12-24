@@ -31,7 +31,7 @@ function Get-UninstallProcessIds([int] $RootPid) {
 }
 
 function Get-RunningUninstallerProcesses {
-    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(_iu|unins)' })
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "_iu*" -or $_.ProcessName -like "*unins*" })
 }
 
 function Get-UninstallWindow([int] $RootPid, [int] $TimeoutSec) {
