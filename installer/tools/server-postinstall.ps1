@@ -90,7 +90,7 @@ function Exit-CheckpointPostinstallFailure {
     }
     Invoke-CheckpointPostinstallAbortCleanup
     Add-CheckpointUtf8NoBomLine -Path $phaseTrace -Line "phase=$Phase status=fail exit=$InstallerExitCode"
-    Write-CheckpointSetupFailureRecord -Phase $Phase -InstallerExitCode $InstallerExitCode -Message $Message
+    Write-CheckpointSetupFailureRecord -Phase $Phase -InstallerExitCode $InstallerExitCode -Message $Message -InstallDir $InstallDir -LogsDir $logsDir
     exit $InstallerExitCode
 }
 
@@ -234,7 +234,7 @@ if (Test-Phase @("webview2")) {
 }
 
 if (Test-Phase @("reinstall-kept-pg")) {
-    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword -ReinstallKeptCluster
+    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword -InstallDir $InstallDir -ReinstallKeptCluster
     $stamp = Get-Date -Format "yyyyMMdd-HHmm"
     $preDump = Get-CheckpointNewDumpPath -Directory $backupsDir -Stem "pre-reinstall-kept-$stamp"
     $env:PGPASSWORD = $dbPassword
@@ -252,7 +252,7 @@ if (Test-Phase @("reinstall-kept-pg")) {
 }
 
 if (Test-Phase @("database")) {
-    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword
+    & (Join-Path $PSScriptRoot "Initialize-CheckpointPostgres.ps1") -PgRoot $pgRoot -PgData $pgData -SuperPassword $dbPassword -InstallDir $InstallDir
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 
@@ -398,6 +398,6 @@ if (Test-Phase @("start", "install-all")) {
     if (Test-Path -LiteralPath $stagingSecretsPath) {
         Remove-Item -LiteralPath $stagingSecretsPath -Force
     }
-    Clear-CheckpointSetupFailureRecord
+    Clear-CheckpointSetupFailureRecord -InstallDir $InstallDir -LogsDir $logsDir
     if ($InstallPhase -eq "start") { Complete-CheckpointPostinstallPhase }
 }

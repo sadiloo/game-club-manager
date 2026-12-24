@@ -4,12 +4,13 @@ param(
     [string] $PgData = "C:\ProgramData\Checkpoint\pgdata",
     [int] $Port = 5433,
     [string] $SuperPassword,
-    [switch] $ReinstallKeptCluster
+    [switch] $ReinstallKeptCluster,
+    [string] $InstallDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
-$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir
 if (-not $PSBoundParameters.ContainsKey("PgRoot")) { $PgRoot = $layout.PgRoot }
 if (-not $PSBoundParameters.ContainsKey("PgData")) { $PgData = Join-Path $layout.DataRoot "pgdata" }
 $initdb = Join-Path $PgRoot "bin\initdb.exe"

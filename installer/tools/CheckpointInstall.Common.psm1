@@ -550,12 +550,23 @@ function Set-CheckpointInstallAcl {
 }
 
 function Get-CheckpointSetupFailureIniPath {
-    $layout = Get-CheckpointInstallLayout
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    if (-not [string]::IsNullOrWhiteSpace($LogsDir)) {
+        return (Join-Path $LogsDir "checkpoint-setup-failure.ini")
+    }
+    $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
     return Join-Path $layout.DataRoot "logs\checkpoint-setup-failure.ini"
 }
 
 function Clear-CheckpointSetupFailureRecord {
-    $path = Get-CheckpointSetupFailureIniPath
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    $path = Get-CheckpointSetupFailureIniPath -InstallDir $InstallDir -LogsDir $LogsDir
     if (Test-Path -LiteralPath $path) {
         Remove-Item -LiteralPath $path -Force
     }
@@ -565,12 +576,16 @@ function Write-CheckpointSetupFailureRecord {
     param(
         [Parameter(Mandatory)][string] $Phase,
         [Parameter(Mandatory)][int] $InstallerExitCode,
-        [string] $Message = ""
+        [string] $Message = "",
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
     )
-    $layout = Get-CheckpointInstallLayout
-    $logsDir = Join-Path $layout.DataRoot "logs"
-    New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-    $path = Get-CheckpointSetupFailureIniPath
+    if ([string]::IsNullOrWhiteSpace($LogsDir)) {
+        $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
+        $LogsDir = Join-Path $layout.DataRoot "logs"
+    }
+    New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+    $path = Get-CheckpointSetupFailureIniPath -LogsDir $LogsDir
     $lines = @(
         "installerExitCode=$InstallerExitCode",
         "phase=$Phase",
