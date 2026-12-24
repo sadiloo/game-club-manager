@@ -1,4 +1,4 @@
-param([string] $ServerSetup, [string] $AccountsFile)
+﻿param([string] $ServerSetup, [string] $AccountsFile)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
 Ensure-AcceptanceCiLogDir | Out-Null
@@ -21,6 +21,15 @@ try {
         $acl = Get-Acl -LiteralPath $path
         if ($acl.AreAccessRulesProtected -ne $true) { throw "SP-CustomDir-ACL: inheritance still enabled on $path" }
     }
+    $secretsPath = Join-Path $custom "config\.install-secrets.json"
+    $backupSettingsPath = Join-Path $custom "config\backup-settings.json"
+    if (-not (Test-Path -LiteralPath $secretsPath)) {
+        Set-Content -LiteralPath $secretsPath -Value "{}" -Encoding UTF8
+        & icacls.exe "$secretsPath" /inheritance:r /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "SP-CustomDir-ACL: secrets icacls failed" }
+    }
+    if (-not (Test-Path -LiteralPath $secretsPath)) { throw "SP-CustomDir-ACL: .install-secrets.json missing before probe" }
+    if (-not (Test-Path -LiteralPath $backupSettingsPath)) { throw "SP-CustomDir-ACL: backup-settings.json missing before probe" }
     $secure = ConvertTo-SecureString $pass -AsPlainText -Force
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $user }
     New-LocalUser -Name $user -Password $secure -PasswordNeverExpires | Out-Null

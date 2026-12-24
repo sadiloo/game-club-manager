@@ -56,6 +56,36 @@ function Get-WindowText($win) {
     return ($texts -join "`n")
 }
 
+function Get-NamedButton($win, [string] $Name) {
+    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+        $n = [string]$el.Current.Name
+        if ($n -and $n.Contains($Name) -and $el.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {
+            return $el
+        }
+    }
+    return $null
+}
+
+function Assert-DefaultNoAndPressEnter($win, [int] $RootPid) {
+    $deadline = [datetime]::UtcNow.AddSeconds(20)
+    while ([datetime]::UtcNow -lt $deadline) {
+        $btn = Get-NamedButton $win "خیر"
+        if ($btn) {
+            if (-not $btn.Current.HasKeyboardFocus) {
+                throw "SP-InteractiveUninstallKeepsData: default button is not خیر (MB_DEFBUTTON2 missing)"
+            }
+            $win.SetFocus()
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+            return
+        }
+        Start-Sleep -Milliseconds 250
+        try { $win = Get-UninstallWindow $RootPid 5 } catch { }
+    }
+    throw "SP-InteractiveUninstallKeepsData: default خیر button not found"
+}
+
 function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec, [int] $RootPid) {
     $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
     while ([datetime]::UtcNow -lt $deadline) {
@@ -102,10 +132,18 @@ function Invoke-InteractiveUninstall([string] $Step1, [string] $Step2) {
     $confirm = Wait-WindowText $proc.Id "آیا مطمئنید که می‌خواهید" 60
     Click-NamedButton $confirm "بله" 20 $proc.Id
     $win = Wait-WindowText $proc.Id $step1Needle 180
-    Click-NamedButton $win $Step1 20 $proc.Id
+    if ($Step1 -eq "خیر") {
+        Assert-DefaultNoAndPressEnter $win $proc.Id
+    } else {
+        Click-NamedButton $win $Step1 20 $proc.Id
+    }
     if ($Step1 -eq "بله") {
         $win = Wait-WindowText $proc.Id $step2Needle 30
-        Click-NamedButton $win $Step2 20 $proc.Id
+        if ($Step2 -eq "خیر") {
+            Assert-DefaultNoAndPressEnter $win $proc.Id
+        } else {
+            Click-NamedButton $win $Step2 20 $proc.Id
+        }
     }
     $deadline = [datetime]::UtcNow.AddMinutes(5)
     while ((-not $proc.HasExited) -and ([datetime]::UtcNow -lt $deadline)) {

@@ -193,6 +193,85 @@ exit $PsqlExit
     }
 }
 
+function Get-StubLauncherExe {
+    if ($script:StubLauncherExe -and (Test-Path -LiteralPath $script:StubLauncherExe)) {
+        return $script:StubLauncherExe
+    }
+    $buildDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gcm-stub-launcher-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+    $script:StubDirs.Add($buildDir) | Out-Null
+    @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+'@ | Set-Content -LiteralPath (Join-Path $buildDir "stub.csproj") -Encoding UTF8
+    @'
+using System.Diagnostics;
+var exe = Environment.ProcessPath ?? throw new InvalidOperationException("missing process path");
+var dir = Path.GetDirectoryName(exe) ?? throw new InvalidOperationException("missing stub dir");
+var name = Path.GetFileNameWithoutExtension(exe);
+var cmd = Path.Combine(dir, name + ".cmd");
+var quoted = string.Join(" ", args.Select(a => "\"" + a.Replace("\"", "\\\"") + "\""));
+var psi = new ProcessStartInfo
+{
+    FileName = "cmd.exe",
+    Arguments = "/d /c \"\"" + cmd + "\" " + quoted + "\"",
+    UseShellExecute = false
+};
+using var proc = Process.Start(psi) ?? throw new InvalidOperationException("cmd.exe failed to start");
+proc.WaitForExit();
+return proc.ExitCode;
+'@ | Set-Content -LiteralPath (Join-Path $buildDir "Program.cs") -Encoding UTF8
+    & dotnet build (Join-Path $buildDir "stub.csproj") -c Release -o (Join-Path $buildDir "out") --nologo -v q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "BackupRestoreConfig: stub launcher build failed" }
+    $script:StubLauncherExe = Join-Path $buildDir "out\stub.exe"
+    if (-not (Test-Path -LiteralPath $script:StubLauncherExe)) { throw "BackupRestoreConfig: stub launcher exe missing" }
+    return $script:StubLauncherExe
+}
+
+function Publish-StubPgLayout {
+    param([pscustomobject]$Stub)
+    $pgRoot = Join-Path $Stub.Dir "PostgreSQL"
+    $bin = Join-Path $pgRoot "bin"
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    $windows = $IsWindows -or ($env:OS -eq "Windows_NT")
+    foreach ($name in @("pg_dump", "pg_restore", "psql")) {
+        if ($windows) {
+            Copy-Item -LiteralPath (Join-Path $Stub.Dir "$name.cmd") -Destination (Join-Path $bin "$name.cmd") -Force
+            Copy-Item -LiteralPath (Get-StubLauncherExe) -Destination (Join-Path $bin "$name.exe") -Force
+        } else {
+            Copy-Item -LiteralPath (Join-Path $Stub.Dir $name) -Destination (Join-Path $bin $name) -Force
+            & chmod +x (Join-Path $bin $name)
+        }
+    }
+    $marker = @{
+        layout = "unified"
+        installRoot = $Stub.Dir
+        serverDir = (Join-Path $Stub.Dir "Server")
+        pgRoot = $pgRoot
+        dataRoot = $(if ($env:ProgramData) { Join-Path $env:ProgramData "Checkpoint" } else { $Stub.Dir })
+    } | ConvertTo-Json
+    foreach ($markerDir in @((Join-Path $root "installer\config"), $(if ($script:StubLayoutWorkDir) { Join-Path $script:StubLayoutWorkDir "config" }))) {
+        if (-not $markerDir) { continue }
+        New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
+        Set-Content -LiteralPath (Join-Path $markerDir "install-layout.json") -Value $marker -Encoding UTF8
+    }
+}
+
+function Clear-StubPgLayout {
+    $marker = Join-Path $root "installer\config\install-layout.json"
+    if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    $markerDir = Join-Path $root "installer\config"
+    if ((Test-Path -LiteralPath $markerDir) -and -not (Get-ChildItem -LiteralPath $markerDir -Force)) {
+        Remove-Item -LiteralPath $markerDir -Force
+    }
+}
+
 function Invoke-WithStubPath {
     param(
         [pscustomobject]$Stub,
@@ -200,6 +279,7 @@ function Invoke-WithStubPath {
     )
     $prevPath = $env:PATH
     $env:PATH = "$($Stub.Dir)" + [IO.Path]::PathSeparator + $env:PATH
+    Publish-StubPgLayout -Stub $Stub
     try {
         return & $Action
     } finally {
@@ -259,6 +339,7 @@ function New-ScriptMutant {
     $mutDir = Join-Path $WorkDir "mutant-$Tag"
     New-Item -ItemType Directory -Force -Path $mutDir | Out-Null
     Copy-Item -LiteralPath (Join-Path (Split-Path $SourcePath -Parent) "CheckpointDbConfig.ps1") -Destination $mutDir
+    Copy-Item -LiteralPath (Join-Path (Split-Path $SourcePath -Parent) "CheckpointInstall.Common.psm1") -Destination $mutDir
     $dest = Join-Path $mutDir ([System.IO.Path]::GetFileName($SourcePath))
     $original = Get-Content -LiteralPath $SourcePath -Raw
     $text = & $Transform $original
@@ -363,6 +444,7 @@ function Get-StubExitCodeProblems {
 }
 
 $workDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gcm-br-" + [Guid]::NewGuid().ToString("N"))
+$script:StubLayoutWorkDir = $workDir
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 try {
     $jsonPath = Join-Path $workDir "server.json"
@@ -566,6 +648,7 @@ try {
     $def23MutDir = Join-Path $workDir "def23-mutant"
     New-Item -ItemType Directory -Force -Path $def23MutDir | Out-Null
     Copy-Item -LiteralPath (Join-Path (Split-Path $goldenRestore -Parent) "CheckpointDbConfig.ps1") -Destination $def23MutDir
+    Copy-Item -LiteralPath (Join-Path (Split-Path $goldenRestore -Parent) "CheckpointInstall.Common.psm1") -Destination $def23MutDir
     $def23MutPath = Join-Path $def23MutDir "restore.ps1"
     $restoreSrc = [System.IO.File]::ReadAllText($goldenRestore)
     $restoreMut = $restoreSrc.Replace(' -VerifyReadable -Log $restoreLogLine', ' -Log $restoreLogLine')
@@ -743,18 +826,23 @@ try {
     $lowFlag = Join-Path $pd "logs\backup-low-disk.flag"
     New-Item -ItemType Directory -Force -Path (Join-Path $pd "backups"), (Join-Path $pd "logs") | Out-Null
     $env:ProgramData = $pd
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "..\tools\backup-daily.ps1") `
-        -PrimaryBackupDir (Join-Path $pd "backups") -LogsDir (Join-Path $pd "logs") `
-        -ServerJsonPath $jsonPath -MinFreeBytes ([long]::MaxValue) 2>&1 | Out-Null
+    $lowDiskStub = New-StubPgBinaries
+    Invoke-WithStubPath -Stub $lowDiskStub -Action {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "..\tools\backup-daily.ps1") `
+            -PrimaryBackupDir (Join-Path $pd "backups") -LogsDir (Join-Path $pd "logs") `
+            -ServerJsonPath $jsonPath -MinFreeBytes ([long]::MaxValue) 2>&1 | Out-Null
+    }
     if (-not (Test-Path -LiteralPath $lowFlag)) {
         throw "backup-daily must write low-disk flag when MinFreeBytes exceeds available space"
     }
     # R10f item 10 (rr4): a missing logs folder is created before the low-disk flag is written.
     $missingLogs = Join-Path $pd "logs-missing-r10f"
     if (Test-Path -LiteralPath $missingLogs) { throw "test setup: $missingLogs must not exist" }
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "..\tools\backup-daily.ps1") `
-        -PrimaryBackupDir (Join-Path $pd "backups") -LogsDir $missingLogs `
-        -ServerJsonPath $jsonPath -MinFreeBytes ([long]::MaxValue) 2>&1 | Out-Null
+    Invoke-WithStubPath -Stub $lowDiskStub -Action {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "..\tools\backup-daily.ps1") `
+            -PrimaryBackupDir (Join-Path $pd "backups") -LogsDir $missingLogs `
+            -ServerJsonPath $jsonPath -MinFreeBytes ([long]::MaxValue) 2>&1 | Out-Null
+    }
     $missingFlag = Join-Path $missingLogs "backup-low-disk.flag"
     if (-not (Test-Path -LiteralPath $missingFlag)) {
         throw "backup-daily must create a missing -LogsDir and write the low-disk flag there"
@@ -769,4 +857,5 @@ try {
         Remove-Item -LiteralPath $stubDir -Recurse -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    Clear-StubPgLayout
 }
