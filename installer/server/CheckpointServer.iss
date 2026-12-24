@@ -80,11 +80,11 @@ Source: "{#StagingServerDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{
 Source: "..\..\docs\install\server-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Dirs]
-Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout
-Name: "{code:GetDataRoot}\config"; Check: IsUnifiedInstallLayout
-Name: "{code:GetDataRoot}\pgdata"; Check: IsUnifiedInstallLayout
-Name: "{code:GetDataRoot}\backups"; Check: IsUnifiedInstallLayout
-Name: "{code:GetDataRoot}\logs"; Check: IsUnifiedInstallLayout
+Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
+Name: "{code:GetDataRoot}\config"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
+Name: "{code:GetDataRoot}\pgdata"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
+Name: "{code:GetDataRoot}\backups"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
+Name: "{code:GetDataRoot}\logs"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
 Name: "{commonappdata}\Checkpoint"; Check: IsLegacyInstallLayout
 Name: "{commonappdata}\Checkpoint\config"; Check: IsLegacyInstallLayout
 Name: "{commonappdata}\Checkpoint\pgdata"; Check: IsLegacyInstallLayout

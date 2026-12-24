@@ -164,7 +164,8 @@ $staticTests = @(
     "CheckpointRandomPassword.Tests.ps1",
     "WindowsLocalUserPassword.Tests.ps1",
     "CheckpointInstallLayout.Tests.ps1",
-    "SetupFailureRecordPath.Tests.ps1"
+    "SetupFailureRecordPath.Tests.ps1",
+    "UnifiedDataDirsUninstall.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
