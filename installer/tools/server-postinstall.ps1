@@ -362,6 +362,9 @@ if (Test-Phase @("backup")) {
     if (-not (Test-Path -LiteralPath $sidecar) -and -not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
         & (Join-Path $PSScriptRoot "backup-daily.ps1") -MigrateFromTaskArguments ("-SecondaryBackupDir `"$SecondaryBackupDir`"") -ServerJsonPath $configPath -ResolveSecondaryOnly | Out-Null
     }
+    if (-not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
+        New-Item -ItemType Directory -Force -Path $SecondaryBackupDir | Out-Null
+    }
     if ([string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
         Set-Content -LiteralPath (Join-Path $logsDir "backup-secondary-missing.flag") -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
     } else {
