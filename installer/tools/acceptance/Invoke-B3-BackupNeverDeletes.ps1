@@ -4,7 +4,9 @@
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
-. (Join-Path (Split-Path $PSScriptRoot -Parent) "CheckpointDbConfig.ps1")
+$dbConfig = Join-Path (Get-AcceptanceInstallLayout).ToolsDir "CheckpointDbConfig.ps1"
+if (-not (Test-Path -LiteralPath $dbConfig)) { throw "B-3: installed CheckpointDbConfig.ps1 missing at $dbConfig" }
+. $dbConfig
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
 $backupDir = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "backups")
