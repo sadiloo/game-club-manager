@@ -76,6 +76,20 @@ await until(() => savedPath === "D:\\CheckpointBackup", "saved path");
 dom.window.backupRefreshForRole("Manager");
 await until(() => dom.window.document.getElementById("backupSecondaryPath").value === "D:\\CheckpointBackup", "reload keeps path");
 
+const warn = dom.window.document.getElementById("backupSecondaryWarn");
+assert(warn.classList.contains("alert") || warn.classList.contains("cp-warning"), "warning box");
+await until(() => !dom.window.document.getElementById("backupCheckBtn").disabled, "check enabled");
+input.value = "";
+input.dispatchEvent(new dom.window.Event("input"));
+dom.window.document.getElementById("backupCheckBtn").click();
+await until(() => dom.window.document.getElementById("backupSecondaryWarn").textContent.indexOf("بدون پوشهٔ دوم") >= 0, "empty check warning");
+assert(dom.window.document.getElementById("backupSaveResult").textContent !== "این مسیر روی سرور پیدا شد و قابل نوشتن است.", "empty check is not success");
+assert(dom.window.document.getElementById("backupSecondaryWarn").textContent.indexOf("بدون پوشهٔ دوم") >= 0, "empty check warning");
+
+input.value = "D:\\CheckpointBackup";
+input.dispatchEvent(new dom.window.Event("input"));
+assert(dom.window.document.getElementById("backupSaveResult").textContent === "", "edit clears result");
+
 dom.window.backupRefreshForRole("Operator");
 assert(!dom.window.document.getElementById("backupSecondarySection"), "operator hides backup");
 

@@ -85,15 +85,18 @@ try {
     Click-NamedButton $win "نصب" $stepTimeoutSec
     $deadline = [datetime]::UtcNow.AddSeconds($installTimeoutSec)
     while (-not $proc.HasExited -and [datetime]::UtcNow -lt $deadline) {
+        $win = $null
         try {
             $win = Get-SetupWindow 5
-            Assert-NoForbidden $win
-            $text = Get-WindowText $win
-            if ($text.Contains("پایان") -or $text.Contains("Finish")) {
-                Click-NamedButton $win "پایان" 10
-            }
         } catch {
             if ($proc.HasExited) { break }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        Assert-NoForbidden $win
+        $text = Get-WindowText $win
+        if ($text.Contains("پایان") -or $text.Contains("Finish")) {
+            Click-NamedButton $win "پایان" 10
         }
         Start-Sleep -Milliseconds 500
     }

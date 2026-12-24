@@ -79,9 +79,44 @@ public sealed class BackupSettingsService(
 
     public void EnsureMayWrite() => RequireManager();
 
+    public static async Task ImportSidecarIfUnsetAsync(AppDbContext db, IConfiguration config, CancellationToken ct = default)
+    {
+        var existing = await db.BranchBackupSettings.FirstOrDefaultAsync(ct);
+        if (existing is not null) return;
+
+        var sidecar = config["Checkpoint:BackupSettingsPath"];
+        if (string.IsNullOrWhiteSpace(sidecar))
+        {
+            var root = config["Checkpoint:ProgramDataRoot"];
+            if (string.IsNullOrWhiteSpace(root)) root = @"C:\ProgramData\Checkpoint";
+            sidecar = Path.Combine(root, "config", "backup-settings.json");
+        }
+
+        if (!File.Exists(sidecar)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(sidecar, ct));
+            var path = "";
+            if (doc.RootElement.TryGetProperty("secondaryBackupDir", out var el) && el.ValueKind == JsonValueKind.String)
+            {
+                path = el.GetString() ?? "";
+            }
+
+            db.BranchBackupSettings.Add(new BranchBackupSettingsEntity { Id = 1, SecondaryBackupDir = path });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (JsonException)
+        {
+            // Leave the table empty when the sidecar cannot be read; Settings stays usable.
+        }
+    }
+
     private async Task<string> ReadPathAsync(CancellationToken ct)
     {
         var row = await db.BranchBackupSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+        if (row is not null) return row.SecondaryBackupDir ?? string.Empty;
+        await ImportSidecarIfUnsetAsync(db, config, ct);
+        row = await db.BranchBackupSettings.AsNoTracking().FirstOrDefaultAsync(ct);
         return row?.SecondaryBackupDir ?? string.Empty;
     }
 

@@ -85,6 +85,18 @@ public sealed class BackupSettingsTests
     }
 
     [Fact]
+    public async Task startup_imports_sidecar_path_when_database_row_is_missing()
+    {
+        await using var host = await BackupHost.StartAsync(@"E:\LegacyBackup");
+        var manager = await host.LoginAsync("manager", "1234");
+        var get = await manager.GetFromJsonAsync<JsonElement>("/api/operator/settings/backup");
+        Assert.Equal(@"E:\LegacyBackup", get.GetProperty("secondaryBackupDir").GetString());
+        await using var db = host.OpenDb();
+        var row = await db.BranchBackupSettings.SingleAsync();
+        Assert.Equal(@"E:\LegacyBackup", row.SecondaryBackupDir);
+    }
+
+    [Fact]
     public async Task check_does_not_persist_path()
     {
         await using var host = await BackupHost.StartAsync();
@@ -119,12 +131,16 @@ public sealed class BackupSettingsTests
             LogsDir = logs;
         }
 
-        public static async Task<BackupHost> StartAsync()
+        public static async Task<BackupHost> StartAsync(string? seedSidecarPath = null)
         {
             var root = Path.Combine(Path.GetTempPath(), "gc-backup-" + Guid.NewGuid().ToString("N"));
             var sidecar = Path.Combine(root, "backup-settings.json");
             var logs = Path.Combine(root, "logs");
             Directory.CreateDirectory(root);
+            if (seedSidecarPath is not null)
+            {
+                await File.WriteAllTextAsync(sidecar, JsonSerializer.Serialize(new { secondaryBackupDir = seedSidecarPath }));
+            }
             var factory = new GameClubWebApplicationFactory();
             var app = factory.WithWebHostBuilder(builder =>
             {

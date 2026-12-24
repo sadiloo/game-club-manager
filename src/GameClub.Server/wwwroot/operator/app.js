@@ -1119,6 +1119,8 @@ document.getElementById("loginBtn").onclick = async () => {
     if (typeof kioskpwRefreshForRole === "function") kioskpwRefreshForRole(currentRole);
     if (typeof usersRefreshForRole === "function") usersRefreshForRole(currentRole);
     if (typeof backupRefreshForRole === "function") backupRefreshForRole(currentRole);
+    var doneBanner = document.getElementById("setupDoneBanner");
+    if (doneBanner) doneBanner.classList.add("hidden");
     await refreshServerStatusChip();
     operatorStatusInterval = setInterval(() => {
       if (!isOperatorAppVisible()) return;
@@ -1153,6 +1155,8 @@ document.getElementById("loginBtn").onclick = async () => {
 document.getElementById("logoutBtn").onclick = async () => {
   sessionExpiryHandling = false;
   if (typeof backupDestroyUi === "function") backupDestroyUi();
+  var doneBanner = document.getElementById("setupDoneBanner");
+  if (doneBanner) doneBanner.classList.add("hidden");
   showLoginAfterSessionEnd(false);
   try {
     await api("/api/operator/auth/logout", { method: "POST", suppressError: true });
@@ -7264,6 +7268,10 @@ var SETUP_COPY = {
   pinHint: "۴ تا ۸ رقم. ۱۲۳۴، ۱۱۱۱، ۰۰۰۰ و رمزی که همهٔ رقم‌هایش یکی است پذیرفته نمی‌شود.",
   pinRepeat: "تکرار رمز",
   showPins: "نمایش رمزها",
+  eyeShow: "نمایش رمز",
+  eyeHide: "پنهان کردن رمز",
+  ordinals: ["", "اول", "دوم", "سوم", "چهارم", "پنجم", "ششم", "هفتم", "هشتم", "نهم", "دهم"],
+  faDigits: ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"],
   submit: "ساخت حساب‌ها",
   submitting: "در حال ساخت حساب‌ها…",
   done: "حساب‌ها ساخته شد. با نام کاربری و رمز یکی از مدیرها وارد شوید.",
@@ -7383,46 +7391,59 @@ function setupRenderForm() {
   title.id = "firstRunSetupTitle";
   setupText(title, SETUP_COPY.title);
   var sub = document.createElement("p");
+  sub.className = "setup-sub";
   setupText(sub, SETUP_COPY.subtitle);
   root.appendChild(title);
   root.appendChild(sub);
   root.appendChild(setupRoleCard("managers"));
   root.appendChild(setupRoleCard("operators"));
   var show = document.createElement("label");
+  show.className = "setup-check";
   var showBox = document.createElement("input");
   showBox.type = "checkbox";
   showBox.id = "setupShowPins";
   show.appendChild(showBox);
   show.appendChild(document.createTextNode(SETUP_COPY.showPins));
   root.appendChild(show);
-  showBox.addEventListener("change", function () {
-    root.querySelectorAll("input[data-setup-pin]").forEach(function (input) {
-      input.type = showBox.checked ? "text" : "password";
-    });
-  });
+  showBox.addEventListener("change", function () { setupSyncPinVisibility(); });
   var btn = document.createElement("button");
   btn.type = "button";
   btn.id = "setupSubmitBtn";
+  btn.className = "kioskpw-save";
   setupText(btn, SETUP_COPY.submit);
   root.appendChild(btn);
   var err = document.createElement("p");
   err.id = "setupServerError";
   err.setAttribute("role", "alert");
   root.appendChild(err);
+  var live = document.createElement("p");
+  live.id = "setupLive";
+  live.setAttribute("aria-live", "polite");
+  root.appendChild(live);
   btn.addEventListener("click", setupSubmit);
+}
+
+function setupCardTitle(kind, index) {
+  var ord = SETUP_COPY.ordinals[index] || String(index);
+  return (kind === "managers" ? "مدیر " : "اپراتور ") + ord;
 }
 
 function setupRoleCard(kind) {
   var isMgr = kind === "managers";
   var section = document.createElement("section");
+  section.className = "setup-card";
+  section.setAttribute("aria-labelledby", isMgr ? "setupManagersTitle" : "setupOperatorsTitle");
   var h2 = document.createElement("h2");
+  h2.id = isMgr ? "setupManagersTitle" : "setupOperatorsTitle";
   setupText(h2, isMgr ? SETUP_COPY.managersTitle : SETUP_COPY.operatorsTitle);
   var body = document.createElement("p");
+  body.className = "setup-sub";
   setupText(body, isMgr ? SETUP_COPY.managersBody : SETUP_COPY.operatorsBody);
   section.appendChild(h2);
   section.appendChild(body);
   section.appendChild(setupAccountCard(kind, 1, true));
   var more = document.createElement("label");
+  more.className = "setup-check";
   var box = document.createElement("input");
   box.type = "checkbox";
   box.id = isMgr ? "setupMoreManagers" : "setupMoreOperators";
@@ -7439,7 +7460,7 @@ function setupRoleCard(kind) {
   for (var n = 1; n <= 9; n++) {
     var opt = document.createElement("option");
     opt.value = String(n);
-    setupText(opt, String(n));
+    setupText(opt, SETUP_COPY.faDigits[n]);
     select.appendChild(opt);
   }
   countLabel.appendChild(select);
@@ -7447,13 +7468,24 @@ function setupRoleCard(kind) {
   section.appendChild(countWrap);
   var extras = document.createElement("div");
   extras.id = isMgr ? "setupManagerExtras" : "setupOperatorExtras";
+  extras.setAttribute("aria-live", "polite");
   section.appendChild(extras);
   function sync() {
     countWrap.classList.toggle("hidden", !box.checked);
-    extras.replaceChildren();
+    extras.classList.toggle("hidden", !box.checked);
     if (!box.checked) return;
     var count = parseInt(select.value, 10) || 1;
-    for (var i = 2; i <= count + 1; i++) extras.appendChild(setupAccountCard(kind, i, false));
+    var want = count + 1;
+    for (var i = 2; i <= 10; i++) {
+      var existing = extras.querySelector('[data-setup-card="' + kind + "-" + i + '"]');
+      if (i <= want) {
+        if (!existing) extras.appendChild(setupAccountCard(kind, i, false));
+        else existing.classList.remove("hidden");
+      } else if (existing) {
+        existing.classList.add("hidden");
+      }
+    }
+    setupSyncPinVisibility();
   }
   box.addEventListener("change", sync);
   select.addEventListener("change", sync);
@@ -7462,10 +7494,16 @@ function setupRoleCard(kind) {
 
 function setupAccountCard(kind, index, required) {
   var card = document.createElement("div");
+  card.className = "setup-account";
   card.setAttribute("data-setup-card", kind + "-" + index);
+  card.setAttribute("role", "group");
+  var titleId = "setupCardTitle-" + kind + "-" + index;
+  card.setAttribute("aria-labelledby", titleId);
   var h = document.createElement("h3");
-  var label = (kind === "managers" ? "مدیر " : "اپراتور ") + String(index);
-  if (index === 1) label = kind === "managers" ? SETUP_COPY.manager1 : SETUP_COPY.operator1;
+  h.id = titleId;
+  var label = index === 1
+    ? (kind === "managers" ? SETUP_COPY.manager1 : SETUP_COPY.operator1)
+    : setupCardTitle(kind, index);
   setupText(h, required ? label + " " + SETUP_COPY.required : label);
   card.appendChild(h);
   card.appendChild(setupField(kind, index, "username", SETUP_COPY.username, "text", SETUP_COPY.usernameHint));
@@ -7475,30 +7513,92 @@ function setupAccountCard(kind, index, required) {
 }
 
 function setupField(kind, index, field, labelText, type, hint) {
-  var wrap = document.createElement("label");
-  setupText(wrap, labelText);
+  var wrap = document.createElement("div");
+  wrap.className = "cp-field";
+  var id = "setup-" + kind + "-" + index + "-" + field;
+  var label = document.createElement("label");
+  label.setAttribute("for", id);
+  setupText(label, labelText);
+  wrap.appendChild(label);
   var input = document.createElement("input");
+  input.id = id;
   input.type = type;
   input.dir = "ltr";
+  input.spellcheck = false;
   input.setAttribute("data-setup-kind", kind);
   input.setAttribute("data-setup-index", String(index));
   input.setAttribute("data-setup-field", field);
-  if (field !== "username") input.setAttribute("data-setup-pin", "1");
-  wrap.appendChild(input);
+  if (field === "username") {
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.maxLength = 20;
+  } else {
+    input.setAttribute("data-setup-pin", "1");
+    input.setAttribute("inputmode", "numeric");
+    input.setAttribute("autocomplete", "new-password");
+    input.maxLength = 8;
+  }
+  if (field !== "username") {
+    var row = document.createElement("div");
+    row.className = "kioskpw-input-row";
+    row.appendChild(input);
+    var eye = document.createElement("button");
+    eye.type = "button";
+    eye.className = "kioskpw-eye";
+    eye.setAttribute("aria-label", SETUP_COPY.eyeShow);
+    eye.setAttribute("aria-pressed", "false");
+    eye.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      eye.setAttribute("aria-pressed", show ? "true" : "false");
+      eye.setAttribute("aria-label", show ? SETUP_COPY.eyeHide : SETUP_COPY.eyeShow);
+    });
+    row.appendChild(eye);
+    wrap.appendChild(row);
+  } else {
+    wrap.appendChild(input);
+  }
   if (hint) {
-    var help = document.createElement("span");
+    var help = document.createElement("p");
+    help.className = "cp-field-helper";
     setupText(help, hint);
     wrap.appendChild(help);
   }
   var err = document.createElement("span");
+  err.className = "cp-field-error";
+  err.id = "setup-error-" + kind + "-" + index + "-" + field;
   err.setAttribute("data-setup-error", kind + "-" + index + "-" + field);
   wrap.appendChild(err);
+  input.setAttribute("aria-describedby", err.id);
+  input.addEventListener("input", function () { setupClearFieldError(input); });
   return wrap;
+}
+
+function setupClearFieldError(input) {
+  input.removeAttribute("aria-invalid");
+  var err = document.querySelector('[data-setup-error="' + input.getAttribute("data-setup-kind") + "-" + input.getAttribute("data-setup-index") + "-" + input.getAttribute("data-setup-field") + '"]');
+  setupText(err, "");
+}
+
+function setupSyncPinVisibility() {
+  var showBox = document.getElementById("setupShowPins");
+  var show = !!(showBox && showBox.checked);
+  document.querySelectorAll("#firstRunSetup input[data-setup-pin]").forEach(function (input) {
+    input.type = show ? "text" : "password";
+    var eye = input.parentNode && input.parentNode.querySelector(".kioskpw-eye");
+    if (eye) {
+      eye.setAttribute("aria-pressed", show ? "true" : "false");
+      eye.setAttribute("aria-label", show ? SETUP_COPY.eyeHide : SETUP_COPY.eyeShow);
+    }
+  });
 }
 
 function setupVisibleCards() {
   var cards = [];
   document.querySelectorAll("#firstRunSetup [data-setup-card]").forEach(function (card) {
+    if (card.classList.contains("hidden")) return;
+    var extras = card.parentNode;
+    if (extras && extras.classList && extras.classList.contains("hidden")) return;
     cards.push(card);
   });
   return cards;
@@ -7520,20 +7620,29 @@ function setupReadCard(card) {
   };
 }
 
+function setupMarkField(kind, index, field, msg) {
+  var input = document.querySelector('[data-setup-kind="' + kind + '"][data-setup-index="' + index + '"][data-setup-field="' + field + '"]');
+  var el = document.querySelector('[data-setup-error="' + kind + "-" + index + "-" + field + '"]');
+  setupText(el, msg);
+  if (input) input.setAttribute("aria-invalid", "true");
+  return input;
+}
+
 function setupValidate() {
   var cards = setupVisibleCards().map(setupReadCard);
   var seen = {};
   var firstBad = null;
   cards.forEach(function (row) {
-    function mark(field, msg) {
-      var el = document.querySelector('[data-setup-error="' + row.kind + "-" + row.index + "-" + field + '"]');
-      setupText(el, msg);
-      if (!firstBad) firstBad = document.querySelector('[data-setup-kind="' + row.kind + '"][data-setup-index="' + row.index + '"][data-setup-field="' + field + '"]');
-    }
     ["username", "pin", "pinConfirm"].forEach(function (field) {
+      var input = document.querySelector('[data-setup-kind="' + row.kind + '"][data-setup-index="' + row.index + '"][data-setup-field="' + field + '"]');
+      if (input) input.removeAttribute("aria-invalid");
       var el = document.querySelector('[data-setup-error="' + row.kind + "-" + row.index + "-" + field + '"]');
       setupText(el, "");
     });
+    function mark(field, msg) {
+      var input = setupMarkField(row.kind, row.index, field, msg);
+      if (!firstBad) firstBad = input;
+    }
     if (!row.username) mark("username", SETUP_COPY.errUserEmpty);
     else if (row.username.length < 3 || row.username.length > 20) mark("username", SETUP_COPY.errUserLen);
     else if (!/^[A-Za-z0-9_.]+$/.test(row.username)) mark("username", SETUP_COPY.errUserChars);
@@ -7549,6 +7658,18 @@ function setupValidate() {
   return firstBad ? null : cards;
 }
 
+function setupSetReadonly(on) {
+  document.querySelectorAll("#firstRunSetup input").forEach(function (input) {
+    input.readOnly = !!on;
+  });
+}
+
+function setupClearPasswords() {
+  document.querySelectorAll("#firstRunSetup input[data-setup-pin]").forEach(function (input) {
+    input.value = "";
+  });
+}
+
 async function setupSubmit() {
   var btn = document.getElementById("setupSubmitBtn");
   var err = document.getElementById("setupServerError");
@@ -7560,6 +7681,7 @@ async function setupSubmit() {
     btn.setAttribute("aria-busy", "true");
     setupText(btn, SETUP_COPY.submitting);
   }
+  setupSetReadonly(true);
   try {
     var res = await fetch("/api/operator/setup", {
       method: "POST",
@@ -7572,6 +7694,7 @@ async function setupSubmit() {
     var body = {};
     try { body = await res.json(); } catch (_) {}
     if (res.status === 409) {
+      setupClearPasswords();
       setupShowLoginOnly();
       var already = document.getElementById("setupAlreadyBanner");
       if (already) {
@@ -7581,10 +7704,18 @@ async function setupSubmit() {
       return;
     }
     if (!res.ok) {
-      setupText(err, body.message || SETUP_COPY.errUserEmpty);
+      setupText(err, body.message || BACKUP_COPY.generic);
+      if (body && body.index != null && body.field) {
+        var card = cards[body.index];
+        if (card) {
+          var input = setupMarkField(card.kind, card.index, body.field, body.message || BACKUP_COPY.generic);
+          if (input) input.focus();
+        }
+      }
       return;
     }
     var firstManager = cards.filter(function (c) { return c.role === "Manager"; })[0];
+    setupClearPasswords();
     setupShowLoginOnly();
     var done = document.getElementById("setupDoneBanner");
     if (done) {
@@ -7601,6 +7732,7 @@ async function setupSubmit() {
   } catch (_) {
     setupText(err, BACKUP_COPY.offline);
   } finally {
+    setupSetReadonly(false);
     if (btn) {
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
@@ -7631,34 +7763,58 @@ function backupEnsureUi() {
   }
   var section = document.createElement("section");
   section.id = "backupSecondarySection";
+  section.setAttribute("aria-labelledby", "backupSecondaryTitle");
   var h = document.createElement("h3");
+  h.id = "backupSecondaryTitle";
   setupText(h, BACKUP_COPY.title);
   var body = document.createElement("p");
+  body.className = "backup-muted";
   setupText(body, BACKUP_COPY.body);
   var h4 = document.createElement("h4");
   setupText(h4, BACKUP_COPY.secondaryTitle);
   var cap = document.createElement("p");
+  cap.className = "backup-muted";
   setupText(cap, BACKUP_COPY.secondaryBody);
+  var field = document.createElement("div");
+  field.className = "cp-field";
   var label = document.createElement("label");
+  label.setAttribute("for", "backupSecondaryPath");
   setupText(label, BACKUP_COPY.pathLabel);
   var input = document.createElement("input");
   input.id = "backupSecondaryPath";
   input.dir = "ltr";
   input.placeholder = BACKUP_COPY.placeholder;
-  label.appendChild(input);
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("spellcheck", "false");
+  input.setAttribute("autocapitalize", "off");
   var hint = document.createElement("p");
+  hint.className = "cp-field-helper";
+  hint.id = "backupSecondaryHint";
   setupText(hint, BACKUP_COPY.hint);
+  var fieldErr = document.createElement("p");
+  fieldErr.id = "backupFieldError";
+  fieldErr.className = "cp-field-error";
+  fieldErr.setAttribute("role", "alert");
+  field.appendChild(label);
+  field.appendChild(input);
+  field.appendChild(hint);
+  field.appendChild(fieldErr);
   var warn = document.createElement("p");
   warn.id = "backupSecondaryWarn";
+  warn.className = "alert cp-warning";
   warn.setAttribute("role", "status");
-  var checkBtn = document.createElement("button");
-  checkBtn.type = "button";
-  checkBtn.id = "backupCheckBtn";
-  setupText(checkBtn, BACKUP_COPY.check);
+  var actions = document.createElement("div");
+  actions.className = "backup-actions";
   var saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.id = "backupSaveBtn";
   setupText(saveBtn, BACKUP_COPY.save);
+  var checkBtn = document.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.id = "backupCheckBtn";
+  setupText(checkBtn, BACKUP_COPY.check);
+  actions.appendChild(saveBtn);
+  actions.appendChild(checkBtn);
   var result = document.createElement("p");
   result.id = "backupSaveResult";
   result.setAttribute("role", "status");
@@ -7666,11 +7822,9 @@ function backupEnsureUi() {
   section.appendChild(body);
   section.appendChild(h4);
   section.appendChild(cap);
-  section.appendChild(label);
-  section.appendChild(hint);
+  section.appendChild(field);
   section.appendChild(warn);
-  section.appendChild(saveBtn);
-  section.appendChild(checkBtn);
+  section.appendChild(actions);
   section.appendChild(result);
   var users = document.getElementById("usersAdminSection");
   if (users && users.parentNode === mgr) {
@@ -7683,7 +7837,11 @@ function backupEnsureUi() {
       else mgr.appendChild(section);
     } else mgr.appendChild(section);
   }
-  input.addEventListener("input", function () { backupPaintWarning(input.value, ""); });
+  input.addEventListener("input", function () {
+    backupClearFieldError();
+    backupSetResult("", "");
+    backupPaintWarning(input.value, "");
+  });
   checkBtn.addEventListener("click", backupCheck);
   saveBtn.addEventListener("click", backupSave);
   backupLoad();
@@ -7697,47 +7855,105 @@ function backupPaintWarning(path, serverWarning) {
   else if (serverWarning === "same_drive" || (/^[Cc]:\\/.test(path) && path)) text = BACKUP_COPY.warnSame;
   else if (!path) text = BACKUP_COPY.warnEmpty;
   setupText(warn, text);
+  warn.classList.toggle("hidden", !text);
+}
+
+function backupSetResult(text, kind) {
+  var result = document.getElementById("backupSaveResult");
+  if (!result) return;
+  setupText(result, text || "");
+  result.classList.toggle("backup-ok", kind === "ok");
+  result.classList.toggle("backup-err", kind === "err");
+}
+
+function backupShowFieldError(msg) {
+  var input = document.getElementById("backupSecondaryPath");
+  var err = document.getElementById("backupFieldError");
+  setupText(err, msg || "");
+  if (input) {
+    if (msg) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+}
+
+function backupClearFieldError() {
+  backupShowFieldError("");
+}
+
+function backupSetBusy(on) {
+  var saveBtn = document.getElementById("backupSaveBtn");
+  var checkBtn = document.getElementById("backupCheckBtn");
+  var input = document.getElementById("backupSecondaryPath");
+  if (saveBtn) {
+    saveBtn.disabled = !!on;
+    setupText(saveBtn, on ? BACKUP_COPY.saving : BACKUP_COPY.save);
+  }
+  if (checkBtn) checkBtn.disabled = !!on;
+  if (input) input.readOnly = !!on;
 }
 
 async function backupLoad() {
   var input = document.getElementById("backupSecondaryPath");
+  var retry = document.getElementById("backupRetryBtn");
+  if (retry) retry.remove();
   try {
     var data = await api("/api/operator/settings/backup");
-    if (input) input.value = data.secondaryBackupDir || "";
+    if (input) {
+      input.value = data.secondaryBackupDir || "";
+      input.readOnly = false;
+      input.disabled = false;
+    }
     backupPaintWarning(input ? input.value : "", data.warning || "");
   } catch (e) {
-    var warn = document.getElementById("backupSecondaryWarn");
-    setupText(warn, e && e.status === 403 ? BACKUP_COPY.role : BACKUP_COPY.readFail);
+    if (input) {
+      input.readOnly = true;
+      input.disabled = true;
+    }
+    backupShowFieldError(e && e.status === 403 ? BACKUP_COPY.role : BACKUP_COPY.readFail);
+    var section = document.getElementById("backupSecondarySection");
+    if (section && !document.getElementById("backupRetryBtn")) {
+      retry = document.createElement("button");
+      retry.type = "button";
+      retry.id = "backupRetryBtn";
+      setupText(retry, BACKUP_COPY.retry);
+      retry.addEventListener("click", function () { backupLoad(); });
+      section.appendChild(retry);
+    }
   }
 }
 
 async function backupCheck() {
   var input = document.getElementById("backupSecondaryPath");
-  var result = document.getElementById("backupSaveResult");
+  backupClearFieldError();
+  backupSetResult("", "");
+  if (!input || !String(input.value || "").trim()) {
+    backupPaintWarning("", "");
+    return;
+  }
   try {
     var res = await fetch("/api/operator/settings/backup/check", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secondaryBackupDir: input ? input.value : "" })
+      body: JSON.stringify({ secondaryBackupDir: input.value })
     });
     var body = await res.json();
     if (!res.ok) {
-      setupText(result, body.message || BACKUP_COPY.generic);
+      backupShowFieldError(body.message || BACKUP_COPY.generic);
       return;
     }
-    setupText(result, BACKUP_COPY.checkOk);
-    backupPaintWarning(input ? input.value : "", body.warning || "");
+    backupSetResult(BACKUP_COPY.checkOk, "ok");
+    backupPaintWarning(input.value, body.warning || "");
   } catch (_) {
-    setupText(result, BACKUP_COPY.offline);
+    backupShowFieldError(BACKUP_COPY.offline);
   }
 }
 
 async function backupSave() {
   var input = document.getElementById("backupSecondaryPath");
-  var result = document.getElementById("backupSaveResult");
-  var saveBtn = document.getElementById("backupSaveBtn");
-  if (saveBtn) setupText(saveBtn, BACKUP_COPY.saving);
+  backupClearFieldError();
+  backupSetResult("", "");
+  backupSetBusy(true);
   try {
     var res = await fetch("/api/operator/settings/backup", {
       method: "PUT",
@@ -7747,15 +7963,15 @@ async function backupSave() {
     });
     var body = await res.json();
     if (!res.ok) {
-      setupText(result, body.message || BACKUP_COPY.generic);
+      backupShowFieldError(body.message || BACKUP_COPY.generic);
       return;
     }
-    setupText(result, (input && !input.value) ? BACKUP_COPY.savedCleared : BACKUP_COPY.saved);
+    backupSetResult((input && !input.value) ? BACKUP_COPY.savedCleared : BACKUP_COPY.saved, "ok");
     backupPaintWarning(input ? input.value : "", body.warning || "");
   } catch (_) {
-    setupText(result, BACKUP_COPY.offline);
+    backupShowFieldError(BACKUP_COPY.offline);
   } finally {
-    if (saveBtn) setupText(saveBtn, BACKUP_COPY.save);
+    backupSetBusy(false);
   }
 }
 
@@ -7764,4 +7980,3 @@ if (typeof window !== "undefined") {
   window.backupRefreshForRole = backupRefreshForRole;
   window.backupDestroyUi = backupDestroyUi;
 }
-

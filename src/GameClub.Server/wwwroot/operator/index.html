@@ -228,6 +228,30 @@
     .users-unlock-btn { min-width: 44px; min-height: 44px; padding: 0.5rem 0.75rem; border: none; border-radius: 8px; background: #1565c0; color: #fff; cursor: pointer; }
     .users-unlock-btn:disabled { background: #90a4ae; cursor: default; }
     #usersRefreshBtn { min-height: 44px; min-width: 44px; }
+    #firstRunSetup, #backupSecondarySection { max-width: 440px; }
+    #firstRunSetup { margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    #firstRunSetup h1, #backupSecondarySection h3 { margin: 0; font-size: 1.25rem; font-weight: 700; }
+    #firstRunSetup .setup-sub, #backupSecondarySection .backup-muted { margin: 0; color: #556173; }
+    #firstRunSetup .setup-card, #backupSecondarySection { background: #fff; border: 1px solid #C5CEDC; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    #firstRunSetup .setup-account { border: 1px solid #C5CEDC; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    #firstRunSetup .setup-account h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+    #firstRunSetup .cp-field, #backupSecondarySection .cp-field { display: flex; flex-direction: column; gap: 0.25rem; }
+    #firstRunSetup .cp-field-helper, #backupSecondarySection .cp-field-helper { margin: 0; font-size: 0.8rem; color: #556173; }
+    #firstRunSetup .cp-field-error, #backupSecondarySection .cp-field-error, #setupServerError, #setupStatusFail { color: #C41B40; font-size: 0.85rem; margin: 0; }
+    #firstRunSetup input[aria-invalid="true"], #backupSecondaryPath[aria-invalid="true"] { border-color: #C41B40; }
+    #firstRunSetup .setup-check { display: flex; align-items: center; gap: 0.35rem; min-height: 44px; }
+    #firstRunSetup .kioskpw-save, #backupSaveBtn { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #1565c0; color: #fff; font-weight: 500; cursor: pointer; }
+    #firstRunSetup .kioskpw-save:disabled, #backupSaveBtn:disabled, #backupCheckBtn:disabled { background: #90a4ae; cursor: default; }
+    #backupSecondarySection .backup-actions { display: flex; flex-direction: row; gap: 0.5rem; }
+    #backupCheckBtn, #backupRetryBtn, #setupStatusRetry { min-height: 44px; }
+    #backupSecondaryPath { direction: ltr; text-align: left; }
+    #backupSecondaryWarn.alert, #backupSecondaryWarn.cp-warning { background: #fff3e0; border: 1px solid #e65100; color: #bf360c; padding: 0.5rem 0.75rem; border-radius: 8px; }
+    #backupSaveResult.backup-ok { color: #2e7d32; }
+    #backupSaveResult.backup-err { color: #C41B40; }
+    @media (max-width: 390px) {
+      #backupSecondarySection .backup-actions { flex-direction: column; }
+      #backupSaveBtn, #backupCheckBtn { width: 100%; }
+    }
     @media (max-width: 390px) {
       .users-section { max-width: 100%; }
       .users-row { flex-direction: column; align-items: stretch; }
@@ -242,11 +266,11 @@
     <p id="sessionExpiryBanner" class="alert hidden" role="alert">نشست شما منقضی شد. دوباره وارد شوید.</p>
     <p id="setupDoneBanner" class="alert hidden" role="status"></p>
     <p id="setupAlreadyBanner" class="alert hidden" role="alert"></p>
-    <p id="setupStatusFail" class="hidden"></p>
     <label>نام کاربری <input id="username" autocomplete="username" /></label>
     <label>رمز <input id="pin" type="password" autocomplete="current-password" /></label>
     <button id="loginBtn" type="button">ورود</button>
     <p id="loginError" class="hidden"></p>
+    <p id="setupStatusFail" class="hidden"></p>
   </section>
   <section id="firstRunSetup" class="hidden" aria-labelledby="firstRunSetupTitle"></section>
   <p id="firstRunLanOnly" class="hidden"></p>

@@ -148,6 +148,7 @@ $staticTests = @(
     "IssAppVersionStatic.Tests.ps1",
     "KioskInstallStatic.Tests.ps1",
     "BackupDailyTehran.Tests.ps1",
+    "BackupDailySettings.Tests.ps1",
     "PowerShell51InstallerStatic.Tests.ps1",
     "PostinstallPhaseExitCodes.Tests.ps1",
     "UpgradeRestoreNoDumpStatic.Tests.ps1",

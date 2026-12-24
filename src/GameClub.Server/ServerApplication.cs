@@ -113,6 +113,7 @@ public static class ServerApplication
                 db,
                 builder.Configuration,
                 allowDefaultDevelopmentUsers: AllowDefaultDevelopmentUsers(builder.Environment.IsDevelopment(), isolatedTestCs));
+            await BackupSettingsService.ImportSidecarIfUnsetAsync(db, builder.Configuration);
             await Program.ApplyAuditImmutabilityAsync(db);
         }
 
