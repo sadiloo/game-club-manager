@@ -16,17 +16,52 @@ $forbidden = @(
     "پوشهٔ دوم پشتیبان"
 )
 $q1 = "این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید."
+$tasksCaption = "انتخاب کار"
+$readyCaption = "آماده برای نصب"
 $stepTimeoutSec = 90
 $installTimeoutSec = 1200
 $proc = $null
+
+function Get-SetupProcessIds {
+    $ids = New-Object System.Collections.Generic.List[int]
+    if (-not $proc) { return $ids }
+    $ids.Add([int]$proc.Id)
+    $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" -ErrorAction SilentlyContinue)
+    foreach ($child in $children) {
+        $ids.Add([int]$child.ProcessId)
+    }
+    return $ids
+}
+
+function Test-SetupStillRunning {
+    if ($proc -and -not $proc.HasExited) { return $true }
+    foreach ($id in @(Get-SetupProcessIds)) {
+        if ($proc -and $id -eq $proc.Id) { continue }
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { return $true }
+    }
+    return $false
+}
+
+function Stop-SetupProcesses {
+    foreach ($id in @(Get-SetupProcessIds)) {
+        Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+    }
+}
 
 function Get-SetupWindow([int] $TimeoutSec) {
     $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
     while ([datetime]::UtcNow -lt $deadline) {
         $root = [System.Windows.Automation.AutomationElement]::RootElement
-        $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $proc.Id)
-        $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-        if ($win) { return $win }
+        foreach ($id in @(Get-SetupProcessIds)) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
+            $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+            foreach ($win in $wins) {
+                if (-not $win) { continue }
+                $className = [string]$win.Current.ClassName
+                $name = [string]$win.Current.Name
+                if ($className -eq "TWizardForm" -or $name) { return $win }
+            }
+        }
         Start-Sleep -Milliseconds 250
     }
     throw "B057-interactive: setup window not found within ${TimeoutSec}s"
@@ -48,6 +83,18 @@ function Assert-NoForbidden($win) {
         if ($text.Contains($cap)) { throw "B057-interactive: forbidden caption visible: $cap" }
     }
     if ($text -match "Runtime error|Runtime Error") { throw "B057-interactive: runtime error dialog" }
+}
+
+function Wait-WindowText([string] $Needle, [int] $TimeoutSec) {
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
+    while ([datetime]::UtcNow -lt $deadline) {
+        $win = Get-SetupWindow 5
+        Assert-NoForbidden $win
+        $text = Get-WindowText $win
+        if ($text.Contains($Needle)) { return $win }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "B057-interactive: text not visible within ${TimeoutSec}s: $Needle"
 }
 
 function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec) {
@@ -79,17 +126,17 @@ try {
     if (-not $welcome.Contains($q1)) { throw "B057-interactive: Q1 welcome text missing" }
     Assert-NoForbidden $win
     Click-NamedButton $win "بعدی" $stepTimeoutSec
-    Start-Sleep -Seconds 1
-    $win = Get-SetupWindow $stepTimeoutSec
-    Assert-NoForbidden $win
+    $win = Wait-WindowText $tasksCaption $stepTimeoutSec
+    Click-NamedButton $win "بعدی" $stepTimeoutSec
+    $win = Wait-WindowText $readyCaption $stepTimeoutSec
     Click-NamedButton $win "نصب" $stepTimeoutSec
     $deadline = [datetime]::UtcNow.AddSeconds($installTimeoutSec)
-    while (-not $proc.HasExited -and [datetime]::UtcNow -lt $deadline) {
+    while ((Test-SetupStillRunning) -and [datetime]::UtcNow -lt $deadline) {
         $win = $null
         try {
             $win = Get-SetupWindow 5
         } catch {
-            if ($proc.HasExited) { break }
+            if (-not (Test-SetupStillRunning)) { break }
             Start-Sleep -Milliseconds 500
             continue
         }
@@ -100,8 +147,9 @@ try {
         }
         Start-Sleep -Milliseconds 500
     }
-    if (-not $proc.HasExited) { throw "B057-interactive: setup did not exit within ${installTimeoutSec}s" }
-    if ($proc.ExitCode -ne 0) { throw "B057-interactive: setup exit $($proc.ExitCode)" }
+    if (Test-SetupStillRunning) { throw "B057-interactive: setup did not exit within ${installTimeoutSec}s" }
+    if ($proc -and -not $proc.HasExited) { $proc.WaitForExit(15000) | Out-Null }
+    if ($proc -and $proc.HasExited -and $proc.ExitCode -ne 0) { throw "B057-interactive: setup exit $($proc.ExitCode)" }
     Assert-InstallerServerServicesRunning
     Wait-InstallerServerApiPort
     $psql = Get-InstallerPsqlExecutable
@@ -115,8 +163,6 @@ try {
     Write-Host "B057-interactive: ok"
 }
 finally {
-    if ($proc -and -not $proc.HasExited) {
-        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-    }
+    Stop-SetupProcesses
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 }

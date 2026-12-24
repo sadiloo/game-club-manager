@@ -118,6 +118,7 @@ async function boot(statusBody, setupHandler) {
   assert(kept && kept.value === "mgrtwo", "sync preserves extra values");
   const eye = doc.querySelector("#firstRunSetup .kioskpw-eye");
   assert(eye && eye.getAttribute("aria-label") === "نمایش رمز", "eye button");
+  assert(eye.textContent === "👁", "eye icon");
   doc.getElementById("setupShowPins").checked = true;
   doc.getElementById("setupShowPins").dispatchEvent(new dom.window.Event("change"));
   doc.getElementById("setupManagerCount").value = "2";

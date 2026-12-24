@@ -14,6 +14,10 @@
         $script:Inc | Should -Match "پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید"
     }
 
+    It "shows the Welcome page so the locked Q1 copy is visible" {
+        $script:Iss | Should -Match "(?m)^DisableWelcomePage=no\s*$"
+    }
+
     It "postinstall phases run from ssPostInstall Exec (§1.8)" {
         $runIss = Join-Path $PSScriptRoot "..\server\ServerPostinstallRun.iss"
         $run = Get-Content -LiteralPath $runIss -Raw

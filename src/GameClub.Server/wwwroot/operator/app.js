@@ -7547,6 +7547,7 @@ function setupField(kind, index, field, labelText, type, hint) {
     eye.className = "kioskpw-eye";
     eye.setAttribute("aria-label", SETUP_COPY.eyeShow);
     eye.setAttribute("aria-pressed", "false");
+    setupText(eye, "👁");
     eye.addEventListener("click", function () {
       var show = input.type === "password";
       input.type = show ? "text" : "password";
