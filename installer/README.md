@@ -35,7 +35,7 @@ Failed upgrade: the upgraded files are already installed and CheckpointServer mi
 
 Failed first install: Setup stops CheckpointServer and CheckpointPostgres (`CHECKPOINT_POSTINSTALL_ABORT_SERVICES_STOPPED` from PowerShell, `CHECKPOINT_SETUP_FRESH_ABORT_SERVICES_STOPPED` from Setup). Fix the cause and run Setup again.
 
-The server never creates default PINs on an installed server: `InitialUsers` (written by the `accounts` phase) must contain at least one Manager, roles are names only (`Owner`, `Manager`, `Operator`; numbers such as `0` or `1` are refused), and an empty `InitialUsers` makes the server refuse to start seeding instead of falling back to 1234/1111.
+The server never creates default PINs on an installed server. A fresh install without `/ACCOUNTS=` leaves `InitialUsers` empty and starts in 0-user setup mode so the operator panel on the server machine can create Manager and Operator accounts. When `/ACCOUNTS=` supplies users, the list must contain at least one Manager and roles are names only (`Owner`, `Manager`, `Operator`; numbers such as `0` or `1` are refused).
 
 ## Recovery after a failed upgrade (MVP)
 

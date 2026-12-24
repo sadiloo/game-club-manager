@@ -191,15 +191,16 @@ if ($InstallMode -eq "upgrade") {
         if ($InstallPhase -eq "upgrade-backup") { Complete-CheckpointPostinstallPhase }
     }
     if (Test-Phase @("upgrade-start", "upgrade", "install-all")) {
-        if ($AccountsFile -and (Test-Path -LiteralPath $AccountsFile)) {
-            $acc = Get-Content -LiteralPath $AccountsFile -Raw | ConvertFrom-Json
-            if ($acc.secondaryBackupDir) {
-                $SecondaryBackupDir = [string]$acc.secondaryBackupDir
-                $flag = Join-Path $logsDir "backup-secondary-missing.flag"
-                if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force }
-                & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -SecondaryBackupDir $SecondaryBackupDir
+        $legacyArgs = ""
+        try {
+            $taskXml = & schtasks.exe /Query /TN "CheckpointDailyBackup" /XML 2>$null
+            if ($LASTEXITCODE -eq 0 -and $taskXml) {
+                $joined = ($taskXml | Out-String)
+                if ($joined -match "<Arguments>([^<]*)</Arguments>") { $legacyArgs = [string]$Matches[1] }
             }
-        }
+        } catch { $legacyArgs = "" }
+        & (Join-Path $PSScriptRoot "backup-daily.ps1") -MigrateFromTaskArguments $legacyArgs -ServerJsonPath $configPath -ResolveSecondaryOnly | Out-Null
+        & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         Start-Service CheckpointServer -ErrorAction Stop
         $sw.Stop()
@@ -304,19 +305,22 @@ if ((Test-Phase @("accounts")) -and -not $isUpgrade) {
         GAMECLUB_API_KEY      = $apiKey
         Urls                  = "http://0.0.0.0:5000"
     }
-    if ($initialUsers.Count -lt 3) {
-        throw "CHECKPOINT_ACCOUNTS_INVALID expected three accounts (manager1, manager2, operator); got $($initialUsers.Count)"
-    }
-    # DEF-13b / PO-D: the server refuses to seed without a Manager and accepts role NAMES only; fail here first.
-    foreach ($u in $initialUsers) {
-        if (@("Owner", "Manager", "Operator") -cnotcontains [string]$u.role) {
-            throw "CHECKPOINT_ACCOUNTS_INVALID role must be a role name (Owner, Manager, Operator); got '$($u.role)'"
+    $accountsPresent = $AccountsFile -and (Test-Path -LiteralPath $AccountsFile)
+    if ($accountsPresent) {
+        if ($initialUsers.Count -lt 3) {
+            throw "CHECKPOINT_ACCOUNTS_INVALID expected three accounts (manager1, manager2, operator); got $($initialUsers.Count)"
         }
+        # DEF-13b / PO-D: the server refuses to seed without a Manager and accepts role NAMES only; fail here first.
+        foreach ($u in $initialUsers) {
+            if (@("Owner", "Manager", "Operator") -cnotcontains [string]$u.role) {
+                throw "CHECKPOINT_ACCOUNTS_INVALID role must be a role name (Owner, Manager, Operator); got '$($u.role)'"
+            }
+        }
+        if (@($initialUsers | Where-Object { $_.role -ceq "Manager" }).Count -lt 1) {
+            throw "CHECKPOINT_ACCOUNTS_INVALID at least one Manager is required"
+        }
+        $serverJson.InitialUsers = $initialUsers
     }
-    if (@($initialUsers | Where-Object { $_.role -ceq "Manager" }).Count -lt 1) {
-        throw "CHECKPOINT_ACCOUNTS_INVALID at least one Manager is required"
-    }
-    $serverJson.InitialUsers = $initialUsers
     $json = $serverJson | ConvertTo-Json -Depth 5
     Set-Content -LiteralPath $configPath -Value $json -Encoding UTF8
     Set-CheckpointServerJsonAcl -ConfigPath $configPath
@@ -354,13 +358,20 @@ if (Test-Phase @("firewall")) {
 }
 
 if (Test-Phase @("backup")) {
+    $sidecar = Join-Path $configDir "backup-settings.json"
+    if (-not (Test-Path -LiteralPath $sidecar) -and -not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
+        & (Join-Path $PSScriptRoot "backup-daily.ps1") -MigrateFromTaskArguments ("-SecondaryBackupDir `"$SecondaryBackupDir`"") -ServerJsonPath $configPath -ResolveSecondaryOnly | Out-Null
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
+        New-Item -ItemType Directory -Force -Path $SecondaryBackupDir | Out-Null
+    }
     if ([string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
         Set-Content -LiteralPath (Join-Path $logsDir "backup-secondary-missing.flag") -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
     } else {
         $flag = Join-Path $logsDir "backup-secondary-missing.flag"
         if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force }
     }
-    & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -SecondaryBackupDir $SecondaryBackupDir
+    & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 

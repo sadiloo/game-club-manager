@@ -660,6 +660,29 @@
         "security": []
       }
     },
+    "/api/operator/setup/status": {
+      "get": {
+        "tags": ["OperatorSetup"],
+        "summary": "GET /api/operator/setup/status",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } }
+        },
+        "security": []
+      }
+    },
+    "/api/operator/setup": {
+      "post": {
+        "tags": ["OperatorSetup"],
+        "summary": "POST /api/operator/setup",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
+          "403": { "description": "Error codes: `setup_localhost_only`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
+          "409": { "description": "Error codes: `setup_already_done`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+        },
+        "security": []
+      }
+    },
     "/api/operator/buffet-only/start": {
       "post": {
         "tags": [
@@ -9046,6 +9069,39 @@
             }
           }
         }
+      }
+    },
+    "/api/operator/settings/backup": {
+      "get": {
+        "tags": ["OperatorBackup"],
+        "summary": "GET /api/operator/settings/backup",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+        },
+        "security": [ { "OperatorSession": [] } ]
+      },
+      "put": {
+        "tags": ["OperatorBackup"],
+        "summary": "PUT /api/operator/settings/backup",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
+          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+        },
+        "security": [ { "OperatorSession": [] } ]
+      }
+    },
+    "/api/operator/settings/backup/check": {
+      "post": {
+        "tags": ["OperatorBackup"],
+        "summary": "POST /api/operator/settings/backup/check",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
+          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+        },
+        "security": [ { "OperatorSession": [] } ]
       }
     },
     "/api/operator/settings/rounding": {

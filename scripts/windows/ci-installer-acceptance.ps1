@@ -88,7 +88,7 @@ function Invoke-AcceptanceLeg {
 # ---- THE leg list (single source of truth) and its one pin ------------------------------------------------------
 # SHA-256 (lower-case hex) of the leg names in table order joined with "\n". Changing the leg list needs this pin too.
 # The leg count is NOT written anywhere: it is derived from the table below (R10h, rr6 report honesty).
-$script:AcceptanceLegNamesSha256 = "15ff5b7a49b449ef9845da60d3f587f6123de038784b93e62ba8ced4c6264442"
+$script:AcceptanceLegNamesSha256 = "df33ca162841dd545422d97e56350aa4a0482d58207b2bba22e84d09e6347b3c"
 $script:AcceptanceLegTable = @(
     @{ Name = "Reset-1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B2-WithoutOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithoutOpenSessions\): ok$'; Params = @{
@@ -96,6 +96,10 @@ $script:AcceptanceLegTable = @(
     @{ Name = "B2-WithOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithOpenSessions\): ok$'; Params = @{
         LowSetup = $serverHigh; HighSetup = $serverHigh2; AccountsFile = $accounts; LowVersion = $appVersion; HighVersion = $high2Version; Mode = "WithOpenSessions"; SkipDowngradeCheck = $true } }
     @{ Name = "Reset-2"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "B057-InteractiveClean"; Script = "Invoke-B057-InteractiveCleanInstall.ps1"; OkPattern = '^B057-interactive: ok$'; Params = @{ ServerSetup = $serverHigh; LogsDir = $logRoot } }
+    @{ Name = "Reset-057-Silent"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
+    @{ Name = "B057-SilentZeroUser"; Script = "Invoke-B057-SilentZeroUserSetup.ps1"; OkPattern = '^B057-silent: ok$'; Params = @{ ServerSetup = $serverHigh; LogsDir = $logRoot } }
+    @{ Name = "Reset-057-B1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B1"; Script = "Invoke-B1-CleanServerInstall.ps1"; OkPattern = '^B-1: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts; LogsDir = $logRoot } }
     @{ Name = "B3-BackupNeverDeletes"; Script = "Invoke-B3-BackupNeverDeletes.ps1"; OkPattern = '^B-3: ok dumps=[1-9]'; Params = @{ LogsDir = $logRoot } }
     @{ Name = "B3-BackupFlags"; Script = "Invoke-B3-BackupFlags.ps1"; OkPattern = '^B-3-flags: ok$'; Params = @{ LogsDir = $logRoot; AccountsFile = $accounts } }

@@ -39,7 +39,9 @@ public sealed class OperatorAuthorizationMiddleware(RequestDelegate next)
         }
 
         if (context.Request.Path.StartsWithSegments("/api/operator/auth/login")
-            || context.Request.Path.StartsWithSegments("/api/operator/auth/logout"))
+            || context.Request.Path.StartsWithSegments("/api/operator/auth/logout")
+            || context.Request.Path.Equals("/api/operator/setup/status", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals("/api/operator/setup", StringComparison.OrdinalIgnoreCase))
         {
             await next(context);
             return;

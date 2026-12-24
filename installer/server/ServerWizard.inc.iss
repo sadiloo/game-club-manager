@@ -856,7 +856,7 @@ begin
   end;
   if UseSilentAccounts then
   begin
-    if (PageID = Manager1Page.ID) or (PageID = Manager2Page.ID) or (PageID = OperatorPage.ID) or (PageID = BackupDirPage.ID) then
+    if (Manager1Page <> nil) and ((PageID = Manager1Page.ID) or (PageID = Manager2Page.ID) or (PageID = OperatorPage.ID) or ((BackupDirPage <> nil) and (PageID = BackupDirPage.ID))) then
       Result := True;
   end;
 end;
@@ -1097,7 +1097,7 @@ begin
     if IsFirstInstall then
     begin
       WizardForm.WelcomeLabel1.Caption := 'به نصب چک‌پوینت خوش آمدید';
-      BaseWelcome := 'این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. در چند مرحلهٔ بعد، حساب‌های مدیر و اپراتور را با رمز تازه می‌سازید.';
+      BaseWelcome := 'این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید.';
       if not IsWebView2Installed then
         Wv2Line := #13#10 + 'WebView2 روی این رایانه نیست و همراه همین نصاب نصب می‌شود؛ اینترنت لازم نیست.'
       else
@@ -1134,41 +1134,7 @@ begin
 
   if IsFirstInstall then
   begin
-    Manager1Page := CreateInputQueryPage(wpWelcome,
-      'حساب مدیر اول', 'هر مدیر حساب جدای خودش را دارد.', '');
-    Manager1Page.Add('نام کاربری:', False);
-    Manager1Page.Add('رمز:', True);
-    Manager1Page.Add('تکرار رمز:', True);
-    AttachQuery3FieldErrors(Manager1Page, M1Err0, M1Err1, M1Err2);
-
-    Manager2Page := CreateInputQueryPage(Manager1Page.ID,
-      'حساب مدیر دوم', 'هر مدیر حساب جدای خودش را دارد.', ' ');
-    Manager2Page.Add('نام کاربری:', False);
-    Manager2Page.Add('رمز:', True);
-    Manager2Page.Add('تکرار رمز:', True);
-    AttachQuery3FieldErrors(Manager2Page, M2Err0, M2Err1, M2Err2);
-
-    OperatorPage := CreateInputQueryPage(Manager2Page.ID,
-      'حساب اپراتور', 'اپراتور با این حساب وارد پنل می‌شود.', ' ');
-    OperatorPage.Add('نام کاربری:', False);
-    OperatorPage.Add('رمز:', True);
-    OperatorPage.Add('تکرار رمز:', True);
-    AttachQuery3FieldErrors(OperatorPage, OpErr0, OpErr1, OpErr2);
-
-    BackupDirPage := CreateInputDirPage(OperatorPage.ID,
-      'پوشهٔ دوم پشتیبان',
-      'پشتیبان روزانه ساعت ۹ صبح در C:\ProgramData\Checkpoint\backups ساخته می‌شود. یک پوشه روی دیسک دیگر یا فلش انتخاب کنید تا یک نسخه هم آنجا ذخیره شود. هیچ پشتیبانی خودکار پاک نمی‌شود.',
-      'پوشهٔ دوم', False, '');
-    BackupEmptyWarnLabel := TNewStaticText.Create(BackupDirPage);
-    BackupEmptyWarnLabel.Parent := BackupDirPage.Surface;
-    BackupEmptyWarnLabel.Caption := 'بدون پوشهٔ دوم، فقط یک نسخه از پشتیبان روی همین دیسک می‌ماند. بعداً می‌توانید پوشه را اضافه کنید.';
-    BackupEmptyWarnLabel.Font.Color := $0000A5FF;
-    BackupEmptyWarnLabel.Visible := False;
-    BackupSameDriveWarnLabel := TNewStaticText.Create(BackupDirPage);
-    BackupSameDriveWarnLabel.Parent := BackupDirPage.Surface;
-    BackupSameDriveWarnLabel.Caption := 'این پوشه روی همان دیسک پشتیبان اصلی است. اگر این دیسک خراب شود، هر دو از دست می‌روند.';
-    BackupSameDriveWarnLabel.Font.Color := $0000A5FF;
-    BackupSameDriveWarnLabel.Visible := False;
+    { 057: account and secondary-backup pages are not created. First-run setup is in the operator panel. }
   end
   else
   begin
@@ -1188,30 +1154,6 @@ begin
       DefaultPinPageIds[I] := P.ID;
       PrevId := P.ID;
     end;
-
-    if NeedUpgradeBackupPage then
-    begin
-      if PrevId = wpWelcome then
-        BackupDirPage := CreateInputDirPage(wpWelcome,
-          'پوشهٔ دوم پشتیبان',
-          'پشتیبان روزانه ساعت ۹ صبح در C:\ProgramData\Checkpoint\backups ساخته می‌شود. یک پوشه روی دیسک دیگر یا فلش انتخاب کنید تا یک نسخه هم آنجا ذخیره شود. هیچ پشتیبانی خودکار پاک نمی‌شود.',
-          'پوشهٔ دوم', False, '')
-      else
-        BackupDirPage := CreateInputDirPage(PrevId,
-          'پوشهٔ دوم پشتیبان',
-          'پشتیبان روزانه ساعت ۹ صبح در C:\ProgramData\Checkpoint\backups ساخته می‌شود. یک پوشه روی دیسک دیگر یا فلش انتخاب کنید تا یک نسخه هم آنجا ذخیره شود. هیچ پشتیبانی خودکار پاک نمی‌شود.',
-          'پوشهٔ دوم', False, '');
-      BackupEmptyWarnLabel := TNewStaticText.Create(BackupDirPage);
-      BackupEmptyWarnLabel.Parent := BackupDirPage.Surface;
-      BackupEmptyWarnLabel.Caption := 'بدون پوشهٔ دوم، فقط یک نسخه از پشتیبان روی همین دیسک می‌ماند. بعداً می‌توانید پوشه را اضافه کنید.';
-      BackupEmptyWarnLabel.Font.Color := $0000A5FF;
-      BackupEmptyWarnLabel.Visible := False;
-      BackupSameDriveWarnLabel := TNewStaticText.Create(BackupDirPage);
-      BackupSameDriveWarnLabel.Parent := BackupDirPage.Surface;
-      BackupSameDriveWarnLabel.Caption := 'این پوشه روی همان دیسک پشتیبان اصلی است. اگر این دیسک خراب شود، هر دو از دست می‌روند.';
-      BackupSameDriveWarnLabel.Font.Color := $0000A5FF;
-      BackupSameDriveWarnLabel.Visible := False;
-    end;
   end;
 
   if UseSilentDefaultPins then
@@ -1227,15 +1169,9 @@ begin
     Wv2Line := 'WebView2: نصب است';
   if IsFirstInstall and not UseSilentAccounts then
   begin
-    if Trim(SecondaryBackupDir) = '' then
-      FolderLine := 'پوشهٔ دوم پشتیبان: انتخاب نشده'
-    else
-      FolderLine := 'پوشهٔ دوم پشتیبان: ' + SecondaryBackupDir;
     Result :=
       'محل برنامه: C:\Program Files\Checkpoint' + NewLine +
       'محل داده‌ها: C:\ProgramData\Checkpoint' + NewLine +
-      'مدیر اول: ' + Manager1User + ' — مدیر دوم: ' + Manager2User + ' — اپراتور: ' + OperatorUser + NewLine +
-      FolderLine + NewLine +
       Wv2Line;
   end
   else

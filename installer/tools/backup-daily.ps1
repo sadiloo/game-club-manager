@@ -4,11 +4,60 @@ param(
     [string] $SecondaryBackupDir = "",
     [string] $LogsDir = "C:\ProgramData\Checkpoint\logs",
     [string] $ServerJsonPath = "$env:ProgramData\Checkpoint\config\server.json",
-    [long] $MinFreeBytes = 5368709120
+    [long] $MinFreeBytes = 5368709120,
+    [switch] $ResolveSecondaryOnly,
+    [string] $MigrateFromTaskArguments
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "CheckpointDbConfig.ps1")
+
+function Get-CheckpointBackupSidecarPath([string] $ServerJsonPath) {
+    return (Join-Path (Split-Path -Parent $ServerJsonPath) "backup-settings.json")
+}
+
+function Get-CheckpointSecondaryFromTaskArguments([string] $Arguments) {
+    if ([string]::IsNullOrWhiteSpace($Arguments)) { return "" }
+    if ($Arguments -match '-SecondaryBackupDir\s+"([^"]*)"') { return [string]$Matches[1] }
+    if ($Arguments -match "-SecondaryBackupDir\s+'([^']*)'") { return [string]$Matches[1] }
+    if ($Arguments -match '-SecondaryBackupDir\s+(\S+)') { return [string]$Matches[1] }
+    return ""
+}
+
+function Resolve-CheckpointSecondaryBackupDir([string] $Explicit, [string] $ServerJsonPath) {
+    $sidecar = Get-CheckpointBackupSidecarPath $ServerJsonPath
+    if (Test-Path -LiteralPath $sidecar) {
+        $side = Get-Content -LiteralPath $sidecar -Raw | ConvertFrom-Json
+        if ($null -eq $side.secondaryBackupDir) { return "" }
+        return [string]$side.secondaryBackupDir
+    }
+    return $Explicit
+}
+
+function Write-CheckpointBackupSidecar([string] $ServerJsonPath, [string] $Secondary) {
+    $sidecar = Get-CheckpointBackupSidecarPath $ServerJsonPath
+    $dir = Split-Path -Parent $sidecar
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $json = @{ secondaryBackupDir = $Secondary } | ConvertTo-Json
+    Set-Content -LiteralPath $sidecar -Value $json -Encoding UTF8
+}
+
+if ($PSBoundParameters.ContainsKey("MigrateFromTaskArguments")) {
+    $sidecar = Get-CheckpointBackupSidecarPath $ServerJsonPath
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+        $legacy = Get-CheckpointSecondaryFromTaskArguments $MigrateFromTaskArguments
+        Write-CheckpointBackupSidecar $ServerJsonPath $legacy
+    }
+    if ($ResolveSecondaryOnly) {
+        Write-Output (Resolve-CheckpointSecondaryBackupDir $SecondaryBackupDir $ServerJsonPath)
+        exit 0
+    }
+}
+
+if ($ResolveSecondaryOnly) {
+    Write-Output (Resolve-CheckpointSecondaryBackupDir $SecondaryBackupDir $ServerJsonPath)
+    exit 0
+}
 
 $logPath = Join-Path $LogsDir "backup.log"
 $secondaryMissingFlag = Join-Path $LogsDir "backup-secondary-missing.flag"
@@ -59,6 +108,8 @@ try {
 
     Test-PostgresDumpReadable -DumpPath $dump
 
+    $SecondaryBackupDir = Resolve-CheckpointSecondaryBackupDir $SecondaryBackupDir $ServerJsonPath
+
     if ($SecondaryBackupDir) {
         if (-not (Test-Path -LiteralPath $SecondaryBackupDir)) {
             Set-Content -LiteralPath $secondaryMissingFlag -Value "پوشهٔ دوم پشتیبان در زمان اجرا در دسترس نیست." -Encoding UTF8
@@ -69,6 +120,8 @@ try {
         if (Test-Path -LiteralPath $secondaryMissingFlag) {
             Remove-Item -LiteralPath $secondaryMissingFlag -Force
         }
+    } elseif (-not (Test-Path -LiteralPath $secondaryMissingFlag)) {
+        Set-Content -LiteralPath $secondaryMissingFlag -Value "پوشهٔ دوم پشتیبان انتخاب نشده است." -Encoding UTF8
     }
 
     Write-BackupLog "backup ok $dump"

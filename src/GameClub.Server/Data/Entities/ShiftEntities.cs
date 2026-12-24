@@ -7,6 +7,13 @@ public enum ShiftStatus
 }
 
 /// <summary>Branch-wide shift and multi-operator settings (singleton row id = 1).</summary>
+public sealed class BranchBackupSettingsEntity
+{
+    public int Id { get; set; } = 1;
+
+    public string SecondaryBackupDir { get; set; } = "";
+}
+
 public sealed class BranchCafeSettingsEntity
 {
     public int Id { get; set; } = 1;

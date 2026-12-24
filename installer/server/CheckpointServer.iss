@@ -31,6 +31,7 @@ DefaultDirName={pf}\Checkpoint\Server
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
+DisableWelcomePage=no
 WizardStyle=modern
 WizardSizePercent=120
 ShowLanguageDialog=no

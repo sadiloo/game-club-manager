@@ -113,6 +113,7 @@ public static class ServerApplication
                 db,
                 builder.Configuration,
                 allowDefaultDevelopmentUsers: AllowDefaultDevelopmentUsers(builder.Environment.IsDevelopment(), isolatedTestCs));
+            await BackupSettingsService.ImportSidecarIfUnsetAsync(db, builder.Configuration);
             await Program.ApplyAuditImmutabilityAsync(db);
         }
 
@@ -182,6 +183,9 @@ public static class ServerApplication
         builder.Services.AddSingleton<OperatorSessionRevocationStore>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
+        builder.Services.AddScoped<GameClub.Server.Setup.FirstRunSetupService>();
+        builder.Services.AddSingleton<IBackupFilesystemProbe, RealBackupFilesystemProbe>();
+        builder.Services.AddScoped<BackupSettingsService>();
         builder.Services.AddScoped<DestinationCardService>();
         builder.Services.AddScoped<OperatorCatalogService>();
         builder.Services.AddScoped<OperatorBuffetSaleService>();

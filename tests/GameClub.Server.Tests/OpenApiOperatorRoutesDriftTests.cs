@@ -86,7 +86,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             AssertAllRefsResolve(root);
 
             var live = DiscoverLiveOperatorRoutes();
-            Assert.Equal(123, live.Count);
+            Assert.Equal(128, live.Count);
 
             foreach (var tomb in PackageTombstones)
             {
@@ -96,7 +96,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             Assert.Equal(3, PackageTombstones.Length);
 
             var expected = live.Where(op => !TombstoneSet.Contains(op)).ToHashSet();
-            Assert.Equal(120, expected.Count);
+            Assert.Equal(125, expected.Count);
             Assert.Equal(live.Count, expected.Count + PackageTombstones.Length);
 
             var openapiOps = ExtractOperatorOps(pathsEl);
@@ -116,7 +116,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
                 Assert.DoesNotContain(tomb, openapiOps);
             }
 
-            Assert.Equal(120, openapiOps.Count);
+            Assert.Equal(125, openapiOps.Count);
 
             AssertSecurity(root, pathsEl);
             AssertNonOperatorSnapshot(root, pathsEl);
@@ -133,8 +133,8 @@ public sealed class OpenApiOperatorRoutesDriftTests
         // RED-8 / ADJ-3: identity lock — exclusion list length is part of the contract.
         Assert.Equal(3, PackageTombstones.Length);
         var live = DiscoverLiveOperatorRoutes();
-        Assert.Equal(123, live.Count);
-        Assert.Equal(120, live.Count - PackageTombstones.Length);
+        Assert.Equal(128, live.Count);
+        Assert.Equal(125, live.Count - PackageTombstones.Length);
     }
 
     /// <summary>B1: error responses must list live codes (not bare "Error"); login/correct/#404 coverage.</summary>
@@ -342,12 +342,18 @@ public sealed class OpenApiOperatorRoutesDriftTests
 
                 if (path.StartsWith("/api/operator", StringComparison.OrdinalIgnoreCase))
                 {
-                    if ((string.Equals(path, "/api/operator/auth/login", StringComparison.OrdinalIgnoreCase)
+                    var isAnonymousSetup =
+                        (string.Equals(path, "/api/operator/setup/status", StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(methodProp.Name, "get", StringComparison.OrdinalIgnoreCase))
+                        || (string.Equals(path, "/api/operator/setup", StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(methodProp.Name, "post", StringComparison.OrdinalIgnoreCase));
+                    if (((string.Equals(path, "/api/operator/auth/login", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(path, "/api/operator/auth/logout", StringComparison.OrdinalIgnoreCase))
                         && string.Equals(methodProp.Name, "post", StringComparison.OrdinalIgnoreCase))
+                        || isAnonymousSetup)
                     {
                         Assert.True(IsEmptySecurity(effective),
-                            $"POST {path} must have security: []");
+                            $"{methodProp.Name.ToUpperInvariant()} {path} must have security: []");
                     }
                     else
                     {

@@ -10,8 +10,12 @@
         $script:Inc | Should -Match "WebView2 روی این رایانه نیست و همراه همین نصاب نصب می‌شود"
     }
 
-    It "backup same-drive orange warning (§1.7)" {
-        $script:Inc | Should -Match "این پوشه روی همان دیسک پشتیبان اصلی است"
+    It "first-install welcome uses the locked 057 sentence" {
+        $script:Inc | Should -Match "پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید"
+    }
+
+    It "shows the Welcome page so the locked Q1 copy is visible" {
+        $script:Iss | Should -Match "(?m)^DisableWelcomePage=no\s*$"
     }
 
     It "postinstall phases run from ssPostInstall Exec (§1.8)" {
