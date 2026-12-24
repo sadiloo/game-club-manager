@@ -25,6 +25,10 @@ procedure ExitProcess(uExitCode: UINT);
 
 function SetEnvironmentVariable(lpName, lpValue: String): BOOL;
   external 'SetEnvironmentVariableW@kernel32 stdcall';
+function GetWindowLong(hWnd: Longint; nIndex: Integer): Longint;
+  external 'GetWindowLongW@user32 stdcall';
+function SetWindowLong(hWnd: Longint; nIndex: Integer; dwNewLong: Longint): Longint;
+  external 'SetWindowLongW@user32 stdcall';
 
 var
   Manager1Page, Manager2Page, OperatorPage: TInputQueryWizardPage;
@@ -96,6 +100,8 @@ begin
   Exec('taskkill.exe', '/F /IM GameClub.Server.exe /T', '', SW_HIDE, ewWaitUntilTerminated, Rc);
   Sleep(2000);
 end;
+
+function IsFirstInstall: Boolean; forward;
 
 #include "ServerInstallPath.inc.iss"
 
@@ -1104,11 +1110,19 @@ begin
     Result := ValidateDefaultPinPageAt(DefaultPinPageIndex(CurPageID));
 end;
 
+procedure ForceDirEditLeftToRight;
+var ExStyle: Longint;
+begin
+  ExStyle := GetWindowLong(WizardForm.DirEdit.Handle, -20);
+  ExStyle := ExStyle and (not ($1000 or $2000 or $4000));
+  SetWindowLong(WizardForm.DirEdit.Handle, -20, ExStyle);
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var BaseWelcome, Wv2Line: String; Idx: Integer; FailPhase: String;
 begin
   if CurPageID = wpSelectDir then
-    WizardForm.DirEdit.BiDiMode := bdLeftToRight;
+    ForceDirEditLeftToRight;
   if CurPageID = wpReady then Exit;
 
   if (Manager1Page <> nil) and (CurPageID = Manager1Page.ID) then ClearQuery3Errors(M1Err0, M1Err1, M1Err2);

@@ -234,8 +234,9 @@ begin
   else
   begin
     MsgBox(InteractiveMsg, mbError, MB_OK);
-    WizardForm.DirEdit.SetFocus;
-    WizardForm.DirEdit.SelectAll;
+    WizardForm.ActiveControl := WizardForm.DirEdit;
+    WizardForm.DirEdit.SelStart := 0;
+    WizardForm.DirEdit.SelLength := Length(WizardForm.DirEdit.Text);
   end;
 end;
 
