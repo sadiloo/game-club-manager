@@ -1,4 +1,4 @@
-# CI only: remove partial Checkpoint installs so B-1/B-2 start from a consistent state.
+﻿# CI only: remove partial Checkpoint installs so B-1/B-2 start from a consistent state.
 $ErrorActionPreference = "Stop"
 
 function Get-ResetInstallLocation {
@@ -23,7 +23,9 @@ if ($installRoot) {
 if (-not $uninstaller) {
     foreach ($candidate in @(
             "C:\Checkpoint\unins000.exe",
-            "C:\Program Files\Checkpoint\Server\unins000.exe"
+            "C:\Program Files\Checkpoint\Server\unins000.exe",
+            "C:\Checkpoint Custom Path & Test (x86)\unins000.exe",
+            "C:\CheckpointAclParent\Checkpoint\unins000.exe"
         )) {
         if (Test-Path -LiteralPath $candidate) { $uninstaller = $candidate; break }
     }
@@ -44,12 +46,21 @@ foreach ($keyPath in @(
     }
 }
 
+if (Test-Path -LiteralPath "C:\CheckpointJunction") {
+    cmd.exe /c "rmdir `"C:\CheckpointJunction`"" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Reset-InstallerAcceptanceMachine: rmdir junction exit $LASTEXITCODE" }
+}
+
 foreach ($dir in @(
         "C:\Program Files\Checkpoint\Server",
         "C:\Program Files\Checkpoint\PostgreSQL",
         "C:\Checkpoint",
         "C:\Checkpoint Custom Path & Test (x86)",
-        "C:\Checkpoint Bracket [x86]"
+        "C:\Checkpoint Bracket [x86]",
+        "C:\CheckpointAclParent",
+        "C:\CheckpointForeignNonEmpty",
+        "C:\CheckpointJunctionTarget",
+        "C:\CheckpointSecondaryKeep"
     )) {
     if (Test-Path -LiteralPath $dir) {
         Remove-Item -LiteralPath $dir -Recurse -Force

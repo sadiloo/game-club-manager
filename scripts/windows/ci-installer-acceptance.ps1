@@ -1,4 +1,4 @@
-# Dot-sourced from ci-installer.ps1 - requires $acceptance, $accounts, $logRoot, setup paths, versions.
+﻿# Dot-sourced from ci-installer.ps1 - requires $acceptance, $accounts, $logRoot, setup paths, versions.
 # R10e/R10f/R10g leg ledger. ONE table below ($script:AcceptanceLegTable) is the only list of legs. The total is
 # derived from that table ($script:AcceptanceExpectedLegCount = the number of rows; R10h: there is NO hand-written
 # count any more) and the ordered leg names must match ONE pin before any leg runs: their SHA-256
@@ -88,7 +88,7 @@ function Invoke-AcceptanceLeg {
 # ---- THE leg list (single source of truth) and its one pin ------------------------------------------------------
 # SHA-256 (lower-case hex) of the leg names in table order joined with "\n". Changing the leg list needs this pin too.
 # The leg count is NOT written anywhere: it is derived from the table below (R10h, rr6 report honesty).
-$script:AcceptanceLegNamesSha256 = "36eeaf510dadd90286e1e39186bb441999f9c19da5f058093c2bf1af5c742630"
+$script:AcceptanceLegNamesSha256 = "8b848a01a5f6361f987caca665aa964a1f0676b90b6be06f4b7ac6ffe0ad9c27"
 $script:AcceptanceLegTable = @(
     @{ Name = "Reset-1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B2-WithoutOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithoutOpenSessions\): ok$'; Params = @{
@@ -130,7 +130,9 @@ $script:AcceptanceLegTable = @(
     @{ Name = "Reset-SP-Custom"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "SP-SilentCustomDir"; Script = "Invoke-SP-SilentCustomDir.ps1"; OkPattern = '^SP-SilentCustomDir: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts; LogsDir = $logRoot } }
     @{ Name = "SP-CustomDir-BackupRestore"; Script = "Invoke-SP-CustomDirBackupRestore.ps1"; OkPattern = '^SP-CustomDir-BackupRestore: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-Acl"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "SP-CustomDir-ACL"; Script = "Invoke-SP-CustomDirAcl.ps1"; OkPattern = '^SP-CustomDir-ACL: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
+    @{ Name = "Reset-SP-UninstallKeep"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "SP-CustomDir-UninstallKeepsData"; Script = "Invoke-SP-CustomDirUninstallKeepsData.ps1"; OkPattern = '^SP-CustomDir-UninstallKeepsData: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
     @{ Name = "Reset-SP-Purge"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "SP-CustomDir-UninstallPurgeData"; Script = "Invoke-SP-CustomDirUninstallPurgeData.ps1"; OkPattern = '^SP-CustomDir-UninstallPurgeData: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts } }
