@@ -30,6 +30,10 @@ function Get-UninstallProcessIds([int] $RootPid) {
     return $ids
 }
 
+function Get-RunningUninstallerProcesses {
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(_iu|unins)' })
+}
+
 function Get-UninstallWindow([int] $RootPid, [int] $TimeoutSec) {
     $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
     while ([datetime]::UtcNow -lt $deadline) {
@@ -176,8 +180,8 @@ function Invoke-InteractiveUninstall([string] $Step1, [string] $Step2) {
             Click-NamedButton $win $Step2 20 $proc.Id
         }
     }
-    $deadline = [datetime]::UtcNow.AddMinutes(5)
-    while ((-not $proc.HasExited) -and ([datetime]::UtcNow -lt $deadline)) {
+    $deadline = [datetime]::UtcNow.AddSeconds(120)
+    while ((@(Get-RunningUninstallerProcesses).Count -gt 0 -or -not $proc.HasExited) -and ([datetime]::UtcNow -lt $deadline)) {
         try {
             $win = Get-UninstallWindow $proc.Id 3
             $text = Get-WindowText $win
@@ -191,7 +195,9 @@ function Invoke-InteractiveUninstall([string] $Step1, [string] $Step2) {
         } catch { }
         Start-Sleep -Milliseconds 400
     }
-    if (-not $proc.HasExited) { throw "SP-InteractiveUninstallKeepsData: uninstaller still running" }
+    if (@(Get-RunningUninstallerProcesses).Count -gt 0 -or -not $proc.HasExited) {
+        throw "SP-InteractiveUninstallKeepsData: uninstaller still running"
+    }
     if ($proc.ExitCode -ne 0) { throw "SP-InteractiveUninstallKeepsData: uninstall exit $($proc.ExitCode)" }
     if (Get-Service CheckpointServer -ErrorAction SilentlyContinue) { throw "SP-InteractiveUninstallKeepsData: CheckpointServer still registered" }
     if (Test-Path -LiteralPath (Join-Path $root "Server\GameClub.Server.exe")) { throw "SP-InteractiveUninstallKeepsData: binaries remain" }
