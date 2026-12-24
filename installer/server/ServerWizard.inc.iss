@@ -59,6 +59,7 @@ var
   GPostinstallFailureShown: Boolean;
   GSetupFailureExitCode: Integer;
   GSetupFailurePhase: String;
+  GChosenInstallRoot: String;
 
 function WindowsServiceExists(const ServiceName: String): Boolean;
 var Rc: Integer;
@@ -175,7 +176,7 @@ procedure AbortExistingDataKept(const Reason: String);
 var
   PgPath, LogPath: String;
 begin
-  PgPath := AddBackslash(ExpandConstant('{app}')) + 'pgdata';
+  PgPath := AddBackslash(ResolveFreshInstallRoot) + 'pgdata';
   Log('CHECKPOINT_EXISTING_DATA_KEPT reason=' + Reason + ' pgdata=' + PgPath);
   LogPath := ExpandConstant('{log}');
   if not WizardSilent then
@@ -191,7 +192,7 @@ var
   Content: AnsiString;
 begin
   if not IsFirstInstall then Exit;
-  PgPath := AddBackslash(ExpandConstant('{app}')) + 'pgdata';
+  PgPath := AddBackslash(ResolveFreshInstallRoot) + 'pgdata';
   if not DirExists(PgPath) then Exit;
   VerFile := PgPath + '\PG_VERSION';
   if not FileExists(VerFile) then
@@ -889,7 +890,7 @@ begin
   Unknown := False;
   Count := 0;
   Result := False;
-  ScriptPath := ExpandConstant('{app}\tools\Get-InstallerOpenSessionCount.ps1');
+  ScriptPath := AddBackslash(CurrentInstallRoot) + 'tools\Get-InstallerOpenSessionCount.ps1';
   if not FileExists(ScriptPath) then
   begin
     Log('CHECKPOINT_OPEN_SESSION_COUNT reason=open_session_count_unknown_server_unreachable');
@@ -1062,6 +1063,7 @@ begin
       Result := False;
       Exit;
     end;
+    RememberChosenInstallRoot(WizardForm.DirEdit.Text);
     EvaluatePgDataForFreshInstall;
     Exit;
   end;

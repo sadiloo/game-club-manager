@@ -56,22 +56,6 @@ begin
   Result := not IsLegacyInstallLayout;
 end;
 
-function GetInstallDataRoot: String;
-begin
-  if IsLegacyInstallLayout then
-    Result := ExpandConstant('{commonappdata}\Checkpoint')
-  else
-    Result := ExpandConstant('{app}');
-end;
-
-function GetInstalledServerDir: String;
-begin
-  if IsLegacyInstallLayout then
-    Result := ExpandConstant('{app}')
-  else
-    Result := ExpandConstant('{app}\Server');
-end;
-
 function NormalizeInstallDir(const Raw: String): String;
 var S: String; I: Integer; C: Char;
 begin
@@ -89,6 +73,63 @@ begin
   if (Length(S) > 3) and (S[Length(S)] = '\') then
     S := Copy(S, 1, Length(S) - 1);
   Result := S;
+end;
+
+function ResolveEarlyTargetDir: String;
+var Dir, Prev: String;
+begin
+  Dir := NormalizeInstallDir(ExpandConstant('{param:DIR|}'));
+  if Dir <> '' then
+  begin
+    Result := Dir;
+    Exit;
+  end;
+  Prev := NormalizeInstallDir(GetPreviousInstallLocation);
+  if Prev <> '' then
+  begin
+    Result := Prev;
+    Exit;
+  end;
+  Result := 'C:\Checkpoint';
+end;
+
+procedure RememberChosenInstallRoot(const Dir: String);
+begin
+  GChosenInstallRoot := NormalizeInstallDir(Dir);
+end;
+
+function CurrentInstallRoot: String;
+begin
+  if GChosenInstallRoot <> '' then
+    Result := GChosenInstallRoot
+  else
+    Result := ResolveEarlyTargetDir;
+end;
+
+function ResolveFreshInstallRoot: String;
+begin
+  if GChosenInstallRoot <> '' then
+    Result := GChosenInstallRoot
+  else if WizardSilent or (not IsFirstInstall) then
+    Result := ResolveEarlyTargetDir
+  else
+    Result := NormalizeInstallDir(WizardForm.DirEdit.Text);
+end;
+
+function GetInstallDataRoot: String;
+begin
+  if IsLegacyInstallLayout then
+    Result := ExpandConstant('{commonappdata}\Checkpoint')
+  else
+    Result := CurrentInstallRoot;
+end;
+
+function GetInstalledServerDir: String;
+begin
+  if IsLegacyInstallLayout then
+    Result := CurrentInstallRoot
+  else
+    Result := CurrentInstallRoot + '\Server';
 end;
 
 function ToPersianDigits(const S: String): String;
@@ -339,8 +380,8 @@ end;
 procedure EnforceSilentInstallDir;
 var Dir: String;
 begin
-  Dir := ExpandConstant('{param:DIR|}');
-  if Dir = '' then Dir := ExpandConstant('{app}');
+  Dir := ResolveEarlyTargetDir;
+  RememberChosenInstallRoot(Dir);
   if not ValidateInstallDirValue(Dir) then
     ExitProcess(CHECKPOINT_EXIT_INVALID_INSTALL_DIR);
 end;
@@ -352,7 +393,7 @@ begin
   Wanted := NormalizeInstallDir(ExpandConstant('{param:DIR|}'));
   if Wanted = '' then Exit;
   Installed := NormalizeInstallDir(GetPreviousInstallLocation);
-  if Installed = '' then Installed := NormalizeInstallDir(ExpandConstant('{app}'));
+  if Installed = '' then Installed := ResolveEarlyTargetDir;
   if CompareText(Wanted, Installed) <> 0 then
   begin
     Log('CHECKPOINT_UPGRADE_DIR_LOCKED installed=' + Installed + ' wanted=' + Wanted);

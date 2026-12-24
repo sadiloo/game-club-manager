@@ -201,6 +201,8 @@ begin
       AbortDowngradeBlocked(Installed, NewVer);
     end;
   end;
+  if WizardSilent or (not IsFirstInstall) then
+    RememberChosenInstallRoot(ResolveEarlyTargetDir);
   EnforceUpgradeDirLock;
   if WizardSilent and IsFirstInstall then
     EnforceSilentInstallDir;
