@@ -1195,7 +1195,8 @@ function Assert-InstallerUpgradeLeftStoppedNoDump {
         throw "${LegLabel}: Inno log shows an upgrade restore start without a pre-upgrade backup"
     }
     # PO-F: the exact recovery command (Inno + PowerShell lines).
-    $recoveryPattern = 'CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="[^"]+\.exe" /SKIPSESSIONCHECK=1 /LOG="C:\\ProgramData\\Checkpoint\\logs\\setup-recovery\.log"'
+    $recoveryLog = Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs\setup-recovery.log"
+    $recoveryPattern = 'CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="[^"]+\.exe" /SKIPSESSIONCHECK=1 /LOG="' + [regex]::Escape($recoveryLog) + '"'
     $recoveryHits = @(Select-String -LiteralPath $InnoLogPath -Pattern $recoveryPattern)
     if ($recoveryHits.Count -lt 2) {
         throw "${LegLabel}: Inno log must carry the recovery_command line from Setup and from PowerShell; found $($recoveryHits.Count)"
