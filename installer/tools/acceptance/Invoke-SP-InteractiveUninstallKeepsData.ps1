@@ -72,13 +72,31 @@ function Get-WindowText($win) {
     return ($texts -join "`n")
 }
 
+function Test-DialogButtonMatch($el, [string] $Name) {
+    if ($el.Current.ControlType.ProgrammaticName -ne "ControlType.Button") { return $false }
+    $n = [string]$el.Current.Name
+    $id = [string]$el.Current.AutomationId
+    $aliases = @($Name)
+    $autoId = ""
+    switch ($Name) {
+        "بله" { $aliases += "Yes"; $autoId = "6" }
+        "خیر" { $aliases += "No"; $autoId = "7" }
+        "تأیید" { $aliases += "OK"; $autoId = "1" }
+        "OK" { $aliases += @("تأیید", "OK"); $autoId = "1" }
+        "پایان" { $aliases += "Finish" }
+        "Finish" { $aliases += "پایان" }
+    }
+    if ($autoId -and $id -eq $autoId) { return $true }
+    foreach ($alias in $aliases) {
+        if ($n -and $alias -and $n.Contains($alias)) { return $true }
+    }
+    return $false
+}
+
 function Get-NamedButton($win, [string] $Name) {
     $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($el in $all) {
-        $n = [string]$el.Current.Name
-        if ($n -and $n.Contains($Name) -and $el.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {
-            return $el
-        }
+        if (Test-DialogButtonMatch $el $Name) { return $el }
     }
     return $null
 }
@@ -105,14 +123,11 @@ function Assert-DefaultNoAndPressEnter($win, [int] $RootPid) {
 function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec, [int] $RootPid) {
     $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
     while ([datetime]::UtcNow -lt $deadline) {
-        $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($el in $all) {
-            $n = [string]$el.Current.Name
-            if ($n -and $n.Contains($Name) -and $el.Current.ControlType.ProgrammaticName -eq "ControlType.Button") {
-                $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-                $inv.Invoke()
-                return
-            }
+        $btn = Get-NamedButton $win $Name
+        if ($btn) {
+            $inv = $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+            $inv.Invoke()
+            return
         }
         Start-Sleep -Milliseconds 250
         try { $win = Get-UninstallWindow $RootPid 5 } catch { }
@@ -166,9 +181,11 @@ function Invoke-InteractiveUninstall([string] $Step1, [string] $Step2) {
         try {
             $win = Get-UninstallWindow $proc.Id 3
             $text = Get-WindowText $win
-            if ($text.Contains("پایان") -or $text.Contains("Finish") -or $text.Contains("تأیید")) {
+            if ($text.Contains("با موفقیت حذف شد") -or $text.Contains("پایان") -or $text.Contains("Finish") -or $text.Contains("تأیید") -or $text.Contains("OK")) {
                 try { Click-NamedButton $win "تأیید" 3 $proc.Id } catch {
-                    try { Click-NamedButton $win "پایان" 3 $proc.Id } catch { }
+                    try { Click-NamedButton $win "OK" 3 $proc.Id } catch {
+                        try { Click-NamedButton $win "پایان" 3 $proc.Id } catch { }
+                    }
                 }
             }
         } catch { }
