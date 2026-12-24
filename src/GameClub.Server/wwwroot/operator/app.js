@@ -1118,6 +1118,7 @@ document.getElementById("loginBtn").onclick = async () => {
     if (typeof pllRefreshForRole === "function") pllRefreshForRole(currentRole);
     if (typeof kioskpwRefreshForRole === "function") kioskpwRefreshForRole(currentRole);
     if (typeof usersRefreshForRole === "function") usersRefreshForRole(currentRole);
+    if (typeof backupRefreshForRole === "function") backupRefreshForRole(currentRole);
     await refreshServerStatusChip();
     operatorStatusInterval = setInterval(() => {
       if (!isOperatorAppVisible()) return;
@@ -1151,6 +1152,7 @@ document.getElementById("loginBtn").onclick = async () => {
 
 document.getElementById("logoutBtn").onclick = async () => {
   sessionExpiryHandling = false;
+  if (typeof backupDestroyUi === "function") backupDestroyUi();
   showLoginAfterSessionEnd(false);
   try {
     await api("/api/operator/auth/logout", { method: "POST", suppressError: true });
@@ -7240,3 +7242,526 @@ if (typeof window !== "undefined") {
   window.USERS_COPY = USERS_COPY;
 }
 // --- end users admin UI ---
+
+// --- 057 first-run setup + backup settings ---
+var SETUP_COPY = {
+  title: "تنظیمات اولیهٔ حساب‌ها و رمزها",
+  subtitle: "برای شروع، حساب‌های پنل را بسازید. یک مدیر و یک اپراتور الزامی است.",
+  managersTitle: "مدیران",
+  managersBody: "هر مدیر حساب جدای خودش را دارد.",
+  manager1: "مدیر اول",
+  required: "(الزامی)",
+  managersMore: "مدیر دیگری هم اضافه می‌کنم",
+  managersCount: "تعداد مدیران دیگر",
+  operatorsTitle: "اپراتورها",
+  operatorsBody: "اپراتور با این حساب وارد پنل می‌شود.",
+  operator1: "اپراتور اول",
+  operatorsMore: "اپراتور دیگری هم اضافه می‌کنم",
+  operatorsCount: "تعداد اپراتورهای دیگر",
+  username: "نام کاربری",
+  usernameHint: "۳ تا ۲۰ نویسه؛ حرف لاتین، رقم، _ و .",
+  pin: "رمز",
+  pinHint: "۴ تا ۸ رقم. ۱۲۳۴، ۱۱۱۱، ۰۰۰۰ و رمزی که همهٔ رقم‌هایش یکی است پذیرفته نمی‌شود.",
+  pinRepeat: "تکرار رمز",
+  showPins: "نمایش رمزها",
+  submit: "ساخت حساب‌ها",
+  submitting: "در حال ساخت حساب‌ها…",
+  done: "حساب‌ها ساخته شد. با نام کاربری و رمز یکی از مدیرها وارد شوید.",
+  alreadyDone: "حساب‌ها قبلاً روی این سرور ساخته شده‌اند. با حساب خودتان وارد شوید.",
+  statusFail: "وضعیت راه‌اندازی خوانده نشد. صفحه را تازه کنید.",
+  retry: "تلاش دوباره",
+  lanOnly: "راه‌اندازی اولیه فقط از خود رایانهٔ سرور قابل انجام است. پنل را روی رایانهٔ سرور باز کنید و حساب‌ها را بسازید.",
+  errUserEmpty: "نام کاربری را وارد کنید.",
+  errUserLen: "نام کاربری باید ۳ تا ۲۰ نویسه باشد.",
+  errUserChars: "نام کاربری فقط حرف لاتین، رقم، _ و . می‌پذیرد.",
+  errUserDup: "این نام کاربری برای حساب دیگری در همین فرم انتخاب شده است.",
+  errPinEmpty: "رمز را وارد کنید.",
+  errPinLen: "رمز باید ۴ تا ۸ رقم باشد.",
+  errPinWeak: "این رمز ساده است و پذیرفته نمی‌شود.",
+  errPin2Empty: "رمز را دوباره وارد کنید.",
+  errPin2Match: "دو رمز یکی نیستند."
+};
+
+var BACKUP_COPY = {
+  title: "پشتیبان‌گیری",
+  body: "پشتیبان روزانه ساعت ۹ صبح در ⁨C:\\ProgramData\\Checkpoint\\backups⁩ ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.",
+  secondaryTitle: "پوشهٔ دوم پشتیبان",
+  secondaryBody: "یک پوشه روی دیسک دیگر یا فلشِ وصل به رایانهٔ سرور بنویسید تا یک نسخه هم آنجا ذخیره شود.",
+  pathLabel: "مسیر پوشه روی رایانهٔ سرور",
+  placeholder: "D:\\CheckpointBackup",
+  hint: "مثال: ⁨D:\\CheckpointBackup⁩ یا ⁨E:\\Checkpoint\\backups⁩",
+  check: "بررسی مسیر",
+  save: "ذخیره",
+  warnEmpty: "بدون پوشهٔ دوم، فقط یک نسخه از پشتیبان روی همین دیسک می‌ماند. بعداً می‌توانید پوشه را اضافه کنید.",
+  warnSame: "این پوشه روی همان دیسک پشتیبان اصلی است. اگر این دیسک خراب شود، هر دو از دست می‌روند.",
+  warnUnavailable: "پوشهٔ دوم پشتیبان در زمان اجرا در دسترس نیست.",
+  checkOk: "این مسیر روی سرور پیدا شد و قابل نوشتن است.",
+  saved: "ذخیره شد.",
+  savedCleared: "پوشهٔ دوم برداشته شد.",
+  loading: "در حال خواندن…",
+  saving: "در حال ذخیره…",
+  readFail: "تنظیم پشتیبان خوانده نشد.",
+  retry: "تلاش دوباره",
+  offline: "سرور در دسترس نیست. اتصال را بررسی کنید.",
+  role: "فقط مدیر یا مالک می‌تواند این کار را انجام دهد.",
+  generic: "کار انجام نشد. دوباره تلاش کنید."
+};
+
+function setupText(el, value) {
+  if (el) el.textContent = value == null ? "" : String(value);
+}
+
+function setupNormalizeDigits(value) {
+  return String(value || "").replace(/[\u06F0-\u06F9]/g, function (c) {
+    return String(c.charCodeAt(0) - 0x06F0);
+  }).replace(/[\u0660-\u0669]/g, function (c) {
+    return String(c.charCodeAt(0) - 0x0660);
+  });
+}
+
+function setupShowLoginOnly() {
+  var setup = document.getElementById("firstRunSetup");
+  var lan = document.getElementById("firstRunLanOnly");
+  var login = document.getElementById("login");
+  if (setup) setup.classList.add("hidden");
+  if (lan) lan.classList.add("hidden");
+  if (login) login.classList.remove("hidden");
+}
+
+async function setupBoot() {
+  var fail = document.getElementById("setupStatusFail");
+  var retry = document.getElementById("setupStatusRetry");
+  if (fail) fail.classList.add("hidden");
+  if (retry) retry.remove();
+  try {
+    var res = await fetch("/api/operator/setup/status", { credentials: "include" });
+    if (!res.ok) throw new Error("status");
+    var body = await res.json();
+    if (body && body.needsSetup && body.canSetupHere) {
+      setupRenderForm();
+      return;
+    }
+    if (body && body.needsSetup && !body.canSetupHere) {
+      var login = document.getElementById("login");
+      var setup = document.getElementById("firstRunSetup");
+      var lan = document.getElementById("firstRunLanOnly");
+      if (login) login.classList.add("hidden");
+      if (setup) setup.classList.add("hidden");
+      if (lan) {
+        setupText(lan, SETUP_COPY.lanOnly);
+        lan.classList.remove("hidden");
+      }
+      return;
+    }
+    setupShowLoginOnly();
+  } catch (_) {
+    setupShowLoginOnly();
+    if (fail) {
+      setupText(fail, SETUP_COPY.statusFail);
+      fail.classList.remove("hidden");
+    }
+    var login = document.getElementById("login");
+    if (login && !document.getElementById("setupStatusRetry")) {
+      retry = document.createElement("button");
+      retry.type = "button";
+      retry.id = "setupStatusRetry";
+      setupText(retry, SETUP_COPY.retry);
+      retry.addEventListener("click", function () { setupBoot(); });
+      login.appendChild(retry);
+    }
+  }
+}
+
+function setupRenderForm() {
+  var login = document.getElementById("login");
+  var root = document.getElementById("firstRunSetup");
+  if (login) login.classList.add("hidden");
+  if (!root) return;
+  root.classList.remove("hidden");
+  root.replaceChildren();
+  var title = document.createElement("h1");
+  title.id = "firstRunSetupTitle";
+  setupText(title, SETUP_COPY.title);
+  var sub = document.createElement("p");
+  setupText(sub, SETUP_COPY.subtitle);
+  root.appendChild(title);
+  root.appendChild(sub);
+  root.appendChild(setupRoleCard("managers"));
+  root.appendChild(setupRoleCard("operators"));
+  var show = document.createElement("label");
+  var showBox = document.createElement("input");
+  showBox.type = "checkbox";
+  showBox.id = "setupShowPins";
+  show.appendChild(showBox);
+  show.appendChild(document.createTextNode(SETUP_COPY.showPins));
+  root.appendChild(show);
+  showBox.addEventListener("change", function () {
+    root.querySelectorAll("input[data-setup-pin]").forEach(function (input) {
+      input.type = showBox.checked ? "text" : "password";
+    });
+  });
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "setupSubmitBtn";
+  setupText(btn, SETUP_COPY.submit);
+  root.appendChild(btn);
+  var err = document.createElement("p");
+  err.id = "setupServerError";
+  err.setAttribute("role", "alert");
+  root.appendChild(err);
+  btn.addEventListener("click", setupSubmit);
+}
+
+function setupRoleCard(kind) {
+  var isMgr = kind === "managers";
+  var section = document.createElement("section");
+  var h2 = document.createElement("h2");
+  setupText(h2, isMgr ? SETUP_COPY.managersTitle : SETUP_COPY.operatorsTitle);
+  var body = document.createElement("p");
+  setupText(body, isMgr ? SETUP_COPY.managersBody : SETUP_COPY.operatorsBody);
+  section.appendChild(h2);
+  section.appendChild(body);
+  section.appendChild(setupAccountCard(kind, 1, true));
+  var more = document.createElement("label");
+  var box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = isMgr ? "setupMoreManagers" : "setupMoreOperators";
+  more.appendChild(box);
+  more.appendChild(document.createTextNode(isMgr ? SETUP_COPY.managersMore : SETUP_COPY.operatorsMore));
+  section.appendChild(more);
+  var countWrap = document.createElement("div");
+  countWrap.id = isMgr ? "setupManagerCountWrap" : "setupOperatorCountWrap";
+  countWrap.className = "hidden";
+  var countLabel = document.createElement("label");
+  setupText(countLabel, isMgr ? SETUP_COPY.managersCount : SETUP_COPY.operatorsCount);
+  var select = document.createElement("select");
+  select.id = isMgr ? "setupManagerCount" : "setupOperatorCount";
+  for (var n = 1; n <= 9; n++) {
+    var opt = document.createElement("option");
+    opt.value = String(n);
+    setupText(opt, String(n));
+    select.appendChild(opt);
+  }
+  countLabel.appendChild(select);
+  countWrap.appendChild(countLabel);
+  section.appendChild(countWrap);
+  var extras = document.createElement("div");
+  extras.id = isMgr ? "setupManagerExtras" : "setupOperatorExtras";
+  section.appendChild(extras);
+  function sync() {
+    countWrap.classList.toggle("hidden", !box.checked);
+    extras.replaceChildren();
+    if (!box.checked) return;
+    var count = parseInt(select.value, 10) || 1;
+    for (var i = 2; i <= count + 1; i++) extras.appendChild(setupAccountCard(kind, i, false));
+  }
+  box.addEventListener("change", sync);
+  select.addEventListener("change", sync);
+  return section;
+}
+
+function setupAccountCard(kind, index, required) {
+  var card = document.createElement("div");
+  card.setAttribute("data-setup-card", kind + "-" + index);
+  var h = document.createElement("h3");
+  var label = (kind === "managers" ? "مدیر " : "اپراتور ") + String(index);
+  if (index === 1) label = kind === "managers" ? SETUP_COPY.manager1 : SETUP_COPY.operator1;
+  setupText(h, required ? label + " " + SETUP_COPY.required : label);
+  card.appendChild(h);
+  card.appendChild(setupField(kind, index, "username", SETUP_COPY.username, "text", SETUP_COPY.usernameHint));
+  card.appendChild(setupField(kind, index, "pin", SETUP_COPY.pin, "password", SETUP_COPY.pinHint));
+  card.appendChild(setupField(kind, index, "pinConfirm", SETUP_COPY.pinRepeat, "password", ""));
+  return card;
+}
+
+function setupField(kind, index, field, labelText, type, hint) {
+  var wrap = document.createElement("label");
+  setupText(wrap, labelText);
+  var input = document.createElement("input");
+  input.type = type;
+  input.dir = "ltr";
+  input.setAttribute("data-setup-kind", kind);
+  input.setAttribute("data-setup-index", String(index));
+  input.setAttribute("data-setup-field", field);
+  if (field !== "username") input.setAttribute("data-setup-pin", "1");
+  wrap.appendChild(input);
+  if (hint) {
+    var help = document.createElement("span");
+    setupText(help, hint);
+    wrap.appendChild(help);
+  }
+  var err = document.createElement("span");
+  err.setAttribute("data-setup-error", kind + "-" + index + "-" + field);
+  wrap.appendChild(err);
+  return wrap;
+}
+
+function setupVisibleCards() {
+  var cards = [];
+  document.querySelectorAll("#firstRunSetup [data-setup-card]").forEach(function (card) {
+    cards.push(card);
+  });
+  return cards;
+}
+
+function setupReadCard(card) {
+  function val(field) {
+    var input = card.querySelector('[data-setup-field="' + field + '"]');
+    return input ? input.value : "";
+  }
+  var kind = (card.getAttribute("data-setup-card") || "").split("-")[0];
+  return {
+    kind: kind,
+    index: (card.getAttribute("data-setup-card") || "").split("-")[1],
+    username: String(val("username") || "").trim(),
+    pin: setupNormalizeDigits(val("pin")),
+    pinConfirm: setupNormalizeDigits(val("pinConfirm")),
+    role: kind === "managers" ? "Manager" : "Operator"
+  };
+}
+
+function setupValidate() {
+  var cards = setupVisibleCards().map(setupReadCard);
+  var seen = {};
+  var firstBad = null;
+  cards.forEach(function (row) {
+    function mark(field, msg) {
+      var el = document.querySelector('[data-setup-error="' + row.kind + "-" + row.index + "-" + field + '"]');
+      setupText(el, msg);
+      if (!firstBad) firstBad = document.querySelector('[data-setup-kind="' + row.kind + '"][data-setup-index="' + row.index + '"][data-setup-field="' + field + '"]');
+    }
+    ["username", "pin", "pinConfirm"].forEach(function (field) {
+      var el = document.querySelector('[data-setup-error="' + row.kind + "-" + row.index + "-" + field + '"]');
+      setupText(el, "");
+    });
+    if (!row.username) mark("username", SETUP_COPY.errUserEmpty);
+    else if (row.username.length < 3 || row.username.length > 20) mark("username", SETUP_COPY.errUserLen);
+    else if (!/^[A-Za-z0-9_.]+$/.test(row.username)) mark("username", SETUP_COPY.errUserChars);
+    else if (seen[row.username.toLowerCase()]) mark("username", SETUP_COPY.errUserDup);
+    else seen[row.username.toLowerCase()] = true;
+    if (!row.pin) mark("pin", SETUP_COPY.errPinEmpty);
+    else if (!/^[0-9]{4,8}$/.test(row.pin)) mark("pin", SETUP_COPY.errPinLen);
+    else if (row.pin === "1234" || row.pin === "1111" || row.pin === "0000" || /^([0-9])\1+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinWeak);
+    if (!row.pinConfirm) mark("pinConfirm", SETUP_COPY.errPin2Empty);
+    else if (row.pinConfirm !== row.pin) mark("pinConfirm", SETUP_COPY.errPin2Match);
+  });
+  if (firstBad) firstBad.focus();
+  return firstBad ? null : cards;
+}
+
+async function setupSubmit() {
+  var btn = document.getElementById("setupSubmitBtn");
+  var err = document.getElementById("setupServerError");
+  setupText(err, "");
+  var cards = setupValidate();
+  if (!cards) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    setupText(btn, SETUP_COPY.submitting);
+  }
+  try {
+    var res = await fetch("/api/operator/setup", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ users: cards.map(function (c) {
+        return { username: c.username, pin: c.pin, pinConfirm: c.pinConfirm, role: c.role };
+      }) })
+    });
+    var body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (res.status === 409) {
+      setupShowLoginOnly();
+      var already = document.getElementById("setupAlreadyBanner");
+      if (already) {
+        setupText(already, SETUP_COPY.alreadyDone);
+        already.classList.remove("hidden");
+      }
+      return;
+    }
+    if (!res.ok) {
+      setupText(err, body.message || SETUP_COPY.errUserEmpty);
+      return;
+    }
+    var firstManager = cards.filter(function (c) { return c.role === "Manager"; })[0];
+    setupShowLoginOnly();
+    var done = document.getElementById("setupDoneBanner");
+    if (done) {
+      setupText(done, SETUP_COPY.done);
+      done.classList.remove("hidden");
+    }
+    var username = document.getElementById("username");
+    var pin = document.getElementById("pin");
+    if (username && firstManager) username.value = firstManager.username;
+    if (pin) {
+      pin.value = "";
+      pin.focus();
+    }
+  } catch (_) {
+    setupText(err, BACKUP_COPY.offline);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      setupText(btn, SETUP_COPY.submit);
+    }
+  }
+}
+
+function backupDestroyUi() {
+  var section = document.getElementById("backupSecondarySection");
+  if (section) section.remove();
+}
+
+function backupRefreshForRole(role) {
+  if (role !== "Manager" && role !== "Owner") {
+    backupDestroyUi();
+    return;
+  }
+  backupEnsureUi();
+}
+
+function backupEnsureUi() {
+  var mgr = document.getElementById("managerPanel");
+  if (!mgr) return;
+  if (document.getElementById("backupSecondarySection")) {
+    backupLoad();
+    return;
+  }
+  var section = document.createElement("section");
+  section.id = "backupSecondarySection";
+  var h = document.createElement("h3");
+  setupText(h, BACKUP_COPY.title);
+  var body = document.createElement("p");
+  setupText(body, BACKUP_COPY.body);
+  var h4 = document.createElement("h4");
+  setupText(h4, BACKUP_COPY.secondaryTitle);
+  var cap = document.createElement("p");
+  setupText(cap, BACKUP_COPY.secondaryBody);
+  var label = document.createElement("label");
+  setupText(label, BACKUP_COPY.pathLabel);
+  var input = document.createElement("input");
+  input.id = "backupSecondaryPath";
+  input.dir = "ltr";
+  input.placeholder = BACKUP_COPY.placeholder;
+  label.appendChild(input);
+  var hint = document.createElement("p");
+  setupText(hint, BACKUP_COPY.hint);
+  var warn = document.createElement("p");
+  warn.id = "backupSecondaryWarn";
+  warn.setAttribute("role", "status");
+  var checkBtn = document.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.id = "backupCheckBtn";
+  setupText(checkBtn, BACKUP_COPY.check);
+  var saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.id = "backupSaveBtn";
+  setupText(saveBtn, BACKUP_COPY.save);
+  var result = document.createElement("p");
+  result.id = "backupSaveResult";
+  result.setAttribute("role", "status");
+  section.appendChild(h);
+  section.appendChild(body);
+  section.appendChild(h4);
+  section.appendChild(cap);
+  section.appendChild(label);
+  section.appendChild(hint);
+  section.appendChild(warn);
+  section.appendChild(saveBtn);
+  section.appendChild(checkBtn);
+  section.appendChild(result);
+  var users = document.getElementById("usersAdminSection");
+  if (users && users.parentNode === mgr) {
+    if (users.nextSibling) mgr.insertBefore(section, users.nextSibling);
+    else mgr.appendChild(section);
+  } else {
+    var kiosk = document.getElementById("kioskPasswordsSection");
+    if (kiosk && kiosk.parentNode === mgr) {
+      if (kiosk.nextSibling) mgr.insertBefore(section, kiosk.nextSibling);
+      else mgr.appendChild(section);
+    } else mgr.appendChild(section);
+  }
+  input.addEventListener("input", function () { backupPaintWarning(input.value, ""); });
+  checkBtn.addEventListener("click", backupCheck);
+  saveBtn.addEventListener("click", backupSave);
+  backupLoad();
+}
+
+function backupPaintWarning(path, serverWarning) {
+  var warn = document.getElementById("backupSecondaryWarn");
+  if (!warn) return;
+  var text = "";
+  if (serverWarning === "runtime_unavailable") text = BACKUP_COPY.warnUnavailable;
+  else if (serverWarning === "same_drive" || (/^[Cc]:\\/.test(path) && path)) text = BACKUP_COPY.warnSame;
+  else if (!path) text = BACKUP_COPY.warnEmpty;
+  setupText(warn, text);
+}
+
+async function backupLoad() {
+  var input = document.getElementById("backupSecondaryPath");
+  try {
+    var data = await api("/api/operator/settings/backup");
+    if (input) input.value = data.secondaryBackupDir || "";
+    backupPaintWarning(input ? input.value : "", data.warning || "");
+  } catch (e) {
+    var warn = document.getElementById("backupSecondaryWarn");
+    setupText(warn, e && e.status === 403 ? BACKUP_COPY.role : BACKUP_COPY.readFail);
+  }
+}
+
+async function backupCheck() {
+  var input = document.getElementById("backupSecondaryPath");
+  var result = document.getElementById("backupSaveResult");
+  try {
+    var res = await fetch("/api/operator/settings/backup/check", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secondaryBackupDir: input ? input.value : "" })
+    });
+    var body = await res.json();
+    if (!res.ok) {
+      setupText(result, body.message || BACKUP_COPY.generic);
+      return;
+    }
+    setupText(result, BACKUP_COPY.checkOk);
+    backupPaintWarning(input ? input.value : "", body.warning || "");
+  } catch (_) {
+    setupText(result, BACKUP_COPY.offline);
+  }
+}
+
+async function backupSave() {
+  var input = document.getElementById("backupSecondaryPath");
+  var result = document.getElementById("backupSaveResult");
+  var saveBtn = document.getElementById("backupSaveBtn");
+  if (saveBtn) setupText(saveBtn, BACKUP_COPY.saving);
+  try {
+    var res = await fetch("/api/operator/settings/backup", {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secondaryBackupDir: input ? input.value : "" })
+    });
+    var body = await res.json();
+    if (!res.ok) {
+      setupText(result, body.message || BACKUP_COPY.generic);
+      return;
+    }
+    setupText(result, (input && !input.value) ? BACKUP_COPY.savedCleared : BACKUP_COPY.saved);
+    backupPaintWarning(input ? input.value : "", body.warning || "");
+  } catch (_) {
+    setupText(result, BACKUP_COPY.offline);
+  } finally {
+    if (saveBtn) setupText(saveBtn, BACKUP_COPY.save);
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.setupBoot = setupBoot;
+  window.backupRefreshForRole = backupRefreshForRole;
+  window.backupDestroyUi = backupDestroyUi;
+}
+

@@ -304,19 +304,22 @@ if ((Test-Phase @("accounts")) -and -not $isUpgrade) {
         GAMECLUB_API_KEY      = $apiKey
         Urls                  = "http://0.0.0.0:5000"
     }
-    if ($initialUsers.Count -lt 3) {
-        throw "CHECKPOINT_ACCOUNTS_INVALID expected three accounts (manager1, manager2, operator); got $($initialUsers.Count)"
-    }
-    # DEF-13b / PO-D: the server refuses to seed without a Manager and accepts role NAMES only; fail here first.
-    foreach ($u in $initialUsers) {
-        if (@("Owner", "Manager", "Operator") -cnotcontains [string]$u.role) {
-            throw "CHECKPOINT_ACCOUNTS_INVALID role must be a role name (Owner, Manager, Operator); got '$($u.role)'"
+    $accountsPresent = $AccountsFile -and (Test-Path -LiteralPath $AccountsFile)
+    if ($accountsPresent) {
+        if ($initialUsers.Count -lt 3) {
+            throw "CHECKPOINT_ACCOUNTS_INVALID expected three accounts (manager1, manager2, operator); got $($initialUsers.Count)"
         }
+        # DEF-13b / PO-D: the server refuses to seed without a Manager and accepts role NAMES only; fail here first.
+        foreach ($u in $initialUsers) {
+            if (@("Owner", "Manager", "Operator") -cnotcontains [string]$u.role) {
+                throw "CHECKPOINT_ACCOUNTS_INVALID role must be a role name (Owner, Manager, Operator); got '$($u.role)'"
+            }
+        }
+        if (@($initialUsers | Where-Object { $_.role -ceq "Manager" }).Count -lt 1) {
+            throw "CHECKPOINT_ACCOUNTS_INVALID at least one Manager is required"
+        }
+        $serverJson.InitialUsers = $initialUsers
     }
-    if (@($initialUsers | Where-Object { $_.role -ceq "Manager" }).Count -lt 1) {
-        throw "CHECKPOINT_ACCOUNTS_INVALID at least one Manager is required"
-    }
-    $serverJson.InitialUsers = $initialUsers
     $json = $serverJson | ConvertTo-Json -Depth 5
     Set-Content -LiteralPath $configPath -Value $json -Encoding UTF8
     Set-CheckpointServerJsonAcl -ConfigPath $configPath

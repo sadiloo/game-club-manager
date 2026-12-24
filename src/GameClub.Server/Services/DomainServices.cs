@@ -1558,9 +1558,7 @@ public sealed class DatabaseSeed
                 }
                 else if (!allowDefaultDevelopmentUsers)
                 {
-                    throw new InvalidOperationException(
-                        "InitialUsers seeding refused: no InitialUsers configured (at least one Manager is required); "
-                        + "the default manager/operator PINs are only used in Development or on an isolated gameclub_test_* database.");
+                    // 057: installed 0-user setup mode. Empty InitialUsers leaves operator_users empty.
                 }
                 else
                 {

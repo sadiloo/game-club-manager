@@ -240,11 +240,16 @@
   <section id="login">
     <h1>ورود اپراتور</h1>
     <p id="sessionExpiryBanner" class="alert hidden" role="alert">نشست شما منقضی شد. دوباره وارد شوید.</p>
+    <p id="setupDoneBanner" class="alert hidden" role="status"></p>
+    <p id="setupAlreadyBanner" class="alert hidden" role="alert"></p>
+    <p id="setupStatusFail" class="hidden"></p>
     <label>نام کاربری <input id="username" autocomplete="username" /></label>
     <label>رمز <input id="pin" type="password" autocomplete="current-password" /></label>
     <button id="loginBtn" type="button">ورود</button>
     <p id="loginError" class="hidden"></p>
   </section>
+  <section id="firstRunSetup" class="hidden" aria-labelledby="firstRunSetupTitle"></section>
+  <p id="firstRunLanOnly" class="hidden"></p>
   <section id="app" class="hidden">
     <div id="appHeader">
       <h1>سالن</h1>
@@ -454,5 +459,10 @@
   <div id="cpLayerRoot"></div>
   <script src="/operator/cp-layer.js"></script>
   <script src="/operator/app.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      setupBoot();
+    });
+  </script>
 </body>
 </html>

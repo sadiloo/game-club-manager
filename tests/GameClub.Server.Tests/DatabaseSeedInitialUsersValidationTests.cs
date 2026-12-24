@@ -99,12 +99,21 @@ public sealed class DatabaseSeedInitialUsersValidationTests
         AssertSeedingRefusedAsync(Config(("op1", "Operator", Hash), ("owner", "Owner", Hash)), "at least one Manager is required");
 
     [Fact]
-    public Task empty_initial_users_is_refused_and_never_creates_default_pins() =>
-        AssertSeedingRefusedAsync(new ConfigurationBuilder().Build(), "no InitialUsers configured");
+    public Task empty_initial_users_starts_with_zero_users_and_never_creates_default_pins() =>
+        AssertZeroUsersWithoutDefaultPinsAsync(new ConfigurationBuilder().Build());
 
     [Fact]
-    public Task null_configuration_without_development_defaults_is_refused() =>
-        AssertSeedingRefusedAsync(null, "no InitialUsers configured");
+    public Task null_configuration_without_development_defaults_starts_with_zero_users() =>
+        AssertZeroUsersWithoutDefaultPinsAsync(null);
+
+    private static Task AssertZeroUsersWithoutDefaultPinsAsync(IConfiguration? config) =>
+        WithIsolatedDbAsync(async db =>
+        {
+            await DatabaseSeed.EnsureAsync(db, config, allowDefaultDevelopmentUsers: false);
+            db.ChangeTracker.Clear();
+            Assert.False(await db.OperatorUsers.AnyAsync());
+            Assert.DoesNotContain(await db.OperatorUsers.Select(u => u.Username).ToListAsync(), u => u is "manager" or "operator");
+        });
 
     [Fact]
     public Task role_names_are_case_insensitive_and_seeded_as_given() =>

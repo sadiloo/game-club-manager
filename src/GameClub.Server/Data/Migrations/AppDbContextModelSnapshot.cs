@@ -53,6 +53,24 @@ namespace GameClub.Server.Data.Migrations
                     b.ToTable("audit_log", (string)null);
                 });
 
+            modelBuilder.Entity("GameClub.Server.Data.Entities.BranchBackupSettingsEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("SecondaryBackupDir")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("branch_backup_settings", (string)null);
+                });
+
             modelBuilder.Entity("GameClub.Server.Data.Entities.BranchCafeSettingsEntity", b =>
                 {
                     b.Property<int>("Id")

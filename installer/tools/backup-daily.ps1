@@ -59,6 +59,14 @@ try {
 
     Test-PostgresDumpReadable -DumpPath $dump
 
+    if (-not $SecondaryBackupDir) {
+        $sidecar = Join-Path (Split-Path -Parent $ServerJsonPath) "backup-settings.json"
+        if (Test-Path -LiteralPath $sidecar) {
+            $side = Get-Content -LiteralPath $sidecar -Raw | ConvertFrom-Json
+            if ($side.secondaryBackupDir) { $SecondaryBackupDir = [string]$side.secondaryBackupDir }
+        }
+    }
+
     if ($SecondaryBackupDir) {
         if (-not (Test-Path -LiteralPath $SecondaryBackupDir)) {
             Set-Content -LiteralPath $secondaryMissingFlag -Value "پوشهٔ دوم پشتیبان در زمان اجرا در دسترس نیست." -Encoding UTF8
@@ -69,6 +77,8 @@ try {
         if (Test-Path -LiteralPath $secondaryMissingFlag) {
             Remove-Item -LiteralPath $secondaryMissingFlag -Force
         }
+    } elseif (-not (Test-Path -LiteralPath $secondaryMissingFlag)) {
+        Set-Content -LiteralPath $secondaryMissingFlag -Value "پوشهٔ دوم پشتیبان انتخاب نشده است." -Encoding UTF8
     }
 
     Write-BackupLog "backup ok $dump"

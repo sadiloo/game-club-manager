@@ -78,6 +78,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<BranchCafeSettingsEntity> BranchCafeSettings => Set<BranchCafeSettingsEntity>();
 
+    public DbSet<BranchBackupSettingsEntity> BranchBackupSettings => Set<BranchBackupSettingsEntity>();
+
     public DbSet<PanelLoginIpLockSettingsEntity> PanelLoginIpLockSettings => Set<PanelLoginIpLockSettingsEntity>();
 
     public DbSet<ShiftEntity> Shifts => Set<ShiftEntity>();
@@ -408,6 +410,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.ToTable("branch_cafe_settings");
             e.HasKey(x => x.Id);
+        });
+
+        modelBuilder.Entity<BranchBackupSettingsEntity>(e =>
+        {
+            e.ToTable("branch_backup_settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SecondaryBackupDir).HasMaxLength(512);
         });
 
         modelBuilder.Entity<PanelLoginIpLockSettingsEntity>(e =>
