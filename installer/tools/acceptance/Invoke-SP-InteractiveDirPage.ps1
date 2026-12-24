@@ -54,8 +54,24 @@ function Get-WindowText($win) {
     $texts = New-Object System.Collections.Generic.List[string]
     $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($el in $all) {
-        $name = [string]$el.Current.Name
-        if ($name) { $texts.Add($name) }
+        try {
+            $name = [string]$el.Current.Name
+            if ($name) { $texts.Add($name) }
+        } catch { }
+        try {
+            $tp = $null
+            if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$tp) -and $tp) {
+                $doc = [string]$tp.DocumentRange.GetText(-1)
+                if ($doc) { $texts.Add($doc) }
+            }
+        } catch { }
+        try {
+            $vp = $null
+            if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and $vp) {
+                $val = [string]$vp.Current.Value
+                if ($val) { $texts.Add($val) }
+            }
+        } catch { }
     }
     return ($texts -join "`n")
 }
