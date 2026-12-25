@@ -202,22 +202,19 @@ public sealed class KioskBrandMarkThemeTests
 
     private static void AssertMarkPixelsMatch(Image mark, string pngPath)
     {
-        var rendered = RenderMark(mark);
+        var source = Assert.IsAssignableFrom<BitmapSource>(mark.Source);
+        AssertBitmapsEqual(LoadPng(pngPath), source, pngPath + " source");
+        if (!mark.IsVisible)
+        {
+            return;
+        }
+
+        var rendered = RenderVisual(mark);
         var expected = RenderPng(pngPath, 64, 64);
         AssertBitmapsEqual(expected, rendered, pngPath);
     }
 
-    private static BitmapSource RenderMark(Image mark)
-    {
-        mark.UpdateLayout();
-        var width = Math.Max(1, (int)Math.Round(mark.ActualWidth));
-        var height = Math.Max(1, (int)Math.Round(mark.ActualHeight));
-        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        rtb.Render(mark);
-        return rtb;
-    }
-
-    private static BitmapSource RenderPng(string path, int width, int height)
+    private static BitmapSource LoadPng(string path)
     {
         var image = new BitmapImage();
         image.BeginInit();
@@ -225,25 +222,47 @@ public sealed class KioskBrandMarkThemeTests
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.EndInit();
         image.Freeze();
-        var visual = new Image
+        return image;
+    }
+
+    private static BitmapSource RenderVisual(Visual element)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
         {
-            Source = image,
-            Width = width,
-            Height = height,
-            Stretch = Stretch.Uniform,
-        };
-        visual.Measure(new Size(width, height));
-        visual.Arrange(new Rect(0, 0, width, height));
-        visual.UpdateLayout();
-        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            dc.DrawRectangle(
+                new VisualBrush(element) { Stretch = Stretch.None },
+                null,
+                new Rect(0, 0, 64, 64));
+        }
+
+        var rtb = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(visual);
         return rtb;
     }
 
+    private static BitmapSource RenderPng(string path, int width, int height)
+    {
+        var visual = new Image
+        {
+            Source = LoadPng(path),
+            Width = width,
+            Height = height,
+            Stretch = Stretch.Uniform,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        visual.Measure(new Size(width, height));
+        visual.Arrange(new Rect(0, 0, width, height));
+        visual.UpdateLayout();
+        return RenderVisual(visual);
+    }
+
     private static void AssertBitmapsEqual(BitmapSource expected, BitmapSource actual, string label)
     {
-        var width = Math.Min(expected.PixelWidth, actual.PixelWidth);
-        var height = Math.Min(expected.PixelHeight, actual.PixelHeight);
+        Assert.Equal(expected.PixelWidth, actual.PixelWidth);
+        Assert.Equal(expected.PixelHeight, actual.PixelHeight);
+        var width = expected.PixelWidth;
+        var height = expected.PixelHeight;
         var expectedPixels = CopyPixels(expected);
         var actualPixels = CopyPixels(actual);
         var mismatches = 0;
