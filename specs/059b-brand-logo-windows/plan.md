@@ -6,7 +6,7 @@
 
 **Input**: Feature specification from `specs/059b-brand-logo-windows/spec.md` (locked **BQ-1..BQ-8**; **0 open clarify questions**).
 
-**Stage 3**: not started. Implement only after `APPROVED: implement specs/059b-brand-logo-windows`.
+**Stage 3**: implement in progress after `APPROVED: implement specs/059b-brand-logo-windows`. Stage 2 **ADJ-N1..ADJ-N5** applied: server ico dest `{app}\tools`; Windows ISCC-from-TEMP + embedded PNG/icon extract; exe icon pixel compare; WPF pixel/64px/persist/both-toggle proofs; assets copied from verified exports.
 
 **Base**: `main` `e2e7f3da1d14726c8ce0b3b3e5c39fd008fcf956`.
 

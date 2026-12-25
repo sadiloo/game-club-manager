@@ -11,6 +11,8 @@ public static class KioskThemeResources
 {
     private static KioskVisualTheme _current = KioskVisualTheme.Dark;
 
+    public static event EventHandler? ThemeChanged;
+
     public static KioskVisualTheme Current
     {
         get => _current;
@@ -23,6 +25,7 @@ public static class KioskThemeResources
 
             _current = value;
             ApplyToApplicationResources();
+            ThemeChanged?.Invoke(null, EventArgs.Empty);
         }
     }
 
@@ -30,6 +33,7 @@ public static class KioskThemeResources
     {
         _current = new KioskThemePreferences().LoadOrDefault();
         ApplyToApplicationResources();
+        ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
 
     public static void ToggleAndPersist()
@@ -37,6 +41,15 @@ public static class KioskThemeResources
         _current = KioskThemeStrings.TargetThemeAfterToggle(_current);
         new KioskThemePreferences().Save(_current);
         ApplyToApplicationResources();
+        ThemeChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    public static Uri BrandMarkPackUri()
+    {
+        var file = _current == KioskVisualTheme.Dark
+            ? "Assets/checkpoint-mark-dark-128.png"
+            : "Assets/checkpoint-mark-light-128.png";
+        return new Uri("pack://application:,,,/" + file, UriKind.Absolute);
     }
 
     public static void ApplyToApplicationResources()

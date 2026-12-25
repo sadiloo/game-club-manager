@@ -1,10 +1,13 @@
+using System;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using GameClub.Kiosk.Core.Runtime;
 using GameClub.Kiosk.Core.Setup;
+using GameClub.Kiosk.Themes;
 
 namespace GameClub.Kiosk.Views;
 
@@ -16,9 +19,38 @@ public partial class SetupPanel : UserControl
     private readonly KioskSetupStore _store = new();
     private string _serverBase = "";
 
+    private static BitmapImage? _darkBrandMark;
+    private static BitmapImage? _lightBrandMark;
+
     public SetupPanel()
     {
         InitializeComponent();
+        PreloadBrandMarks();
+        RefreshBrandMark();
+        KioskThemeResources.ThemeChanged += (_, _) => RefreshBrandMark();
+    }
+
+    private static void PreloadBrandMarks()
+    {
+        _darkBrandMark ??= LoadBrandMark("Assets/checkpoint-mark-dark-128.png");
+        _lightBrandMark ??= LoadBrandMark("Assets/checkpoint-mark-light-128.png");
+    }
+
+    private static BitmapImage LoadBrandMark(string relativePath)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.UriSource = new Uri("pack://application:,,,/" + relativePath, UriKind.Absolute);
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private void RefreshBrandMark()
+    {
+        PreloadBrandMarks();
+        SetupBrandMark.Source = KioskThemeResources.Current == KioskVisualTheme.Dark ? _darkBrandMark : _lightBrandMark;
     }
 
     private async void OnConnectClick(object sender, RoutedEventArgs e)

@@ -1333,3 +1333,50 @@ function Assert-InstallerServerHealthOk {
     Write-InstallerAcceptanceFailureDiagnostics
     throw "installer acceptance: server health GET /api/kiosk/setup/hello failed within ${TimeoutSeconds}s"
 }
+
+function Get-CheckpointUninstallProperty {
+    param(
+        [Parameter(Mandatory = $true)][string] $AppId,
+        [Parameter(Mandatory = $true)][string] $Name
+    )
+    foreach ($keyPath in @(
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\${AppId}_is1",
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\${AppId}_is1"
+        )) {
+        if (-not (Test-Path -LiteralPath $keyPath)) { continue }
+        $value = [string](Get-ItemProperty -LiteralPath $keyPath -ErrorAction SilentlyContinue).$Name
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return $value }
+    }
+    return $null
+}
+
+function Assert-CheckpointDisplayIcon {
+    param(
+        [Parameter(Mandatory = $true)][string] $AppId,
+        [Parameter(Mandatory = $true)][string] $ExpectedPath,
+        [Parameter(Mandatory = $true)][string] $Label
+    )
+    $raw = Get-CheckpointUninstallProperty -AppId $AppId -Name "DisplayIcon"
+    if ([string]::IsNullOrWhiteSpace($raw)) { throw "${Label}: uninstall DisplayIcon missing" }
+    $path = ($raw -split ",")[0].Trim().Trim('"')
+    $want = [IO.Path]::GetFullPath($ExpectedPath)
+    $got = [IO.Path]::GetFullPath($path)
+    if ($got -ne $want) { throw "${Label}: DisplayIcon '$got' want '$want'" }
+    if (-not (Test-Path -LiteralPath $got)) { throw "${Label}: DisplayIcon target missing $got" }
+    Add-Type -AssemblyName System.Drawing
+    $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($got)
+    if ($null -eq $icon) { throw "${Label}: DisplayIcon target has no icon $got" }
+    $icon.Dispose()
+}
+
+function Assert-NoLeftoverCheckpointAppIco {
+    param(
+        [Parameter(Mandatory = $true)][string] $InstallRoot,
+        [Parameter(Mandatory = $true)][string] $Label
+    )
+    if (-not (Test-Path -LiteralPath $InstallRoot)) { return }
+    $hits = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter "checkpoint-app.ico" -ErrorAction SilentlyContinue)
+    if ($hits.Count -gt 0) {
+        throw "${Label}: leftover checkpoint-app.ico after default uninstall: $($hits.FullName -join ', ')"
+    }
+}

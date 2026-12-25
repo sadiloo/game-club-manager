@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-25
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks` + `analyze`**. Locked **BQ-1..BQ-8**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO product / test / installer / script / asset copy this push**.
+**Status**: Stage 3 implementation after `APPROVED: implement specs/059b-brand-logo-windows`. Locked **BQ-1..BQ-8**. Stage 2 **ADJ-N1..ADJ-N5** applied. **NO PR**.
 
 **Input**: Stage 1 brief for Lane N `059b-brand-logo-windows` — apply the approved official Checkpoint brand logo to the Windows desktop Shell exe icon, the WPF kiosk exe icon and lock/setup marks, and both Inno Setup 6.7.1 installers.
 
@@ -211,9 +211,9 @@ Lane W web-panel work, receipts, billing `PackageRemoval*` tests, Server runtime
 - **FR-007**: Stage 3 MUST NOT add a kiosk splash, kiosk tray, `UseWindowsForms`, or any SVG library.
 - **FR-008**: Stage 3 MUST NOT add any new user-visible Persian sentence. Existing kiosk/installer/Shell strings stay. Icon-only marks have no caption.
 - **FR-009**: `installer/kiosk/CheckpointKiosk.iss` MUST keep `DisableWelcomePage=yes`. It MUST set `SetupIconFile` to script-relative `checkpoint-app.ico`, `WizardSmallImageFile` to script-relative `wizard-small-icon.png`, and `UninstallDisplayIcon` to an installed `.exe` or `.ico`. It MUST NOT set `WizardImageFile`.
-- **FR-010**: `installer/server/CheckpointServer.iss` MUST set `SetupIconFile` to script-relative `checkpoint-app.ico`, `WizardImageFile` to script-relative `wizard-banner-server.png`, `WizardSmallImageFile` to script-relative `wizard-small-icon.png`, and `UninstallDisplayIcon` to an installed `.exe` or `.ico` that remains valid on both legacy `{app}` and unified `{app}\Server` layouts.
+- **FR-010**: `installer/server/CheckpointServer.iss` MUST set `SetupIconFile` to script-relative `checkpoint-app.ico`, `WizardImageFile` to script-relative `wizard-banner-server.png`, `WizardSmallImageFile` to script-relative `wizard-small-icon.png`, and `UninstallDisplayIcon={app}\tools\checkpoint-app.ico` (**ADJ-N1**).
 - **FR-011**: Installer brand files MUST live in-repo (`installer/assets/`) and MUST be referenced with paths relative to the `.iss` file. Compile MUST NOT depend on process CWD. Wizard images MUST be compiled into the Setup exe.
-- **FR-012**: If `UninstallDisplayIcon` names an `.ico`, Stage 3 MUST install that `.ico` to the referenced `{app}` path via a `[Files]` entry whose `Source` is script-relative.
+- **FR-012**: Server MUST install `checkpoint-app.ico` to `{app}\tools` so default unified uninstall deletes it with `{app}\tools`. Kiosk MUST install `checkpoint-app.ico` to `{app}` because kiosk `[UninstallDelete]` removes `{app}`.
 - **FR-013**: `.iss` files MUST remain UTF-8 without BOM + LF. `.ps1` files that contain Persian MUST remain UTF-8 with BOM + LF. `scripts/windows/ci-installer.ps1` MUST keep UTF-8 with BOM + LF. `InnoScriptRealWindowsGuards` MUST stay green.
 - **FR-014**: Any new `installer/tests/*.Tests.ps1` MUST be appended to `$staticTests` in `scripts/windows/ci-installer.ps1`.
 - **FR-015**: Stage 3 MUST add or update tests for every behaviour change, using TDD RED on base `e2e7f3da` first. Tests MUST cover Shell ico sha256 + tray hashes, kiosk ApplicationIcon, LockPanel/SetupPanel theme swap on Windows net48, asset hashes on net10, both installers’ directives and compile, and `UninstallDisplayIcon`.
