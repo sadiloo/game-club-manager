@@ -238,32 +238,37 @@ public static class BrandLogoPngScan {
         Buffer.BlockCopy(idText, 0, id, 0, idText.Length);
         output.Write(id, 0, 64);
         output.Write(new byte[4], 0, 4);
-        output.Write(BitConverter.GetBytes((uint)framedBytes.Length), 0, 4);
+        output.Write(new byte[49], 0, 49);
+        output.Write(new byte[4], 0, 4);
+        output.Write(BitConverter.GetBytes((long)framedBytes.Length), 0, 8);
         output.WriteByte(0);
         output.Write(framedBytes, 0, framedBytes.Length);
         return output.ToArray();
     }
 
     static byte[] DeframeAt(byte[] exe, int offset) {
-        if (offset + 73 > exe.Length) {
+        if (offset + 130 > exe.Length) {
             throw new InvalidOperationException("BrandLogoWindows: Inno Setup header truncated");
         }
-        uint storedSize = BitConverter.ToUInt32(exe, offset + 68);
-        byte compressed = exe[offset + 72];
+        long storedSize = BitConverter.ToInt64(exe, offset + 121);
+        byte compressed = exe[offset + 129];
+        if (storedSize <= 0) {
+            throw new InvalidOperationException("BrandLogoWindows: Inno Setup StoredSize must be > 0");
+        }
         if (compressed != 0) {
             throw new InvalidOperationException("BrandLogoWindows: Inno Setup header Compressed=" + compressed + " want 0");
         }
-        long end = (long)offset + 73 + storedSize;
+        long end = (long)offset + 130 + storedSize;
         if (end > exe.Length) {
             throw new InvalidOperationException("BrandLogoWindows: Inno Setup StoredSize exceeds setup length");
         }
         var payload = new MemoryStream();
-        int pos = offset + 73;
-        int rem = (int)storedSize;
+        int pos = offset + 130;
+        long rem = storedSize;
         while (rem > 4) {
             pos += 4;
             rem -= 4;
-            int chunk = Math.Min(4096, rem);
+            int chunk = (int)Math.Min(4096, rem);
             payload.Write(exe, pos, chunk);
             pos += chunk;
             rem -= chunk;
