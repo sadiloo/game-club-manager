@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/brand-logo-web`  
-**Status**: Stage 1 — tasks written; **STOP before implement**.  
+**Status**: Stage 3 implement after `APPROVED: implement specs/059a-brand-logo-web`. Apply ADJ-W1..ADJ-W3 and kill MW-1..MW-18.  
 **Rule**: TDD RED→GREEN. BQ-1..BQ-8. Zero invented Persian. Zero `ApiKeyMiddleware` change. `PackageRemoval*` untouched. Assets only under `/operator/brand/`. `<img src>` only. **No EF migration.**
 
 **Files (Stage 3 allow-list)**: see `plan.md` Stage 3 file fence.

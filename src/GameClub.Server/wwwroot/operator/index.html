@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <title>چک‌پوینت — اپراتور</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="/operator/brand/favicon.ico" />
+  <link rel="icon" href="/operator/brand/checkpoint-mark-small.svg" type="image/svg+xml" />
   <script src="/operator/lib/signalr.min.js"></script>
   <style>
     body { font-family: system-ui, Tahoma, sans-serif; margin: 1rem; max-width: 1040px; }
@@ -23,6 +25,9 @@
       .tile-awaiting-bill-chip { min-height: 44px; }
     }
     #appHeader { display: flex; justify-content: space-between; align-items: center; }
+    #appHeaderBrand { display: flex; align-items: center; gap: 9px; }
+    #appHeaderMark { width: 36px; height: 36px; display: block; }
+    #loginBrandLockup, #firstRunBrandLockup { display: block; width: 220px; max-width: 100%; height: auto; }
     #logoutBtn { min-height: 40px; padding: 0.4rem 0.75rem; border: 1px solid #bbb; border-radius: 8px; background: #f5f5f5; color: inherit; cursor: pointer; }
     @media (max-width: 767px) {
       #logoutBtn { min-height: 44px; }
@@ -263,6 +268,7 @@
 </head>
 <body>
   <section id="login">
+    <img id="loginBrandLockup" src="/operator/brand/checkpoint-lockup-stacked-light.svg" alt="" />
     <h1>ورود اپراتور</h1>
     <p id="sessionExpiryBanner" class="alert hidden" role="alert">نشست شما منقضی شد. دوباره وارد شوید.</p>
     <p id="setupDoneBanner" class="alert hidden" role="status"></p>
@@ -277,7 +283,10 @@
   <p id="firstRunLanOnly" class="hidden"></p>
   <section id="app" class="hidden">
     <div id="appHeader">
-      <h1>سالن</h1>
+      <div id="appHeaderBrand">
+        <img id="appHeaderMark" src="/operator/brand/checkpoint-mark-light.svg" alt="" width="36" height="36" />
+        <h1>سالن</h1>
+      </div>
       <button id="logoutBtn" type="button" aria-label="خروج از حساب">خروج</button>
     </div>
     <p id="serverStatusChip" aria-live="polite"></p>

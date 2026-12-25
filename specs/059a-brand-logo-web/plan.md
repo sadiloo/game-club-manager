@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `specs/059a-brand-logo-web/spec.md` (locked **BQ-1..BQ-8**; **0 open clarify questions**).
 
-**Stage 3**: not started. Implement only after `APPROVED: implement specs/059a-brand-logo-web`.
+**Stage 3**: implement in progress after `APPROVED: implement specs/059a-brand-logo-web`. Stage 2 **ADJ-W1..ADJ-W3** and locked mutants **MW-1..MW-18** apply.
 
 **Base**: `main` `e2e7f3da1d14726c8ce0b3b3e5c39fd008fcf956`.
 
@@ -208,6 +208,14 @@ Lane N AC-6..AC-13 and MI-6..MI-13 are out of scope.
 | **MI-W7** | First-run lockup omitted because `replaceChildren()` wiped a static tag | US2: `#firstRunBrandLockup` present after setup render |
 
 Killers are behavioural. Do not add `Skip=`. Do not weaken existing tests.
+
+## Stage 2 adjustments (verbatim application)
+
+- **ADJ-W1:** After login, assert across the whole visible page (not just `#app`) that zero visible `<img>` has `src` containing `lockup`, and assert `#login` is `display:none`. Repeat after logout→login.
+- **ADJ-W2:** In network monitoring, filter to `/operator/brand/` and `<img>`/icon link requests so baseline root `/favicon.ico` `401` does not cause false fails. Record whether Chromium requests `/favicon.ico`.
+- **ADJ-W3:** For every visible brand image, assert `naturalWidth > 0`, aspect ratio (lockup `745:677 ±1%`, mark `1:1`), and HTTP response body `sha256`.
+
+Locked killers: Stage 2 table **MW-1..MW-18**. Behavioural tests only.
 
 ## Test design (TDD)
 

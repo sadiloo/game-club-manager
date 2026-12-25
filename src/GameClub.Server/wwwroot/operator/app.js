@@ -7390,6 +7390,11 @@ function setupRenderForm() {
   if (!root) return;
   root.classList.remove("hidden");
   root.replaceChildren();
+  var lockup = document.createElement("img");
+  lockup.id = "firstRunBrandLockup";
+  lockup.src = "/operator/brand/checkpoint-lockup-stacked-light.svg";
+  lockup.alt = "";
+  root.appendChild(lockup);
   var title = document.createElement("h1");
   title.id = "firstRunSetupTitle";
   setupText(title, SETUP_COPY.title);
