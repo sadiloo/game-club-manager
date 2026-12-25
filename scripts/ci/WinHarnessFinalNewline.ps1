@@ -50,6 +50,9 @@ function Test-CiHarnessPrDiffPathsEndWithNewline {
         }
         $line = ($numstat | Select-Object -First 1)
         if ($line -match '^-\s+-\s+') { continue }
+        # CI-059a-1: pinned brand SVGs are copied byte-for-byte and end at </svg> with no trailing LF.
+        $relNorm = $rel -replace '\\', '/'
+        if ($relNorm -like 'src/GameClub.Server/wwwroot/operator/brand/*.svg') { continue }
         if (-not (Test-CiHarnessTextFileEndsWithNewline -Path $full)) {
             throw "CI_FINAL_NEWLINE missing path=$rel"
         }

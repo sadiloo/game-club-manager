@@ -107,6 +107,8 @@ function boot(handler, opts = {}) {
 
 const $ = (win, sel) => win.document.querySelector(sel);
 const $$ = (win, sel) => [...win.document.querySelectorAll(sel)];
+const BRAND_IMG_IDS = new Set(["loginBrandLockup", "appHeaderMark", "firstRunBrandLockup"]);
+const injectedImg = (win) => $$(win, "img").some((img) => !BRAND_IMG_IDS.has(img.id));
 function type(win, input, value) {
   input.value = value;
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
@@ -415,7 +417,7 @@ for (const ref of ["", "   "]) {
   type(win, fieldInput(win, "مبلغ شارژ (تومان)"), "5000");
   click(win, '[data-cp="primary"]');
   await until(() => !!$(win, '[data-cp="server-error"]') && !$(win, '[data-cp="primary"]').disabled, "server error shown");
-  assert(!$(win, "img") && win.__x === 0, "server error not interpreted as HTML");
+  assert(!injectedImg(win) && win.__x === 0, "server error not interpreted as HTML");
   assert($$(win, ".cp-panel *").every((n) => n.tagName !== "IMG"), "M-INNERHTML no element created from text");
   await closeByCancel(win);
 }
@@ -683,14 +685,14 @@ const fmt = (iso) =>
   };
   clickBtn(win, "walletCorrectBtn");
   await until(() => layerOpen(win), "pick");
-  assert(!$(win, "img") && $(win, ".cp-pick-title").textContent === hostile, "hostile method as text");
+  assert(!injectedImg(win) && $(win, ".cp-pick-title").textContent === hostile, "hostile method as text");
   $(win, ".cp-pick-row").click();
   await settle(10);
-  assert(!$(win, "img") && $(win, ".cp-body").textContent.startsWith(hostile), "form subtitle as text");
+  assert(!injectedImg(win) && $(win, ".cp-body").textContent.startsWith(hostile), "form subtitle as text");
   type(win, fieldInput(win, "توضیح"), "x");
   click(win, '[data-cp="primary"]');
   await until(() => !!$(win, '[data-cp="server-error"]') && !$(win, '[data-cp="primary"]').disabled, "err");
-  assert(!$(win, "img") && win.__x === 0, "server error as text");
+  assert(!injectedImg(win) && win.__x === 0, "server error as text");
   await closeByCancel(win);
 }
 
