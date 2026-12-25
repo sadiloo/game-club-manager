@@ -9,6 +9,15 @@ function Ensure-AcceptanceCiLogDir {
     return $dir
 }
 
+# Setup must not inherit the repo checkout as cwd. Install-time checks that
+# resolve ..\..\artifacts\installer\stage-* relative to the working directory
+# would otherwise pass on CI and skip the payload on a customer PC.
+function Get-CheckpointSetupWorkingDirectory {
+    $dir = Join-Path $env:TEMP "checkpoint-setup-cwd"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    return $dir
+}
+
 function Get-AcceptanceInstallLayout {
     $loc = $null
     foreach ($keyPath in @(
@@ -446,9 +455,9 @@ function Start-CheckpointServerSetup {
   $proc = Write-AcceptanceHarnessTrace "Start-Process leg=$LegLabel" {
         if ($null -ne $SetupEnvironment -and $SetupEnvironment.Count -gt 0) {
             $envBlock = Get-SetupProcessEnvironmentBlock -Overrides $SetupEnvironment
-            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -Environment $envBlock
+            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -Environment $envBlock -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
         } else {
-            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru
+            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
         }
     }
     $leaderId = $proc.Id

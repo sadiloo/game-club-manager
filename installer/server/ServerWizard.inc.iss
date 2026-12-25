@@ -181,7 +181,7 @@ begin
   LogPath := ExpandConstant('{log}');
   if not WizardSilent then
     MsgBox(
-      Format('پوشهٔ دادهٔ PostgreSQL از قبل وجود دارد و دست نخورده نگه داشته شد.%nمسیر: %s%nگزارش: %s', [WrapPath(PgPath), WrapPath(LogPath)]),
+      Format('پوشهٔ دادهٔ PostgreSQL از قبل وجود دارد و دست نخورده نگه داشته شد.' + #13#10 + 'مسیر: %s' + #13#10 + 'گزارش: %s', [WrapPath(PgPath), WrapPath(LogPath)]),
       mbError, MB_OK);
   ExitProcess(CHECKPOINT_EXIT_EXISTING_DATA_KEPT);
 end;
@@ -453,7 +453,7 @@ begin
   GPostinstallFailureShown := True;
   if not WizardSilent then
     MsgBox(
-      Format('مرحلهٔ پس‌نصب (%s) ناموفق بود. جزئیات در فایل گزارش:%n%s', [PhaseHint, LogPath]),
+      Format('مرحلهٔ پس‌نصب (%s) ناموفق بود. جزئیات در فایل گزارش:' + #13#10 + '%s', [PhaseHint, LogPath]),
       mbError, MB_OK);
 end;
 
@@ -979,7 +979,7 @@ begin
   if Unknown then
     Msg := 'وضعیت جلسه‌های باز معلوم نیست. باز هم ارتقا انجام شود؟'
   else
-    Msg := Format('%1 جلسهٔ باز در جریان است. با ارتقا، پنل اپراتور روی این رایانه و روی گوشی‌ها تا روشن شدن دوبارهٔ سرور باز نمی‌شود.', [IntToStr(Count)]);
+    Msg := Format('%s جلسهٔ باز در جریان است. با ارتقا، پنل اپراتور روی این رایانه و روی گوشی‌ها تا روشن شدن دوبارهٔ سرور باز نمی‌شود.', [IntToStr(Count)]);
 
   Choice := TaskDialogMsgBox('ارتقای چک‌پوینت', Msg, mbConfirmation, MB_YESNO, Buttons, 0);
   Result := (Choice = IDYES);

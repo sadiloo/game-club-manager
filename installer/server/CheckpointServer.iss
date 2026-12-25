@@ -67,13 +67,13 @@ WizardSelectDir=محل نصب
 SelectDirDesc=برنامه و همهٔ داده‌های چک‌پوینت در این پوشه نگهداری می‌شوند.
 SelectDirLabel3=پوشه‌ای را انتخاب کنید که چک‌پوینت در آن نصب شود. برنامه، پایگاه داده، PostgreSQL، پشتیبان‌های روزانه و گزارش‌ها همه داخل همین پوشه قرار می‌گیرند.
 SelectDirBrowseLabel=برای ادامه، روی «بعدی» کلیک کنید. برای انتخاب پوشهٔ دیگر، روی «انتخاب پوشه» کلیک کنید.
-DiskSpaceMBLabel=فضای خالی لازم: ⁨[mb]⁩ مگابایت
-DiskSpaceGBLabel=فضای خالی لازم: ⁨[gb]⁩ گیگابایت
+DiskSpaceMBLabel=فضای خالی لازم: [mb] مگابایت
+DiskSpaceGBLabel=فضای خالی لازم: [gb] گیگابایت
 
 [Files]
-Source: "{#StagingServerDir}\*"; DestDir: "{code:GetServerPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingServerDir}')
-Source: "{#StagingPgDir}\*"; DestDir: "{code:GetPgPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: PayloadDirExists('{#StagingPgDir}') and InstallPostgreSqlPayload
-Source: "{#StagingWebView2}"; DestDir: "{code:GetThirdPartyDest}"; Flags: ignoreversion; Check: PayloadFileExists('{#StagingWebView2}')
+Source: "{#StagingServerDir}\*"; DestDir: "{code:GetServerPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StagingPgDir}\*"; DestDir: "{code:GetPgPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: InstallPostgreSqlPayload
+Source: "{#StagingWebView2}"; DestDir: "{code:GetThirdPartyDest}"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\*.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\CheckpointInstall.Common.psm1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
@@ -120,16 +120,6 @@ Type: filesandordirs; Name: "{code:GetThirdPartyDest}"
 [Code]
 #include "ServerFinish.inc.iss"
 #include "ServerWizard.inc.iss"
-
-function PayloadDirExists(const Dir: string): Boolean;
-begin
-  Result := DirExists(Dir);
-end;
-
-function PayloadFileExists(const Path: string): Boolean;
-begin
-  Result := FileExists(Path);
-end;
 
 function GetServerPayloadDest(Param: String): String;
 begin

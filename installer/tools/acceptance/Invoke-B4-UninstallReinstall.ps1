@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 function Install-ServerSetup {
     param([string] $Exe, [string] $Accounts)
-    $p = Start-Process -FilePath $Exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACCOUNTS=$Accounts") -Wait -PassThru
+    $p = Start-Process -FilePath $Exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ACCOUNTS=$Accounts") -Wait -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
     if ($p.ExitCode -ne 0) { throw "reinstall exit $($p.ExitCode)" }
 }
 

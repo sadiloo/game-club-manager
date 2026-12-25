@@ -137,7 +137,7 @@ function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec) {
 
 try {
     $legLog = Join-Path $LogsDir "acceptance-setup-b057-interactive.log"
-    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru
+    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
     $win = Get-SetupWindow $stepTimeoutSec
     $welcome = Get-WindowText $win
     if (-not $welcome.Contains($q1)) { throw "B057-interactive: Q1 welcome text missing" }

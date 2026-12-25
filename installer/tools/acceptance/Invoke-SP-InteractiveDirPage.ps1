@@ -130,7 +130,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($LogsDir)) { $LogsDir = Ensure-AcceptanceCiLogDir }
     New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
     $legLog = Join-Path $LogsDir "acceptance-setup-sp-interactive-dir.log"
-    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru
+    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
     $win = Get-SetupWindow $stepTimeoutSec
     Click-NamedButton $win "بعدی" $stepTimeoutSec
     $win = Wait-WindowText $dirCaption $stepTimeoutSec

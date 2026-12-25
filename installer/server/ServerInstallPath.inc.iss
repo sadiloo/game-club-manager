@@ -13,19 +13,9 @@ function GetDiskFreeSpaceEx(lpDirectoryName: String; var lpFreeBytesAvailableToC
 function GetVolumeInformation(lpRootPathName: String; lpVolumeNameBuffer: String; nVolumeNameSize: DWORD; var lpVolumeSerialNumber: DWORD; var lpMaximumComponentLength: DWORD; var lpFileSystemFlags: DWORD; lpFileSystemNameBuffer: String; nFileSystemNameSize: DWORD): BOOL;
   external 'GetVolumeInformationW@kernel32 stdcall';
 
-function CheckpointFsi: String;
-begin
-  Result := #$2068;
-end;
-
-function CheckpointPdi: String;
-begin
-  Result := #$2069;
-end;
-
 function WrapPath(const P: String): String;
 begin
-  Result := CheckpointFsi + P + CheckpointPdi;
+  Result := #$200E + P + #$200E;
 end;
 
 function GetPreviousInstallLocation: String;
