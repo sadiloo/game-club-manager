@@ -378,7 +378,7 @@ if (Test-Phase @("backup")) {
         Set-Content -LiteralPath (Join-Path $logsDir "backup-secondary-missing.flag") -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
     } else {
         $flag = Join-Path $logsDir "backup-secondary-missing.flag"
-        if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force }
+        if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
     }
     & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
@@ -396,7 +396,7 @@ if (Test-Phase @("start", "install-all")) {
     }
     Start-Service CheckpointServer -ErrorAction Stop
     if (Test-Path -LiteralPath $stagingSecretsPath) {
-        Remove-Item -LiteralPath $stagingSecretsPath -Force
+        Remove-CheckpointFileSafe -Path $stagingSecretsPath
     }
     Clear-CheckpointSetupFailureRecord -InstallDir $InstallDir -LogsDir $logsDir
     if ($InstallPhase -eq "start") { Complete-CheckpointPostinstallPhase }

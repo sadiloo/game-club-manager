@@ -115,7 +115,7 @@ function Repair-PostgresSuperuserPassword([string] $NewPassword) {
         throw "ALTER USER postgres failed during password repair"
     }
     Copy-Item -LiteralPath $hbaBackup -Destination $hbaPath -Force
-    Remove-Item -LiteralPath $hbaBackup -Force
+    Remove-CheckpointFileSafe -Path $hbaBackup
     Restart-Service CheckpointPostgres -Force -ErrorAction Stop
     Start-Sleep -Seconds 3
     Write-InitLog "Repair-PostgresSuperuserPassword: ok"
@@ -136,14 +136,18 @@ function Initialize-FreshPgDataCluster {
         $parent = Split-Path $PgData -Parent
         $staleName = "pgdata-stale-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
         $stalePath = Join-Path $parent $staleName
-        Move-Item -LiteralPath $PgData -Destination $stalePath
+        Move-CheckpointDirectorySafe -Source $PgData -Destination $stalePath
         Write-InitLog "Initialize-FreshPgDataCluster: moved stale data to $stalePath"
     }
     New-Item -ItemType Directory -Force -Path $PgData | Out-Null
     $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-    $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    Remove-Item -LiteralPath $pwFile -Force
+    $initCode = 1
+    try {
+        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
+        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
+    } finally {
+        Remove-CheckpointFileSafe -Path $pwFile
+    }
     if ($initCode -ne 0) {
         throw "initdb failed after stale pgdata rename"
     }
@@ -226,9 +230,13 @@ function Invoke-InitDbCluster {
         New-Item -ItemType Directory -Force -Path $PgData | Out-Null
     }
     $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-    $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    Remove-Item -LiteralPath $pwFile -Force
+    $initCode = 1
+    try {
+        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
+        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
+    } finally {
+        Remove-CheckpointFileSafe -Path $pwFile
+    }
     return $initCode
 }
 
@@ -240,7 +248,7 @@ if (-not (Test-Path -LiteralPath $pgVersionFile)) {
         if (Test-Path -LiteralPath $PgData) {
             $parent = Split-Path $PgData -Parent
             $staleName = "pgdata-stale-init-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
-            Move-Item -LiteralPath $PgData -Destination (Join-Path $parent $staleName)
+            Move-CheckpointDirectorySafe -Source $PgData -Destination (Join-Path $parent $staleName)
         }
         $initCode = Invoke-InitDbCluster
         if ($initCode -ne 0) {

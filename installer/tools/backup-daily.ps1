@@ -71,7 +71,7 @@ function Write-BackupLog([string]$line) {
     if (-not (Test-Path -LiteralPath $LogsDir)) {
         New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
     }
-    Add-Content -Path $logPath -Value "$(Get-Date -Format o) $line"
+    Add-Content -LiteralPath $logPath -Value "$(Get-Date -Format o) $line"
 }
 
 try {
@@ -91,7 +91,7 @@ try {
             Set-Content -LiteralPath $lowDiskFlag -Value "فضای آزاد دیسک پشتیبان کمتر از ۵ گیگابایت است." -Encoding UTF8
             Write-BackupLog "low disk flag written freeBytes=$($drive.AvailableFreeSpace)"
         } elseif (Test-Path -LiteralPath $lowDiskFlag) {
-            Remove-Item -LiteralPath $lowDiskFlag -Force
+            Remove-CheckpointFileSafe -Path $lowDiskFlag
         }
     }
 
@@ -123,7 +123,7 @@ try {
         }
         Copy-Item -LiteralPath $dump -Destination (Join-Path $SecondaryBackupDir (Split-Path $dump -Leaf))
         if (Test-Path -LiteralPath $secondaryMissingFlag) {
-            Remove-Item -LiteralPath $secondaryMissingFlag -Force
+            Remove-CheckpointFileSafe -Path $secondaryMissingFlag
         }
     } elseif (-not (Test-Path -LiteralPath $secondaryMissingFlag)) {
         Set-Content -LiteralPath $secondaryMissingFlag -Value "پوشهٔ دوم پشتیبان انتخاب نشده است." -Encoding UTF8

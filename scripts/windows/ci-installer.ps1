@@ -168,7 +168,8 @@ $staticTests = @(
     "UnifiedDataDirsUninstall.Tests.ps1",
     "UninstallPurgeData.Tests.ps1",
     "InnoScriptRealWindowsGuards.Tests.ps1",
-    "BrandLogoWindows.Tests.ps1"
+    "BrandLogoWindows.Tests.ps1",
+    "Ps51ShortTempPath.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
@@ -180,6 +181,9 @@ $staticTestRequiredLines = @{
     "BackupRestoreConfig.Tests.ps1" = @(
         '^BackupRestoreConfig: stub self-check ok \(cmd stubs, got/want\): pg_restore --list safety=6/6 ',
         '^BackupRestoreConfig: stub self-check negative control ok \(cmd stubs\): a safety --list stub forced to 0 is reported \([2-9]\d* problems\)$'
+    )
+    "Ps51ShortTempPath.Tests.ps1" = @(
+        '^Ps51ShortTempPath: ok$'
     )
 }
 foreach ($name in $staticTests) {

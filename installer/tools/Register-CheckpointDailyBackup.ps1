@@ -42,16 +42,20 @@ $xml = @"
 </Task>
 "@
 $xmlPath = Join-Path $env:TEMP "checkpoint-daily-backup-task.xml"
-Set-Content -LiteralPath $xmlPath -Value $xml -Encoding Unicode
-$oldEap = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
 try {
-    $null = & schtasks.exe /Create /TN $taskName /XML $xmlPath /F 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "schtasks /Create failed for $taskName (exit $LASTEXITCODE)"
+    Set-Content -LiteralPath $xmlPath -Value $xml -Encoding Unicode
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $null = & schtasks.exe /Create /TN $taskName /XML $xmlPath /F 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw "schtasks /Create failed for $taskName (exit $LASTEXITCODE)"
+        }
+        $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
+    } finally {
+        $ErrorActionPreference = $oldEap
     }
-    $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
+    Write-Host "Register-CheckpointDailyBackup: task=$taskName startUtc=$startBoundary tehran=09:00"
 } finally {
-    $ErrorActionPreference = $oldEap
+    Remove-CheckpointFileSafe -Path $xmlPath
 }
-Write-Host "Register-CheckpointDailyBackup: task=$taskName startUtc=$startBoundary tehran=09:00"
