@@ -209,9 +209,38 @@ public sealed class KioskBrandMarkThemeTests
             return;
         }
 
-        var rendered = RenderVisual(mark);
-        var expected = RenderPng(pngPath, 64, 64);
-        AssertBitmapsEqual(expected, rendered, pngPath);
+        var window = Window.GetWindow(mark);
+        Assert.NotNull(window);
+        Assert.Equal(FlowDirection.LeftToRight, window!.FlowDirection);
+        var root = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
+        var toRoot = mark.TransformToAncestor(root);
+        var topLeft = toRoot.Transform(new Point(0, 0));
+        var topRight = toRoot.Transform(new Point(mark.ActualWidth, 0));
+        var bottomLeft = toRoot.Transform(new Point(0, mark.ActualHeight));
+        Assert.True(topRight.X > topLeft.X, "brand mark must not be RTL-mirrored");
+        Assert.True(bottomLeft.Y > topLeft.Y, "brand mark must not be inverted vertically");
+        Assert.InRange(topRight.X - topLeft.X, 63, 65);
+        Assert.InRange(bottomLeft.Y - topLeft.Y, 63, 65);
+
+        var fullRtb = new RenderTargetBitmap(
+            (int)Math.Ceiling(root.ActualWidth),
+            (int)Math.Ceiling(root.ActualHeight),
+            96,
+            96,
+            PixelFormats.Pbgra32);
+        fullRtb.Render(root);
+
+        var bounds = new Rect(topLeft, new Size(topRight.X - topLeft.X, bottomLeft.Y - topLeft.Y));
+        var cropX = Math.Max(0, Math.Min(fullRtb.PixelWidth - 64, (int)Math.Floor(bounds.X)));
+        var cropY = Math.Max(0, Math.Min(fullRtb.PixelHeight - 64, (int)Math.Floor(bounds.Y)));
+        var actualCrop = new CroppedBitmap(fullRtb, new Int32Rect(cropX, cropY, 64, 64));
+
+        var expectedUnmirrored = RenderExpectedMark(pngPath, bounds, cropX, cropY, mirrored: false);
+        var expectedMirrored = RenderExpectedMark(pngPath, bounds, cropX, cropY, mirrored: true);
+        var unmirroredDiffs = CountChannelDiffPixels(expectedUnmirrored, actualCrop, 4);
+        var mirroredDiffs = CountChannelDiffPixels(expectedMirrored, actualCrop, 4);
+        Assert.True(unmirroredDiffs <= 64, pngPath + " rendered unmirrored diffs=" + unmirroredDiffs);
+        Assert.True(mirroredDiffs > 500, pngPath + " rendered mirrored diffs=" + mirroredDiffs + " (must prove non-mirrored orientation)");
     }
 
     private static BitmapSource LoadPng(string path)
@@ -225,15 +254,25 @@ public sealed class KioskBrandMarkThemeTests
         return image;
     }
 
-    private static BitmapSource RenderVisual(Visual element)
+    private static BitmapSource RenderExpectedMark(string pngPath, Rect bounds, int cropX, int cropY, bool mirrored)
     {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle(
-                new VisualBrush(element) { Stretch = Stretch.None },
+                (Brush)Application.Current.FindResource("Kiosk.BgBrush"),
                 null,
                 new Rect(0, 0, 64, 64));
+            if (mirrored)
+            {
+                dc.PushTransform(new ScaleTransform(-1, 1, (bounds.X - cropX) + 32, (bounds.Y - cropY) + 32));
+            }
+
+            dc.DrawImage(LoadPng(pngPath), new Rect(bounds.X - cropX, bounds.Y - cropY, 64, 64));
+            if (mirrored)
+            {
+                dc.Pop();
+            }
         }
 
         var rtb = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
@@ -241,20 +280,25 @@ public sealed class KioskBrandMarkThemeTests
         return rtb;
     }
 
-    private static BitmapSource RenderPng(string path, int width, int height)
+    private static int CountChannelDiffPixels(BitmapSource a, BitmapSource b, int maxChannelTolerance = 4)
     {
-        var visual = new Image
+        Assert.Equal(a.PixelWidth, b.PixelWidth);
+        Assert.Equal(a.PixelHeight, b.PixelHeight);
+        var aPixels = CopyPixels(a);
+        var bPixels = CopyPixels(b);
+        var diffs = 0;
+        for (var i = 0; i < aPixels.Length; i += 4)
         {
-            Source = LoadPng(path),
-            Width = width,
-            Height = height,
-            Stretch = Stretch.Uniform,
-            FlowDirection = FlowDirection.LeftToRight,
-        };
-        visual.Measure(new Size(width, height));
-        visual.Arrange(new Rect(0, 0, width, height));
-        visual.UpdateLayout();
-        return RenderVisual(visual);
+            if (Math.Abs(aPixels[i] - bPixels[i]) > maxChannelTolerance
+                || Math.Abs(aPixels[i + 1] - bPixels[i + 1]) > maxChannelTolerance
+                || Math.Abs(aPixels[i + 2] - bPixels[i + 2]) > maxChannelTolerance
+                || Math.Abs(aPixels[i + 3] - bPixels[i + 3]) > maxChannelTolerance)
+            {
+                diffs++;
+            }
+        }
+
+        return diffs;
     }
 
     private static void AssertBitmapsEqual(BitmapSource expected, BitmapSource actual, string label)
