@@ -1,8 +1,11 @@
 #if NET48
 using System;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Xunit;
 
 namespace GameClub.Shell.Windows.IntegrationTests.Wpf;
@@ -36,8 +39,44 @@ public sealed class ShellBrandIconExtractTests
 
     private static Bitmap LoadIcoFrame(string icoPath, int size)
     {
-        using var icon = new Icon(icoPath, size, size);
-        return icon.ToBitmap();
+        using var stream = File.OpenRead(icoPath);
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        BitmapSource? frame = null;
+        foreach (var candidate in decoder.Frames)
+        {
+            if (candidate.PixelWidth == size && candidate.PixelHeight == size)
+            {
+                frame = candidate;
+                break;
+            }
+        }
+
+        if (frame is null)
+        {
+            throw new InvalidOperationException(icoPath + " missing " + size + "px frame");
+        }
+
+        var converted = frame.Format == PixelFormats.Bgra32
+            ? frame
+            : new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+        var stride = converted.PixelWidth * 4;
+        var pixels = new byte[stride * converted.PixelHeight];
+        converted.CopyPixels(pixels, stride, 0);
+        var bitmap = new Bitmap(converted.PixelWidth, converted.PixelHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var data = bitmap.LockBits(
+            new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+            ImageLockMode.WriteOnly,
+            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+
+        return bitmap;
     }
 
     private static Bitmap ExtractExeFrame(string exePath, int size)

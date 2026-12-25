@@ -44,12 +44,9 @@ public static class KioskThemeResources
         ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    public static Uri BrandMarkPackUri()
+    public static Uri BrandMarkPackUri(string relativePath)
     {
-        var file = _current == KioskVisualTheme.Dark
-            ? "Assets/checkpoint-mark-dark-128.png"
-            : "Assets/checkpoint-mark-light-128.png";
-        return new Uri("pack://application:,,,/" + file, UriKind.Absolute);
+        return new Uri("pack://application:,,,/GameClub.Kiosk;component/" + relativePath, UriKind.Absolute);
     }
 
     public static void ApplyToApplicationResources()

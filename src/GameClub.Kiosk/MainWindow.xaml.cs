@@ -162,7 +162,7 @@ public partial class MainWindow : Window
     {
         var image = new BitmapImage();
         image.BeginInit();
-        image.UriSource = new Uri("pack://application:,,,/" + relativePath, UriKind.Absolute);
+        image.UriSource = KioskThemeResources.BrandMarkPackUri(relativePath);
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.EndInit();
         image.Freeze();
