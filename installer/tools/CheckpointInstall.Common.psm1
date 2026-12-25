@@ -5,6 +5,82 @@ function Get-CheckpointUtf8NoBomEncoding {
     return New-Object System.Text.UTF8Encoding $false
 }
 
+function Get-CheckpointFullPath {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $Path }
+    try {
+        return [System.IO.Path]::GetFullPath($Path)
+    } catch {
+        return $Path
+    }
+}
+
+function Test-CheckpointFileExists {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        if ([System.IO.File]::Exists($Path)) { return $true }
+        $full = Get-CheckpointFullPath $Path
+        return [System.IO.File]::Exists($full)
+    } catch {
+        return $false
+    }
+}
+
+function Test-CheckpointDirectoryExists {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        if ([System.IO.Directory]::Exists($Path)) { return $true }
+        $full = Get-CheckpointFullPath $Path
+        return [System.IO.Directory]::Exists($full)
+    } catch {
+        return $false
+    }
+}
+
+function Remove-CheckpointFileSafe {
+    param([Parameter(Mandatory)][string] $Path)
+    # PS 5.1 Remove-Item -LiteralPath fails on 8.3 short names (USER~1) and can
+    # mis-handle '[' ']' paths. System.IO.File handles both; cleanup must not throw.
+    try {
+        if ([System.IO.File]::Exists($Path)) {
+            [System.IO.File]::Delete($Path)
+            return
+        }
+        $full = Get-CheckpointFullPath $Path
+        if ($full -and [System.IO.File]::Exists($full)) {
+            [System.IO.File]::Delete($full)
+        }
+    } catch {
+        try {
+            $full = Get-CheckpointFullPath $Path
+            if ($full -and [System.IO.File]::Exists($full)) {
+                [System.IO.File]::Delete($full)
+            }
+        } catch {
+        }
+    }
+}
+
+function Move-CheckpointDirectorySafe {
+    param(
+        [Parameter(Mandatory)][string] $Source,
+        [Parameter(Mandatory)][string] $Destination
+    )
+    $src = $Source
+    $dst = $Destination
+    if (-not [System.IO.Directory]::Exists($src)) {
+        $src = Get-CheckpointFullPath $Source
+    }
+    try {
+        $dstFull = Get-CheckpointFullPath $Destination
+        if ($dstFull) { $dst = $dstFull }
+    } catch {
+    }
+    [System.IO.Directory]::Move($src, $dst)
+}
+
 function Set-CheckpointUtf8NoBomFile {
     param(
         [Parameter(Mandatory)][string] $Path,
@@ -567,8 +643,8 @@ function Clear-CheckpointSetupFailureRecord {
         [string] $LogsDir = ""
     )
     $path = Get-CheckpointSetupFailureIniPath -InstallDir $InstallDir -LogsDir $LogsDir
-    if (Test-Path -LiteralPath $path) {
-        Remove-Item -LiteralPath $path -Force
+    if ((Test-CheckpointFileExists $path) -or (Test-Path -LiteralPath $path)) {
+        Remove-CheckpointFileSafe -Path $path
     }
 }
 
@@ -772,6 +848,11 @@ Export-ModuleMember -Function @(
     "Get-CheckpointUtf8NoBomEncoding",
     "Set-CheckpointUtf8NoBomFile",
     "Add-CheckpointUtf8NoBomLine",
+    "Get-CheckpointFullPath",
+    "Test-CheckpointFileExists",
+    "Test-CheckpointDirectoryExists",
+    "Remove-CheckpointFileSafe",
+    "Move-CheckpointDirectorySafe",
     "New-CheckpointPlainSecureString",
     "Test-CheckpointKioskPasswordLocked",
     "Set-CheckpointWinlogonAutoLogonPassword",

@@ -168,7 +168,8 @@ $staticTests = @(
     "UnifiedDataDirsUninstall.Tests.ps1",
     "UninstallPurgeData.Tests.ps1",
     "InnoScriptRealWindowsGuards.Tests.ps1",
-    "BrandLogoWindows.Tests.ps1"
+    "BrandLogoWindows.Tests.ps1",
+    "Ps51ShortTempPath.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
