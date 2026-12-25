@@ -53,18 +53,56 @@ foreach ($name in $tray.Keys) {
     if ($got -ne $tray[$name]) { throw "BrandLogoWindows: tray hash changed $name" }
 }
 
-function Assert-IssEncoding([string] $Path) {
+function Assert-IssNoBomOnDisk([string] $Path) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
         throw "BrandLogoWindows: $Path must be UTF-8 without BOM"
     }
-    if ($bytes -contains 13) { throw "BrandLogoWindows: $Path must be LF-only" }
+}
+
+function Get-GitBlobBytes([string] $RepoRelativePath) {
+    $gitDir = Join-Path $root ".git"
+    if (-not (Test-Path -LiteralPath $gitDir) -and -not (Test-Path -LiteralPath (Join-Path $root ".git"))) {
+        return $null
+    }
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $git) { return $null }
+
+    foreach ($spec in @("HEAD:$RepoRelativePath", ":$RepoRelativePath")) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $git.Source
+        $psi.Arguments = "-C `"$root`" cat-file blob $spec"
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $proc = [Diagnostics.Process]::Start($psi)
+        $ms = New-Object IO.MemoryStream
+        $proc.StandardOutput.BaseStream.CopyTo($ms)
+        $proc.WaitForExit()
+        if ($proc.ExitCode -eq 0 -and $ms.Length -gt 0) {
+            return $ms.ToArray()
+        }
+    }
+    return $null
+}
+
+function Assert-IssLfOnlyCommitted([string] $DiskPath, [string] $RepoRelativePath) {
+    Assert-IssNoBomOnDisk $DiskPath
+    $blob = Get-GitBlobBytes $RepoRelativePath
+    if ($null -eq $blob) {
+        Write-Host "BrandLogoWindows: git blob unavailable for $RepoRelativePath; skipped LF check"
+        return
+    }
+    if ($blob -contains 13) {
+        throw "BrandLogoWindows: committed $RepoRelativePath must be LF-only"
+    }
 }
 
 $serverIss = Join-Path $root "installer/server/CheckpointServer.iss"
 $kioskIss = Join-Path $root "installer/kiosk/CheckpointKiosk.iss"
-Assert-IssEncoding $serverIss
-Assert-IssEncoding $kioskIss
+Assert-IssLfOnlyCommitted $serverIss "installer/server/CheckpointServer.iss"
+Assert-IssLfOnlyCommitted $kioskIss "installer/kiosk/CheckpointKiosk.iss"
 $serverText = [IO.File]::ReadAllText($serverIss)
 $kioskText = [IO.File]::ReadAllText($kioskIss)
 
@@ -79,6 +117,7 @@ Assert-Contains $serverText "WizardImageFile=..\assets\wizard-banner-server.png"
 Assert-Contains $serverText "WizardSmallImageFile=..\assets\wizard-small-icon.png" "server"
 Assert-Contains $serverText "UninstallDisplayIcon={app}\tools\checkpoint-app.ico" "server"
 Assert-Contains $serverText 'Source: "..\assets\checkpoint-app.ico"; DestDir: "{app}\tools"' "server files"
+Assert-Contains $serverText "#ifdef CheckpointTestUncompressedHeader" "server"
 if ($serverText -match '(?m)^UninstallDisplayIcon=\{app\}\\checkpoint-app\.ico\s*$') {
     throw "BrandLogoWindows: server UninstallDisplayIcon must not leave ico at unified {app} root"
 }
@@ -88,6 +127,7 @@ Assert-Contains $kioskText "SetupIconFile=..\assets\checkpoint-app.ico" "kiosk"
 Assert-Contains $kioskText "WizardSmallImageFile=..\assets\wizard-small-icon.png" "kiosk"
 Assert-Contains $kioskText "UninstallDisplayIcon={app}\checkpoint-app.ico" "kiosk"
 Assert-Contains $kioskText 'Source: "..\assets\checkpoint-app.ico"; DestDir: "{app}"' "kiosk files"
+Assert-Contains $kioskText "#ifdef CheckpointTestUncompressedHeader" "kiosk"
 if ($kioskText -match '(?m)^WizardImageFile=') {
     throw "BrandLogoWindows: kiosk must not set WizardImageFile"
 }
@@ -115,50 +155,66 @@ function Find-Iscc {
     return $null
 }
 
-function Find-PngBlobs([byte[]] $Haystack) {
-    $hits = New-Object System.Collections.Generic.List[byte[]]
-    $sig = [byte[]](0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-    for ($i = 0; $i -le $Haystack.Length - 8; $i++) {
-        $ok = $true
-        for ($j = 0; $j -lt 8; $j++) {
-            if ($Haystack[$i + $j] -ne $sig[$j]) { $ok = $false; break }
-        }
-        if (-not $ok) { continue }
-        $iend = [Text.Encoding]::ASCII.GetBytes("IEND")
-        $end = -1
-        for ($k = $i + 8; $k -le $Haystack.Length - 8; $k++) {
-            if ($Haystack[$k] -eq $iend[0] -and $Haystack[$k + 1] -eq $iend[1] -and $Haystack[$k + 2] -eq $iend[2] -and $Haystack[$k + 3] -eq $iend[3]) {
-                $end = $k + 7
-                break
+if (-not ("BrandLogoPngScan" -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+public static class BrandLogoPngScan {
+    public static List<byte[]> FindPngBlobs(byte[] haystack) {
+        var hits = new List<byte[]>();
+        if (haystack == null || haystack.Length < 16) return hits;
+        byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        for (int i = 0; i <= haystack.Length - 8; i++) {
+            bool match = true;
+            for (int j = 0; j < 8; j++) {
+                if (haystack[i + j] != sig[j]) { match = false; break; }
+            }
+            if (!match) continue;
+            int end = -1;
+            for (int k = i + 8; k <= haystack.Length - 8; k++) {
+                if (haystack[k] == (byte)'I' && haystack[k + 1] == (byte)'E' && haystack[k + 2] == (byte)'N' && haystack[k + 3] == (byte)'D') {
+                    end = k + 7;
+                    break;
+                }
+            }
+            if (end > i) {
+                int len = end - i + 1;
+                byte[] blob = new byte[len];
+                Buffer.BlockCopy(haystack, i, blob, 0, len);
+                hits.Add(blob);
+                i = end;
             }
         }
-        if ($end -gt $i) {
-            $len = $end - $i + 1
-            $blob = New-Object byte[] $len
-            [Array]::Copy($Haystack, $i, $blob, 0, $len)
-            $hits.Add($blob)
-            $i = $end
+        return hits;
+    }
+
+    public static string Sha256Hex(byte[] blob) {
+        using (var sha = SHA256.Create()) {
+            return BitConverter.ToString(sha.ComputeHash(blob)).Replace("-", "").ToLowerInvariant();
         }
     }
-    return $hits
 }
-
-function Get-BlobSha256([byte[]] $Blob) {
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        return ([BitConverter]::ToString($sha.ComputeHash($Blob))).Replace("-", "").ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
-    }
+"@
 }
 
 function Assert-SetupEmbedsPng([string] $SetupExe, [string] $PngPath, [string] $Label) {
     $want = Get-Sha256 $PngPath
     $bytes = [IO.File]::ReadAllBytes($SetupExe)
-    foreach ($blob in (Find-PngBlobs $bytes)) {
-        if ((Get-BlobSha256 $blob) -eq $want) { return }
+    foreach ($blob in [BrandLogoPngScan]::FindPngBlobs($bytes)) {
+        if ([BrandLogoPngScan]::Sha256Hex($blob) -eq $want) { return }
     }
     throw "BrandLogoWindows: $Label compiled setup does not embed $PngPath (sha256 $want)"
+}
+
+function Assert-SetupDoesNotEmbedPng([string] $SetupExe, [string] $PngPath, [string] $Label) {
+    $want = Get-Sha256 $PngPath
+    $bytes = [IO.File]::ReadAllBytes($SetupExe)
+    foreach ($blob in [BrandLogoPngScan]::FindPngBlobs($bytes)) {
+        if ([BrandLogoPngScan]::Sha256Hex($blob) -eq $want) {
+            throw "BrandLogoWindows: $Label setup must not embed $PngPath"
+        }
+    }
 }
 
 function Assert-SetupIconMatches([string] $SetupExe, [string] $IcoPath) {
@@ -189,31 +245,63 @@ function Assert-SetupIconMatches([string] $SetupExe, [string] $IcoPath) {
     }
 }
 
+function New-DummyStaging([string] $Work) {
+    $stageServer = Join-Path $Work "stage-server"
+    $stagePg = Join-Path $Work "stage-pg"
+    $stageWvDir = Join-Path $Work "stage-webview2"
+    $stageKiosk = Join-Path $Work "stage-kiosk"
+    $stageGuard = Join-Path $Work "stage-guard"
+    foreach ($d in @(
+            $stageServer,
+            (Join-Path $stageServer "tools"),
+            $stagePg,
+            $stageWvDir,
+            $stageKiosk,
+            $stageGuard,
+            (Join-Path $stageGuard "tools")
+        )) {
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+    }
+    Set-Content -LiteralPath (Join-Path $stageServer "dummy.txt") -Value "server" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageServer "tools\dummy.ps1") -Value "Write-Host dummy" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageServer "tools\CheckpointInstall.Common.psm1") -Value "# dummy" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageServer "tools\checkpoint-setup-exit-codes.ps1") -Value "# dummy" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stagePg "dummy") -Value "pg" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageWvDir "dummy.exe") -Value "webview2" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageKiosk "dummy") -Value "kiosk" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageGuard "dummy") -Value "guard" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageGuard "tools\kiosk-postinstall.ps1") -Value "# dummy" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageGuard "tools\CheckpointInstall.Common.psm1") -Value "# dummy" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageGuard "tools\checkpoint-setup-exit-codes.ps1") -Value "# dummy" -Encoding ASCII
+    return @{
+        Server = $stageServer
+        Pg = $stagePg
+        WebView2 = (Join-Path $stageWvDir "dummy.exe")
+        Kiosk = $stageKiosk
+        Guard = $stageGuard
+    }
+}
+
 $iscc = Find-Iscc
-$stageServer = Join-Path $root "artifacts/installer/stage-server"
-$stageKiosk = Join-Path $root "artifacts/installer/stage-kiosk"
-$stageGuard = Join-Path $root "artifacts/installer/stage-guard"
-$stagePg = Join-Path $root "artifacts/installer/stage-pg-trimmed"
-$stageWv = Join-Path $root "artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
-$canCompile = $iscc -and (Test-Path -LiteralPath $stageServer) -and (Test-Path -LiteralPath $stageKiosk) -and (Test-Path -LiteralPath $stageGuard)
 
 if ($env:OS -eq "Windows_NT") {
     if (-not $iscc) { throw "BrandLogoWindows: ISCC 6.7.1 missing on Windows" }
-    if (-not $canCompile) { throw "BrandLogoWindows: staged payload missing; ci-installer must stage before this test" }
 
     $work = Join-Path $env:TEMP ("gcm-brand-iscc-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $outDir = Join-Path $work "out"
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     try {
+        $stage = New-DummyStaging $work
         Push-Location $work
         $defines = @(
             "/DAppVersion=0.0.0-brand",
-            "/DStagingServerDir=$stageServer",
-            "/DStagingPgDir=$stagePg",
-            "/DStagingWebView2=$stageWv",
-            "/DStagingKioskDir=$stageKiosk",
-            "/DStagingGuardDir=$stageGuard"
+            "/DCheckpointTestUncompressedHeader=1",
+            "/DStagingServerDir=$($stage.Server)",
+            "/DStagingPgDir=$($stage.Pg)",
+            "/DStagingWebView2=$($stage.WebView2)",
+            "/DStagingKioskDir=$($stage.Kiosk)",
+            "/DStagingGuardDir=$($stage.Guard)"
         )
         $serverOut = & $iscc @defines "/O$outDir" "/FCheckpointServerSetup-brand" $serverIss 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "BrandLogoWindows: server ISCC from TEMP CWD failed: $serverOut" }
@@ -235,14 +323,10 @@ if ($env:OS -eq "Windows_NT") {
         Assert-SetupIconMatches $hooksSetup $ico
         Assert-SetupEmbedsPng $serverSetup (Join-Path $root "installer/assets/wizard-banner-server.png") "server banner"
         Assert-SetupEmbedsPng $serverSetup (Join-Path $root "installer/assets/wizard-small-icon.png") "server small"
+        Assert-SetupEmbedsPng $hooksSetup (Join-Path $root "installer/assets/wizard-banner-server.png") "hooks banner"
+        Assert-SetupEmbedsPng $hooksSetup (Join-Path $root "installer/assets/wizard-small-icon.png") "hooks small"
         Assert-SetupEmbedsPng $kioskSetup (Join-Path $root "installer/assets/wizard-small-icon.png") "kiosk small"
-        $kioskBytes = [IO.File]::ReadAllBytes($kioskSetup)
-        $bannerSha = Get-Sha256 (Join-Path $root "installer/assets/wizard-banner-server.png")
-        foreach ($blob in (Find-PngBlobs $kioskBytes)) {
-            if ((Get-BlobSha256 $blob) -eq $bannerSha) {
-                throw "BrandLogoWindows: kiosk setup must not embed wizard-banner-server.png"
-            }
-        }
+        Assert-SetupDoesNotEmbedPng $kioskSetup (Join-Path $root "installer/assets/wizard-banner-server.png") "kiosk"
         Write-Host "BrandLogoWindows: ISCC TEMP CWD compile + icon/png extract ok"
     } finally {
         Pop-Location

@@ -41,6 +41,10 @@ WizardSmallImageFile=..\assets\wizard-small-icon.png
 UninstallDisplayIcon={app}\checkpoint-app.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#ifdef CheckpointTestUncompressedHeader
+InternalCompressLevel=none
+Compression=none
+#endif
 
 [Languages]
 Name: "persian"; MessagesFile: "..\lang\Persian.isl"

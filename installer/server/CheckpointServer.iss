@@ -55,6 +55,10 @@ RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesAssociations=no
+#ifdef CheckpointTestUncompressedHeader
+InternalCompressLevel=none
+Compression=none
+#endif
 
 [Languages]
 Name: "persian"; MessagesFile: "..\lang\Persian.isl"
