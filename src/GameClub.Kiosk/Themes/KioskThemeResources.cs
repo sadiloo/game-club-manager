@@ -57,8 +57,18 @@ public static class KioskThemeResources
         }
 
         var source = _current == KioskVisualTheme.Dark ? "Themes/Dark.xaml" : "Themes/Light.xaml";
-        var theme = new ResourceDictionary { Source = new Uri(source, UriKind.Relative) };
-        app.Resources.MergedDictionaries.Clear();
+        var theme = new ResourceDictionary { Source = BrandMarkPackUri(source) };
+        for (var i = app.Resources.MergedDictionaries.Count - 1; i >= 0; i--)
+        {
+            var existing = app.Resources.MergedDictionaries[i].Source?.OriginalString ?? string.Empty;
+            if (existing.EndsWith("Themes/Dark.xaml", StringComparison.OrdinalIgnoreCase)
+                || existing.EndsWith("Themes/Light.xaml", StringComparison.OrdinalIgnoreCase)
+                || existing.IndexOf("Themes/", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                app.Resources.MergedDictionaries.RemoveAt(i);
+            }
+        }
+
         app.Resources.MergedDictionaries.Add(theme);
     }
 }
