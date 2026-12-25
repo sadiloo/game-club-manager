@@ -159,8 +159,12 @@ if (-not ("BrandLogoPngScan" -as [type])) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 public static class BrandLogoPngScan {
+    static readonly byte[] HeaderSig = Encoding.ASCII.GetBytes("Inno Setup Setup Data (");
+
     public static List<byte[]> FindPngBlobs(byte[] haystack) {
         var hits = new List<byte[]>();
         if (haystack == null || haystack.Length < 16) return hits;
@@ -194,6 +198,92 @@ public static class BrandLogoPngScan {
             return BitConverter.ToString(sha.ComputeHash(blob)).Replace("-", "").ToLowerInvariant();
         }
     }
+
+    public static byte[] DeframeSetupHeader(byte[] exe) {
+        if (exe == null) throw new InvalidOperationException("BrandLogoWindows: setup bytes missing");
+        int offset = IndexOf(exe, HeaderSig, 0);
+        Exception last = null;
+        while (offset >= 0) {
+            try {
+                return DeframeAt(exe, offset);
+            } catch (Exception ex) {
+                last = ex;
+            }
+            offset = IndexOf(exe, HeaderSig, offset + 1);
+        }
+        if (last != null) throw last;
+        throw new InvalidOperationException("BrandLogoWindows: Inno Setup Setup Data header not found");
+    }
+
+    public static List<byte[]> ExtractHeaderAndFindPngs(byte[] exe) {
+        return FindPngBlobs(DeframeSetupHeader(exe));
+    }
+
+    public static byte[] FrameSetupHeader(byte[] payload) {
+        if (payload == null) payload = new byte[0];
+        var framed = new MemoryStream();
+        int remaining = payload.Length;
+        int src = 0;
+        while (remaining > 0) {
+            framed.Write(new byte[4], 0, 4);
+            int chunk = Math.Min(4096, remaining);
+            framed.Write(payload, src, chunk);
+            src += chunk;
+            remaining -= chunk;
+        }
+        byte[] framedBytes = framed.ToArray();
+        var output = new MemoryStream();
+        byte[] id = new byte[64];
+        byte[] idText = Encoding.ASCII.GetBytes("Inno Setup Setup Data (6.7.0)");
+        Buffer.BlockCopy(idText, 0, id, 0, idText.Length);
+        output.Write(id, 0, 64);
+        output.Write(new byte[4], 0, 4);
+        output.Write(BitConverter.GetBytes((uint)framedBytes.Length), 0, 4);
+        output.WriteByte(0);
+        output.Write(framedBytes, 0, framedBytes.Length);
+        return output.ToArray();
+    }
+
+    static byte[] DeframeAt(byte[] exe, int offset) {
+        if (offset + 73 > exe.Length) {
+            throw new InvalidOperationException("BrandLogoWindows: Inno Setup header truncated");
+        }
+        uint storedSize = BitConverter.ToUInt32(exe, offset + 68);
+        byte compressed = exe[offset + 72];
+        if (compressed != 0) {
+            throw new InvalidOperationException("BrandLogoWindows: Inno Setup header Compressed=" + compressed + " want 0");
+        }
+        long end = (long)offset + 73 + storedSize;
+        if (end > exe.Length) {
+            throw new InvalidOperationException("BrandLogoWindows: Inno Setup StoredSize exceeds setup length");
+        }
+        var payload = new MemoryStream();
+        int pos = offset + 73;
+        int rem = (int)storedSize;
+        while (rem > 4) {
+            pos += 4;
+            rem -= 4;
+            int chunk = Math.Min(4096, rem);
+            payload.Write(exe, pos, chunk);
+            pos += chunk;
+            rem -= chunk;
+        }
+        if (rem != 0) {
+            throw new InvalidOperationException("BrandLogoWindows: Inno Setup framed stream leftover=" + rem);
+        }
+        return payload.ToArray();
+    }
+
+    static int IndexOf(byte[] haystack, byte[] needle, int start) {
+        for (int i = start; i <= haystack.Length - needle.Length; i++) {
+            bool match = true;
+            for (int j = 0; j < needle.Length; j++) {
+                if (haystack[i + j] != needle[j]) { match = false; break; }
+            }
+            if (match) return i;
+        }
+        return -1;
+    }
 }
 "@
 }
@@ -201,7 +291,7 @@ public static class BrandLogoPngScan {
 function Assert-SetupEmbedsPng([string] $SetupExe, [string] $PngPath, [string] $Label) {
     $want = Get-Sha256 $PngPath
     $bytes = [IO.File]::ReadAllBytes($SetupExe)
-    foreach ($blob in [BrandLogoPngScan]::FindPngBlobs($bytes)) {
+    foreach ($blob in [BrandLogoPngScan]::ExtractHeaderAndFindPngs($bytes)) {
         if ([BrandLogoPngScan]::Sha256Hex($blob) -eq $want) { return }
     }
     throw "BrandLogoWindows: $Label compiled setup does not embed $PngPath (sha256 $want)"
@@ -210,12 +300,27 @@ function Assert-SetupEmbedsPng([string] $SetupExe, [string] $PngPath, [string] $
 function Assert-SetupDoesNotEmbedPng([string] $SetupExe, [string] $PngPath, [string] $Label) {
     $want = Get-Sha256 $PngPath
     $bytes = [IO.File]::ReadAllBytes($SetupExe)
-    foreach ($blob in [BrandLogoPngScan]::FindPngBlobs($bytes)) {
+    foreach ($blob in [BrandLogoPngScan]::ExtractHeaderAndFindPngs($bytes)) {
         if ([BrandLogoPngScan]::Sha256Hex($blob) -eq $want) {
             throw "BrandLogoWindows: $Label setup must not embed $PngPath"
         }
     }
 }
+
+$bannerPath = Join-Path $root "installer/assets/wizard-banner-server.png"
+$bannerBytes = [IO.File]::ReadAllBytes($bannerPath)
+if ($bannerBytes.Length -le 4096) {
+    throw "BrandLogoWindows: wizard-banner-server.png must be larger than 4096 bytes for the framing self-test"
+}
+$framed = [BrandLogoPngScan]::FrameSetupHeader($bannerBytes)
+$found = $false
+foreach ($blob in [BrandLogoPngScan]::ExtractHeaderAndFindPngs($framed)) {
+    if ([BrandLogoPngScan]::Sha256Hex($blob) -eq (Get-Sha256 $bannerPath)) { $found = $true; break }
+}
+if (-not $found) {
+    throw "BrandLogoWindows: deframing self-test failed to reconstruct wizard-banner-server.png"
+}
+Write-Host "BrandLogoWindows: deframe self-test ok"
 
 function Assert-SetupIconMatches([string] $SetupExe, [string] $IcoPath) {
     Add-Type -AssemblyName System.Drawing
