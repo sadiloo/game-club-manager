@@ -117,6 +117,8 @@ function Write-CmdStub([string] $Path, [string] $Body) {
 
 function Build-WindowsStubLauncher([string] $OutDir) {
     $exe = Join-Path $OutDir "stub-launcher.exe"
+    $cs = Join-Path $OutDir "stub-launcher.cs"
+    $compile = Join-Path $OutDir "compile-stub-launcher.ps1"
     $code = @"
 using System.Diagnostics;
 using System.IO;
@@ -142,7 +144,28 @@ public static class StubLauncher {
     }
 }
 "@
-    Add-Type -TypeDefinition $code -Language CSharp -OutputAssembly $exe -OutputType ConsoleApplication
+    Write-Utf8File $cs $code
+    # PowerShell 7 rejects Add-Type -OutputType ConsoleApplication; compile under Windows PowerShell 5.1.
+    $compileScript = @'
+param(
+    [Parameter(Mandatory)][string] $SourcePath,
+    [Parameter(Mandatory)][string] $OutputPath
+)
+$ErrorActionPreference = "Stop"
+$code = [System.IO.File]::ReadAllText($SourcePath)
+Add-Type -TypeDefinition $code -Language CSharp -OutputAssembly $OutputPath -OutputType ConsoleApplication
+if (-not (Test-Path -LiteralPath $OutputPath)) {
+    throw "compile-stub-launcher: output missing $OutputPath"
+}
+'@
+    Write-Utf8File $compile $compileScript
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $compile -SourcePath $cs -OutputPath $exe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Ps51ShortTempPath: powershell.exe stub compile failed exit $LASTEXITCODE"
+    }
+    if (-not (Test-Path -LiteralPath $exe)) {
+        throw "Ps51ShortTempPath: stub launcher exe missing: $exe"
+    }
     return $exe
 }
 

@@ -115,7 +115,7 @@ function Repair-PostgresSuperuserPassword([string] $NewPassword) {
         throw "ALTER USER postgres failed during password repair"
     }
     Copy-Item -LiteralPath $hbaBackup -Destination $hbaPath -Force
-    Remove-Item -LiteralPath $hbaBackup -Force
+    Remove-CheckpointFileSafe -Path $hbaBackup
     Restart-Service CheckpointPostgres -Force -ErrorAction Stop
     Start-Sleep -Seconds 3
     Write-InitLog "Repair-PostgresSuperuserPassword: ok"

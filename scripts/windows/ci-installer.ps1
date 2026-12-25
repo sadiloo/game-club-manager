@@ -182,6 +182,9 @@ $staticTestRequiredLines = @{
         '^BackupRestoreConfig: stub self-check ok \(cmd stubs, got/want\): pg_restore --list safety=6/6 ',
         '^BackupRestoreConfig: stub self-check negative control ok \(cmd stubs\): a safety --list stub forced to 0 is reported \([2-9]\d* problems\)$'
     )
+    "Ps51ShortTempPath.Tests.ps1" = @(
+        '^Ps51ShortTempPath: ok$'
+    )
 }
 foreach ($name in $staticTests) {
     $testPath = Join-Path $root "installer/tests/$name"
