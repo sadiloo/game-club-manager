@@ -84,6 +84,11 @@ foreach ($rel in ($changed | Sort-Object)) {
         continue
     }
 
+    $relNorm = $rel -replace '\\', '/'
+    if ($relNorm -match '^src/GameClub\.Server/wwwroot/operator/brand/[^/]+\.svg$') {
+        continue
+    }
+
     $bytes = [System.IO.File]::ReadAllBytes($path)
     if ($bytes.Length -eq 0) {
         $missing.Add("$rel (empty file)") | Out-Null

@@ -7,6 +7,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <RootNamespace>GameClub.Kiosk</RootNamespace>
+    <ApplicationIcon>Assets\checkpoint-app.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
   </PropertyGroup>
 
@@ -24,6 +25,12 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\checkpoint-app.ico" />
+    <Resource Include="Assets\checkpoint-mark-dark-128.png" />
+    <Resource Include="Assets\checkpoint-mark-light-128.png" />
   </ItemGroup>
 
 </Project>

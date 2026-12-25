@@ -36,8 +36,15 @@ SetupLogging=yes
 OutputBaseFilename={#SetupBase}
 OutputDir=Output
 UninstallDisplayName={#AppName}
+SetupIconFile=..\assets\checkpoint-app.ico
+WizardSmallImageFile=..\assets\wizard-small-icon.png
+UninstallDisplayIcon={app}\checkpoint-app.ico
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#ifdef CheckpointTestUncompressedHeader
+InternalCompressLevel=none
+Compression=none
+#endif
 
 [Languages]
 Name: "persian"; MessagesFile: "..\lang\Persian.isl"
@@ -54,6 +61,7 @@ Source: "{#StagingGuardDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{p
 ; ADJ-5: uninstall wait script is sourced from repo tools (also listed for ISCC even when staging sync is narrow).
 Source: "..\tools\kiosk-uninstall-guard.ps1"; DestDir: "{pf}\Checkpoint\Guard\tools"; Flags: ignoreversion
 Source: "..\..\docs\install\kiosk-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\assets\checkpoint-app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{commonappdata}\Checkpoint\kiosk"; Permissions: admins-full

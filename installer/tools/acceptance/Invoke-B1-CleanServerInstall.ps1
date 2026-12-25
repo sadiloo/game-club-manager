@@ -83,4 +83,7 @@ if ($LASTEXITCODE -ne 0) { throw "B-1: icacls $shellExe failed exit ${LASTEXITCO
 if ($acl -notmatch "Administrators") { throw "B-1: shell exe ACL unexpected" }
 Write-Host "B-1: shell exe ACL ok"
 
+$layout = Get-AcceptanceInstallLayout
+Assert-CheckpointDisplayIcon -AppId "{8E5E6B2E-6B6D-4F5B-9D9A-4F4E7F8F6B6D}" -ExpectedPath (Join-Path $layout.ToolsDir "checkpoint-app.ico") -Label "B-1"
+
 Write-Host "B-1: ok"

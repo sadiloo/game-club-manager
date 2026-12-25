@@ -51,6 +51,7 @@ Write-Host "B-5: silent kiosk install"
 $proc = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $log -Label "first"
 Assert-InnoSetupLogNoFailedRuns -LogPath $log
 Assert-KioskPostinstallCompleted -InnoLogPath $log
+Assert-CheckpointDisplayIcon -AppId "{1B3B2A4E-5A6D-4E5C-8F9A-2E1D3C4B5A6F}" -ExpectedPath "C:\Program Files\Checkpoint\Kiosk\checkpoint-app.ico" -Label "B-5-first"
 
 $reg = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" -ErrorAction Stop
 if ($reg.DefaultPassword) {
@@ -75,9 +76,11 @@ if ($kioskUnins) {
         Write-B5InnoLogTail -LogPath $log -Label "first-before-uninstall"
         throw "B-5: kiosk uninstall exit $($u.ExitCode)"
     }
+    Assert-NoLeftoverCheckpointAppIco -InstallRoot "C:\Program Files\Checkpoint\Kiosk" -Label "B-5-first-uninstall"
 }
 $log2 = Join-Path $LogsDir "b5-kiosk-install-second.log"
 $proc2 = Invoke-B5SilentKioskSetup -SetupPath $KioskSetup -LogPath $log2 -Label "second"
+Assert-CheckpointDisplayIcon -AppId "{1B3B2A4E-5A6D-4E5C-8F9A-2E1D3C4B5A6F}" -ExpectedPath "C:\Program Files\Checkpoint\Kiosk\checkpoint-app.ico" -Label "B-5-second"
 $fpLine2 = Select-String -LiteralPath $log2 -Pattern "password fingerprint sha256=([0-9a-f]{64})" | Select-Object -Last 1
 if (-not $fpLine2) { throw "B-5: second install fingerprint line missing" }
 $fp2 = $fpLine2.Matches[0].Groups[1].Value

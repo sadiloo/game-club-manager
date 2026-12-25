@@ -11,6 +11,8 @@ public static class KioskThemeResources
 {
     private static KioskVisualTheme _current = KioskVisualTheme.Dark;
 
+    public static event EventHandler? ThemeChanged;
+
     public static KioskVisualTheme Current
     {
         get => _current;
@@ -23,6 +25,7 @@ public static class KioskThemeResources
 
             _current = value;
             ApplyToApplicationResources();
+            ThemeChanged?.Invoke(null, EventArgs.Empty);
         }
     }
 
@@ -30,6 +33,7 @@ public static class KioskThemeResources
     {
         _current = new KioskThemePreferences().LoadOrDefault();
         ApplyToApplicationResources();
+        ThemeChanged?.Invoke(null, EventArgs.Empty);
     }
 
     public static void ToggleAndPersist()
@@ -37,6 +41,12 @@ public static class KioskThemeResources
         _current = KioskThemeStrings.TargetThemeAfterToggle(_current);
         new KioskThemePreferences().Save(_current);
         ApplyToApplicationResources();
+        ThemeChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    public static Uri BrandMarkPackUri(string relativePath)
+    {
+        return new Uri("pack://application:,,,/GameClub.Kiosk;component/" + relativePath, UriKind.Absolute);
     }
 
     public static void ApplyToApplicationResources()
@@ -47,8 +57,18 @@ public static class KioskThemeResources
         }
 
         var source = _current == KioskVisualTheme.Dark ? "Themes/Dark.xaml" : "Themes/Light.xaml";
-        var theme = new ResourceDictionary { Source = new Uri(source, UriKind.Relative) };
-        app.Resources.MergedDictionaries.Clear();
+        var theme = new ResourceDictionary { Source = BrandMarkPackUri(source) };
+        for (var i = app.Resources.MergedDictionaries.Count - 1; i >= 0; i--)
+        {
+            var existing = app.Resources.MergedDictionaries[i].Source?.OriginalString ?? string.Empty;
+            if (existing.EndsWith("Themes/Dark.xaml", StringComparison.OrdinalIgnoreCase)
+                || existing.EndsWith("Themes/Light.xaml", StringComparison.OrdinalIgnoreCase)
+                || existing.IndexOf("Themes/", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                app.Resources.MergedDictionaries.RemoveAt(i);
+            }
+        }
+
         app.Resources.MergedDictionaries.Add(theme);
     }
 }

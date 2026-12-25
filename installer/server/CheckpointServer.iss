@@ -45,12 +45,20 @@ LanguageDetectionMethod=none
 OutputBaseFilename={#SetupBase}
 OutputDir=Output
 UninstallDisplayName={#AppName}
+SetupIconFile=..\assets\checkpoint-app.ico
+WizardImageFile=..\assets\wizard-banner-server.png
+WizardSmallImageFile=..\assets\wizard-small-icon.png
+UninstallDisplayIcon={app}\tools\checkpoint-app.ico
 SetupLogging=yes
 CloseApplications=no
 RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesAssociations=no
+#ifdef CheckpointTestUncompressedHeader
+InternalCompressLevel=none
+Compression=none
+#endif
 
 [Languages]
 Name: "persian"; MessagesFile: "..\lang\Persian.isl"
@@ -78,6 +86,7 @@ Source: "{#StagingServerDir}\tools\*.ps1"; DestDir: "{app}\tools"; Flags: ignore
 Source: "{#StagingServerDir}\tools\CheckpointInstall.Common.psm1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\..\docs\install\server-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\assets\checkpoint-app.ico"; DestDir: "{app}\tools"; Flags: ignoreversion
 
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall

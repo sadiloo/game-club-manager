@@ -1,0 +1,46 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  GameClub.Billing -> /agent/repos/game-club-manager/src/GameClub.Billing/bin/Debug/net10.0/GameClub.Billing.dll
+  GameClub.Kiosk.Core -> /agent/repos/game-club-manager/src/GameClub.Kiosk.Core/bin/Debug/net10.0/GameClub.Kiosk.Core.dll
+  GameClub.Server -> /agent/repos/game-club-manager/src/GameClub.Server/bin/Debug/net10.0/GameClub.Server.dll
+  GameClub.Server.Tests -> /agent/repos/game-club-manager/tests/GameClub.Server.Tests/bin/Debug/net10.0/GameClub.Server.Tests.dll
+  GameClub.Server.TestHost -> /agent/repos/game-club-manager/tests/GameClub.Server.TestHost/bin/Debug/net10.0/GameClub.Server.TestHost.dll
+  GameClub.Kiosk.Windows.IntegrationTests -> /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/bin/Debug/net10.0/GameClub.Kiosk.Windows.IntegrationTests.dll
+Test run for /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/bin/Debug/net10.0/GameClub.Kiosk.Windows.IntegrationTests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.20]     GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_checkpoint_app_ico_sha256_matches_official_export [FAIL]
+[xUnit.net 00:00:00.21]     GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(fileName: "checkpoint-mark-light-128.png", expectedSha: "9b09185c985b2736dd87c50e3316f9cc3fa9664f9b92001eba"···) [FAIL]
+[xUnit.net 00:00:00.21]     GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(fileName: "checkpoint-mark-dark-128.png", expectedSha: "b4e48ca49dee00394b362fb68880b3e1c853c4c21a958d831c"···) [FAIL]
+[xUnit.net 00:00:00.21]     GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_csproj_has_no_svg_or_winforms_brand_dependency [FAIL]
+  Failed GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_checkpoint_app_ico_sha256_matches_official_export [2 ms]
+  Error Message:
+   /agent/repos/game-club-manager/src/GameClub.Kiosk/Assets/checkpoint-app.ico
+  Stack Trace:
+     at GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_checkpoint_app_ico_sha256_matches_official_export() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/Brand/KioskBrandAssetHashTests.cs:line 17
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(fileName: "checkpoint-mark-light-128.png", expectedSha: "9b09185c985b2736dd87c50e3316f9cc3fa9664f9b92001eba"···) [< 1 ms]
+  Error Message:
+   /agent/repos/game-club-manager/src/GameClub.Kiosk/Assets/checkpoint-mark-light-128.png
+  Stack Trace:
+     at GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(String fileName, String expectedSha) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/Brand/KioskBrandAssetHashTests.cs:line 27
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Failed GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(fileName: "checkpoint-mark-dark-128.png", expectedSha: "b4e48ca49dee00394b362fb68880b3e1c853c4c21a958d831c"···) [< 1 ms]
+  Error Message:
+   /agent/repos/game-club-manager/src/GameClub.Kiosk/Assets/checkpoint-mark-dark-128.png
+  Stack Trace:
+     at GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(String fileName, String expectedSha) in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/Brand/KioskBrandAssetHashTests.cs:line 27
+   at InvokeStub_KioskBrandAssetHashTests.kiosk_theme_mark_png_sha256_and_128_square(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Failed GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_csproj_has_no_svg_or_winforms_brand_dependency [1 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "<Project Sdk="Microsoft.NET.Sdk">\n\n  <Pro"···
+Not found: "<ApplicationIcon>Assets\\checkpoint-app.ic"···
+  Stack Trace:
+     at GameClub.Kiosk.Windows.IntegrationTests.Brand.KioskBrandAssetHashTests.kiosk_csproj_has_no_svg_or_winforms_brand_dependency() in /agent/repos/game-club-manager/tests/GameClub.Kiosk.Windows.IntegrationTests/Brand/KioskBrandAssetHashTests.cs:line 41
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     4, Passed:     0, Skipped:     0, Total:     4, Duration: 27 ms - GameClub.Kiosk.Windows.IntegrationTests.dll (net10.0)
