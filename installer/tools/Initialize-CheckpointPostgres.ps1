@@ -4,14 +4,19 @@ param(
     [string] $PgData = "C:\ProgramData\Checkpoint\pgdata",
     [int] $Port = 5433,
     [string] $SuperPassword,
-    [switch] $ReinstallKeptCluster
+    [switch] $ReinstallKeptCluster,
+    [string] $InstallDir = ""
 )
 
 $ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir
+if (-not $PSBoundParameters.ContainsKey("PgRoot")) { $PgRoot = $layout.PgRoot }
+if (-not $PSBoundParameters.ContainsKey("PgData")) { $PgData = Join-Path $layout.DataRoot "pgdata" }
 $initdb = Join-Path $PgRoot "bin\initdb.exe"
 $pgCtl = Join-Path $PgRoot "bin\pg_ctl.exe"
 $psql = Join-Path $PgRoot "bin\psql.exe"
-$initLog = "C:\ProgramData\Checkpoint\logs\postgres-init.log"
+$initLog = Join-Path $layout.DataRoot "logs\postgres-init.log"
 
 function Invoke-PostgresNative {
     param(

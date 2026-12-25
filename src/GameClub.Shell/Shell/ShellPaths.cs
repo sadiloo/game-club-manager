@@ -10,10 +10,12 @@ internal static class ShellPaths
     public static string? AllowedPanelOriginOverride { get; set; }
     public static string ResolveAllowedPanelOrigin() => AllowedPanelOriginOverride ?? PanelOrigin;
     public const string ServiceName = "CheckpointServer";
-    public const string ServerConfigPath = @"C:\ProgramData\Checkpoint\config\server.json";
+    public static string ServerConfigPath =>
+        Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_CONFIG")
+        ?? CheckpointLayoutResolver.Resolve().ServerJsonPath;
     public static string ProgramDataLogs =>
         Environment.GetEnvironmentVariable("CHECKPOINT_PROGRAMDATA_LOGS")
-        ?? @"C:\ProgramData\Checkpoint\logs";
+        ?? CheckpointLayoutResolver.Resolve().LogsDir;
     public static string ShellRoot =>
         Environment.GetEnvironmentVariable("CHECKPOINT_SHELL_DATA")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Checkpoint", "Shell");

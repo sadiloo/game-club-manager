@@ -3,6 +3,50 @@
 . (Join-Path $PSScriptRoot "Get-CheckpointSetupUiText.ps1")
 . (Join-Path $PSScriptRoot "..\..\ci\checkpoint-setup-exit-codes.ps1")
 
+function Ensure-AcceptanceCiLogDir {
+    $dir = Join-Path $env:TEMP "checkpoint-ci-logs"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    return $dir
+}
+
+# Setup must not inherit the repo checkout as cwd. Install-time checks that
+# resolve ..\..\artifacts\installer\stage-* relative to the working directory
+# would otherwise pass on CI and skip the payload on a customer PC.
+function Get-CheckpointSetupWorkingDirectory {
+    $dir = Join-Path $env:TEMP "checkpoint-setup-cwd"
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    return $dir
+}
+
+function Get-AcceptanceInstallLayout {
+    $loc = $null
+    foreach ($keyPath in @(
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8E5E6B2E-6B6D-4F5B-9D9A-4F4E7F8F6B6D}_is1",
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{8E5E6B2E-6B6D-4F5B-9D9A-4F4E7F8F6B6D}_is1"
+        )) {
+        if (Test-Path -LiteralPath $keyPath) {
+            $loc = [string](Get-ItemProperty -LiteralPath $keyPath -ErrorAction SilentlyContinue).InstallLocation
+            if ($loc) { break }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($loc)) { $loc = "C:\Checkpoint" }
+    $loc = $loc.TrimEnd('\')
+    if (Test-Path -LiteralPath (Join-Path $loc "GameClub.Server.exe")) {
+        return [pscustomobject]@{
+            Layout = "legacy"; InstallRoot = $loc; ServerDir = $loc
+            PgRoot = "C:\Program Files\Checkpoint\PostgreSQL"
+            DataRoot = "C:\ProgramData\Checkpoint"
+            ToolsDir = Join-Path $loc "tools"
+        }
+    }
+    return [pscustomobject]@{
+        Layout = "unified"; InstallRoot = $loc; ServerDir = Join-Path $loc "Server"
+        PgRoot = Join-Path $loc "PostgreSQL"
+        DataRoot = $loc
+        ToolsDir = Join-Path $loc "tools"
+    }
+}
+
 function Write-AcceptanceHarnessTrace {
     param(
         [string] $Label,
@@ -261,7 +305,7 @@ function Stop-CheckpointInnoSetupProcesses {
 
 function Get-InstallerServerAppFingerprint {
     param(
-        [string] $ServerExe = "C:\Program Files\Checkpoint\Server\GameClub.Server.exe"
+        [string] $ServerExe = (Join-Path (Get-AcceptanceInstallLayout).ServerDir "GameClub.Server.exe")
     )
     if (-not (Test-Path -LiteralPath $ServerExe)) { throw "server exe missing: $ServerExe" }
     return (Get-FileHash -LiteralPath $ServerExe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -287,7 +331,7 @@ function Invoke-CheckpointDowngradeBlockedProbe {
     )
     Assert-NoCheckpointSetupProcesses -Context "downgrade probe preflight"
 
-    $logPath = "C:\ProgramData\Checkpoint\logs\acceptance-setup-$LegLabel.log"
+    $logPath = Join-Path (Ensure-AcceptanceCiLogDir) "acceptance-setup-$LegLabel.log"
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
     $setupArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$logPath`"")
     $cmdLine = Format-SetupCommandLine -Exe $OlderSetupExe -ArgumentList $setupArgs
@@ -321,7 +365,7 @@ function Invoke-CheckpointDowngradeBlockedProbe {
 
 function Set-AcceptancePostinstallFailPhase {
     param([string] $Phase)
-    $configDir = "C:\ProgramData\Checkpoint\config"
+    $configDir = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config")
     New-Item -ItemType Directory -Force -Path $configDir | Out-Null
     $path = Join-Path $configDir ".internal-test-fail-phase"
     $enc = New-Object System.Text.UTF8Encoding $false
@@ -329,7 +373,7 @@ function Set-AcceptancePostinstallFailPhase {
 }
 
 function Clear-AcceptancePostinstallFailPhase {
-    $path = "C:\ProgramData\Checkpoint\config\.internal-test-fail-phase"
+    $path = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config\.internal-test-fail-phase")
     if (Test-Path -LiteralPath $path) {
         Remove-Item -LiteralPath $path -Force
     }
@@ -411,9 +455,9 @@ function Start-CheckpointServerSetup {
   $proc = Write-AcceptanceHarnessTrace "Start-Process leg=$LegLabel" {
         if ($null -ne $SetupEnvironment -and $SetupEnvironment.Count -gt 0) {
             $envBlock = Get-SetupProcessEnvironmentBlock -Overrides $SetupEnvironment
-            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -Environment $envBlock
+            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -Environment $envBlock -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
         } else {
-            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru
+            Start-Process -FilePath $Exe -ArgumentList $ArgumentList -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
         }
     }
     $leaderId = $proc.Id
@@ -540,8 +584,7 @@ function Install-ServerSetup {
     )
     if ($FromVer) { $env:CHECKPOINT_UPGRADE_FROM = $FromVer } else { Remove-Item Env:CHECKPOINT_UPGRADE_FROM -ErrorAction SilentlyContinue }
 
-    $logDir = "C:\ProgramData\Checkpoint\logs"
-    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    $logDir = Ensure-AcceptanceCiLogDir
     $logPath = Join-Path $logDir "acceptance-setup-$LegLabel.log"
     if (Test-Path -LiteralPath $logPath) { Remove-Item -LiteralPath $logPath -Force }
 
@@ -613,7 +656,7 @@ function Assert-KioskPostinstallCompleted {
 }
 
 function Get-InstallerServerJson {
-    $path = "C:\ProgramData\Checkpoint\config\server.json"
+    $path = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config\server.json")
     if (-not (Test-Path -LiteralPath $path)) { throw "server.json missing" }
     return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
 }
@@ -763,7 +806,7 @@ function Invoke-WithInstallerKioskWpfLiveEnvironment {
 }
 
 # R10m DEF-28: Start-Process -ArgumentList joins its items with spaces and adds no quotes (Windows PowerShell 5.1 and
-# PowerShell 7 alike), so an unquoted "C:\Program Files\Checkpoint\Server\tools\Get-InstallerOpenSessionCount.ps1" reached
+# PowerShell 7 alike), so an unquoted (Join-Path (Get-AcceptanceInstallLayout).ToolsDir "Get-InstallerOpenSessionCount.ps1") reached
 # powershell.exe as "-File C:\Program" + "Files\..." and the probe exited -196608 (0xFFFD0000, CI run 45906290138).
 # The -File path is passed as ONE quoted argument. Returns the probe's exit code; stdout goes to $OutFile.
 function Invoke-InstallerOpenSessionProbe {
@@ -828,7 +871,7 @@ function Write-InstallerAcceptanceFailureDiagnostics {
             }
         }
     }
-    $logDir = "C:\ProgramData\Checkpoint\logs"
+    $logDir = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs")
     $pgInitLog = Join-Path $logDir "postgres-init.log"
     if (Test-Path -LiteralPath $pgInitLog) {
         Write-Host "installer acceptance diagnostics: === tail $pgInitLog ==="
@@ -1083,7 +1126,7 @@ function Invoke-InstallerApiJsonAllowCodes {
 }
 
 function Get-InstallerPsqlExecutable {
-    $psql = "C:\Program Files\Checkpoint\PostgreSQL\bin\psql.exe"
+    $psql = (Join-Path (Get-AcceptanceInstallLayout).PgRoot "bin\psql.exe")
     if (-not (Test-Path -LiteralPath $psql)) { throw "psql missing at $psql" }
     return $psql
 }
@@ -1161,7 +1204,8 @@ function Assert-InstallerUpgradeLeftStoppedNoDump {
         throw "${LegLabel}: Inno log shows an upgrade restore start without a pre-upgrade backup"
     }
     # PO-F: the exact recovery command (Inno + PowerShell lines).
-    $recoveryPattern = 'CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="[^"]+\.exe" /SKIPSESSIONCHECK=1 /LOG="C:\\ProgramData\\Checkpoint\\logs\\setup-recovery\.log"'
+    $recoveryLog = Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs\setup-recovery.log"
+    $recoveryPattern = 'CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command="[^"]+\.exe" /SKIPSESSIONCHECK=1 /LOG="' + [regex]::Escape($recoveryLog) + '"'
     $recoveryHits = @(Select-String -LiteralPath $InnoLogPath -Pattern $recoveryPattern)
     if ($recoveryHits.Count -lt 2) {
         throw "${LegLabel}: Inno log must carry the recovery_command line from Setup and from PowerShell; found $($recoveryHits.Count)"
@@ -1170,7 +1214,7 @@ function Assert-InstallerUpgradeLeftStoppedNoDump {
     if (-not (Select-String -LiteralPath $InnoLogPath -Pattern "CHECKPOINT_SKIPSESSIONCHECK used=1 value=1 context=silent-upgrade" -SimpleMatch)) {
         throw "${LegLabel}: Inno log missing CHECKPOINT_SKIPSESSIONCHECK used=1 (the leg passed /SKIPSESSIONCHECK=1)"
     }
-    $newDumps = @(Get-ChildItem -LiteralPath "C:\ProgramData\Checkpoint\backups" -Filter "pre-upgrade-*.dump" -ErrorAction SilentlyContinue |
+    $newDumps = @(Get-ChildItem -LiteralPath (Join-Path (Get-AcceptanceInstallLayout).DataRoot "backups") -Filter "pre-upgrade-*.dump" -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $LegStart })
     if ($newDumps.Count -ne 0) { throw "${LegLabel}: unexpected pre-upgrade dump written: $($newDumps[0].FullName)" }
     $after = Get-InstallerMigrationHistoryFingerprint
@@ -1221,7 +1265,7 @@ function Get-ServerSecretsFingerprint {
 
 function Get-InstallerPostgreSqlBinFingerprint {
     param(
-        [string] $BinRoot = "C:\Program Files\Checkpoint\PostgreSQL\bin"
+        [string] $BinRoot = (Join-Path (Get-AcceptanceInstallLayout).PgRoot "bin")
     )
     if (-not (Test-Path -LiteralPath $BinRoot)) { throw "PostgreSQL bin missing: $BinRoot" }
     $lines = New-Object System.Collections.Generic.List[string]
@@ -1256,7 +1300,7 @@ function Test-InstallerPgDataPathExcluded {
 
 function Get-InstallerPgDataStableListingHash {
     param(
-        [string] $PgData = "C:\ProgramData\Checkpoint\pgdata"
+        [string] $PgData = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "pgdata")
     )
     if (-not (Test-Path -LiteralPath $PgData)) { throw "pgdata missing: $PgData" }
     $paths = New-Object System.Collections.Generic.List[string]

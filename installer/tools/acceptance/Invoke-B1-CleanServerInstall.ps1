@@ -7,10 +7,11 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+Ensure-AcceptanceCiLogDir | Out-Null
 $installLog = Join-Path $LogsDir "b1-server-install.log"
 
 Write-Host "B-1: silent server install"
-$legLog = "C:\ProgramData\Checkpoint\logs\acceptance-setup-b1-clean.log"
+$legLog = "$env:TEMP\checkpoint-ci-logs\acceptance-setup-b1-clean.log"
 if (Test-Path -LiteralPath $legLog) { Remove-Item -LiteralPath $legLog -Force }
 $result = Start-CheckpointServerSetup -LegLabel "b1-clean" -Exe $ServerSetup -ArgumentList @(
     "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$legLog`"",
@@ -25,7 +26,7 @@ Assert-InstallerServerServicesRunning
 Wait-InstallerServerApiPort
 Assert-InstallerServerHealthOk
 
-$config = "C:\ProgramData\Checkpoint\config\server.json"
+$config = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "config\server.json")
 $raw = Get-Content -LiteralPath $config -Raw
 foreach ($pin in @("5678", "8765", "4321", "1234", "1111")) {
     if ($raw -match $pin) {
@@ -72,7 +73,7 @@ $ps5Line = $lines | Where-Object { $_.groupId -eq "ps5" -and $_.playMode -eq "Of
 if (-not $ps5Line) { throw "B-1: ps5 offline 1-player rate line missing" }
 if ([int]$ps5Line.hourlyToman -ne 110000) { throw "B-1: ps5 offline 1-player rate expected 110000; got $($ps5Line.hourlyToman)" }
 
-$shellExe = "C:\Program Files\Checkpoint\Server\GameClub.Shell.exe"
+$shellExe = (Join-Path (Get-AcceptanceInstallLayout).ServerDir "GameClub.Shell.exe")
 # R10e leg audit: no silent skip. scripts/windows/ci-installer.ps1 publishes GameClub.Shell into the server payload.
 if (-not (Test-Path -LiteralPath $shellExe)) {
     throw "B-1: $shellExe missing from the installed payload (ci-installer publishes GameClub.Shell into stage-server)"

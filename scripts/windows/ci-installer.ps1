@@ -25,6 +25,7 @@ if ($Phase -eq "Acceptance") {
     $serverHigh = $manifest.ServerHigh
     $serverHigh2 = $manifest.ServerHigh2
     $serverHighHooks = $manifest.ServerHighHooks
+    $serverLegacy = $manifest.ServerLegacy
     $kioskLow = $manifest.KioskLow
     $kioskHigh = $manifest.KioskHigh
     $kioskHighHooks = $manifest.KioskHighHooks
@@ -161,7 +162,12 @@ $staticTests = @(
     "KioskTrustFileAcl.Tests.ps1",
     "KioskTrustPaths.Tests.ps1",
     "CheckpointRandomPassword.Tests.ps1",
-    "WindowsLocalUserPassword.Tests.ps1"
+    "WindowsLocalUserPassword.Tests.ps1",
+    "CheckpointInstallLayout.Tests.ps1",
+    "SetupFailureRecordPath.Tests.ps1",
+    "UnifiedDataDirsUninstall.Tests.ps1",
+    "UninstallPurgeData.Tests.ps1",
+    "InnoScriptRealWindowsGuards.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
@@ -339,6 +345,19 @@ function Invoke-IsccCompile {
 $serverIss = Join-Path $root "installer/server/CheckpointServer.iss"
 $kioskIss = Join-Path $root "installer/kiosk/CheckpointKiosk.iss"
 
+$legacyRoot = Join-Path $root "artifacts/installer/legacy-main"
+if (Test-Path -LiteralPath $legacyRoot) { Remove-Item -LiteralPath $legacyRoot -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $legacyRoot | Out-Null
+& git -C $root archive 7c3d1e3742d0eeda2d8d2a8e7e75e0425e58b142 installer docs/install/server-install.fa.md | tar -x -C $legacyRoot
+if ($LASTEXITCODE -ne 0) { throw "ci-installer: git archive of main legacy installer failed" }
+foreach ($rel in @("artifacts/installer/stage-server", "artifacts/installer/stage-pg-trimmed", "artifacts/installer/stage-webview2")) {
+    $src = Join-Path $root $rel
+    $dst = Join-Path $legacyRoot $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null
+    Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+}
+$legacyIss = Join-Path $legacyRoot "installer/server/CheckpointServer.iss"
+$serverLegacy = Invoke-IsccCompile -IssPath $legacyIss -Version $lowVersion
 $serverLow = Invoke-IsccCompile -IssPath $serverIss -Version $lowVersion
 $serverHigh = Invoke-IsccCompile -IssPath $serverIss -Version $appVersion
 $serverHigh2 = Invoke-IsccCompile -IssPath $serverIss -Version $high2Version
@@ -366,6 +385,7 @@ New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
     ServerHigh     = $serverHigh
     ServerHigh2    = $serverHigh2
     ServerHighHooks = $serverHighHooks
+    ServerLegacy   = $serverLegacy
     KioskLow       = $kioskLow
     KioskHigh      = $kioskHigh
     KioskHighHooks = $kioskHighHooks

@@ -306,7 +306,7 @@ function Set-CheckpointServerJsonAcl {
     if (-not (Test-Path -LiteralPath $ConfigPath)) {
         throw "server.json not found at $ConfigPath"
     }
-    icacls $ConfigPath /inheritance:r /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
+    icacls "$ConfigPath" /inheritance:r /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "icacls failed for server.json"
     }
@@ -371,12 +371,202 @@ function Get-CheckpointDailyBackupStartBoundaryUtc {
     return [System.TimeZoneInfo]::ConvertTimeToUtc($localNine, $tehran).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
 }
 
+function Get-CheckpointInstallLayout {
+    param(
+        [string] $ToolsRoot = $PSScriptRoot,
+        [string] $InstallDir = ""
+    )
+
+    $legacyData = if ($env:ProgramData) { Join-Path $env:ProgramData "Checkpoint" } else { "C:\ProgramData\Checkpoint" }
+    $legacyServer = "C:\Program Files\Checkpoint\Server"
+    $legacyPg = "C:\Program Files\Checkpoint\PostgreSQL"
+
+    function Read-Marker([string] $MarkerPath) {
+        if (-not (Test-Path -LiteralPath $MarkerPath)) { return $null }
+        try {
+            return Get-Content -LiteralPath $MarkerPath -Raw | ConvertFrom-Json
+        } catch {
+            return $null
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($InstallDir)) {
+        $root = $InstallDir.TrimEnd('\')
+        $unifiedMarker = Join-Path $root "config\install-layout.json"
+        $marker = Read-Marker $unifiedMarker
+        if ($marker -and [string]$marker.layout -eq "unified") {
+            return [pscustomobject]@{
+                Layout     = "unified"
+                InstallRoot = [string]$marker.installRoot
+                ServerDir  = [string]$marker.serverDir
+                PgRoot     = [string]$marker.pgRoot
+                DataRoot   = [string]$marker.dataRoot
+                ToolsDir   = Join-Path ([string]$marker.installRoot) "tools"
+                DocsDir    = Join-Path ([string]$marker.installRoot) "docs"
+            }
+        }
+        if (Test-Path -LiteralPath (Join-Path $root "GameClub.Server.exe")) {
+            return [pscustomobject]@{
+                Layout      = "legacy"
+                InstallRoot = $root
+                ServerDir   = $root
+                PgRoot      = $legacyPg
+                DataRoot    = $legacyData
+                ToolsDir    = Join-Path $root "tools"
+                DocsDir     = Join-Path $root "docs"
+            }
+        }
+        return [pscustomobject]@{
+            Layout      = "unified"
+            InstallRoot = $root
+            ServerDir   = Join-Path $root "Server"
+            PgRoot      = Join-Path $root "PostgreSQL"
+            DataRoot    = $root
+            ToolsDir    = Join-Path $root "tools"
+            DocsDir     = Join-Path $root "docs"
+        }
+    }
+
+    $tools = $ToolsRoot
+    if ([string]::IsNullOrWhiteSpace($tools)) { $tools = $PSScriptRoot }
+    $parent = Split-Path -Parent $tools
+    $unifiedMarker = Join-Path $parent "config\install-layout.json"
+    $marker = Read-Marker $unifiedMarker
+    if ($marker -and [string]$marker.layout -eq "unified") {
+        return [pscustomobject]@{
+            Layout      = "unified"
+            InstallRoot = [string]$marker.installRoot
+            ServerDir   = [string]$marker.serverDir
+            PgRoot      = [string]$marker.pgRoot
+            DataRoot    = [string]$marker.dataRoot
+            ToolsDir    = $tools
+            DocsDir     = Join-Path ([string]$marker.installRoot) "docs"
+        }
+    }
+
+    $legacyMarker = Join-Path $legacyData "config\install-layout.json"
+    $legacyMarked = Read-Marker $legacyMarker
+    if ($legacyMarked -and [string]$legacyMarked.layout -eq "legacy") {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = [string]$legacyMarked.installRoot
+            ServerDir   = [string]$legacyMarked.serverDir
+            PgRoot      = [string]$legacyMarked.pgRoot
+            DataRoot    = [string]$legacyMarked.dataRoot
+            ToolsDir    = $tools
+            DocsDir     = Join-Path ([string]$legacyMarked.serverDir) "docs"
+        }
+    }
+
+    if ((Split-Path -Leaf $parent) -eq "Server") {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = $parent
+            ServerDir   = $parent
+            PgRoot      = $legacyPg
+            DataRoot    = $legacyData
+            ToolsDir    = $tools
+            DocsDir     = Join-Path $parent "docs"
+        }
+    }
+
+    if (Test-Path -LiteralPath (Join-Path $legacyData "config\server.json")) {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = $legacyServer
+            ServerDir   = $legacyServer
+            PgRoot      = $legacyPg
+            DataRoot    = $legacyData
+            ToolsDir    = Join-Path $legacyServer "tools"
+            DocsDir     = Join-Path $legacyServer "docs"
+        }
+    }
+
+    return [pscustomobject]@{
+        Layout      = "legacy"
+        InstallRoot = $legacyServer
+        ServerDir   = $legacyServer
+        PgRoot      = $legacyPg
+        DataRoot    = $legacyData
+        ToolsDir    = Join-Path $legacyServer "tools"
+        DocsDir     = Join-Path $legacyServer "docs"
+    }
+}
+
+function Write-CheckpointInstallLayoutMarker {
+    param(
+        [Parameter(Mandatory)][string] $Layout,
+        [Parameter(Mandatory)][string] $InstallRoot,
+        [Parameter(Mandatory)][string] $ServerDir,
+        [Parameter(Mandatory)][string] $PgRoot,
+        [Parameter(Mandatory)][string] $DataRoot
+    )
+    $configDir = Join-Path $DataRoot "config"
+    if (-not (Test-Path -LiteralPath $configDir)) {
+        New-Item -ItemType Directory -Force -Path $configDir | Out-Null
+    }
+    $marker = [ordered]@{
+        layout      = $Layout
+        installRoot = $InstallRoot
+        serverDir   = $ServerDir
+        pgRoot      = $PgRoot
+        dataRoot    = $DataRoot
+    }
+    $json = $marker | ConvertTo-Json
+    Set-Content -LiteralPath (Join-Path $configDir "install-layout.json") -Value $json -Encoding UTF8
+}
+
+function Set-CheckpointInstallAcl {
+    param([Parameter(Mandatory)][string] $InstallRoot, [string] $Layout = "unified")
+    $root = $InstallRoot.TrimEnd('\')
+    $children = @()
+    if ($Layout -eq "unified") {
+        $children = @("Server", "PostgreSQL", "tools", "docs", "_thirdparty", "config", "pgdata", "backups", "logs")
+    } else {
+        $children = @("tools", "docs", "_thirdparty")
+    }
+
+    function Invoke-Icacls([string] $Path, [string[]] $AclArgs) {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        $all = @($Path) + $AclArgs
+        & icacls.exe @all | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path" }
+    }
+
+    Invoke-Icacls $root @("/setowner", "Administrators")
+    Invoke-Icacls $root @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)RX")
+    foreach ($name in $children) {
+        $path = Join-Path $root $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        Invoke-Icacls $path @("/setowner", "Administrators")
+        if ($name -in @("config", "pgdata", "backups")) {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F")
+        } elseif ($name -eq "logs") {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)R")
+        } else {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)RX")
+        }
+    }
+}
+
 function Get-CheckpointSetupFailureIniPath {
-    return Join-Path $env:ProgramData "Checkpoint\logs\checkpoint-setup-failure.ini"
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    if (-not [string]::IsNullOrWhiteSpace($LogsDir)) {
+        return (Join-Path $LogsDir "checkpoint-setup-failure.ini")
+    }
+    $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
+    return Join-Path $layout.DataRoot "logs\checkpoint-setup-failure.ini"
 }
 
 function Clear-CheckpointSetupFailureRecord {
-    $path = Get-CheckpointSetupFailureIniPath
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    $path = Get-CheckpointSetupFailureIniPath -InstallDir $InstallDir -LogsDir $LogsDir
     if (Test-Path -LiteralPath $path) {
         Remove-Item -LiteralPath $path -Force
     }
@@ -386,11 +576,16 @@ function Write-CheckpointSetupFailureRecord {
     param(
         [Parameter(Mandatory)][string] $Phase,
         [Parameter(Mandatory)][int] $InstallerExitCode,
-        [string] $Message = ""
+        [string] $Message = "",
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
     )
-    $logsDir = Join-Path $env:ProgramData "Checkpoint\logs"
-    New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-    $path = Get-CheckpointSetupFailureIniPath
+    if ([string]::IsNullOrWhiteSpace($LogsDir)) {
+        $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
+        $LogsDir = Join-Path $layout.DataRoot "logs"
+    }
+    New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+    $path = Get-CheckpointSetupFailureIniPath -LogsDir $LogsDir
     $lines = @(
         "installerExitCode=$InstallerExitCode",
         "phase=$Phase",
@@ -591,6 +786,9 @@ Export-ModuleMember -Function @(
     "Save-FileSha256",
     "Assert-FileSha256",
     "Set-CheckpointServerJsonAcl",
+    "Get-CheckpointInstallLayout",
+    "Write-CheckpointInstallLayoutMarker",
+    "Set-CheckpointInstallAcl",
     "Set-KioskTrustFileAcl",
     "Get-CheckpointDailyBackupStartBoundaryUtc",
     "Get-CheckpointIranTimeZone",

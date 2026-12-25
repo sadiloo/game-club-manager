@@ -16,6 +16,7 @@ $forbidden = @(
     "پوشهٔ دوم پشتیبان"
 )
 $q1 = "این برنامه سرور چک‌پوینت، پایگاه داده و پنجرهٔ پیشخوان را روی این رایانه نصب می‌کند. پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید."
+$dirCaption = "محل نصب"
 $tasksCaption = "انتخاب کار"
 $readyCaption = "آماده برای نصب"
 $stepTimeoutSec = 90
@@ -71,8 +72,24 @@ function Get-WindowText($win) {
     $texts = New-Object System.Collections.Generic.List[string]
     $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($el in $all) {
-        $name = [string]$el.Current.Name
-        if ($name) { $texts.Add($name) }
+        try {
+            $name = [string]$el.Current.Name
+            if ($name) { $texts.Add($name) }
+        } catch { }
+        try {
+            $tp = $null
+            if ($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$tp) -and $tp) {
+                $doc = [string]$tp.DocumentRange.GetText(-1)
+                if ($doc) { $texts.Add($doc) }
+            }
+        } catch { }
+        try {
+            $vp = $null
+            if ($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and $vp) {
+                $val = [string]$vp.Current.Value
+                if ($val) { $texts.Add($val) }
+            }
+        } catch { }
     }
     return ($texts -join "`n")
 }
@@ -120,15 +137,24 @@ function Click-NamedButton($win, [string] $Name, [int] $TimeoutSec) {
 
 try {
     $legLog = Join-Path $LogsDir "acceptance-setup-b057-interactive.log"
-    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru
+    $proc = Start-Process -FilePath $ServerSetup -ArgumentList @("/LOG=`"$legLog`"") -PassThru -WorkingDirectory (Get-CheckpointSetupWorkingDirectory)
     $win = Get-SetupWindow $stepTimeoutSec
     $welcome = Get-WindowText $win
     if (-not $welcome.Contains($q1)) { throw "B057-interactive: Q1 welcome text missing" }
     Assert-NoForbidden $win
     Click-NamedButton $win "بعدی" $stepTimeoutSec
-    $win = Wait-WindowText $tasksCaption $stepTimeoutSec
+    $win = Wait-WindowText $dirCaption $stepTimeoutSec
     Click-NamedButton $win "بعدی" $stepTimeoutSec
+    try {
+        $win = Wait-WindowText $tasksCaption 8
+        Click-NamedButton $win "بعدی" $stepTimeoutSec
+    } catch {
+        $win = Get-SetupWindow $stepTimeoutSec
+    }
     $win = Wait-WindowText $readyCaption $stepTimeoutSec
+    $readyText = Get-WindowText $win
+    if ($readyText -notmatch [regex]::Escape("C:\Checkpoint")) { throw "B057-interactive: Ready page missing chosen root" }
+    if ($readyText -match "C:\\Program Files\\Checkpoint") { throw "B057-interactive: Ready page still shows Program Files" }
     Click-NamedButton $win "نصب" $stepTimeoutSec
     $deadline = [datetime]::UtcNow.AddSeconds($installTimeoutSec)
     while ((Test-SetupStillRunning) -and [datetime]::UtcNow -lt $deadline) {

@@ -28,6 +28,8 @@ Persian operator guides: [server install](../docs/install/server-install.fa.md),
 | 142 | Upgrade: `upgrade-stop` |
 | 143 | Upgrade: `upgrade-backup` |
 | 144 | Upgrade: `upgrade-start` |
+| 145 | Invalid install directory (`/DIR=`) |
+| 146 | Upgrade `/DIR=` does not match the installed path |
 
 On the first failed post-install phase, later phases do not run. Details: `C:\ProgramData\Checkpoint\logs\checkpoint-setup-failure.ini`, `postinstall-phase-trace.log`, Inno `/LOG=`.
 

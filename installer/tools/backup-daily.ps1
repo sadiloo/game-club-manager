@@ -10,6 +10,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+if (-not $PSBoundParameters.ContainsKey("PrimaryBackupDir")) { $PrimaryBackupDir = Join-Path $layout.DataRoot "backups" }
+if (-not $PSBoundParameters.ContainsKey("LogsDir")) { $LogsDir = Join-Path $layout.DataRoot "logs" }
+if (-not $PSBoundParameters.ContainsKey("ServerJsonPath")) { $ServerJsonPath = Join-Path $layout.DataRoot "config\server.json" }
 . (Join-Path $PSScriptRoot "CheckpointDbConfig.ps1")
 
 function Get-CheckpointBackupSidecarPath([string] $ServerJsonPath) {

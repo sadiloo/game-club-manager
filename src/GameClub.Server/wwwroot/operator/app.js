@@ -7292,7 +7292,10 @@ var SETUP_COPY = {
 
 var BACKUP_COPY = {
   title: "پشتیبان‌گیری",
-  body: "پشتیبان روزانه ساعت ۹ صبح در ⁨C:\\ProgramData\\Checkpoint\\backups⁩ ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.",
+  body: "پشتیبان روزانه ساعت ۹ صبح ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.",
+  bodyWithPath: function (primaryBackupDir) {
+    return "پشتیبان روزانه ساعت ۹ صبح در ⁨" + primaryBackupDir + "⁩ ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.";
+  },
   secondaryTitle: "پوشهٔ دوم پشتیبان",
   secondaryBody: "یک پوشه روی دیسک دیگر یا فلشِ وصل به رایانهٔ سرور بنویسید تا یک نسخه هم آنجا ذخیره شود.",
   pathLabel: "مسیر پوشه روی رایانهٔ سرور",
@@ -7848,12 +7851,29 @@ function backupEnsureUi() {
   backupLoad();
 }
 
+var backupPrimaryDir = "";
+
+function backupDriveLetter(path) {
+  if (!path || path.length < 2 || path.charAt(1) !== ":") return "";
+  return path.charAt(0).toUpperCase();
+}
+
+function backupPaintBody() {
+  var section = document.getElementById("backupSecondarySection");
+  if (!section) return;
+  var body = section.querySelector("p.backup-muted");
+  if (!body) return;
+  setupText(body, backupPrimaryDir ? BACKUP_COPY.bodyWithPath(backupPrimaryDir) : BACKUP_COPY.body);
+}
+
 function backupPaintWarning(path, serverWarning) {
   var warn = document.getElementById("backupSecondaryWarn");
   if (!warn) return;
   var text = "";
+  var primaryDrive = backupDriveLetter(backupPrimaryDir);
+  var pathDrive = backupDriveLetter(path);
   if (serverWarning === "runtime_unavailable") text = BACKUP_COPY.warnUnavailable;
-  else if (serverWarning === "same_drive" || (/^[Cc]:\\/.test(path) && path)) text = BACKUP_COPY.warnSame;
+  else if (serverWarning === "same_drive" || (path && primaryDrive && pathDrive && pathDrive === primaryDrive)) text = BACKUP_COPY.warnSame;
   else if (!path) text = BACKUP_COPY.warnEmpty;
   setupText(warn, text);
   warn.classList.toggle("hidden", !text);
@@ -7899,6 +7919,8 @@ async function backupLoad() {
   if (retry) retry.remove();
   try {
     var data = await api("/api/operator/settings/backup");
+    backupPrimaryDir = data.primaryBackupDir || "";
+    backupPaintBody();
     if (input) {
       input.value = data.secondaryBackupDir || "";
       input.readOnly = false;

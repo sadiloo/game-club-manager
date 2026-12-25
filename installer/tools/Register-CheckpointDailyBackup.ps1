@@ -6,10 +6,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 $taskName = "CheckpointDailyBackup"
+function ConvertTo-CheckpointTaskXmlText([string] $Value) {
+    return ($Value -replace '&', '&amp;' -replace '<', '&lt;' -replace '>', '&gt;')
+}
 $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$BackupScriptPath`""
 if (-not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
     $argList += " -SecondaryBackupDir `"$SecondaryBackupDir`""
 }
+$argList = ConvertTo-CheckpointTaskXmlText $argList
 Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 $startBoundary = Get-CheckpointDailyBackupStartBoundaryUtc
 

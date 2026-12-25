@@ -1,4 +1,4 @@
-# Self-check for the leg ledger in ci-installer-acceptance.ps1 (R10e, hardened in R10f item 7). Runs the real driver
+﻿# Self-check for the leg ledger in ci-installer-acceptance.ps1 (R10e, hardened in R10f item 7). Runs the real driver
 # against fake leg scripts in a temp dir: all legs ok => passes; a leg without its ok marker, any skip wording that is not
 # allow-listed for THAT leg, a non-zero exit (exit N, also after the ok marker, or an unchecked native exit code), a
 # throwing leg, or a leg table whose names no longer match the pinned names sha256 => throws. The leg count is derived
@@ -30,6 +30,17 @@ $markers = [ordered]@{
     "Invoke-R8f-ExistingPgDataRefuse.ps1"      = "R8f-b: ok"
     "Invoke-Q5-SilentOpenSessions.ps1"         = "Q5: ok"
     "Invoke-Q5-InteractiveOpenSessionsProbe.ps1" = "Q5-interactive: ok count=2"
+    "Invoke-SP-SilentCustomDir.ps1" = "SP-SilentCustomDir: ok"
+    "Invoke-SP-CustomDirBackupRestore.ps1" = "SP-CustomDir-BackupRestore: ok"
+    "Invoke-SP-CustomDirAcl.ps1" = "SP-CustomDir-ACL: ok"
+    "Invoke-SP-CustomDirUninstallKeepsData.ps1" = "SP-CustomDir-UninstallKeepsData: ok"
+    "Invoke-SP-CustomDirUninstallPurgeData.ps1" = "SP-CustomDir-UninstallPurgeData: ok"
+    "Invoke-SP-RejectInvalidDir.ps1" = "SP-RejectInvalidDir: ok"
+    "Invoke-SP-SilentCustomDirUpgrade.ps1" = "SP-SilentCustomDir-Upgrade: ok"
+    "Invoke-SP-InteractiveDirPage.ps1" = "SP-InteractiveDirPage: ok"
+    "Invoke-SP-InteractiveUninstallKeepsData.ps1" = "SP-InteractiveUninstallKeepsData: ok"
+    "Invoke-SP-LegacyUpgradeKeepsProgramData.ps1" = "SP-LegacyUpgradeKeepsProgramData: ok"
+    "Invoke-SP-LegacyUninstallFreshDefault.ps1" = "SP-LegacyUninstallFreshDefault: ok"
 }
 
 function Invoke-LedgerCase {
@@ -39,7 +50,7 @@ function Invoke-LedgerCase {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     try {
         foreach ($k in $markers.Keys) {
-            $body = if ($Override.ContainsKey($k)) { $Override[$k] } else { "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks)`nWrite-Host `"$($markers[$k])`"" }
+            $body = if ($Override.ContainsKey($k)) { $Override[$k] } else { "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks, `$LegacySetup)`nWrite-Host `"$($markers[$k])`"" }
             Set-Content -LiteralPath (Join-Path $dir $k) -Value $body
         }
         $driverPath = $driver
@@ -126,10 +137,10 @@ Invoke-LedgerCase -Label "not applicable wording" -ExpectThrow $true -ExpectMess
 Invoke-LedgerCase -Label "LEG FAIL line for a throwing leg" -ExpectThrow $true -ExpectMessage "Q5 boom" -ExpectFailLine "ci-acceptance: LEG FAIL Q5-SilentOpenSessions (exit 0, phase run)" -Override @{ "Invoke-Q5-SilentOpenSessions.ps1" = $p + "throw 'Q5 boom'" }
 Invoke-LedgerCase -Label "LEG FAIL line for a missing ok marker" -ExpectThrow $true -ExpectMessage "ci-acceptance: LEG B1 finished without its ok marker*" -ExpectFailLine "ci-acceptance: LEG FAIL B1 (exit 0, phase ok-marker)" -Override @{ "Invoke-B1-CleanServerInstall.ps1" = $p + "Write-Host 'B-1: nothing'" }
 Invoke-LedgerCase -Label "LEG FAIL line for exit 4 thrown after a failed native" -ExpectThrow $true -ExpectMessage "boom4" -ExpectFailLine "ci-acceptance: LEG FAIL B4 (exit 4, phase run)" -Override @{ "Invoke-B4-UninstallReinstall.ps1" = $p + $nativeSetup + "& `$nat[0] `$nat[1] 'exit 4'`nif (`$LASTEXITCODE -ne 0) { throw 'boom4' }" }
-Invoke-LedgerCase -Label "leg removed from the one leg table (25 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has 25 legs:*" -DriverTransform {
+Invoke-LedgerCase -Label "leg removed from the one leg table (46 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has 46 legs:*" -DriverTransform {
     param($src) $src -replace '(?m)^\s*@\{ Name = "B13";[^\r\n]*\r?\n', ''
 }
-Invoke-LedgerCase -Label "leg duplicated in the leg table (27 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg table has 27 legs with duplicates=``[B13``]*" -DriverTransform {
+Invoke-LedgerCase -Label "leg duplicated in the leg table (48 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg table has 48 legs with duplicates=``[B13``]*" -DriverTransform {
     param($src) $src -replace '(?m)^(\s*@\{ Name = "B13";[^\r\n]*\r?\n)', '$1$1'
 }
 # R10h: dropping a different leg fails the same single pin (there is no count line left to edit).

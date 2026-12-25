@@ -23,6 +23,7 @@ public sealed class BackupSettingsTests
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var get = await manager.GetFromJsonAsync<JsonElement>("/api/operator/settings/backup");
         Assert.Equal(@"D:\CheckpointBackup", get.GetProperty("secondaryBackupDir").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(get.GetProperty("primaryBackupDir").GetString()));
         Assert.True(File.Exists(host.SidecarPath));
         var sidecar = await File.ReadAllTextAsync(host.SidecarPath);
         Assert.Contains(@"D:\\CheckpointBackup", sidecar);
@@ -69,6 +70,35 @@ public sealed class BackupSettingsTests
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         using var doc = JsonDocument.Parse(await put.Content.ReadAsStringAsync());
         Assert.Equal("same_drive", doc.RootElement.GetProperty("warning").GetString());
+    }
+
+    [Fact]
+    public async Task get_returns_primary_backup_dir_from_program_data_root()
+    {
+        await using var host = await BackupHost.StartAsync(programDataRoot: @"D:\Checkpoint");
+        var manager = await host.LoginAsync("manager", "1234");
+        var get = await manager.GetFromJsonAsync<JsonElement>("/api/operator/settings/backup");
+        Assert.Equal(@"D:\Checkpoint\backups", get.GetProperty("primaryBackupDir").GetString());
+    }
+
+    [Fact]
+    public async Task same_drive_compares_against_resolved_primary_drive_not_letter_c()
+    {
+        await using var host = await BackupHost.StartAsync(programDataRoot: @"D:\Checkpoint");
+        var manager = await host.LoginAsync("manager", "1234");
+        var otherDrive = await manager.PutAsync("/api/operator/settings/backup", JsonBody(@"C:\OtherBackup"));
+        Assert.Equal(HttpStatusCode.OK, otherDrive.StatusCode);
+        using (var doc = JsonDocument.Parse(await otherDrive.Content.ReadAsStringAsync()))
+        {
+            Assert.NotEqual("same_drive", doc.RootElement.GetProperty("warning").GetString());
+        }
+
+        var sameDrive = await manager.PutAsync("/api/operator/settings/backup", JsonBody(@"D:\OtherBackup"));
+        Assert.Equal(HttpStatusCode.OK, sameDrive.StatusCode);
+        using (var doc = JsonDocument.Parse(await sameDrive.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("same_drive", doc.RootElement.GetProperty("warning").GetString());
+        }
     }
 
     [Fact]
@@ -131,7 +161,7 @@ public sealed class BackupSettingsTests
             LogsDir = logs;
         }
 
-        public static async Task<BackupHost> StartAsync(string? seedSidecarPath = null)
+        public static async Task<BackupHost> StartAsync(string? seedSidecarPath = null, string? programDataRoot = null)
         {
             var root = Path.Combine(Path.GetTempPath(), "gc-backup-" + Guid.NewGuid().ToString("N"));
             var sidecar = Path.Combine(root, "backup-settings.json");
@@ -146,6 +176,10 @@ public sealed class BackupSettingsTests
             {
                 builder.UseSetting("Checkpoint:BackupSettingsPath", sidecar);
                 builder.UseSetting("Checkpoint:LogsDir", logs);
+                if (!string.IsNullOrWhiteSpace(programDataRoot))
+                {
+                    builder.UseSetting("Checkpoint:ProgramDataRoot", programDataRoot);
+                }
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IBackupFilesystemProbe>();

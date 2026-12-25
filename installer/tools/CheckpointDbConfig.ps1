@@ -46,12 +46,18 @@ function Get-CheckpointPgExecutable {
         [Parameter(Mandatory)][string]$Name
     )
 
-    $installed = Join-Path "C:\Program Files\Checkpoint\PostgreSQL" "bin\$Name.exe"
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+    $installed = Join-Path $layout.PgRoot "bin\$Name.exe"
     if (Test-Path -LiteralPath $installed) {
         return $installed
     }
 
-    return $Name
+    if ($env:OS -ne "Windows_NT") {
+        return $Name
+    }
+
+    throw "PostgreSQL executable not found: $installed"
 }
 
 function Test-PostgresDumpReadable {
