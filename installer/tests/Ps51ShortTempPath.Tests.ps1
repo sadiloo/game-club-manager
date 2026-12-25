@@ -35,10 +35,14 @@ public static class CheckpointShortPathNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern uint GetShortPathName(string lpszLongPath, StringBuilder lpszShortPath, uint cchBuffer);
     public static string Get(string path) {
-        var sb = new StringBuilder(520);
-        uint n = GetShortPathName(path, sb, (uint)sb.Capacity);
-        if (n == 0) { return path; }
-        return sb.ToString();
+        int cap = 520;
+        while (true) {
+            var sb = new StringBuilder(cap);
+            uint n = GetShortPathName(path, sb, (uint)sb.Capacity);
+            if (n == 0) { return path; }
+            if (n < (uint)sb.Capacity) { return sb.ToString(); }
+            cap = (int)n + 1;
+        }
     }
 }
 "@
@@ -84,7 +88,7 @@ function Copy-Tools([string] $Install) {
         )) {
         $src = Join-Path $toolsSrc $name
         if ([System.IO.File]::Exists($src)) {
-            [System.IO.File]::Copy($src, (Join-Path $tools $name), $true)
+            Copy-StubFile $src (Join-Path $tools $name)
         }
     }
     $pgRoot = Join-Path $Install "PostgreSQL"
@@ -107,6 +111,15 @@ function Write-LinuxStub([string] $Path, [string] $Body) {
     $text = "#!/bin/sh`n" + $Body + "`n"
     Write-Utf8File $Path $text
     & chmod +x $Path | Out-Null
+}
+
+function Copy-StubFile([string] $Source, [string] $Destination) {
+    $srcFull = [System.IO.Path]::GetFullPath($Source)
+    $dstFull = [System.IO.Path]::GetFullPath($Destination)
+    if ([string]::Equals($srcFull, $dstFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return
+    }
+    [System.IO.File]::Copy($Source, $Destination, $true)
 }
 
 function Write-CmdStub([string] $Path, [string] $Body) {
@@ -237,16 +250,15 @@ exit /b 0
 "@
         Write-CmdStub (Join-Path $bin "pg_restore.cmd") "exit /b 0"
         foreach ($n in @("initdb", "pg_ctl", "psql", "pg_dump", "pg_restore")) {
-            [System.IO.File]::Copy($launcher, (Join-Path $bin "$n.exe"), $true)
+            Copy-StubFile $launcher (Join-Path $bin "$n.exe")
         }
         Write-CmdStub (Join-Path $StubDir "sc.cmd") "exit /b 0"
         Write-CmdStub (Join-Path $StubDir "schtasks.cmd") @"
 if "%CHECKPOINT_SCHTASKS_FAIL%"=="1" exit /b 1
 exit /b 0
 "@
-        [System.IO.File]::Copy($launcher, (Join-Path $StubDir "sc.exe"), $true)
-        [System.IO.File]::Copy($launcher, (Join-Path $StubDir "schtasks.exe"), $true)
-        [System.IO.File]::Copy((Join-Path $StubDir "sc.cmd"), (Join-Path $StubDir "sc.cmd"), $true)
+        Copy-StubFile $launcher (Join-Path $StubDir "sc.exe")
+        Copy-StubFile $launcher (Join-Path $StubDir "schtasks.exe")
     } else {
         $initdbSh = @"
 DATA=""
@@ -297,7 +309,7 @@ if [ "`$CHECKPOINT_SCHTASKS_FAIL" = "1" ]; then exit 1; fi
 exit 0
 "@
         foreach ($n in @("pg_dump", "pg_restore", "psql")) {
-            [System.IO.File]::Copy((Join-Path $bin "$n.exe"), (Join-Path $StubDir $n), $true)
+            Copy-StubFile (Join-Path $bin "$n.exe") (Join-Path $StubDir $n)
             & chmod +x (Join-Path $StubDir $n) | Out-Null
         }
     }
@@ -344,7 +356,7 @@ function ConvertTo-ProcessArgumentString([string[]] $ArgumentList) {
     $parts = New-Object System.Collections.Generic.List[string]
     foreach ($a in $ArgumentList) {
         if ($null -eq $a) { continue }
-        if ($a -match '[\s"]') {
+        if ($a -match '[\s"\[\]]') {
             $parts.Add(('"' + ($a -replace '"', '\"') + '"')) | Out-Null
         } else {
             $parts.Add($a) | Out-Null
