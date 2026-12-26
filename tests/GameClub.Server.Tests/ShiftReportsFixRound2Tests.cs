@@ -42,8 +42,8 @@ public sealed class ShiftReportsFixRound2Tests(GameClubWebApplicationFactory fac
         await S3TestHelpers.ResetAsync(factory);
         var manager = await ManagerAsync();
         var op = await OpAsync();
-        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2222", role = "Operator" });
-        var op2 = await factory.CreateOperatorClientAsync("op2", "2222");
+        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2468", role = "Operator" });
+        var op2 = await factory.CreateOperatorClientAsync("op2", "2468");
         await S3TestHelpers.EnableShiftsAsync(manager, false);
         factory.Clock.SetTehran(2026, 6, 10, 15, 0);
         var before = CloseRecordCount();
@@ -78,8 +78,8 @@ public sealed class ShiftReportsFixRound2Tests(GameClubWebApplicationFactory fac
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-R2", 1);
         factory.Clock.SetTehran(2026, 6, 3, 15, 0);
         await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
-        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2222", role = "Operator" });
-        var op2 = await factory.CreateOperatorClientAsync("op2", "2222");
+        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2468", role = "Operator" });
+        var op2 = await factory.CreateOperatorClientAsync("op2", "2468");
         var responses = await RaceAsync(
             () => op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm", new
             {
@@ -133,8 +133,8 @@ public sealed class ShiftReportsFixRound2Tests(GameClubWebApplicationFactory fac
         await S3TestHelpers.EnableShiftsAsync(manager, true);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         await S3TestHelpers.OpenShiftAsync(op, 0);
-        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2222", role = "Operator" });
-        var op2 = await factory.CreateOperatorClientAsync("op2", "2222");
+        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2468", role = "Operator" });
+        var op2 = await factory.CreateOperatorClientAsync("op2", "2468");
         var customer = (await op.PostAsJsonAsync("/api/operator/customers", new { name = "tu", mobile = "09123334444" }))
             .EnsureSuccessStatusCode();
         var customerId = (await customer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

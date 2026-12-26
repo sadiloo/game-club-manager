@@ -216,6 +216,92 @@ function tileStatusLabel(tile) {
   return TILE_STATUS_FA[status] || "نامشخص";
 }
 
+function sessionStatusFa(status) {
+  const s = status != null ? String(status) : "";
+  return TILE_STATUS_FA[s] || s || "نامشخص";
+}
+
+const PAY_METHOD_FA = {
+  Cash: "نقد",
+  CardReader: "کارتخوان",
+  CardToCard: "کارت‌به‌کارت",
+  Wallet: "کیف پول",
+  PcBalance: "موجودی ایستگاه",
+};
+
+function payMethodFa(method) {
+  const m = method != null ? String(method) : "";
+  return PAY_METHOD_FA[m] || m;
+}
+
+const INVOICE_STATUS_FA = {
+  confirmed: "تأییدشده",
+  void: "باطل‌شده",
+  pending: "در انتظار",
+};
+
+function invoiceStatusFa(status) {
+  const s = status != null ? String(status) : "";
+  return INVOICE_STATUS_FA[s] || s || "—";
+}
+
+const PAY_ENTRY_STATUS_FA = {
+  confirmed: "تأییدشده",
+  pending: "در انتظار",
+  rejected: "رد شده",
+};
+
+const SALE_KIND_FA = {
+  Service: "خدمات",
+  Buffet: "بوفه",
+  Game: "بازی",
+  Pc: "ایستگاه",
+};
+
+function saleKindFa(kind) {
+  const k = kind != null ? String(kind) : "";
+  return SALE_KIND_FA[k] || k;
+}
+
+const PLAY_MODE_FA = { Offline: "آفلاین", Online: "آنلاین" };
+
+function playModeFa(mode) {
+  const m = mode != null ? String(mode) : "";
+  return PLAY_MODE_FA[m] || m;
+}
+
+const PREPAID_KIND_FA = { Duration: "زمان", Amount: "مبلغ" };
+
+function prepaidKindFa(kind) {
+  const k = kind != null ? String(kind) : "";
+  return PREPAID_KIND_FA[k] || k;
+}
+
+function segmentLabelFa(_key, index) {
+  return `بازه ${Number(index) + 1}`;
+}
+
+function manualSettleReasonFa(reason) {
+  if (reason === "rejected_checkpoint") return "چک‌پوینت رد شد";
+  if (reason === "powered_offline_after_autoclose") return "سیستم بعد از بسته شدن خودکار خاموش شد";
+  return "تسویهٔ دستی";
+}
+
+function formatPaymentsFa(payments) {
+  return (payments || [])
+    .map((p) => {
+      const status = p.status != null ? PAY_ENTRY_STATUS_FA[p.status] || p.status : "—";
+      return `${payMethodFa(p.method)} ${p.amountToman} (${status})`;
+    })
+    .join("، ");
+}
+
+function backupPathBdi(path) {
+  const p = String(path ?? "");
+  if (!p) return "";
+  return `<bdi dir="ltr">${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}</bdi>`;
+}
+
 function wrapFsi(s) {
   return "\u2068" + String(s ?? "") + "\u2069";
 }
@@ -564,7 +650,7 @@ async function openBuffetPanel(tile) {
   } else {
     buffetOpenSaleId = tile?.openSaleId || null;
     selectedSessionId = tile.sessionId;
-    document.getElementById("buffetContext").textContent = `ایستگاه ${tile.id} — جلسه فعال`;
+    document.getElementById("buffetContext").textContent = `${stationDisplayName(tile)} — جلسه فعال`;
   }
   await loadCatalog();
   renderBuffetCategories();
@@ -1489,8 +1575,8 @@ async function refreshPendingC2c() {
   ul.replaceChildren();
   for (const row of list || []) {
     const li = document.createElement("li");
-    li.textContent = `#${row.invoiceNumber} — ${row.amountToman} تومان`;
-    if (row.destinationCardId) li.textContent += ` → ${row.destinationCardId}`;
+    li.textContent = `فاکتور ${row.invoiceNumber} — ${row.amountToman} تومان`;
+    if (row.destinationCardId) li.textContent += ` · کارت ${row.destinationCardId}`;
     const inFlight = isPendingRowInFlight("c2c", row.id);
     const confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
@@ -1538,15 +1624,7 @@ async function refreshManualSettle() {
   ul.replaceChildren();
   for (const row of list) {
     const li = document.createElement("li");
-    const reasonFa =
-      row.reason === "rejected_checkpoint"
-        ? "چک‌پوینت رد شد"
-        : row.reason === "powered_offline_after_autoclose"
-          ? "سیستم بعد از بسته شدن خودکار خاموش شد"
-          : row.reason
-            ? String(row.reason)
-            : "تسویهٔ دستی";
-    li.textContent = `${stationNameById(row.stationId)} — ${reasonFa}`;
+    li.textContent = `${stationNameById(row.stationId)} — ${manualSettleReasonFa(row.reason)}`;
     const btnA = document.createElement("button");
     btnA.type = "button";
     btnA.textContent = "صورتحساب تا چک‌پوینت";
@@ -1607,7 +1685,7 @@ function renderBillSaleLines(lines) {
   for (const line of lines || []) {
     const row = document.createElement("div");
     row.className = "sale-line";
-    row.textContent = `${line.name} ×${line.quantity} = ${line.lineTotalToman} (${line.kind})`;
+    row.textContent = `${line.name} ×${line.quantity} = ${line.lineTotalToman} (${saleKindFa(line.kind)})`;
     box.appendChild(row);
   }
 }
@@ -1621,12 +1699,15 @@ function renderBill(bill) {
   if (typeof navGo === "function" && navResolveMode() === "single") navGo("hall");
   const d = document.getElementById("billDetail");
   const segText = (bill.segments || [])
-    .map((s) => {
+    .map((s, i) => {
       if (s.displayLine) {
-        return `${s.segmentKey}: ${s.displayLine}`;
+        return `${segmentLabelFa(s.segmentKey, i)}: ${s.displayLine}`;
       }
       const rate = typeof ss14FmtToman === "function" ? ss14FmtToman(s.hourlyToman) : s.hourlyToman ?? "?";
-      return `${s.segmentKey}: ${s.playerCount}p ${s.mode} @ ${rate} ` + `${fmtTehran(s.startUtc)}–${fmtTehran(s.endUtc)}`;
+      return (
+        `${segmentLabelFa(s.segmentKey, i)}: ${s.playerCount} نفر ${playModeFa(s.mode)} · ${rate} تومان/ساعت · ` +
+        `${fmtTehran(s.startUtc)}–${fmtTehran(s.endUtc)}`
+      );
     })
     .join("\n");
   const levelDisc = bill.levelDiscountToman ?? 0;
@@ -1716,7 +1797,7 @@ function renderPaymentLines(opts) {
     row.className = "pay-line";
     const main = document.createElement("div");
     main.className = "pay-line-main";
-    main.appendChild(document.createTextNode(`${line.method} ${line.amountToman}`));
+    main.appendChild(document.createTextNode(`${payMethodFa(line.method)} ${line.amountToman}`));
     const del = document.createElement("button");
     del.type = "button";
     del.textContent = "حذف";
@@ -2266,7 +2347,7 @@ async function refreshPendingWalletTopups() {
   ul.replaceChildren();
   for (const row of list) {
     const li = document.createElement("li");
-    li.textContent = `#${row.id} — ${row.amountToman}`;
+    li.textContent = `درخواست ${row.id} — ${row.amountToman} تومان`;
     const inFlight = isPendingRowInFlight("topup", row.id);
     const ok = document.createElement("button");
     ok.type = "button";
@@ -2324,7 +2405,7 @@ async function refreshPrepaidStatus() {
     const mins = Math.floor((st.remainingActiveSeconds ?? 0) / 60);
     const secs = (st.remainingActiveSeconds ?? 0) % 60;
     el.textContent =
-      `رزرو: ${st.prepaidKind} · باقی ${mins}:${String(secs).padStart(2, "0")}` +
+      `رزرو ${prepaidKindFa(st.prepaidKind)} · باقی ${mins}:${String(secs).padStart(2, "0")}` +
       (st.prepaidEndAlert ? " · پایان زمان" : "");
     if (st.prepaidEndAlert) {
       el.classList.add("alert");
@@ -2456,7 +2537,7 @@ async function refreshCatalogAdminPanel() {
     const row = document.createElement("div");
     row.className = "sale-line";
     row.style.cursor = "pointer";
-    row.textContent = `${entry.id}: ${entry.name} · ${entry.enabled ? "فعال" : "غیرفعال"} · order ${entry.sortOrder ?? 0}`;
+    row.textContent = `${entry.name} · ${entry.enabled ? "فعال" : "غیرفعال"} · ترتیب ${entry.sortOrder ?? 0}`;
     row.addEventListener("click", () => populateCatalogEditor(entry));
     list.appendChild(row);
   });
@@ -3004,7 +3085,10 @@ bindClick("mgrGiftCapBtn", async () => {
 bindClick("mgrCorrectionsBtn", async () => {
   const rows = await api("/api/operator/members/wallet/corrections");
   const text = (rows || [])
-    .map((r) => `${r.atUtc}: ${r.beforeAmountToman}→${r.afterAmountToman} هدیه ${r.beforeGiftToman}→${r.afterGiftToman}`)
+    .map(
+      (r) =>
+        `${fmtWalletTopUpWhen(r.atUtc)}: موجودی ${r.beforeAmountToman}←${r.afterAmountToman} · هدیه ${r.beforeGiftToman}←${r.afterGiftToman}`
+    )
     .join("\n");
   window.alert(text || "اصلاحی ثبت نشده");
 });
@@ -3559,7 +3643,7 @@ function closePreviewMutedCaptionLines(meta) {
   const post = meta.postCloseCorrections || {};
   const giftIssued = meta.giftIssuedToman ?? 0;
   const receivedCaption =
-    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} C2C ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
+    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} کارت‌به‌کارت ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
   const lines = [
     { id: "closePreviewPreviewLine", text: previewLine },
     { id: "closePreviewPendingCaption", text: `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}` },
@@ -3731,12 +3815,10 @@ async function historyRowsFromApi(rows) {
       month = jalali.month;
       day = jalali.day;
     }
-    const payments = (r.payments || [])
-      .map((p) => `${p.method}:${p.amountToman}:${p.status ?? ""}`)
-      .join("|");
+    const payments = formatPaymentsFa(r.payments);
     out.push([
       r.number,
-      r.status,
+      invoiceStatusFa(r.status),
       r.collectibleToman,
       r.stationId ?? "—",
       r.settledByUserId ?? "—",
@@ -3790,7 +3872,7 @@ function renderCloseSessions(openSessions) {
   host.innerHTML = openSessions
     .map(
       (s) => `<div data-session="${s.sessionId}">
-        <strong>${s.stationId}</strong> — ${s.status}
+        <strong>${stationNameById(s.stationId)}</strong> — ${sessionStatusFa(s.status)}
         <button type="button" data-action="settle" data-session="${s.sessionId}">تسویه در همین بستن</button>
         <button type="button" data-action="carry" data-session="${s.sessionId}">انتقال به دوره بعد</button>
       </div>`
@@ -4077,7 +4159,7 @@ bindClick("usageBtn", async () => {
 });
 bindClick("cu8Btn", async () => {
   const body = await api("/api/operator/reports/wallet/cu8");
-  document.getElementById("reportsOut").innerHTML = renderReportsTable("CU-8", ["نقد", "هدیه", "هدایای صادرشده"], [
+  document.getElementById("reportsOut").innerHTML = renderReportsTable("ماندهٔ کیف پول اعضا", ["نقد", "هدیه", "هدایای صادرشده"], [
     [body.realMoneyLiabilityToman, body.giftCreditLiabilityToman, body.giftsIssuedToman],
   ]);
 });
@@ -5003,7 +5085,7 @@ async function pcLoadPcRates() {
   for (const g of groups) {
     const wrap = document.createElement("div");
     wrap.className = "pc-rates-group";
-    wrap.innerHTML = `<h4>${g.name || g.groupId}</h4>
+    wrap.innerHTML = `<h4>${g.name || `گروه ${g.groupId}`}</h4>
       <label>آنلاین روز <input data-g="${g.groupId}" data-f="onlineDay" value="${g.onlineDay ?? ""}"/></label>
       <label>آنلاین شب <input data-g="${g.groupId}" data-f="onlineNight" value="${g.onlineNight ?? ""}"/></label>
       <label>آفلاین روز <input data-g="${g.groupId}" data-f="offlineDay" value="${g.offlineDay ?? ""}"/></label>
@@ -6368,11 +6450,10 @@ function kioskpwBuildField(role, which, labelText, hintText) {
   input.setAttribute("enterkeyhint", which === "new" ? "next" : "done");
   var eye = document.createElement("button");
   eye.type = "button";
-  eye.className = "kioskpw-eye";
+  eye.className = "kioskpw-eye pin-eye-btn";
   eye.setAttribute("data-kioskpw-eye", which);
   eye.setAttribute("aria-label", KIOSKPW_COPY.eyeShow);
   eye.setAttribute("aria-pressed", "false");
-  kioskpwText(eye, "👁");
   eye.addEventListener("click", function () {
     kioskpwToggleEye(input, eye);
   });
@@ -7839,7 +7920,7 @@ function backupEnsureUi() {
   var hint = document.createElement("p");
   hint.className = "cp-field-helper";
   hint.id = "backupSecondaryHint";
-  setupText(hint, BACKUP_COPY.hint);
+  hint.innerHTML = `مثال: ${backupPathBdi("D:\\CheckpointBackup")} یا ${backupPathBdi("E:\\Checkpoint\\backups")}`;
   var fieldErr = document.createElement("p");
   fieldErr.id = "backupFieldError";
   fieldErr.className = "cp-field-error";
@@ -7908,7 +7989,11 @@ function backupPaintBody() {
   if (!section) return;
   var body = section.querySelector("p.backup-muted");
   if (!body) return;
-  setupText(body, backupPrimaryDir ? BACKUP_COPY.bodyWithPath(backupPrimaryDir) : BACKUP_COPY.body);
+  if (backupPrimaryDir) {
+    body.innerHTML = `پشتیبان روزانه ساعت ۹ صبح در ${backupPathBdi(backupPrimaryDir)} ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.`;
+  } else {
+    setupText(body, BACKUP_COPY.body);
+  }
 }
 
 function backupPaintWarning(path, serverWarning) {
@@ -8165,6 +8250,10 @@ function navBuildMenu(role) {
     btn.type = "button";
     btn.className = "nav-item";
     btn.setAttribute("data-nav-target", item.id);
+    var icon = document.createElement("span");
+    icon.className = "nav-item-icon nav-icon-" + item.id;
+    icon.setAttribute("aria-hidden", "true");
+    btn.appendChild(icon);
     btn.appendChild(document.createTextNode(item.label));
     if (item.id === "pending") {
       var badge = document.createElement("span");

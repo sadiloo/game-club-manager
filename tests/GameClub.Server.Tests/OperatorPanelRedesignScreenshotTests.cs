@@ -4,12 +4,14 @@ using Npgsql;
 
 namespace GameClub.Server.Tests;
 
-/// <summary>AC-14 visual evidence — files written under operator-panel-redesign/screenshots (not committed).</summary>
+/// <summary>AC-14 visual evidence — screenshots written to env-configured dir (not committed).</summary>
 [Collection("server")]
 public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationFactory factory) : IAsyncLifetime
 {
     private const string PanelOrigin = "http://panel.test";
-    private static readonly string ScreenshotDir = "/cursor/stores/bot/operator-panel-redesign/screenshots";
+    private static readonly string ScreenshotDir =
+        Environment.GetEnvironmentVariable("OPERATOR_PANEL_SCREENSHOT_DIR")
+        ?? Path.Combine(Path.GetTempPath(), "operator-panel-redesign-screenshots");
     private static readonly (int W, int H, string Tag)[] Viewports =
     [
         (1440, 900, "1440"),
@@ -49,6 +51,8 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
                 await CaptureManagerPagesAsync(w, h, tag);
                 await CaptureOperatorAsync(w, h, tag);
             }
+
+            await CaptureMobileDrawerOpenAsync();
         }
         finally
         {
@@ -67,10 +71,11 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.SetViewportSizeAsync(w, h);
         await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
         await page.WaitForSelectorAsync("#firstRunSetup:not(.hidden)");
-        await page.Locator("#firstRunSetup").ScreenshotAsync(new LocatorScreenshotOptions
-        {
-            Path = Path.Combine(ScreenshotDir, $"firstRunSetup-{tag}.png"),
-        });
+        var path = Path.Combine(ScreenshotDir, $"firstRunSetup-{tag}.png");
+        if (tag == "1440")
+            await page.ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = true });
+        else
+            await page.Locator("#firstRunSetup").ScreenshotAsync(new LocatorScreenshotOptions { Path = path });
         await page.CloseAsync();
     }
 
@@ -80,10 +85,16 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.SetViewportSizeAsync(w, h);
         await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
         await page.WaitForSelectorAsync("#login:not(.hidden)");
-        await page.Locator("#login").ScreenshotAsync(new LocatorScreenshotOptions
+        var path = Path.Combine(ScreenshotDir, $"login-{tag}.png");
+        if (tag == "1440")
         {
-            Path = Path.Combine(ScreenshotDir, $"login-{tag}.png"),
-        });
+            await page.ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = true });
+        }
+        else
+        {
+            await page.Locator("#login").ScreenshotAsync(new LocatorScreenshotOptions { Path = path });
+        }
+
         await page.CloseAsync();
     }
 
@@ -134,6 +145,26 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.ScreenshotAsync(new PageScreenshotOptions
         {
             Path = Path.Combine(ScreenshotDir, $"operator-hall-{tag}.png"),
+            FullPage = true,
+        });
+        await page.CloseAsync();
+    }
+
+    private async Task CaptureMobileDrawerOpenAsync()
+    {
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await page.ClickAsync("#navMenuBtn");
+        await page.WaitForSelectorAsync("#navMenu.nav-drawer-open");
+        await page.WaitForTimeoutAsync(200);
+        await page.ScreenshotAsync(new PageScreenshotOptions
+        {
+            Path = Path.Combine(ScreenshotDir, "mobile-drawer-open-390.png"),
             FullPage = true,
         });
         await page.CloseAsync();

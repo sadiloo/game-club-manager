@@ -240,7 +240,7 @@ public sealed class AuditActorSweepMachineStopTests(GameClubWebApplicationFactor
         await S3TestHelpers.ResetAsync(factory);
         var manager = await factory.CreateOperatorClientAsync("manager", "1234");
         var username = $"lk-{Guid.NewGuid():N}"[..12];
-        (await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = "1111", role = "Operator" }))
+        (await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = "2468", role = "Operator" }))
             .EnsureSuccessStatusCode();
         var client = factory.CreateClient();
         for (var i = 0; i < 5; i++)
