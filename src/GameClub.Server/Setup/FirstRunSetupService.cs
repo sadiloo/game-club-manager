@@ -98,8 +98,8 @@ public sealed class FirstRunSetupService(
                     "این نام کاربری برای حساب دیگری در همین فرم انتخاب شده است.");
             }
 
-            var pin = NormalizeDigits(raw.Pin);
-            var confirm = NormalizeDigits(raw.PinConfirm);
+            var pin = OperatorPinPolicy.Normalize(raw.Pin);
+            var confirm = OperatorPinPolicy.Normalize(raw.PinConfirm);
             ValidatePinPair(i, pin, confirm);
 
             if (!DatabaseSeed.TryParseRoleName(raw.Role, out var role)
@@ -162,14 +162,15 @@ public sealed class FirstRunSetupService(
             throw FieldError(index, "pin", "pin_required", "رمز را وارد کنید.");
         }
 
-        if (pin.Length < 4 || pin.Length > 8 || pin.Any(c => c < '0' || c > '9'))
+        if (!OperatorPinPolicy.TryValidateNormalized(pin, out var pinCode))
         {
-            throw FieldError(index, "pin", "pin_length", "رمز باید ۴ تا ۸ رقم باشد.");
-        }
-
-        if (IsWeakPin(pin))
-        {
-            throw FieldError(index, "pin", "pin_weak", "این رمز ساده است و پذیرفته نمی‌شود.");
+            throw pinCode switch
+            {
+                "pin_required" => FieldError(index, "pin", "pin_required", OperatorPinPolicy.PinRequiredMessage),
+                "pin_length" => FieldError(index, "pin", "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_weak" => FieldError(index, "pin", "pin_weak", OperatorPinPolicy.PinWeakMessage),
+                _ => FieldError(index, "pin", "pin_length", OperatorPinPolicy.PinLengthMessage),
+            };
         }
 
         if (confirm.Length == 0)
@@ -183,27 +184,9 @@ public sealed class FirstRunSetupService(
         }
     }
 
-    internal static bool IsWeakPin(string pin)
-    {
-        if (pin is "1234" or "1111" or "0000") return true;
-        if (pin.Length == 0) return false;
-        return pin.All(c => c == pin[0]);
-    }
+    internal static bool IsWeakPin(string pin) => OperatorPinPolicy.IsWeakPin(pin);
 
-    internal static string NormalizeDigits(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return string.Empty;
-        var chars = new char[value.Length];
-        var n = 0;
-        foreach (var c in value)
-        {
-            if (c is >= '0' and <= '9') chars[n++] = c;
-            else if (c is >= '\u06F0' and <= '\u06F9') chars[n++] = (char)('0' + (c - '\u06F0'));
-            else if (c is >= '\u0660' and <= '\u0669') chars[n++] = (char)('0' + (c - '\u0660'));
-        }
-
-        return new string(chars, 0, n);
-    }
+    internal static string NormalizeDigits(string? value) => OperatorPinPolicy.Normalize(value);
 
     private static ApiException FieldError(int index, string field, string code, string message) =>
         new(StatusCodes.Status400BadRequest, code, message)

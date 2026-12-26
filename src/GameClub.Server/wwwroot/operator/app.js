@@ -185,8 +185,35 @@ function showError(msg) {
 }
 
 function stationDisplayName(tile) {
+  if (tile && tile.id === "buffet-only") return "بوفه";
   if (tile && tile.name != null && String(tile.name).trim() !== "") return String(tile.name);
   return tile && tile.id != null ? String(tile.id) : "";
+}
+
+function stationNameById(stationId) {
+  const t = (lastGridTiles || []).find((x) => x && x.id === stationId);
+  return t ? stationDisplayName(t) : stationId;
+}
+
+const TILE_STATUS_FA = {
+  Free: "آزاد",
+  Playing: "در حال بازی",
+  Paused: "متوقف",
+  "Waiting for payment": "در انتظار پرداخت",
+  "Manual settle": "تسویهٔ دستی",
+  "Buffet only": "فروش بوفه",
+  Broken: "خراب",
+  Reserved: "رزرو شده",
+  Open: "در حال بازی",
+};
+
+function tileStatusLabel(tile) {
+  const status = tile && tile.status != null ? String(tile.status) : "";
+  const isPc =
+    tile &&
+    ((tile.groupKind === "Pc" || tile.groupKind === "1" || (tile.groupId || "").startsWith("pc")));
+  if (isPc && status === "Playing" && tile.kioskConnected === false) return "قطع از سرور";
+  return TILE_STATUS_FA[status] || "نامشخص";
 }
 
 function wrapFsi(s) {
@@ -1066,8 +1093,10 @@ function stopOperatorSessionActivity() {
 
 function showLoginAfterSessionEnd(showExpiryBanner) {
   stopOperatorSessionActivity();
+  if (typeof navTeardown === "function") navTeardown();
   document.getElementById("app").classList.add("hidden");
   document.getElementById("login").classList.remove("hidden");
+  document.body.classList.add("pre-auth");
   if (showExpiryBanner) showSessionExpiryBanner();
   else hideSessionExpiryBanner();
   const pin = document.getElementById("pin");
@@ -1103,7 +1132,9 @@ document.getElementById("loginBtn").onclick = async () => {
     stopOperatorSessionActivity();
     hideSessionExpiryBanner();
     document.getElementById("login").classList.add("hidden");
+    document.body.classList.remove("pre-auth");
     document.getElementById("app").classList.remove("hidden");
+    if (typeof navInit === "function") navInit(currentRole);
     const mgr = document.getElementById("managerPanel");
     if (mgr) mgr.classList.toggle("hidden", currentRole !== "Manager" && currentRole !== "Owner");
     refreshVoidForRole();
@@ -1224,7 +1255,9 @@ async function refreshPrepaidGlobalAlerts() {
     } catch (_) {}
   }
   if (alertStations.length > 0) {
-    banner.textContent = `پایان زمان: ${alertStations.join("، ")}`;
+    banner.textContent =
+      "پایان زمان: " +
+      alertStations.map((id) => stationNameById(id)).join("، ");
     banner.classList.remove("hidden");
     banner.classList.add("alert");
   } else {
@@ -1246,7 +1279,7 @@ async function refreshGrid() {
     el.dataset.status = t.status;
     el.dataset.stationId = t.id;
     const title = document.createElement("strong");
-    title.textContent = t.id;
+    title.textContent = stationDisplayName(t);
     el.appendChild(title);
     el.appendChild(document.createElement("br"));
     if (t.status === "FreeUse" && t.freeUse) {
@@ -1271,13 +1304,10 @@ async function refreshGrid() {
     } else if (t.status === "FreeUse") {
       el.appendChild(document.createTextNode("رایگان"));
     } else {
-      const statusLabel =
-        (t.groupKind === "Pc" || t.groupKind === "1" || (t.groupId || "").startsWith("pc")) &&
-        t.status === "Playing" &&
-        !t.kioskConnected
-          ? "قطع از سرور"
-          : t.status;
-      el.appendChild(document.createTextNode(statusLabel));
+      const statusBadge = document.createElement("span");
+      statusBadge.className = "tile-status-badge";
+      statusBadge.textContent = tileStatusLabel(t);
+      el.appendChild(statusBadge);
     }
     if (t.amountToman != null) {
       el.appendChild(document.createElement("br"));
@@ -1508,7 +1538,15 @@ async function refreshManualSettle() {
   ul.replaceChildren();
   for (const row of list) {
     const li = document.createElement("li");
-    li.textContent = `${row.stationId} — ${row.reason || "manual"}`;
+    const reasonFa =
+      row.reason === "rejected_checkpoint"
+        ? "چک‌پوینت رد شد"
+        : row.reason === "powered_offline_after_autoclose"
+          ? "سیستم بعد از بسته شدن خودکار خاموش شد"
+          : row.reason
+            ? String(row.reason)
+            : "تسویهٔ دستی";
+    li.textContent = `${stationNameById(row.stationId)} — ${reasonFa}`;
     const btnA = document.createElement("button");
     btnA.type = "button";
     btnA.textContent = "صورتحساب تا چک‌پوینت";
@@ -1523,11 +1561,11 @@ async function refreshManualSettle() {
     endInput.dataset.sessionId = row.sessionId;
     const btnB = document.createElement("button");
     btnB.type = "button";
-    btnB.textContent = "Bill to end time";
+    btnB.textContent = "صورتحساب تا زمان پایان دلخواه";
     btnB.onclick = async () => {
       const raw = endInput.value;
       if (!raw) {
-        showError("Enter an end time.");
+        showError("زمان پایان را وارد کنید.");
         return;
       }
       const endAt = `${raw}:00+03:30`;
@@ -1580,6 +1618,7 @@ function renderBill(bill) {
   }
   storeBillPreviewMeta(bill);
   document.getElementById("bill").classList.remove("hidden");
+  if (typeof navGo === "function" && navResolveMode() === "single") navGo("hall");
   const d = document.getElementById("billDetail");
   const segText = (bill.segments || [])
     .map((s) => {
@@ -1751,6 +1790,7 @@ async function onTileClick(t) {
   }
   if (t.status === "Manual settle") {
     await refreshManualSettle();
+    if (typeof navGo === "function") navGo("pending");
     return;
   }
   if (!isBuffetBillVisible()) {
@@ -1760,7 +1800,9 @@ async function onTileClick(t) {
     }
   }
   document.getElementById("sessionActions").classList.remove("hidden");
-  document.getElementById("sessionLabel").textContent = `${t.id} — ${t.status}`;
+  if (typeof navGo === "function" && navResolveMode() === "single") navGo("hall");
+  document.getElementById("sessionLabel").textContent =
+    "ایستگاه " + stationDisplayName(t) + " — " + tileStatusLabel(t);
   await refreshPrepaidStatus();
   if (isBuffetBillVisible()) {
     const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`);
@@ -3768,7 +3810,7 @@ function renderCloseSessions(openSessions) {
           closeSettleExtraToman += next - prev;
           row.dataset.settleAmount = String(next);
           row.dataset.choice = "settle";
-          row.style.outline = "2px solid #1565c0";
+          row.style.outline = "2px solid #4E32C2";
           recalcCloseExpectedCash();
         } catch (e) {
           showError(String(e.message || e));
@@ -3781,7 +3823,7 @@ function renderCloseSessions(openSessions) {
           recalcCloseExpectedCash();
         }
         row.dataset.choice = "carry";
-        row.style.outline = "2px solid #1565c0";
+        row.style.outline = "2px solid #4E32C2";
       }
     });
   });
@@ -7265,7 +7307,7 @@ var SETUP_COPY = {
   username: "نام کاربری",
   usernameHint: "۳ تا ۲۰ نویسه؛ حرف لاتین، رقم، _ و .",
   pin: "رمز",
-  pinHint: "۴ تا ۸ رقم. ۱۲۳۴، ۱۱۱۱، ۰۰۰۰ و رمزی که همهٔ رقم‌هایش یکی است پذیرفته نمی‌شود.",
+  pinHint: "۴ تا ۳۲ نویسه؛ حرف انگلیسی و رقم. رمز خیلی ساده مثل ۱۲۳۴ پذیرفته نمی‌شود.",
   pinRepeat: "تکرار رمز",
   showPins: "نمایش رمزها",
   eyeShow: "نمایش رمز",
@@ -7284,7 +7326,7 @@ var SETUP_COPY = {
   errUserChars: "نام کاربری فقط حرف لاتین، رقم، _ و . می‌پذیرد.",
   errUserDup: "این نام کاربری برای حساب دیگری در همین فرم انتخاب شده است.",
   errPinEmpty: "رمز را وارد کنید.",
-  errPinLen: "رمز باید ۴ تا ۸ رقم باشد.",
+  errPinLen: "رمز باید ۴ تا ۳۲ نویسه و فقط حرف انگلیسی و رقم باشد.",
   errPinWeak: "این رمز ساده است و پذیرفته نمی‌شود.",
   errPin2Empty: "رمز را دوباره وارد کنید.",
   errPin2Match: "دو رمز یکی نیستند."
@@ -7542,9 +7584,8 @@ function setupField(kind, index, field, labelText, type, hint) {
     input.maxLength = 20;
   } else {
     input.setAttribute("data-setup-pin", "1");
-    input.setAttribute("inputmode", "numeric");
     input.setAttribute("autocomplete", "new-password");
-    input.maxLength = 8;
+    input.maxLength = 32;
   }
   if (field !== "username") {
     var row = document.createElement("div");
@@ -7552,10 +7593,9 @@ function setupField(kind, index, field, labelText, type, hint) {
     row.appendChild(input);
     var eye = document.createElement("button");
     eye.type = "button";
-    eye.className = "kioskpw-eye";
+    eye.className = "kioskpw-eye pin-eye-btn";
     eye.setAttribute("aria-label", SETUP_COPY.eyeShow);
     eye.setAttribute("aria-pressed", "false");
-    setupText(eye, "👁");
     eye.addEventListener("click", function () {
       var show = input.type === "password";
       input.type = show ? "text" : "password";
@@ -7658,8 +7698,8 @@ function setupValidate() {
     else if (seen[row.username.toLowerCase()]) mark("username", SETUP_COPY.errUserDup);
     else seen[row.username.toLowerCase()] = true;
     if (!row.pin) mark("pin", SETUP_COPY.errPinEmpty);
-    else if (!/^[0-9]{4,8}$/.test(row.pin)) mark("pin", SETUP_COPY.errPinLen);
-    else if (row.pin === "1234" || row.pin === "1111" || row.pin === "0000" || /^([0-9])\1+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinWeak);
+    else if (row.pin.length < 4 || row.pin.length > 32 || !/^[A-Za-z0-9]+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinLen);
+    else if (row.pin === "1234" || row.pin === "1111" || row.pin === "0000" || /^(.)\1+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinWeak);
     if (!row.pinConfirm) mark("pinConfirm", SETUP_COPY.errPin2Empty);
     else if (row.pinConfirm !== row.pin) mark("pinConfirm", SETUP_COPY.errPin2Match);
   });
@@ -8003,8 +8043,264 @@ async function backupSave() {
   }
 }
 
+// --- Operator panel navigation (redesign) ---
+var NAV_STORAGE_KEY = "checkpoint.nav.page";
+var NAV_PAGE_LABELS = {
+  hall: "سالن",
+  customers: "مشتریان",
+  pending: "در انتظارها",
+  shift: "شیفت و صندوق",
+  reports: "گزارش‌ها و فاکتورها",
+  settings: "نرخ‌ها و تنظیمات",
+  security: "کاربران و امنیت",
+};
+var NAV_ITEMS = [
+  { id: "hall", label: "سالن", mgr: true },
+  { id: "customers", label: "مشتریان", mgr: true },
+  { id: "pending", label: "در انتظارها", mgr: true },
+  { id: "shift", label: "شیفت و صندوق", mgr: true },
+  { id: "reports", label: "گزارش‌ها و فاکتورها", mgr: true },
+  { id: "settings", label: "نرخ‌ها و تنظیمات", mgr: false },
+  { id: "security", label: "کاربران و امنیت", mgr: false },
+];
+var navBadgeObservers = [];
+
+function navResolveMode() {
+  var params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+  var q = params.get("nav");
+  if (q === "single") return "single";
+  if (q === "all") return "all";
+  if (typeof navigator !== "undefined" && navigator.webdriver) return "all";
+  return "single";
+}
+
+function navRoleFa(role) {
+  if (role === "Owner") return "مالک";
+  if (role === "Manager") return "مدیر";
+  return "اپراتور";
+}
+
+function navIsManagerRole(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function navFaCount(n) {
+  var fa = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+  return String(n).replace(/[0-9]/g, function (d) {
+    return fa[Number(d)];
+  });
+}
+
+function navPendingCount() {
+  function lis(id) {
+    var ul = document.getElementById(id);
+    return ul ? ul.querySelectorAll("li").length : 0;
+  }
+  return lis("manualSettleList") + lis("pendingC2cList") + lis("pendingWalletList");
+}
+
+function navPaintBadge() {
+  var n = navPendingCount();
+  var text = n > 99 ? "۹۹+" : n > 0 ? navFaCount(n) : "";
+  ["navPendingBadge", "navPendingBadgeTop"].forEach(function (bid) {
+    var el = document.getElementById(bid);
+    if (!el) return;
+    if (n <= 0) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      el.removeAttribute("aria-label");
+      return;
+    }
+    el.classList.remove("hidden");
+    el.textContent = text;
+    el.setAttribute("aria-label", navFaCount(n) + " مورد در انتظار");
+  });
+}
+
+function navCloseDrawer() {
+  var menu = document.getElementById("navMenu");
+  var scrim = document.getElementById("navScrim");
+  var btn = document.getElementById("navMenuBtn");
+  if (menu) menu.classList.remove("nav-drawer-open");
+  if (scrim) scrim.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function navOpenDrawer() {
+  var menu = document.getElementById("navMenu");
+  var scrim = document.getElementById("navScrim");
+  var btn = document.getElementById("navMenuBtn");
+  if (menu) menu.classList.remove("hidden");
+  if (menu) menu.classList.add("nav-drawer-open");
+  if (scrim) scrim.classList.remove("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function navGo(pageId) {
+  var app = document.getElementById("app");
+  if (!app || app.classList.contains("hidden")) return;
+  if (!NAV_PAGE_LABELS[pageId]) pageId = "hall";
+  if (!navIsManagerRole(currentRole) && (pageId === "settings" || pageId === "security")) pageId = "hall";
+  app.setAttribute("data-nav-active", pageId);
+  app.setAttribute("data-nav-mode", navResolveMode());
+  try {
+    sessionStorage.setItem(NAV_STORAGE_KEY, pageId);
+  } catch (_) {}
+  var title = document.getElementById("navPageTitle");
+  if (title) title.textContent = NAV_PAGE_LABELS[pageId] || pageId;
+  document.querySelectorAll("#navMenu .nav-item").forEach(function (btn) {
+    btn.setAttribute("aria-current", btn.getAttribute("data-nav-target") === pageId ? "page" : "false");
+  });
+  navCloseDrawer();
+}
+
+function navBuildMenu(role) {
+  var menu = document.getElementById("navMenu");
+  if (!menu) return;
+  menu.replaceChildren();
+  menu.classList.remove("hidden");
+  NAV_ITEMS.forEach(function (item) {
+    if (!item.mgr && !navIsManagerRole(role)) return;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nav-item";
+    btn.setAttribute("data-nav-target", item.id);
+    btn.appendChild(document.createTextNode(item.label));
+    if (item.id === "pending") {
+      var badge = document.createElement("span");
+      badge.id = "navPendingBadge";
+      badge.className = "nav-pending-badge hidden";
+      btn.appendChild(badge);
+    }
+    btn.addEventListener("click", function () {
+      navGo(item.id);
+    });
+    menu.appendChild(btn);
+  });
+}
+
+function navWireDrawer() {
+  var btn = document.getElementById("navMenuBtn");
+  var scrim = document.getElementById("navScrim");
+  if (btn && !btn.dataset.navWired) {
+    btn.dataset.navWired = "1";
+    btn.addEventListener("click", function () {
+      if (document.getElementById("navMenu").classList.contains("nav-drawer-open")) navCloseDrawer();
+      else navOpenDrawer();
+    });
+  }
+  if (scrim && !scrim.dataset.navWired) {
+    scrim.dataset.navWired = "1";
+    scrim.addEventListener("click", navCloseDrawer);
+  }
+  if (!document.body.dataset.navEscWired) {
+    document.body.dataset.navEscWired = "1";
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") navCloseDrawer();
+    });
+  }
+}
+
+function navWatchPendingLists() {
+  navBadgeObservers.forEach(function (o) {
+    try {
+      o.disconnect();
+    } catch (_) {}
+  });
+  navBadgeObservers = [];
+  ["manualSettleList", "pendingC2cList", "pendingWalletList"].forEach(function (id) {
+    var ul = document.getElementById(id);
+    if (!ul || typeof MutationObserver === "undefined") return;
+    var obs = new MutationObserver(function () {
+      navPaintBadge();
+    });
+    obs.observe(ul, { childList: true });
+    navBadgeObservers.push(obs);
+  });
+  navPaintBadge();
+}
+
+function navWireAutoJump() {
+  ["bill", "sessionActions", "buffetPanel"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el || el.dataset.navObs) return;
+    el.dataset.navObs = "1";
+    if (typeof MutationObserver === "undefined") return;
+    var obs = new MutationObserver(function () {
+      if (!el.classList.contains("hidden") && navResolveMode() === "single") navGo("hall");
+    });
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+  });
+}
+
+function navInit(role) {
+  var app = document.getElementById("app");
+  if (!app) return;
+  navBuildMenu(role);
+  navWireDrawer();
+  var roleLbl = document.getElementById("navRoleLabel");
+  if (roleLbl) roleLbl.textContent = navRoleFa(role);
+  var top = document.getElementById("navTopbar");
+  if (top) top.classList.remove("hidden");
+  var stored = "hall";
+  try {
+    stored = sessionStorage.getItem(NAV_STORAGE_KEY) || "hall";
+  } catch (_) {}
+  if (!navIsManagerRole(role) && (stored === "settings" || stored === "security")) stored = "hall";
+  navGo(stored);
+  navWatchPendingLists();
+  navWireAutoJump();
+  setTimeout(function () {
+    var link = document.getElementById("pllRuleLink");
+    if (link && !link.dataset.navWired) {
+      link.dataset.navWired = "1";
+      link.addEventListener("click", function () {
+        navGo("security");
+      });
+    }
+  }, 0);
+}
+
+function navTeardown() {
+  try {
+    sessionStorage.removeItem(NAV_STORAGE_KEY);
+  } catch (_) {}
+  navBadgeObservers.forEach(function (o) {
+    try {
+      o.disconnect();
+    } catch (_) {}
+  });
+  navBadgeObservers = [];
+}
+
+function wireLoginPinEye() {
+  var pin = document.getElementById("pin");
+  var eye = document.getElementById("navLoginPinEye");
+  if (!pin || !eye || eye.dataset.wired) return;
+  eye.dataset.wired = "1";
+  eye.addEventListener("click", function () {
+    var show = pin.type === "password";
+    pin.type = show ? "text" : "password";
+    eye.setAttribute("aria-pressed", show ? "true" : "false");
+    eye.setAttribute("aria-label", show ? "پنهان کردن رمز" : "نمایش رمز");
+  });
+}
+
+if (typeof document !== "undefined") {
+  document.body.classList.add("pre-auth");
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wireLoginPinEye);
+  } else {
+    wireLoginPinEye();
+  }
+}
+
 if (typeof window !== "undefined") {
   window.setupBoot = setupBoot;
   window.backupRefreshForRole = backupRefreshForRole;
   window.backupDestroyUi = backupDestroyUi;
+  window.navGo = navGo;
+  window.navResolveMode = navResolveMode;
+  window.navInit = navInit;
+  window.navTeardown = navTeardown;
 }

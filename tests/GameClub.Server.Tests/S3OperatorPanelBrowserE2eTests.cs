@@ -59,12 +59,12 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await OperatorPanelPlaywrightHelper.WaitForTileStatusAsync(page, "PS5-1", "Playing");
 
         var ps5 = await page.Locator(".tile[data-station-id='PS5-1']").TextContentAsync();
-        Assert.Contains("Playing", ps5);
+        Assert.Contains("در حال بازی", ps5);
         Assert.Contains("55000", ps5);
         var pcStatus = await page.GetAttributeAsync(".tile[data-station-id='PC-FREE']", "data-status");
         Assert.Equal("Free", pcStatus);
         var pcText = OperatorPanelPlaywrightHelper.Normalize(await OperatorPanelPlaywrightHelper.TileTextAsync(page, "PC-FREE"));
-        Assert.Contains("Free", pcText);
+        Assert.Contains("آزاد", pcText);
         Assert.DoesNotContain("55000", pcText);
         Assert.DoesNotContain("80000", pcText);
 
@@ -115,7 +115,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await page.ClickAsync("#pauseBtn");
         await OperatorPanelPlaywrightHelper.WaitForTileStatusAsync(page, "PS5-1", "Paused");
         var pausedText = await OperatorPanelPlaywrightHelper.TileTextAsync(page, "PS5-1");
-        Assert.Contains("Paused", pausedText);
+        Assert.Contains("متوقف", pausedText);
         Assert.Contains("55000", pausedText);
 
         await page.ClickAsync(".tile[data-station-id='PS5-1']");
@@ -458,7 +458,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await OperatorPanelPlaywrightHelper.RefreshManualSettleAsync(page);
         await page.WaitForSelectorAsync("#manualSettleList input[type=datetime-local]");
         await page.FillAsync("#manualSettleList input[type=datetime-local]", "2026-06-03T15:30");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Bill to end time" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "صورتحساب تا زمان پایان دلخواه" }).ClickAsync();
         await page.WaitForSelectorAsync("#bill:not(.hidden)");
         await OperatorPanelPlaywrightHelper.WaitForBillDetailContainsAsync(page, "120000");
 
@@ -477,7 +477,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await OperatorPanelPlaywrightHelper.RefreshManualSettleAsync(page);
         await page.WaitForSelectorAsync("#manualSettleList input[type=datetime-local]");
         await page.FillAsync("#manualSettleList input[type=datetime-local]", "2026-06-03T15:30");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Bill to end time" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "صورتحساب تا زمان پایان دلخواه" }).ClickAsync();
         await page.WaitForFunctionAsync("() => (document.getElementById('error')?.textContent || '').length > 0");
         Assert.True(await page.Locator("#bill").EvaluateAsync<bool>("el => el.classList.contains('hidden')"));
         Assert.True(await page.Locator("#manualSettleList li").CountAsync() >= 1);
