@@ -92,6 +92,14 @@ Source: "{#StagingServerDir}\tools\checkpoint-setup-exit-codes.ps1"; DestDir: "{
 Source: "..\..\docs\install\server-install.fa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\assets\checkpoint-app.ico"; DestDir: "{app}\tools"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{code:GetServerPayloadDest}\GameClub.Shell.exe"
+Type: files; Name: "{code:GetServerPayloadDest}\GameClub.Shell.exe.config"
+Type: files; Name: "{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll"
+Type: files; Name: "{code:GetServerPayloadDest}\WebView2Loader.dll"
+Type: files; Name: "{code:GetServerPayloadDest}\runtimes\win-x64\native\WebView2Loader.dll"
+Type: files; Name: "{userdesktop}\چک‌پوینت — پیشخوان.lnk"
+
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
 Name: "{code:GetDataRoot}\config"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall

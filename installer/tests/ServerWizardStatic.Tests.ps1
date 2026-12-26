@@ -142,6 +142,7 @@
         $script:Iss | Should -Match "باز کردن چک‌پوینت"
         $script:Iss | Should -Match "Check: ShellExeExists"
         $script:Iss | Should -Match "\{autodesktop\}"
-        $script:Iss | Should -Not -Match "\{userdesktop\}"
+        $icons = [regex]::Match($script:Iss, '(?ms)^\[Icons\]\r?\n(.*?)(?=^\[|\z)').Groups[1].Value
+        $icons | Should -Not -Match "\{userdesktop\}"
     }
 }
