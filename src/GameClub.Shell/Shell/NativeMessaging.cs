@@ -1,32 +1,146 @@
 using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
+using System.Threading;
 
 namespace GameClub.Shell.Shell;
 
 internal static class NativeMessaging
 {
-    private const int WM_SHOW_SHELL = 0x8001;
+    public const string ShowEventName = @"Local\CheckpointShell.Show";
 
-    [DllImport("user32.dll")]
-    private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+#if !NETFRAMEWORK
+    private static readonly ConcurrentDictionary<string, EventWaitHandle> LinuxNamedEvents = new(StringComparer.Ordinal);
+#endif
 
     public static void SignalExistingInstance()
     {
-        foreach (var process in Process.GetProcessesByName("GameClub.Shell"))
+        SignalExistingInstance(ShowEventName);
+    }
+
+    public static void SignalExistingInstance(string eventName)
+    {
+        EventWaitHandle? handle = null;
+        var ownsHandle = false;
+        try
         {
-            if (process.Id == Process.GetCurrentProcess().Id)
+            handle = OpenShowEvent(eventName, create: false);
+#if NETFRAMEWORK
+            ownsHandle = true;
+#else
+            ownsHandle = OperatingSystem.IsWindows();
+#endif
+            handle.Set();
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            if (ownsHandle)
             {
-                continue;
+                handle?.Dispose();
+            }
+        }
+    }
+
+    public static IDisposable StartShowWait(Action onShow)
+    {
+        return StartShowWait(ShowEventName, onShow);
+    }
+
+    public static IDisposable StartShowWait(string eventName, Action onShow)
+    {
+        if (onShow is null)
+        {
+            throw new ArgumentNullException(nameof(onShow));
+        }
+
+        return new ShowWait(eventName, onShow);
+    }
+
+    private static EventWaitHandle OpenShowEvent(string eventName, bool create)
+    {
+#if NETFRAMEWORK
+        return create
+            ? new EventWaitHandle(false, EventResetMode.AutoReset, eventName)
+            : EventWaitHandle.OpenExisting(eventName);
+#else
+        if (OperatingSystem.IsWindows())
+        {
+            return create
+                ? new EventWaitHandle(false, EventResetMode.AutoReset, eventName)
+                : EventWaitHandle.OpenExisting(eventName);
+        }
+
+        if (create)
+        {
+            return LinuxNamedEvents.GetOrAdd(
+                eventName,
+                _ => new EventWaitHandle(false, EventResetMode.AutoReset));
+        }
+
+        if (LinuxNamedEvents.TryGetValue(eventName, out var existing))
+        {
+            return existing;
+        }
+
+        throw new WaitHandleCannotBeOpenedException();
+#endif
+    }
+
+    private sealed class ShowWait : IDisposable
+    {
+        private readonly Action _onShow;
+        private readonly EventWaitHandle _handle;
+        private readonly RegisteredWaitHandle _registered;
+        private readonly bool _ownsHandle;
+        private int _disposed;
+
+        public ShowWait(string eventName, Action onShow)
+        {
+            _onShow = onShow;
+            _handle = OpenShowEvent(eventName, create: true);
+#if NETFRAMEWORK
+            _ownsHandle = true;
+#else
+            _ownsHandle = OperatingSystem.IsWindows();
+#endif
+            _registered = ThreadPool.RegisterWaitForSingleObject(
+                _handle,
+                OnSignaled,
+                null,
+                Timeout.Infinite,
+                false);
+        }
+
+        private void OnSignaled(object? state, bool timedOut)
+        {
+            if (timedOut || Volatile.Read(ref _disposed) != 0)
+            {
+                return;
             }
 
-            var handle = process.MainWindowHandle;
-            if (handle != IntPtr.Zero)
+            _onShow();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
-                PostMessage(handle, WM_SHOW_SHELL, IntPtr.Zero, IntPtr.Zero);
+                return;
             }
 
-            break;
+            _registered.Unregister(null);
+            if (_ownsHandle)
+            {
+                _handle.Dispose();
+            }
         }
     }
 }

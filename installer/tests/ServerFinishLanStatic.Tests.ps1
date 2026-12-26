@@ -14,8 +14,20 @@ if ($iss -notmatch 'inst_server_finish_ipLabel') {
 if ($iss -notmatch 'inst_server_finish_dhcpNote') {
     throw "CheckpointServer.iss missing CustomMessage inst_server_finish_dhcpNote"
 }
-if ($iss -notmatch 'TODO_UIUX inst\.server\.finish\.ipLabel') {
-    throw "ipLabel CustomMessage must use TODO_UIUX placeholder"
+if ($iss -match 'TODO_UIUX') {
+    throw "CheckpointServer.iss must not contain TODO_UIUX"
+}
+if ($iss -notmatch [regex]::Escape('persian.inst_server_finish_ipLabel=آدرس سرور در شبکهٔ محلی (برای ورود از کیوسک‌ها و گوشی):')) {
+    throw "ipLabel CustomMessage must use the approved Persian copy"
+}
+if ($iss -notmatch [regex]::Escape('persian.inst_server_finish_dhcpNote=اگر آدرس IP این رایانه به‌صورت خودکار (DHCP) تغییر کند، اتصال کیوسک‌ها قطع می‌شود؛ بهتر است در تنظیمات شبکه یا مودم برای سرور IP ثابت تنظیم کنید.')) {
+    throw "dhcpNote CustomMessage must use the approved Persian copy"
+}
+if ($iss -notmatch 'Check: ShellExeExists') {
+    throw "CheckpointServer.iss must keep Check: ShellExeExists"
+}
+if ($iss -notmatch 'باز کردن چک‌پوینت') {
+    throw "CheckpointServer.iss missing finish-page launch option"
 }
 if ($finish -notmatch 'Get-ServerLanIPv4Addresses\.ps1') {
     throw "ServerFinish.inc.iss must call Get-ServerLanIPv4Addresses.ps1"

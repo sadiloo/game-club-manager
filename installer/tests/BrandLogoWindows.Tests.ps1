@@ -357,6 +357,7 @@ function Assert-SetupIconMatches([string] $SetupExe, [string] $IcoPath) {
 
 function New-DummyStaging([string] $Work) {
     $stageServer = Join-Path $Work "stage-server"
+    $stageShell = Join-Path $Work "stage-shell"
     $stagePg = Join-Path $Work "stage-pg"
     $stageWvDir = Join-Path $Work "stage-webview2"
     $stageKiosk = Join-Path $Work "stage-kiosk"
@@ -364,6 +365,7 @@ function New-DummyStaging([string] $Work) {
     foreach ($d in @(
             $stageServer,
             (Join-Path $stageServer "tools"),
+            $stageShell,
             $stagePg,
             $stageWvDir,
             $stageKiosk,
@@ -373,6 +375,7 @@ function New-DummyStaging([string] $Work) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
     }
     Set-Content -LiteralPath (Join-Path $stageServer "dummy.txt") -Value "server" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $stageShell "dummy.txt") -Value "shell" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $stageServer "tools\dummy.ps1") -Value "Write-Host dummy" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $stageServer "tools\CheckpointInstall.Common.psm1") -Value "# dummy" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $stageServer "tools\checkpoint-setup-exit-codes.ps1") -Value "# dummy" -Encoding ASCII
@@ -385,6 +388,7 @@ function New-DummyStaging([string] $Work) {
     Set-Content -LiteralPath (Join-Path $stageGuard "tools\checkpoint-setup-exit-codes.ps1") -Value "# dummy" -Encoding ASCII
     return @{
         Server = $stageServer
+        Shell = $stageShell
         Pg = $stagePg
         WebView2 = (Join-Path $stageWvDir "dummy.exe")
         Kiosk = $stageKiosk
@@ -408,6 +412,7 @@ if ($env:OS -eq "Windows_NT") {
             "/DAppVersion=0.0.0-brand",
             "/DCheckpointTestUncompressedHeader=1",
             "/DStagingServerDir=$($stage.Server)",
+            "/DStagingShellDir=$($stage.Shell)",
             "/DStagingPgDir=$($stage.Pg)",
             "/DStagingWebView2=$($stage.WebView2)",
             "/DStagingKioskDir=$($stage.Kiosk)",
