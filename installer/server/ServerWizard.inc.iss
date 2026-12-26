@@ -87,6 +87,13 @@ begin
         end;
 end;
 
+procedure StopCheckpointShellForInstall;
+var
+  Rc: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM GameClub.Shell.exe', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+end;
+
 procedure StopCheckpointServerForUpgrade;
 var
   I: Integer;
@@ -1290,6 +1297,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+    StopCheckpointShellForInstall;
   if CurStep = ssPostInstall then
   begin
     if GReinstallWithKeptPgData then
@@ -1317,6 +1326,7 @@ begin
   CaptureFirstInstallState;
   NeedsRestart := False;
   Result := '';
+  StopCheckpointShellForInstall;
   if IsFirstInstall and (not GReinstallWithKeptPgData) then Exit;
   if GReinstallWithKeptPgData and (not WindowsServiceExists('CheckpointServer')) then Exit;
   GUpgradeStoppedServer := True;

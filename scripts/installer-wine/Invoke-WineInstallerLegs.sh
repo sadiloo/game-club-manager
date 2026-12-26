@@ -22,9 +22,10 @@ x86_64-w64-mingw32-gcc -O2 -o "$WORK/stubserver.exe" "$HERE/stubserver.c"
 
 echo "== stage stub payloads (same tool sync as scripts/windows/ci-installer.ps1 Sync-InstallerStagedTools)"
 stage() { # <mode Release|Hooks> <dir>
-  local mode=$1 d=$2; rm -rf "$d"; mkdir -p "$d/server/tools" "$d/guard/tools" "$d/kiosk" "$d/pg"
+  local mode=$1 d=$2; rm -rf "$d"; mkdir -p "$d/server/tools" "$d/shell" "$d/guard/tools" "$d/kiosk" "$d/pg"
   cp "$WORK/stubserver.exe" "$d/server/GameClub.Server.exe"; cp "$WORK/stubserver.exe" "$d/guard/GameClub.Guard.exe"
   cp "$WORK/stubserver.exe" "$d/kiosk/GameClub.Kiosk.exe"; echo stub > "$d/pg/x.txt"; cp "$WORK/stubserver.exe" "$d/wv2.exe"
+  cp "$WORK/stubserver.exe" "$d/shell/GameClub.Shell.exe"
   find "$ROOT/installer/tools" -maxdepth 1 -type f \( -name '*.ps1' -o -name '*.psm1' \) -exec cp {} "$d/server/tools/" \;
   cp "$ROOT/installer/ci/checkpoint-setup-exit-codes.ps1" "$d/server/tools/"
   if [ "$mode" = Release ]; then pwsh -NoProfile -File "$ROOT/installer/ci/Strip-ReleaseInstallerPayload.ps1" -ToolsDir "$d/server/tools" >/dev/null; fi
@@ -41,7 +42,7 @@ mkdir -p "$WORK/out"
 compile() { # <iss dir> <iss> <hooks 0|1> <stage dir> <label>
   local dir=$1 iss=$2 h=$3 st=$4 label=$5 stw; stw="$(winp "$st")"
   ( cd "$ROOT/installer/$dir" && WINEPREFIX="$ISCC_PREFIX" timeout 900 wine 'C:\is\ISCC.exe' /Q /DAppVersion=9.9.9 /DCheckpointInternalTestHooks=$h \
-      "/O$(winp "$WORK/out")" "/DStagingServerDir=$stw\\server" "/DStagingPgDir=$stw\\pg" "/DStagingWebView2=$stw\\wv2.exe" \
+      "/O$(winp "$WORK/out")" "/DStagingServerDir=$stw\\server" "/DStagingShellDir=$stw\\shell" "/DStagingPgDir=$stw\\pg" "/DStagingWebView2=$stw\\wv2.exe" \
       "/DStagingKioskDir=$stw\\kiosk" "/DStagingGuardDir=$stw\\guard" "$iss" ) > "$WORK/iscc-$label.txt" 2>&1 \
     && pass "compile $label" || { fail "compile $label: $(grep -m1 -iE 'error|unknown' "$WORK/iscc-$label.txt")"; }
 }

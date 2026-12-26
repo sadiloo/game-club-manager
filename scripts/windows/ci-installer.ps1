@@ -54,9 +54,10 @@ $high2Version = if ($appVersion -match "^(\d+)\.(\d+)\.(\d+)$") {
 } else { "$appVersion.1" }
 
 $stageServer = Join-Path $root "artifacts/installer/stage-server"
+$stageShell = Join-Path $root "artifacts/installer/stage-shell"
 $stageKiosk = Join-Path $root "artifacts/installer/stage-kiosk"
 $stageGuard = Join-Path $root "artifacts/installer/stage-guard"
-foreach ($d in @($stageServer, $stageKiosk, $stageGuard)) {
+foreach ($d in @($stageServer, $stageShell, $stageKiosk, $stageGuard)) {
     if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
@@ -77,9 +78,9 @@ $shellProj = Join-Path $root "src/GameClub.Shell/GameClub.Shell.csproj"
 if (Test-Path -LiteralPath $shellProj) {
     Invoke-DotnetPublish @(
         "publish", $shellProj,
-        "-c", "Release", "-r", "win-x64", "--self-contained", "true",
-        "-o", $stageServer, "--nologo"
-    ) -Label "publish shell win-x64"
+        "-c", "Release", "-f", "net48",
+        "-o", $stageShell, "--nologo"
+    ) -Label "publish shell net48"
 } else {
     Write-Host "ci-installer: GameClub.Shell not present (out of scope); server-only payload"
 }
@@ -157,6 +158,7 @@ $staticTests = @(
     "ServerWizardStatic.Tests.ps1",
     "InstallerAcceptanceHarness.Tests.ps1",
     "ServerPayloadStatic.Tests.ps1",
+    "ShellIsolationStatic.Tests.ps1",
     "StagedPayloadEncoding.Tests.ps1",
     "ServerFinishLanStatic.Tests.ps1",
     "KioskTrustFileAcl.Tests.ps1",
@@ -184,6 +186,9 @@ $staticTestRequiredLines = @{
     )
     "Ps51ShortTempPath.Tests.ps1" = @(
         '^Ps51ShortTempPath: ok$'
+    )
+    "ShellIsolationStatic.Tests.ps1" = @(
+        '^ShellIsolationStatic: ok$'
     )
 }
 foreach ($name in $staticTests) {
@@ -331,6 +336,7 @@ function Invoke-IsccCompile {
     $defines = @(
         "/DAppVersion=$Version",
         "/DStagingServerDir=$stageServer",
+        "/DStagingShellDir=$stageShell",
         "/DStagingPgDir=$(Join-Path $root 'artifacts/installer/stage-pg-trimmed')",
         "/DStagingWebView2=$(Join-Path $root 'artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')",
         "/DStagingKioskDir=$stageKiosk",
@@ -355,7 +361,7 @@ if (Test-Path -LiteralPath $legacyRoot) { Remove-Item -LiteralPath $legacyRoot -
 New-Item -ItemType Directory -Force -Path $legacyRoot | Out-Null
 & git -C $root archive 7c3d1e3742d0eeda2d8d2a8e7e75e0425e58b142 installer docs/install/server-install.fa.md | tar -x -C $legacyRoot
 if ($LASTEXITCODE -ne 0) { throw "ci-installer: git archive of main legacy installer failed" }
-foreach ($rel in @("artifacts/installer/stage-server", "artifacts/installer/stage-pg-trimmed", "artifacts/installer/stage-webview2")) {
+foreach ($rel in @("artifacts/installer/stage-server", "artifacts/installer/stage-shell", "artifacts/installer/stage-pg-trimmed", "artifacts/installer/stage-webview2")) {
     $src = Join-Path $root $rel
     $dst = Join-Path $legacyRoot $rel
     New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null

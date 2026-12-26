@@ -1970,29 +1970,51 @@ public sealed class ShellPlanAIntegrationTests
         return sc.Status == ServiceControllerStatus.Running;
     }
 
-    private static object? BackupAutostartValue()
+    private const string AutostartDisabledValueName = "CheckpointShellDisabled";
+
+    private sealed class AutostartBackup
+    {
+        public object? RunValue { get; init; }
+        public object? DisabledValue { get; init; }
+    }
+
+    private static AutostartBackup BackupAutostartValue()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false);
-        return key?.GetValue(ShellPaths.AutostartValueName);
+        return new AutostartBackup
+        {
+            RunValue = key?.GetValue(ShellPaths.AutostartValueName),
+            DisabledValue = key?.GetValue(AutostartDisabledValueName),
+        };
     }
 
     private static void ClearAutostartValue()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
         key?.DeleteValue(ShellPaths.AutostartValueName, false);
+        key?.DeleteValue(AutostartDisabledValueName, false);
     }
 
-    private static void RestoreAutostartValue(object? value)
+    private static void RestoreAutostartValue(AutostartBackup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)
                         ?? Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        if (value is null)
+        if (backup.RunValue is null)
         {
             key.DeleteValue(ShellPaths.AutostartValueName, false);
         }
         else
         {
-            key.SetValue(ShellPaths.AutostartValueName, value);
+            key.SetValue(ShellPaths.AutostartValueName, backup.RunValue);
+        }
+
+        if (backup.DisabledValue is null)
+        {
+            key.DeleteValue(AutostartDisabledValueName, false);
+        }
+        else
+        {
+            key.SetValue(AutostartDisabledValueName, backup.DisabledValue);
         }
     }
 
