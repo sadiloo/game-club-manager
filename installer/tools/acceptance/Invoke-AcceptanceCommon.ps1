@@ -32,15 +32,21 @@ function Get-AcceptanceInstallLayout {
     if ([string]::IsNullOrWhiteSpace($loc)) { $loc = "C:\Checkpoint" }
     $loc = $loc.TrimEnd('\')
     if (Test-Path -LiteralPath (Join-Path $loc "GameClub.Server.exe")) {
+        $shellDir = Join-Path $loc "Shell"
         return [pscustomobject]@{
             Layout = "legacy"; InstallRoot = $loc; ServerDir = $loc
+            ShellDir = $shellDir
+            ShellExe = Join-Path $shellDir "GameClub.Shell.exe"
             PgRoot = "C:\Program Files\Checkpoint\PostgreSQL"
             DataRoot = "C:\ProgramData\Checkpoint"
             ToolsDir = Join-Path $loc "tools"
         }
     }
+    $unifiedShellDir = Join-Path $loc "Shell"
     return [pscustomobject]@{
         Layout = "unified"; InstallRoot = $loc; ServerDir = Join-Path $loc "Server"
+        ShellDir = $unifiedShellDir
+        ShellExe = Join-Path $unifiedShellDir "GameClub.Shell.exe"
         PgRoot = Join-Path $loc "PostgreSQL"
         DataRoot = $loc
         ToolsDir = Join-Path $loc "tools"

@@ -1,7 +1,27 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $stageServer = Join-Path $root "artifacts/installer/stage-server"
+$stageShell = Join-Path $root "artifacts/installer/stage-shell"
 $stageGuard = Join-Path $root "artifacts/installer/stage-guard"
+
+if (Test-Path -LiteralPath $stageServer) {
+    $shellInServer = Join-Path $stageServer "GameClub.Shell.exe"
+    if (Test-Path -LiteralPath $shellInServer) {
+        throw "ServerPayloadStatic: stage-server must not contain GameClub.Shell.exe ($shellInServer)"
+    }
+}
+if (Test-Path -LiteralPath $stageShell) {
+    foreach ($forbidden in @("coreclr.dll", "System.Private.CoreLib.dll")) {
+        $hit = Join-Path $stageShell $forbidden
+        if (Test-Path -LiteralPath $hit) {
+            throw "ServerPayloadStatic: stage-shell must not contain $forbidden"
+        }
+    }
+    $shellExe = Join-Path $stageShell "GameClub.Shell.exe"
+    if (-not (Test-Path -LiteralPath $shellExe)) {
+        throw "ServerPayloadStatic: stage-shell missing GameClub.Shell.exe at $shellExe"
+    }
+}
 
 $devAppSettings = Join-Path $stageServer "appsettings.Development.json"
 if (Test-Path -LiteralPath $devAppSettings) {

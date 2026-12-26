@@ -5,6 +5,9 @@
 #ifndef StagingServerDir
   #define StagingServerDir "..\..\artifacts\installer\stage-server"
 #endif
+#ifndef StagingShellDir
+  #define StagingShellDir "..\..\artifacts\installer\stage-shell"
+#endif
 #ifndef StagingPgDir
   #define StagingPgDir "..\..\artifacts\installer\stage-pg-trimmed"
 #endif
@@ -64,8 +67,8 @@ Compression=none
 Name: "persian"; MessagesFile: "..\lang\Persian.isl"
 
 [CustomMessages]
-persian.inst_server_finish_ipLabel=TODO_UIUX inst.server.finish.ipLabel
-persian.inst_server_finish_dhcpNote=TODO_UIUX inst.server.finish.dhcpNote
+persian.inst_server_finish_ipLabel=آدرس سرور در شبکهٔ محلی (برای ورود از کیوسک‌ها و گوشی):
+persian.inst_server_finish_dhcpNote=اگر آدرس IP این رایانه به‌صورت خودکار (DHCP) تغییر کند، اتصال کیوسک‌ها قطع می‌شود؛ بهتر است در تنظیمات شبکه یا مودم برای سرور IP ثابت تنظیم کنید.
 
 [LangOptions]
 RightToLeft=yes
@@ -80,6 +83,7 @@ DiskSpaceGBLabel=فضای خالی لازم: [gb] گیگابایت
 
 [Files]
 Source: "{#StagingServerDir}\*"; DestDir: "{code:GetServerPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StagingShellDir}\*"; DestDir: "{code:GetShellPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StagingPgDir}\*"; DestDir: "{code:GetPgPayloadDest}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: InstallPostgreSqlPayload
 Source: "{#StagingWebView2}"; DestDir: "{code:GetThirdPartyDest}"; Flags: ignoreversion
 Source: "{#StagingServerDir}\tools\*.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
@@ -101,14 +105,15 @@ Name: "{commonappdata}\Checkpoint\backups"; Check: IsLegacyInstallLayout
 Name: "{commonappdata}\Checkpoint\logs"; Check: IsLegacyInstallLayout
 
 [Icons]
-Name: "{userdesktop}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
+Name: "{autodesktop}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
 Name: "{group}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
 Name: "{group}\راهنمای نصب"; Filename: "{app}\docs\server-install.fa.md"
 
 [Tasks]
-Name: "desktopicon"; Description: "میان‌بر روی میزکار"; Flags: unchecked
+Name: "desktopicon"; Description: "میان‌بر روی میزکار"
 
 [Run]
+Filename: "{code:GetShellExePath}"; Description: "باز کردن چک‌پوینت"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: ShellExeExists
 Filename: "{app}\docs\server-install.fa.md"; Description: "مشاهدهٔ راهنمای نصب"; Flags: postinstall shellexec skipifsilent unchecked; Check: FileExists(ExpandConstant('{app}\docs\server-install.fa.md'))
 
 [UninstallRun]
@@ -121,6 +126,7 @@ Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Chec
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{code:GetServerPayloadDest}"
+Type: filesandordirs; Name: "{code:GetShellPayloadDest}"
 Type: filesandordirs; Name: "{code:GetPgPayloadDest}"; Check: IsUnifiedInstallLayout
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\docs"
@@ -162,9 +168,14 @@ begin
     Result := ExpandConstant('{app}');
 end;
 
+function GetShellPayloadDest(Param: String): String;
+begin
+  Result := ExpandConstant('{app}\Shell');
+end;
+
 function GetShellExePath(Param: String): String;
 begin
-  Result := GetServerPayloadDest('') + '\GameClub.Shell.exe';
+  Result := GetShellPayloadDest('') + '\GameClub.Shell.exe';
 end;
 
 function ShellExeExists: Boolean;

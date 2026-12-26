@@ -1,6 +1,15 @@
 ﻿# CI only: remove partial Checkpoint installs so B-1/B-2 start from a consistent state.
 $ErrorActionPreference = "Stop"
 
+Get-Process -Name "GameClub.Shell" -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+}
+
+$desktopLnk = "C:\Users\Public\Desktop\چک‌پوینت — پیشخوان.lnk"
+if (Test-Path -LiteralPath $desktopLnk) {
+    Remove-Item -LiteralPath $desktopLnk -Force
+}
+
 function Get-ResetInstallLocation {
     foreach ($keyPath in @(
             "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8E5E6B2E-6B6D-4F5B-9D9A-4F4E7F8F6B6D}_is1",

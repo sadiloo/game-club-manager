@@ -134,4 +134,14 @@
         $items = Get-Content -LiteralPath $many -Raw | ConvertFrom-Json
         @($items).Count | Should -BeGreaterOrEqual 6
     }
+
+    It "finish page uses approved Persian copy and Shell launch" {
+        $script:Iss | Should -Not -Match "TODO_UIUX"
+        $script:Iss | Should -Match ([regex]::Escape("persian.inst_server_finish_ipLabel=آدرس سرور در شبکهٔ محلی (برای ورود از کیوسک‌ها و گوشی):"))
+        $script:Iss | Should -Match ([regex]::Escape("persian.inst_server_finish_dhcpNote=اگر آدرس IP این رایانه به‌صورت خودکار (DHCP) تغییر کند، اتصال کیوسک‌ها قطع می‌شود؛ بهتر است در تنظیمات شبکه یا مودم برای سرور IP ثابت تنظیم کنید."))
+        $script:Iss | Should -Match "باز کردن چک‌پوینت"
+        $script:Iss | Should -Match "Check: ShellExeExists"
+        $script:Iss | Should -Match "\{autodesktop\}"
+        $script:Iss | Should -Not -Match "\{userdesktop\}"
+    }
 }
