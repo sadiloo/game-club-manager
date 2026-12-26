@@ -92,12 +92,24 @@ $desktopLnk = "C:\Users\Public\Desktop\چک‌پوینت — پیشخوان.lnk"
 if (-not (Test-Path -LiteralPath $desktopLnk)) {
     throw "B-1: desktop shortcut missing at $desktopLnk"
 }
-$shellCom = New-Object -ComObject WScript.Shell
-$shortcut = $shellCom.CreateShortcut($desktopLnk)
-$shortcutTarget = [IO.Path]::GetFullPath([string]$shortcut.TargetPath)
-$wantTarget = [IO.Path]::GetFullPath($shellExe)
-if ($shortcutTarget -ne $wantTarget) {
-    throw "B-1: desktop shortcut target '$shortcutTarget' want '$wantTarget'"
+$tempLnk = Join-Path $env:TEMP ("ckpt-b1-shortcut-" + [guid]::NewGuid().ToString("N") + ".lnk")
+try {
+    [System.IO.File]::Copy($desktopLnk, $tempLnk, $true)
+    $shellCom = New-Object -ComObject WScript.Shell
+    $shortcut = $shellCom.CreateShortcut($tempLnk)
+    $rawTarget = [string]$shortcut.TargetPath
+    if ([string]::IsNullOrWhiteSpace($rawTarget)) {
+        throw "B-1: desktop shortcut TargetPath empty"
+    }
+    $shortcutTarget = [IO.Path]::GetFullPath($rawTarget)
+    $wantTarget = [IO.Path]::GetFullPath($shellExe)
+    if ($shortcutTarget -ne $wantTarget) {
+        throw "B-1: desktop shortcut target '$shortcutTarget' want '$wantTarget'"
+    }
+} finally {
+    if ([System.IO.File]::Exists($tempLnk)) {
+        [System.IO.File]::Delete($tempLnk)
+    }
 }
 Write-Host "B-1: desktop shortcut ok"
 
