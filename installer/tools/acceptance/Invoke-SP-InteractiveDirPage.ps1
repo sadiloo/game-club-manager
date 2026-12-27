@@ -117,6 +117,40 @@ function Set-DirEditValue($win, [string] $Value) {
     throw "SP-InteractiveDirPage: directory edit not found"
 }
 
+function Assert-NoBidiIsolatesInText([string] $Text) {
+    for ($cp = 0x2066; $cp -le 0x2069; $cp++) {
+        if ($Text.Contains([string][char]$cp)) {
+            throw "SP-InteractiveDirPage: bidi isolate U+$('{0:X4}' -f $cp) in UI text"
+        }
+    }
+    for ($cp = 0x202A; $cp -le 0x202E; $cp++) {
+        if ($Text.Contains([string][char]$cp)) {
+            throw "SP-InteractiveDirPage: bidi embedding U+$('{0:X4}' -f $cp) in UI text"
+        }
+    }
+}
+
+function Assert-SelectDirDiskSpaceLabel($win) {
+    $raw = Get-WindowText $win
+    Assert-NoBidiIsolatesInText $raw
+    $text = ($raw -replace "\r\n?", "`n") -replace [string][char]0x200E, ""
+    $diskMatch = [regex]::Match($text, '(?m)^[^\n]*فضای خالی لازم:[^\n]*')
+    if (-not $diskMatch.Success) {
+        throw "SP-InteractiveDirPage: disk-space line missing; full:`n$text"
+    }
+    $diskLine = $diskMatch.Value
+    if ($diskLine -match 'مگابایت') {
+        throw "SP-InteractiveDirPage: disk line must not use megabytes; disk=[$diskLine] full:`n$text"
+    }
+    if ($diskLine -match '(4\.4|2\.01)') {
+        throw "SP-InteractiveDirPage: unexpected disk amount on disk-space line; disk=[$diskLine] full:`n$text"
+    }
+    if ($diskLine -notmatch 'فضای خالی لازم:\s*2\.00\s*گیگابایت') {
+        throw "SP-InteractiveDirPage: expected 2.00 GB disk label; disk=[$diskLine] full:`n$text"
+    }
+    Write-Host "SP-InteractiveDirPage: disk-space line ok: [$diskLine]"
+}
+
 function Test-SetupStillRunning {
     if ($proc -and -not $proc.HasExited) { return $true }
     foreach ($id in @(Get-SetupProcessIds)) {
@@ -134,6 +168,7 @@ try {
     $win = Get-SetupWindow $stepTimeoutSec
     Click-NamedButton $win "بعدی" $stepTimeoutSec
     $win = Wait-WindowText $dirCaption $stepTimeoutSec
+    Assert-SelectDirDiskSpaceLabel $win
     Set-DirEditValue $win $custom
     Click-NamedButton $win "بعدی" $stepTimeoutSec
     try {

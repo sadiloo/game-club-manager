@@ -2,6 +2,7 @@
 # Setup exe icon extract, embedded wizard PNG identity, uninstall icon paths.
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $root "installer/tools/Get-CheckpointInnoMinimumFileBytes.ps1")
 
 $inventory = @{
     "installer/assets/checkpoint-app.ico" = "00bc4f818760aa6f31fb73d70a516fdc45eada6aa724377961a205f77a4c7945"
@@ -407,6 +408,10 @@ if ($env:OS -eq "Windows_NT") {
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     try {
         $stage = New-DummyStaging $work
+        $innoE32 = Join-Path (Split-Path $iscc -Parent) "Setup.e32"
+        $serverDisk = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stage.Server `
+            -StagingShellDir $stage.Shell -StagingWebView2 $stage.WebView2 -InnoSetupE32Path $innoE32 -LogLabel "brand-server"
+        $serverExtra = $serverDisk.Extra
         Push-Location $work
         $defines = @(
             "/DAppVersion=0.0.0-brand",
@@ -416,7 +421,8 @@ if ($env:OS -eq "Windows_NT") {
             "/DStagingPgDir=$($stage.Pg)",
             "/DStagingWebView2=$($stage.WebView2)",
             "/DStagingKioskDir=$($stage.Kiosk)",
-            "/DStagingGuardDir=$($stage.Guard)"
+            "/DStagingGuardDir=$($stage.Guard)",
+            "/DCheckpointExtraDiskSpaceBytes=$serverExtra"
         )
         $serverOut = & $iscc @defines "/O$outDir" "/FCheckpointServerSetup-brand" $serverIss 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "BrandLogoWindows: server ISCC from TEMP CWD failed: $serverOut" }
