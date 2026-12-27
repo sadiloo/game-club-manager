@@ -8,7 +8,7 @@ $maxBytes = [int64]2147483648
 function Get-DirectoryByteSum {
     param([string] $Path)
     if (-not (Test-Path -LiteralPath $Path)) { return [int64]0 }
-    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction Stop |
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction Stop |
         Measure-Object -Property Length -Sum).Sum
     if ($null -eq $sum) { return [int64]0 }
     return [int64]$sum

@@ -407,7 +407,7 @@ Sync-InstallerStagedTools -Mode Release
 $diskSpaceManifestPath = Join-Path $root "artifacts/installer/checkpoint-inno-disk-space.json"
 @{
     MinimumSpaceBytes = "$CheckpointMinimumSpaceBytes"
-    Compiles          = @($script:CheckpointInnoDiskSpaceCompileLog)
+    Compiles          = $script:CheckpointInnoDiskSpaceCompileLog.ToArray()
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $diskSpaceManifestPath -Encoding UTF8
 Write-Host "ci-installer: wrote $diskSpaceManifestPath"
 
