@@ -81,6 +81,20 @@ public sealed class OperatorPanelNavRedesignTests(GameClubWebApplicationFactory 
         await page.WaitForSelectorAsync("#app:not(.hidden)");
         await page.ClickAsync("#navMenuBtn");
         await page.WaitForSelectorAsync("#navMenu.nav-drawer-open");
+        await page.WaitForFunctionAsync(
+            @"() => {
+              const menu = document.getElementById('navMenu');
+              const first = menu && menu.querySelector('.nav-item[data-nav-target=""hall""]');
+              if (!menu || !first) return false;
+              const tf = getComputedStyle(menu).transform;
+              if (tf && tf !== 'none') {
+                const m = new DOMMatrixReadOnly(tf);
+                if (Math.abs(m.e) > 1) return false;
+              }
+              const r = first.getBoundingClientRect();
+              const w = window.innerWidth;
+              return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= w;
+            }");
         var hittable = await page.EvaluateAsync<bool>(
             @"() => {
               const first = document.querySelector('#navMenu .nav-item[data-nav-target=""hall""]');
