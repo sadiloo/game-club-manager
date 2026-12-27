@@ -10,11 +10,6 @@ $measurerPath = Join-Path $root "installer/tools/Get-CheckpointInnoMinimumFileBy
 
 $minimumSpaceBytes = [int64]2147483648
 
-function Add-IndependentRowBytes {
-    param([ref][int64] $Sum, [int64] $Value)
-    $Sum.Value = $Sum.Value + $Value
-}
-
 function Get-IndependentCheckpointInnoUBytes {
     param(
         [string] $RepoRoot,
@@ -23,30 +18,29 @@ function Get-IndependentCheckpointInnoUBytes {
         [string] $StagingWebView2
     )
     $sum = [int64]0
-    $r = [ref]$sum
 
     $row85 = [int64](Get-ChildItem -LiteralPath $StagingServerDir -Recurse -File | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
     if ($null -eq $row85) { $row85 = [int64]0 }
-    Add-IndependentRowBytes -Sum $r -Value $row85
+    $sum += $row85
 
     $row86 = [int64](Get-ChildItem -LiteralPath $StagingShellDir -Recurse -File | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
     if ($null -eq $row86) { $row86 = [int64]0 }
-    Add-IndependentRowBytes -Sum $r -Value $row86
+    $sum += $row86
 
-    Add-IndependentRowBytes -Sum $r -Value ([int64](Get-Item -LiteralPath $StagingWebView2).Length)
+    $sum += [int64](Get-Item -LiteralPath $StagingWebView2).Length
 
     $tools = Join-Path $StagingServerDir "tools"
-    Get-ChildItem -LiteralPath $tools -Filter "*.ps1" -File | ForEach-Object {
-        Add-IndependentRowBytes -Sum $r -Value ([int64]$_.Length)
+    foreach ($f in @(Get-ChildItem -LiteralPath $tools -Filter "*.ps1" -File)) {
+        $sum += [int64]$f.Length
     }
     foreach ($name in @("CheckpointInstall.Common.psm1", "checkpoint-setup-exit-codes.ps1")) {
-        Add-IndependentRowBytes -Sum $r -Value ([int64](Get-Item -LiteralPath (Join-Path $tools $name)).Length)
+        $sum += [int64](Get-Item -LiteralPath (Join-Path $tools $name)).Length
     }
 
-    Add-IndependentRowBytes -Sum $r -Value ([int64](Get-Item -LiteralPath (Join-Path $RepoRoot "docs/install/server-install.fa.md")).Length)
-    Add-IndependentRowBytes -Sum $r -Value ([int64](Get-Item -LiteralPath (Join-Path $RepoRoot "installer/assets/checkpoint-app.ico")).Length)
+    $sum += [int64](Get-Item -LiteralPath (Join-Path $RepoRoot "docs/install/server-install.fa.md")).Length
+    $sum += [int64](Get-Item -LiteralPath (Join-Path $RepoRoot "installer/assets/checkpoint-app.ico")).Length
 
-    return $r.Value
+    return $sum
 }
 
 function New-MinimalDiskStaging {
