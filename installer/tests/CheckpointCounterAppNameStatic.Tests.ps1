@@ -82,6 +82,31 @@ foreach ($name in $requiredShortcutDeletes) {
         throw "CheckpointCounterAppNameStatic: [InstallDelete] missing $name"
     }
 }
+$requiredGuideDeletes = @(
+    '{autoprograms}\چک‌پوینت سرور\راهنمای نصب.lnk',
+    '{commonprograms}\چک‌پوینت سرور\راهنمای نصب.lnk',
+    '{userprograms}\چک‌پوینت سرور\راهنمای نصب.lnk',
+    '{commonprograms}\(Default)\راهنمای نصب.lnk',
+    '{userprograms}\(Default)\راهنمای نصب.lnk'
+)
+foreach ($name in $requiredGuideDeletes) {
+    if ($installDelete.IndexOf($name, [StringComparison]::Ordinal) -lt 0) {
+        throw "CheckpointCounterAppNameStatic: [InstallDelete] missing legacy guide shortcut $name"
+    }
+}
+$requiredDirIfEmpty = @(
+    '{autoprograms}\چک‌پوینت سرور',
+    '{commonprograms}\چک‌پوینت سرور',
+    '{commonprograms}\(Default)',
+    '{userprograms}\چک‌پوینت سرور',
+    '{userprograms}\(Default)'
+)
+foreach ($name in $requiredDirIfEmpty) {
+    $needle = 'Type: dirifempty; Name: "{0}"' -f $name
+    if ($installDelete.IndexOf($needle, [StringComparison]::Ordinal) -lt 0) {
+        throw "CheckpointCounterAppNameStatic: [InstallDelete] missing $needle"
+    }
+}
 if ($installDelete.IndexOf('{userdesktop}\Checkpoint.lnk', [StringComparison]::Ordinal) -ge 0) {
     throw "CheckpointCounterAppNameStatic: [InstallDelete] must not delete unused {userdesktop}\Checkpoint.lnk"
 }

@@ -111,8 +111,16 @@ Type: files; Name: "{autoprograms}\چک‌پوینت سرور\چک‌پوینت 
 Type: files; Name: "{commonprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
 Type: files; Name: "{userprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
 Type: files; Name: "{commonprograms}\(Default)\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{autoprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{commonprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{userprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{commonprograms}\(Default)\راهنمای نصب.lnk"
+Type: files; Name: "{userprograms}\(Default)\راهنمای نصب.lnk"
 Type: dirifempty; Name: "{autoprograms}\چک‌پوینت سرور"
 Type: dirifempty; Name: "{commonprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{commonprograms}\(Default)"
+Type: dirifempty; Name: "{userprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{userprograms}\(Default)"
 
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
