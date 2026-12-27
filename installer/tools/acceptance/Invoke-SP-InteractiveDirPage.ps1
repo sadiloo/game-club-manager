@@ -133,16 +133,22 @@ function Assert-NoBidiIsolatesInText([string] $Text) {
 function Assert-SelectDirDiskSpaceLabel($win) {
     $raw = Get-WindowText $win
     Assert-NoBidiIsolatesInText $raw
-    $text = $raw -replace [string][char]0x200E, ""
-    if ($text -match '(?m)فضای خالی لازم:[^\n]*مگابایت') {
-        throw "SP-InteractiveDirPage: disk line must not use megabytes on SelectDir"
+    $text = ($raw -replace "\r\n?", "`n") -replace [string][char]0x200E, ""
+    $diskMatch = [regex]::Match($text, '(?m)^[^\n]*فضای خالی لازم:[^\n]*')
+    if (-not $diskMatch.Success) {
+        throw "SP-InteractiveDirPage: disk-space line missing; full:`n$text"
     }
-    if ($text -match '(?m)فضای خالی لازم:[^\n]*(4\.4|2\.01)') {
-        throw "SP-InteractiveDirPage: unexpected disk amount (4.4 or 2.01) on disk-space line"
+    $diskLine = $diskMatch.Value
+    if ($diskLine -match 'مگابایت') {
+        throw "SP-InteractiveDirPage: disk line must not use megabytes; disk=[$diskLine] full:`n$text"
     }
-    if ($text -notmatch 'فضای خالی لازم:\s*2\.00\s*گیگابایت') {
-        throw "SP-InteractiveDirPage: expected disk label فضای خالی لازم: 2.00 گیگابایت; got:`n$text"
+    if ($diskLine -match '(4\.4|2\.01)') {
+        throw "SP-InteractiveDirPage: unexpected disk amount on disk-space line; disk=[$diskLine] full:`n$text"
     }
+    if ($diskLine -notmatch 'فضای خالی لازم:\s*2\.00\s*گیگابایت') {
+        throw "SP-InteractiveDirPage: expected 2.00 GB disk label; disk=[$diskLine] full:`n$text"
+    }
+    Write-Host "SP-InteractiveDirPage: disk-space line ok: [$diskLine]"
 }
 
 function Test-SetupStillRunning {

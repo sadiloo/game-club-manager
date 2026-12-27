@@ -43,8 +43,8 @@ wine_extra_disk_bytes() { # <stage root>
   local st=$1
   pwsh -NoProfile -Command "
     . '$ROOT/installer/tools/Get-CheckpointInnoMinimumFileBytes.ps1'
-    \$e = Get-CheckpointExtraDiskSpaceBytes -RepoRoot '$ROOT' -StagingServerDir '$st/server' -StagingShellDir '$st/shell' -StagingWebView2 '$st/wv2.exe'
-    Write-Output \$e
+    \$r = Get-CheckpointExtraDiskSpaceBytes -RepoRoot '$ROOT' -StagingServerDir '$st/server' -StagingShellDir '$st/shell' -StagingWebView2 '$st/wv2.exe'
+    Write-Output \$r.Extra
   "
 }
 compile() { # <iss dir> <iss> <hooks 0|1> <stage dir> <label>

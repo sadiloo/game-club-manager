@@ -354,19 +354,18 @@ function Invoke-IsccCompile {
     if ($issResolved -eq $serverIssResolved) {
         $wv2 = Join-Path $root "artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
         $modeLabel = if ($InternalTestHooks) { "hooks" } else { "release" }
-        $uBytes = Get-CheckpointInnoMinimumFileBytes -RepoRoot $root -StagingServerDir $stageServer `
-            -StagingShellDir $stageShell -StagingWebView2 $wv2
-        $extraBytes = [int64]$CheckpointMinimumSpaceBytes - $uBytes
-        if ($extraBytes -lt 0) {
-            throw "ci-installer: CheckpointInnoMinimumFileBytes U=$uBytes exceeds $CheckpointMinimumSpaceBytes (mode=$modeLabel)"
-        }
-        $defines += "/DCheckpointExtraDiskSpaceBytes=$extraBytes"
-        Write-Host "ci-installer: CheckpointInnoMinimumFileBytes mode=$modeLabel U=$uBytes Extra=$extraBytes"
+        $innoE32 = Join-Path $regEntry.InstallLocation "Setup.e32"
+        $diskSpace = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stageServer `
+            -StagingShellDir $stageShell -StagingWebView2 $wv2 -InnoSetupE32Path $innoE32 -LogLabel "server-$modeLabel-$Version"
+        $defines += "/DCheckpointExtraDiskSpaceBytes=$($diskSpace.Extra)"
+        Write-Host "ci-installer: CheckpointInnoMinimumFileBytes mode=$modeLabel U=$($diskSpace.U) Extra=$($diskSpace.Extra) UninstReserve=$($diskSpace.UninstReserve)"
         [void]$script:CheckpointInnoDiskSpaceCompileLog.Add([ordered]@{
-                Mode    = $modeLabel
-                Version = $Version
-                U       = "$uBytes"
-                Extra   = "$extraBytes"
+                Mode                  = $modeLabel
+                Version               = $Version
+                U                     = "$($diskSpace.U)"
+                Extra                 = "$($diskSpace.Extra)"
+                UninstReserve         = "$($diskSpace.UninstReserve)"
+                EstimatedMinimumSpace = "$($diskSpace.EstimatedMinimumSpace)"
             })
     }
     Write-Host "ci-installer: iscc $IssPath AppVersion=$Version"

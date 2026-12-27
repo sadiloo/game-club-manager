@@ -19,18 +19,18 @@ function Get-IndependentCheckpointInnoUBytes {
     )
     $sum = [int64]0
 
-    $row85 = [int64](Get-ChildItem -LiteralPath $StagingServerDir -Recurse -File | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
+    $row85 = [int64](Get-ChildItem -LiteralPath $StagingServerDir -Recurse -File -Force | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
     if ($null -eq $row85) { $row85 = [int64]0 }
     $sum += $row85
 
-    $row86 = [int64](Get-ChildItem -LiteralPath $StagingShellDir -Recurse -File | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
+    $row86 = [int64](Get-ChildItem -LiteralPath $StagingShellDir -Recurse -File -Force | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
     if ($null -eq $row86) { $row86 = [int64]0 }
     $sum += $row86
 
     $sum += [int64](Get-Item -LiteralPath $StagingWebView2).Length
 
     $tools = Join-Path $StagingServerDir "tools"
-    foreach ($f in @(Get-ChildItem -LiteralPath $tools -Filter "*.ps1" -File)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $tools -Filter "*.ps1" -File -Force)) {
         $sum += [int64]$f.Length
     }
     foreach ($name in @("CheckpointInstall.Common.psm1", "checkpoint-setup-exit-codes.ps1")) {
@@ -128,12 +128,22 @@ try {
     if ($uTool -ne $uIndep) {
         throw "CheckpointServerDiskSpaceStatic: measurer U=$uTool independent U=$uIndep"
     }
-    $extra = [int64]$minimumSpaceBytes - $uTool
-    if ($extra -lt 0) {
+    $bundle = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stage.Server `
+        -StagingShellDir $stage.Shell -StagingWebView2 $stage.WebView2
+    if ($bundle.U -ne $uTool) {
+        throw "CheckpointServerDiskSpaceStatic: bundle U=$($bundle.U) tool U=$uTool"
+    }
+    if ($bundle.Extra -lt 0) {
         throw "CheckpointServerDiskSpaceStatic: negative Extra on minimal staging"
     }
-    if ($uTool + $extra -ne $minimumSpaceBytes) {
-        throw "CheckpointServerDiskSpaceStatic: U+Extra identity failed"
+    if ($bundle.U + $bundle.Extra + $bundle.UninstReserve -ne $minimumSpaceBytes) {
+        throw "CheckpointServerDiskSpaceStatic: U+Extra+UninstReserve identity failed"
+    }
+    $displayMin = $script:CheckpointMinimumSpaceDisplayMinBytes
+    $displayMax = $script:CheckpointMinimumSpaceDisplayMaxBytes
+    $runtimeMin = $bundle.U + $bundle.Extra + $bundle.UninstReserve
+    if ($runtimeMin -lt $displayMin -or $runtimeMin -gt $displayMax) {
+        throw "CheckpointServerDiskSpaceStatic: estimated runtime MinimumSpace=$runtimeMin outside [$displayMin .. $displayMax]"
     }
 
     $savedMin = $script:CheckpointMinimumSpaceBytes

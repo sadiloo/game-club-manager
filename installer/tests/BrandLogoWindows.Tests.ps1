@@ -408,8 +408,10 @@ if ($env:OS -eq "Windows_NT") {
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     try {
         $stage = New-DummyStaging $work
-        $serverExtra = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stage.Server `
-            -StagingShellDir $stage.Shell -StagingWebView2 $stage.WebView2 -LogLabel "brand-server"
+        $innoE32 = Join-Path (Split-Path $iscc -Parent) "Setup.e32"
+        $serverDisk = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stage.Server `
+            -StagingShellDir $stage.Shell -StagingWebView2 $stage.WebView2 -InnoSetupE32Path $innoE32 -LogLabel "brand-server"
+        $serverExtra = $serverDisk.Extra
         Push-Location $work
         $defines = @(
             "/DAppVersion=0.0.0-brand",
