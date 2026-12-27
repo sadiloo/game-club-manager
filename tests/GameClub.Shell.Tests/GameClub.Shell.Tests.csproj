@@ -35,6 +35,7 @@
     <Compile Include="..\..\src\GameClub.Shell\Shell\NativeMessaging.cs" Link="Shell\NativeMessaging.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\AutostartRegistry.cs" Link="Shell\AutostartRegistry.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPaths.cs" Link="Shell\ShellPaths.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBranding.cs" Link="Shell\ShellBranding.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellFileLog.cs" Link="Shell\ShellFileLog.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceDiagnostics.cs" Link="Shell\ShellBlankRaceDiagnostics.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceArtifactReporter.cs" Link="Shell\ShellBlankRaceArtifactReporter.cs" />

@@ -21,7 +21,7 @@
   #error CheckpointExtraDiskSpaceBytes must be passed via /DCheckpointExtraDiskSpaceBytes
 #endif
 
-#define AppName "چک‌پوینت سرور"
+#define AppName "Checkpoint"
 #if CheckpointInternalTestHooks == "1"
   #define SetupBase "CheckpointServerSetupHooks-" + AppVersion
 #else
@@ -42,6 +42,8 @@ AllowUNCPath=no
 AllowNetworkDrive=no
 AllowRootDirectory=no
 DisableProgramGroupPage=yes
+DefaultGroupName={#AppName}
+UsePreviousGroup=no
 PrivilegesRequired=admin
 DisableWelcomePage=no
 WizardStyle=modern
@@ -103,6 +105,22 @@ Type: files; Name: "{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\WebView2Loader.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\runtimes\win-x64\native\WebView2Loader.dll"
 Type: files; Name: "{userdesktop}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{autodesktop}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{group}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{autoprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{commonprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{userprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{commonprograms}\(Default)\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{autoprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{commonprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{userprograms}\چک‌پوینت سرور\راهنمای نصب.lnk"
+Type: files; Name: "{commonprograms}\(Default)\راهنمای نصب.lnk"
+Type: files; Name: "{userprograms}\(Default)\راهنمای نصب.lnk"
+Type: dirifempty; Name: "{autoprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{commonprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{commonprograms}\(Default)"
+Type: dirifempty; Name: "{userprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{userprograms}\(Default)"
 
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
@@ -117,8 +135,8 @@ Name: "{commonappdata}\Checkpoint\backups"; Check: IsLegacyInstallLayout
 Name: "{commonappdata}\Checkpoint\logs"; Check: IsLegacyInstallLayout
 
 [Icons]
-Name: "{autodesktop}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
-Name: "{group}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
+Name: "{autodesktop}\Checkpoint"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
+Name: "{group}\Checkpoint"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
 Name: "{group}\راهنمای نصب"; Filename: "{app}\docs\server-install.fa.md"
 
 [Tasks]

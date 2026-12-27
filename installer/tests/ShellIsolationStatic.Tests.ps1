@@ -35,8 +35,17 @@ $requiredDeletes = @(
     '{code:GetServerPayloadDest}\GameClub.Shell.exe.config',
     '{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll',
     '{code:GetServerPayloadDest}\WebView2Loader.dll',
-    '{userdesktop}\چک‌پوینت — پیشخوان.lnk'
+    '{userdesktop}\چک‌پوینت — پیشخوان.lnk',
+    '{autodesktop}\چک‌پوینت — پیشخوان.lnk',
+    '{group}\چک‌پوینت — پیشخوان.lnk',
+    '{autoprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk',
+    '{commonprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk',
+    '{userprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk',
+    '{commonprograms}\(Default)\چک‌پوینت — پیشخوان.lnk'
 )
+if ($installDelete.IndexOf('{userdesktop}\Checkpoint.lnk', [StringComparison]::Ordinal) -ge 0) {
+    throw "ShellIsolationStatic: [InstallDelete] must not delete unused {userdesktop}\Checkpoint.lnk"
+}
 foreach ($name in $requiredDeletes) {
     if ($installDelete.IndexOf($name, [StringComparison]::Ordinal) -lt 0) {
         throw "ShellIsolationStatic: [InstallDelete] missing $name"
