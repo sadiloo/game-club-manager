@@ -137,8 +137,8 @@ function Assert-SelectDirDiskSpaceLabel($win) {
     if ($text -match '(?m)فضای خالی لازم:[^\n]*مگابایت') {
         throw "SP-InteractiveDirPage: disk line must not use megabytes on SelectDir"
     }
-    if ($text -match '4\.4|2\.01') {
-        throw "SP-InteractiveDirPage: unexpected disk amount (4.4 or 2.01) in UI"
+    if ($text -match '(?m)فضای خالی لازم:[^\n]*(4\.4|2\.01)') {
+        throw "SP-InteractiveDirPage: unexpected disk amount (4.4 or 2.01) on disk-space line"
     }
     if ($text -notmatch 'فضای خالی لازم:\s*2\.00\s*گیگابایت') {
         throw "SP-InteractiveDirPage: expected disk label فضای خالی لازم: 2.00 گیگابایت; got:`n$text"

@@ -48,8 +48,8 @@ function Test-InnoScriptBidiViolations {
         }
     }
 
-    if ($Text -match '(?i)#\$206[6-9](?![0-9a-fA-F])') { $violations.Add("$RelLabel #$2066..#$2069 hex") }
-    if ($Text -match '(?i)#\$202[a-e](?![0-9a-fA-F])') { $violations.Add("$RelLabel #$202a..#$202e hex") }
+    if ($Text -match '(?i)#\$206[6-9]') { $violations.Add("$RelLabel #$2066..#$2069 hex") }
+    if ($Text -match '(?i)#\$202[a-eA-E]') { $violations.Add("$RelLabel #$202a..#$202e hex") }
     for ($dec = 8294; $dec -le 8297; $dec++) {
         if ($Text -match "(?i)(?<!\d)#$dec(?!\d)") { $violations.Add("$RelLabel decimal #$dec") }
     }

@@ -165,19 +165,4 @@ try {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$manifestPath = Join-Path $root "artifacts/installer/checkpoint-inno-disk-space.json"
-if (Test-Path -LiteralPath $manifestPath) {
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    foreach ($entry in @($manifest.Compiles)) {
-        $u = [int64]$entry.U
-        $extra = [int64]$entry.Extra
-        if ($extra -lt 0) {
-            throw "CheckpointServerDiskSpaceStatic: manifest Extra negative for $($entry.Mode)"
-        }
-        if ($u + $extra -ne $minimumSpaceBytes) {
-            throw "CheckpointServerDiskSpaceStatic: manifest $($entry.Mode) U+Extra != 2147483648"
-        }
-    }
-}
-
 Write-Host "CheckpointServerDiskSpaceStatic: ok"

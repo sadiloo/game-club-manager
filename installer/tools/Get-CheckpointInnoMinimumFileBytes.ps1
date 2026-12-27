@@ -1,19 +1,26 @@
 # Mirrors Inno Setup 6.7.1 MinimumSpace file sum for installer/server/CheckpointServer.iss [Files] rows
 # :85,:86,:88,:89,:90,:91,:92,:93 (skip :87 PostgreSQL Check). Counts duplicate tools rows per Inno (ADJ-1).
+param(
+    [string] $RepoRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent),
+    [string] $StagingServerDir,
+    [string] $StagingShellDir,
+    [string] $StagingWebView2,
+    [string] $OutFile
+)
+
 $ErrorActionPreference = "Stop"
 
 $script:CheckpointMinimumSpaceBytes = [int64]2147483648
 
-function Add-Int64FileLength {
+function Add-FileLengthBytes {
     param(
-        [ref][int64] $Accumulator,
+        [int64] $Sum,
         [string] $Path
     )
     if (-not (Test-Path -LiteralPath $Path)) {
         throw "Get-CheckpointInnoMinimumFileBytes: missing file $Path"
     }
-    $len = (Get-Item -LiteralPath $Path).Length
-    $Accumulator.Value = $Accumulator.Value + [int64]$len
+    return $Sum + [int64](Get-Item -LiteralPath $Path).Length
 }
 
 function Get-CheckpointInnoMinimumFileBytes {
@@ -29,39 +36,38 @@ function Get-CheckpointInnoMinimumFileBytes {
         [string] $StagingWebView2
     )
     $u = [int64]0
-    $acc = [ref]$u
 
     if (-not (Test-Path -LiteralPath $StagingServerDir)) {
         throw "Get-CheckpointInnoMinimumFileBytes: StagingServerDir missing: $StagingServerDir"
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $StagingServerDir -Recurse -File -ErrorAction Stop)) {
-        $acc.Value = $acc.Value + [int64]$f.Length
+        $u += [int64]$f.Length
     }
 
     if (-not (Test-Path -LiteralPath $StagingShellDir)) {
         throw "Get-CheckpointInnoMinimumFileBytes: StagingShellDir missing: $StagingShellDir"
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $StagingShellDir -Recurse -File -ErrorAction Stop)) {
-        $acc.Value = $acc.Value + [int64]$f.Length
+        $u += [int64]$f.Length
     }
 
-    Add-Int64FileLength -Accumulator $acc -Path $StagingWebView2
+    $u = Add-FileLengthBytes -Sum $u -Path $StagingWebView2
 
     $toolsDir = Join-Path $StagingServerDir "tools"
-    foreach ($f in @(Get-ChildItem -LiteralPath $toolsDir -Filter "*.ps1" -File -ErrorAction SilentlyContinue)) {
-        $acc.Value = $acc.Value + [int64]$f.Length
+    foreach ($f in @(Get-ChildItem -LiteralPath $toolsDir -Filter "*.ps1" -File -ErrorAction Stop)) {
+        $u += [int64]$f.Length
     }
 
-    Add-Int64FileLength -Accumulator $acc -Path (Join-Path $toolsDir "CheckpointInstall.Common.psm1")
-    Add-Int64FileLength -Accumulator $acc -Path (Join-Path $toolsDir "checkpoint-setup-exit-codes.ps1")
+    $u = Add-FileLengthBytes -Sum $u -Path (Join-Path $toolsDir "CheckpointInstall.Common.psm1")
+    $u = Add-FileLengthBytes -Sum $u -Path (Join-Path $toolsDir "checkpoint-setup-exit-codes.ps1")
 
     $doc = Join-Path $RepoRoot "docs/install/server-install.fa.md"
-    Add-Int64FileLength -Accumulator $acc -Path $doc
+    $u = Add-FileLengthBytes -Sum $u -Path $doc
 
     $ico = Join-Path $RepoRoot "installer/assets/checkpoint-app.ico"
-    Add-Int64FileLength -Accumulator $acc -Path $ico
+    $u = Add-FileLengthBytes -Sum $u -Path $ico
 
-    return $acc.Value
+    return $u
 }
 
 function Get-CheckpointExtraDiskSpaceBytes {
@@ -90,13 +96,6 @@ function Get-CheckpointExtraDiskSpaceBytes {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    param(
-        [string] $RepoRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent),
-        [string] $StagingServerDir,
-        [string] $StagingShellDir,
-        [string] $StagingWebView2,
-        [string] $OutFile
-    )
     if (-not $StagingServerDir) {
         $StagingServerDir = Join-Path $RepoRoot "artifacts/installer/stage-server"
     }

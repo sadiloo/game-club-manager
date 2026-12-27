@@ -426,9 +426,7 @@ if ($env:OS -eq "Windows_NT") {
         if ($LASTEXITCODE -ne 0) { throw "BrandLogoWindows: server ISCC from TEMP CWD failed: $serverOut" }
         $kioskOut = & $iscc @defines "/O$outDir" "/FCheckpointKioskSetup-brand" $kioskIss 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "BrandLogoWindows: kiosk ISCC from TEMP CWD failed: $kioskOut" }
-        $hooksExtra = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stage.Server `
-            -StagingShellDir $stage.Shell -StagingWebView2 $stage.WebView2 -LogLabel "brand-hooks"
-        $hooksOut = & $iscc @defines "/DCheckpointInternalTestHooks=1" "/DCheckpointExtraDiskSpaceBytes=$hooksExtra" "/O$outDir" "/FCheckpointServerSetupHooks-brand" $serverIss 2>&1 | Out-String
+        $hooksOut = & $iscc @defines "/DCheckpointInternalTestHooks=1" "/O$outDir" "/FCheckpointServerSetupHooks-brand" $serverIss 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "BrandLogoWindows: server hooks ISCC from TEMP CWD failed: $hooksOut" }
 
         $serverSetup = Join-Path $outDir "CheckpointServerSetup-brand.exe"

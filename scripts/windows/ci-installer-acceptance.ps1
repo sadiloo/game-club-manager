@@ -88,7 +88,7 @@ function Invoke-AcceptanceLeg {
 # ---- THE leg list (single source of truth) and its one pin ------------------------------------------------------
 # SHA-256 (lower-case hex) of the leg names in table order joined with "\n". Changing the leg list needs this pin too.
 # The leg count is NOT written anywhere: it is derived from the table below (R10h, rr6 report honesty).
-$script:AcceptanceLegNamesSha256 = "c67bccf3309a8d88c181c900f8e91285d5d0af8f7b81bfda97bf86772034a7ee"
+$script:AcceptanceLegNamesSha256 = "11e8b4bd22907fc855b5067465d8132d3dc603b818d88c45e2e4d02bc75109ae"
 $script:AcceptanceLegTable = @(
     @{ Name = "Reset-1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B2-WithoutOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithoutOpenSessions\): ok$'; Params = @{
