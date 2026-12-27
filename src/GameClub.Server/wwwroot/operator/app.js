@@ -7920,7 +7920,9 @@ function backupEnsureUi() {
   var hint = document.createElement("p");
   hint.className = "cp-field-helper";
   hint.id = "backupSecondaryHint";
-  hint.innerHTML = `مثال: ${backupPathBdi("D:\\CheckpointBackup")} یا ${backupPathBdi("E:\\Checkpoint\\backups")}`;
+  hint.innerHTML =
+    `مسیر پیش‌فرض پشتیبان اصلی: ${backupPathBdi("C:\\ProgramData\\Checkpoint\\backups")}. ` +
+    `مثال: ${backupPathBdi("D:\\CheckpointBackup")} یا ${backupPathBdi("E:\\Checkpoint\\backups")}`;
   var fieldErr = document.createElement("p");
   fieldErr.id = "backupFieldError";
   fieldErr.className = "cp-field-error";
