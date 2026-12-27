@@ -185,16 +185,19 @@ public sealed class BrandLogoWebE2eTests(GameClubWebApplicationFactory factory) 
     }
 
     [Fact]
-    public async Task first_run_lan_only_has_no_brand_image()
+    public async Task first_run_lan_only_shows_stacked_lockup_at_220px()
     {
         await using var host = await ZeroUserPanelHost.StartAsync(System.Net.IPAddress.Parse("203.0.113.10"));
         await using var panel = new OperatorPanelPlaywrightHelper(host.Factory, _browser!);
         var page = await panel.NewPanelPageAsync();
         await page.GotoAsync($"{PanelOrigin}/operator/index.html");
         await page.WaitForSelectorAsync("#firstRunLanOnly:not(.hidden)");
-        Assert.Equal(0, await page.Locator("#firstRunLanOnly img").CountAsync());
+        await page.WaitForSelectorAsync("#firstRunLanLockup");
         Assert.Equal(0, await page.Locator("#firstRunLanOnly svg").CountAsync());
         Assert.True(await page.Locator("#firstRunSetup").IsHiddenAsync());
+        await WaitDecodedAsync(page, "#firstRunLanLockup");
+        Assert.Equal("/operator/brand/checkpoint-lockup-stacked-light.svg", await page.Locator("#firstRunLanLockup").GetAttributeAsync("src"));
+        await AssertLockupGeometryAsync(page, "#firstRunLanLockup");
     }
 
     [Fact]
@@ -288,21 +291,30 @@ public sealed class BrandLogoWebE2eTests(GameClubWebApplicationFactory factory) 
             @"() => {
                 const mark = document.getElementById('appHeaderMark');
                 const heading = document.querySelector('#appHeader h1');
-                const logout = document.getElementById('logoutBtn');
                 const header = document.getElementById('appHeader');
+                const logout = document.getElementById('logoutBtn');
                 const mr = mark.getBoundingClientRect();
                 const hr = heading.getBoundingClientRect();
-                const lr = logout.getBoundingClientRect();
                 const gap = Math.min(Math.abs(mr.left - hr.right), Math.abs(hr.left - mr.right));
                 const headerMid = header.getBoundingClientRect().left + header.getBoundingClientRect().width / 2;
                 const markMid = mr.left + mr.width / 2;
-                const logoutMid = lr.left + lr.width / 2;
-                return { gap, markMid, logoutMid, headerMid };
+                let logoutVisible = false;
+                let logoutMid = headerMid;
+                if (logout) {
+                  const lr = logout.getBoundingClientRect();
+                  const st = getComputedStyle(logout);
+                  logoutVisible = st.display !== 'none' && st.visibility !== 'hidden' && lr.width > 0;
+                  logoutMid = lr.left + lr.width / 2;
+                }
+                return { gap, markMid, logoutMid, headerMid, logoutVisible };
             }");
         Assert.True(geo.Gap <= 12.0, $"mark/heading gap {geo.Gap}");
-        Assert.True(
-            (geo.MarkMid - geo.HeaderMid) * (geo.LogoutMid - geo.HeaderMid) < 0,
-            "logout must sit on the opposite side of the header from the mark");
+        if (geo.LogoutVisible)
+        {
+            Assert.True(
+                (geo.MarkMid - geo.HeaderMid) * (geo.LogoutMid - geo.HeaderMid) >= 0,
+                "desktop logout lives in sidebar footer, not opposite mark in header");
+        }
     }
 
     private static async Task AssertNoVisibleLockupAndLoginHiddenAsync(IPage page)
@@ -372,6 +384,7 @@ public sealed class BrandLogoWebE2eTests(GameClubWebApplicationFactory factory) 
         public double MarkMid { get; set; }
         public double LogoutMid { get; set; }
         public double HeaderMid { get; set; }
+        public bool LogoutVisible { get; set; }
     }
 
     private sealed class ZeroUserPanelHost : IAsyncDisposable

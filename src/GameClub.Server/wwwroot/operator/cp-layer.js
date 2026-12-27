@@ -1571,6 +1571,7 @@
         main.appendChild(s);
       }
       btn.appendChild(main);
+      if (row.action) btn.setAttribute("data-action", row.action);
       if (row.trailing != null && row.trailing !== "") {
         var tr = el("span", "cp-pick-trail");
         tr.appendChild(textNode(row.trailing));

@@ -52,7 +52,7 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
                 await CaptureOperatorAsync(w, h, tag);
             }
 
-            await CaptureMobileDrawerOpenAsync();
+            await CaptureMobileBottomNavAsync();
         }
         finally
         {
@@ -161,7 +161,7 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.CloseAsync();
     }
 
-    private async Task CaptureMobileDrawerOpenAsync()
+    private async Task CaptureMobileBottomNavAsync()
     {
         var page = await _panel!.NewPanelPageAsync();
         await page.SetViewportSizeAsync(390, 844);
@@ -170,12 +170,13 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.FillAsync("#pin", "1234");
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#app:not(.hidden)");
-        await page.ClickAsync("#navMenuBtn");
-        await page.WaitForSelectorAsync("#navMenu.nav-drawer-open");
+        await page.WaitForSelectorAsync("#navBottomNav");
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
         await page.WaitForTimeoutAsync(200);
         await page.ScreenshotAsync(new PageScreenshotOptions
         {
-            Path = Path.Combine(ScreenshotDir, "mobile-drawer-open-390.png"),
+            Path = Path.Combine(ScreenshotDir, "mobile-bottom-nav-more-390.png"),
             FullPage = true,
         });
         await page.CloseAsync();
