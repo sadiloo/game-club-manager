@@ -92,7 +92,7 @@ public static class BillingExceptionUserMessages
         ["username_charset"] = "نام کاربری فقط حرف لاتین، رقم، _ و . می‌پذیرد.",
         ["duplicate_username_form"] = "این نام کاربری برای حساب دیگری در همین فرم انتخاب شده است.",
         ["pin_required"] = "رمز را وارد کنید.",
-        ["pin_length"] = "رمز باید ۴ تا ۸ رقم باشد.",
+        ["pin_length"] = "رمز باید ۴ تا ۳۲ نویسه و فقط حرف انگلیسی و رقم باشد.",
         ["pin_weak"] = "این رمز ساده است و پذیرفته نمی‌شود.",
         ["pin_confirm_required"] = "رمز را دوباره وارد کنید.",
         ["pin_mismatch"] = "دو رمز یکی نیستند.",

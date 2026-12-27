@@ -394,6 +394,19 @@ public sealed class OperatorUserService(
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_user", "Username and PIN are required.");
         }
 
+        var normalizedPin = OperatorPinPolicy.Normalize(pin);
+        if (!OperatorPinPolicy.TryValidateNormalized(normalizedPin, out var pinCode))
+        {
+            throw pinCode switch
+            {
+                "pin_required" => new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage),
+                "pin_length" => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_weak" => new ApiException(StatusCodes.Status400BadRequest, "pin_weak", OperatorPinPolicy.PinWeakMessage),
+                _ => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+            };
+        }
+
+        pin = normalizedPin;
         var trimmedUsername = username.Trim();
         if (await db.OperatorUsers.AnyAsync(u => u.Username == trimmedUsername, ct))
         {

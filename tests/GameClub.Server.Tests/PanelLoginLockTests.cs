@@ -245,10 +245,10 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     {
         await S3TestHelpers.ResetAsync(factory);
         var owner = await factory.CreateOperatorClientAsync("owner", "5678");
-        await owner.PostAsJsonAsync("/api/operator/users", new { username = "mgr2", pin = "3333", role = "Manager" });
+        await owner.PostAsJsonAsync("/api/operator/users", new { username = "mgr2", pin = "2468", role = "Manager" });
         var client = factory.CreateClient();
         await LockUserAsync(client, "manager");
-        var mgr2 = await factory.CreateOperatorClientAsync("mgr2", "3333");
+        var mgr2 = await factory.CreateOperatorClientAsync("mgr2", "2468");
         var managerId = await FindUserIdAsync("manager");
         (await mgr2.PostAsync($"/api/operator/users/{managerId}/unlock", null)).EnsureSuccessStatusCode();
         (await PostLoginAsync(factory.CreateClient(), "manager", "1234")).EnsureSuccessStatusCode();

@@ -222,7 +222,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var page = await LoginAsync();
         await page.EvaluateAsync("() => refreshManualSettle()");
         await page.FillAsync("#manualSettleList input[type=datetime-local]", "2026-06-03T15:30");
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Bill to end time" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "صورتحساب تا زمان پایان دلخواه" }).ClickAsync();
         await page.WaitForSelectorAsync("#bill:not(.hidden)");
         var detail = await WaitForBillTextAsync(
             async () => (await page.TextContentAsync("#billDetail"))!.Replace(",", "").Replace(" ", ""),
@@ -302,12 +302,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshGrid()");
-        await page.WaitForSelectorAsync(".tile[data-station-id='PS5-E2E']:text('Playing')");
+        await page.WaitForFunctionAsync(
+            "() => { const t = document.querySelector(\".tile[data-station-id='PS5-E2E']\"); return t && t.textContent.includes('در حال بازی'); }");
         await page.ClickAsync(".tile[data-station-id='PS5-E2E']");
         await page.WaitForSelectorAsync("#sessionActions:not(.hidden)");
         factory.Clock.SetTehran(2026, 6, 3, 14, 30);
         await page.ClickAsync("#pauseBtn");
-        await page.WaitForSelectorAsync(".tile[data-station-id='PS5-E2E']:text('Paused')");
+        await page.WaitForFunctionAsync(
+            "() => { const t = document.querySelector(\".tile[data-station-id='PS5-E2E']\"); return t && t.textContent.includes('متوقف'); }");
         await page.ClickAsync(".tile[data-station-id='PS5-E2E']");
         factory.Clock.SetTehran(2026, 6, 3, 14, 50);
         (await op.PostAsync($"/api/operator/sessions/{sessionId}/resume", null)).EnsureSuccessStatusCode();

@@ -475,4 +475,35 @@ public sealed class CreateUserValidationTests(GameClubWebApplicationFactory fact
         Assert.Fail(
             "ADJ-1: timed out waiting for pg_stat_activity Lock wait on operator_users (HTTP create never blocked on unique index)");
     }
+
+    [Fact]
+    public async Task create_user_rejects_weak_pin_with_pin_weak_code()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = Unique("weakpin");
+
+        var res = await manager.PostAsJsonAsync(
+            "/api/operator/users",
+            new { username, pin = "1234", role = "Operator" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pin_weak", body.GetProperty("code").GetString());
+        await AssertNoUserAsync(username);
+    }
+
+    [Fact]
+    public async Task create_user_accepts_alphanumeric_pin()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        var username = Unique("alnum");
+
+        var res = await manager.PostAsJsonAsync(
+            "/api/operator/users",
+            new { username, pin = "aBc9", role = "Operator" });
+
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+    }
 }

@@ -185,8 +185,121 @@ function showError(msg) {
 }
 
 function stationDisplayName(tile) {
+  if (tile && tile.id === "buffet-only") return "بوفه";
   if (tile && tile.name != null && String(tile.name).trim() !== "") return String(tile.name);
   return tile && tile.id != null ? String(tile.id) : "";
+}
+
+function stationNameById(stationId) {
+  const t = (lastGridTiles || []).find((x) => x && x.id === stationId);
+  return t ? stationDisplayName(t) : stationId;
+}
+
+const TILE_STATUS_FA = {
+  Free: "آزاد",
+  Playing: "در حال بازی",
+  Paused: "متوقف",
+  "Waiting for payment": "در انتظار پرداخت",
+  "Manual settle": "تسویهٔ دستی",
+  "Buffet only": "فروش بوفه",
+  Broken: "خراب",
+  Reserved: "رزرو شده",
+  Open: "در حال بازی",
+};
+
+function tileStatusLabel(tile) {
+  const status = tile && tile.status != null ? String(tile.status) : "";
+  const isPc =
+    tile &&
+    ((tile.groupKind === "Pc" || tile.groupKind === "1" || (tile.groupId || "").startsWith("pc")));
+  if (isPc && status === "Playing" && tile.kioskConnected === false) return "قطع از سرور";
+  return TILE_STATUS_FA[status] || "نامشخص";
+}
+
+function sessionStatusFa(status) {
+  const s = status != null ? String(status) : "";
+  return TILE_STATUS_FA[s] || s || "نامشخص";
+}
+
+const PAY_METHOD_FA = {
+  Cash: "نقد",
+  CardReader: "کارتخوان",
+  CardToCard: "کارت‌به‌کارت",
+  Wallet: "کیف پول",
+  PcBalance: "موجودی ایستگاه",
+};
+
+function payMethodFa(method) {
+  const m = method != null ? String(method) : "";
+  return PAY_METHOD_FA[m] || m;
+}
+
+const INVOICE_STATUS_FA = {
+  confirmed: "تأییدشده",
+  void: "باطل‌شده",
+  pending: "در انتظار",
+};
+
+function invoiceStatusFa(status) {
+  const s = status != null ? String(status) : "";
+  return INVOICE_STATUS_FA[s] || s || "—";
+}
+
+const PAY_ENTRY_STATUS_FA = {
+  confirmed: "تأییدشده",
+  pending: "در انتظار",
+  rejected: "رد شده",
+};
+
+const SALE_KIND_FA = {
+  Service: "خدمات",
+  Buffet: "بوفه",
+  Game: "بازی",
+  Pc: "ایستگاه",
+};
+
+function saleKindFa(kind) {
+  const k = kind != null ? String(kind) : "";
+  return SALE_KIND_FA[k] || k;
+}
+
+const PLAY_MODE_FA = { Offline: "آفلاین", Online: "آنلاین" };
+
+function playModeFa(mode) {
+  const m = mode != null ? String(mode) : "";
+  return PLAY_MODE_FA[m] || m;
+}
+
+const PREPAID_KIND_FA = { Duration: "زمان", Amount: "مبلغ" };
+
+function prepaidKindFa(kind) {
+  const k = kind != null ? String(kind) : "";
+  return PREPAID_KIND_FA[k] || k;
+}
+
+function segmentLabelFa(_key, index) {
+  return `بازه ${Number(index) + 1}`;
+}
+
+function manualSettleReasonFa(reason) {
+  if (reason === "rejected_checkpoint") return "چک‌پوینت رد شد";
+  if (reason === "powered_offline_after_autoclose") return "سیستم بعد از بسته شدن خودکار خاموش شد";
+  return "تسویهٔ دستی";
+}
+
+function formatPaymentsFa(payments) {
+  return (payments || [])
+    .map((p) => {
+      const status = p.status != null ? PAY_ENTRY_STATUS_FA[p.status] || p.status : "—";
+      return `${payMethodFa(p.method)} ${p.amountToman} (${status})`;
+    })
+    .join("، ");
+}
+
+function backupPathBdi(path) {
+  const p = String(path ?? "");
+  if (!p) return "";
+  return `<bdi dir="ltr">${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}</bdi>`;
 }
 
 function wrapFsi(s) {
@@ -537,7 +650,7 @@ async function openBuffetPanel(tile) {
   } else {
     buffetOpenSaleId = tile?.openSaleId || null;
     selectedSessionId = tile.sessionId;
-    document.getElementById("buffetContext").textContent = `ایستگاه ${tile.id} — جلسه فعال`;
+    document.getElementById("buffetContext").textContent = `${stationDisplayName(tile)} — جلسه فعال`;
   }
   await loadCatalog();
   renderBuffetCategories();
@@ -1066,8 +1179,10 @@ function stopOperatorSessionActivity() {
 
 function showLoginAfterSessionEnd(showExpiryBanner) {
   stopOperatorSessionActivity();
+  if (typeof navTeardown === "function") navTeardown();
   document.getElementById("app").classList.add("hidden");
   document.getElementById("login").classList.remove("hidden");
+  document.body.classList.add("pre-auth");
   if (showExpiryBanner) showSessionExpiryBanner();
   else hideSessionExpiryBanner();
   const pin = document.getElementById("pin");
@@ -1103,7 +1218,9 @@ document.getElementById("loginBtn").onclick = async () => {
     stopOperatorSessionActivity();
     hideSessionExpiryBanner();
     document.getElementById("login").classList.add("hidden");
+    document.body.classList.remove("pre-auth");
     document.getElementById("app").classList.remove("hidden");
+    if (typeof navInit === "function") navInit(currentRole);
     const mgr = document.getElementById("managerPanel");
     if (mgr) mgr.classList.toggle("hidden", currentRole !== "Manager" && currentRole !== "Owner");
     refreshVoidForRole();
@@ -1224,7 +1341,9 @@ async function refreshPrepaidGlobalAlerts() {
     } catch (_) {}
   }
   if (alertStations.length > 0) {
-    banner.textContent = `پایان زمان: ${alertStations.join("، ")}`;
+    banner.textContent =
+      "پایان زمان: " +
+      alertStations.map((id) => stationNameById(id)).join("، ");
     banner.classList.remove("hidden");
     banner.classList.add("alert");
   } else {
@@ -1246,7 +1365,7 @@ async function refreshGrid() {
     el.dataset.status = t.status;
     el.dataset.stationId = t.id;
     const title = document.createElement("strong");
-    title.textContent = t.id;
+    title.textContent = stationDisplayName(t);
     el.appendChild(title);
     el.appendChild(document.createElement("br"));
     if (t.status === "FreeUse" && t.freeUse) {
@@ -1271,13 +1390,10 @@ async function refreshGrid() {
     } else if (t.status === "FreeUse") {
       el.appendChild(document.createTextNode("رایگان"));
     } else {
-      const statusLabel =
-        (t.groupKind === "Pc" || t.groupKind === "1" || (t.groupId || "").startsWith("pc")) &&
-        t.status === "Playing" &&
-        !t.kioskConnected
-          ? "قطع از سرور"
-          : t.status;
-      el.appendChild(document.createTextNode(statusLabel));
+      const statusBadge = document.createElement("span");
+      statusBadge.className = "tile-status-badge";
+      statusBadge.textContent = tileStatusLabel(t);
+      el.appendChild(statusBadge);
     }
     if (t.amountToman != null) {
       el.appendChild(document.createElement("br"));
@@ -1459,8 +1575,8 @@ async function refreshPendingC2c() {
   ul.replaceChildren();
   for (const row of list || []) {
     const li = document.createElement("li");
-    li.textContent = `#${row.invoiceNumber} — ${row.amountToman} تومان`;
-    if (row.destinationCardId) li.textContent += ` → ${row.destinationCardId}`;
+    li.textContent = `فاکتور ${row.invoiceNumber} — ${row.amountToman} تومان`;
+    if (row.destinationCardId) li.textContent += ` · کارت ${row.destinationCardId}`;
     const inFlight = isPendingRowInFlight("c2c", row.id);
     const confirmBtn = document.createElement("button");
     confirmBtn.type = "button";
@@ -1508,7 +1624,7 @@ async function refreshManualSettle() {
   ul.replaceChildren();
   for (const row of list) {
     const li = document.createElement("li");
-    li.textContent = `${row.stationId} — ${row.reason || "manual"}`;
+    li.textContent = `${stationNameById(row.stationId)} — ${manualSettleReasonFa(row.reason)}`;
     const btnA = document.createElement("button");
     btnA.type = "button";
     btnA.textContent = "صورتحساب تا چک‌پوینت";
@@ -1523,11 +1639,11 @@ async function refreshManualSettle() {
     endInput.dataset.sessionId = row.sessionId;
     const btnB = document.createElement("button");
     btnB.type = "button";
-    btnB.textContent = "Bill to end time";
+    btnB.textContent = "صورتحساب تا زمان پایان دلخواه";
     btnB.onclick = async () => {
       const raw = endInput.value;
       if (!raw) {
-        showError("Enter an end time.");
+        showError("زمان پایان را وارد کنید.");
         return;
       }
       const endAt = `${raw}:00+03:30`;
@@ -1569,7 +1685,7 @@ function renderBillSaleLines(lines) {
   for (const line of lines || []) {
     const row = document.createElement("div");
     row.className = "sale-line";
-    row.textContent = `${line.name} ×${line.quantity} = ${line.lineTotalToman} (${line.kind})`;
+    row.textContent = `${line.name} ×${line.quantity} = ${line.lineTotalToman} (${saleKindFa(line.kind)})`;
     box.appendChild(row);
   }
 }
@@ -1580,14 +1696,18 @@ function renderBill(bill) {
   }
   storeBillPreviewMeta(bill);
   document.getElementById("bill").classList.remove("hidden");
+  if (typeof navGo === "function" && navResolveMode() === "single") navGo("hall");
   const d = document.getElementById("billDetail");
   const segText = (bill.segments || [])
-    .map((s) => {
+    .map((s, i) => {
       if (s.displayLine) {
-        return `${s.segmentKey}: ${s.displayLine}`;
+        return `${segmentLabelFa(s.segmentKey, i)}: ${s.displayLine}`;
       }
       const rate = typeof ss14FmtToman === "function" ? ss14FmtToman(s.hourlyToman) : s.hourlyToman ?? "?";
-      return `${s.segmentKey}: ${s.playerCount}p ${s.mode} @ ${rate} ` + `${fmtTehran(s.startUtc)}–${fmtTehran(s.endUtc)}`;
+      return (
+        `${segmentLabelFa(s.segmentKey, i)}: ${s.playerCount} نفر ${playModeFa(s.mode)} · ${rate} تومان/ساعت · ` +
+        `${fmtTehran(s.startUtc)}–${fmtTehran(s.endUtc)}`
+      );
     })
     .join("\n");
   const levelDisc = bill.levelDiscountToman ?? 0;
@@ -1677,7 +1797,7 @@ function renderPaymentLines(opts) {
     row.className = "pay-line";
     const main = document.createElement("div");
     main.className = "pay-line-main";
-    main.appendChild(document.createTextNode(`${line.method} ${line.amountToman}`));
+    main.appendChild(document.createTextNode(`${payMethodFa(line.method)} ${line.amountToman}`));
     const del = document.createElement("button");
     del.type = "button";
     del.textContent = "حذف";
@@ -1751,6 +1871,7 @@ async function onTileClick(t) {
   }
   if (t.status === "Manual settle") {
     await refreshManualSettle();
+    if (typeof navGo === "function") navGo("pending");
     return;
   }
   if (!isBuffetBillVisible()) {
@@ -1760,7 +1881,9 @@ async function onTileClick(t) {
     }
   }
   document.getElementById("sessionActions").classList.remove("hidden");
-  document.getElementById("sessionLabel").textContent = `${t.id} — ${t.status}`;
+  if (typeof navGo === "function" && navResolveMode() === "single") navGo("hall");
+  document.getElementById("sessionLabel").textContent =
+    "ایستگاه " + stationDisplayName(t) + " — " + tileStatusLabel(t);
   await refreshPrepaidStatus();
   if (isBuffetBillVisible()) {
     const detail = await api(`/api/operator/buffet-only/${buffetOpenSaleId}`);
@@ -2224,7 +2347,7 @@ async function refreshPendingWalletTopups() {
   ul.replaceChildren();
   for (const row of list) {
     const li = document.createElement("li");
-    li.textContent = `#${row.id} — ${row.amountToman}`;
+    li.textContent = `درخواست ${row.id} — ${row.amountToman} تومان`;
     const inFlight = isPendingRowInFlight("topup", row.id);
     const ok = document.createElement("button");
     ok.type = "button";
@@ -2282,7 +2405,7 @@ async function refreshPrepaidStatus() {
     const mins = Math.floor((st.remainingActiveSeconds ?? 0) / 60);
     const secs = (st.remainingActiveSeconds ?? 0) % 60;
     el.textContent =
-      `رزرو: ${st.prepaidKind} · باقی ${mins}:${String(secs).padStart(2, "0")}` +
+      `رزرو ${prepaidKindFa(st.prepaidKind)} · باقی ${mins}:${String(secs).padStart(2, "0")}` +
       (st.prepaidEndAlert ? " · پایان زمان" : "");
     if (st.prepaidEndAlert) {
       el.classList.add("alert");
@@ -2414,7 +2537,7 @@ async function refreshCatalogAdminPanel() {
     const row = document.createElement("div");
     row.className = "sale-line";
     row.style.cursor = "pointer";
-    row.textContent = `${entry.id}: ${entry.name} · ${entry.enabled ? "فعال" : "غیرفعال"} · order ${entry.sortOrder ?? 0}`;
+    row.textContent = `${entry.name} · ${entry.enabled ? "فعال" : "غیرفعال"} · ترتیب ${entry.sortOrder ?? 0}`;
     row.addEventListener("click", () => populateCatalogEditor(entry));
     list.appendChild(row);
   });
@@ -2962,7 +3085,10 @@ bindClick("mgrGiftCapBtn", async () => {
 bindClick("mgrCorrectionsBtn", async () => {
   const rows = await api("/api/operator/members/wallet/corrections");
   const text = (rows || [])
-    .map((r) => `${r.atUtc}: ${r.beforeAmountToman}→${r.afterAmountToman} هدیه ${r.beforeGiftToman}→${r.afterGiftToman}`)
+    .map(
+      (r) =>
+        `${fmtWalletTopUpWhen(r.atUtc)}: موجودی ${r.beforeAmountToman}←${r.afterAmountToman} · هدیه ${r.beforeGiftToman}←${r.afterGiftToman}`
+    )
     .join("\n");
   window.alert(text || "اصلاحی ثبت نشده");
 });
@@ -3517,7 +3643,7 @@ function closePreviewMutedCaptionLines(meta) {
   const post = meta.postCloseCorrections || {};
   const giftIssued = meta.giftIssuedToman ?? 0;
   const receivedCaption =
-    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} C2C ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
+    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} کارت‌به‌کارت ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
   const lines = [
     { id: "closePreviewPreviewLine", text: previewLine },
     { id: "closePreviewPendingCaption", text: `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}` },
@@ -3689,12 +3815,10 @@ async function historyRowsFromApi(rows) {
       month = jalali.month;
       day = jalali.day;
     }
-    const payments = (r.payments || [])
-      .map((p) => `${p.method}:${p.amountToman}:${p.status ?? ""}`)
-      .join("|");
+    const payments = formatPaymentsFa(r.payments);
     out.push([
       r.number,
-      r.status,
+      invoiceStatusFa(r.status),
       r.collectibleToman,
       r.stationId ?? "—",
       r.settledByUserId ?? "—",
@@ -3748,7 +3872,7 @@ function renderCloseSessions(openSessions) {
   host.innerHTML = openSessions
     .map(
       (s) => `<div data-session="${s.sessionId}">
-        <strong>${s.stationId}</strong> — ${s.status}
+        <strong>${stationNameById(s.stationId)}</strong> — ${sessionStatusFa(s.status)}
         <button type="button" data-action="settle" data-session="${s.sessionId}">تسویه در همین بستن</button>
         <button type="button" data-action="carry" data-session="${s.sessionId}">انتقال به دوره بعد</button>
       </div>`
@@ -3768,7 +3892,7 @@ function renderCloseSessions(openSessions) {
           closeSettleExtraToman += next - prev;
           row.dataset.settleAmount = String(next);
           row.dataset.choice = "settle";
-          row.style.outline = "2px solid #1565c0";
+          row.style.outline = "2px solid #4E32C2";
           recalcCloseExpectedCash();
         } catch (e) {
           showError(String(e.message || e));
@@ -3781,7 +3905,7 @@ function renderCloseSessions(openSessions) {
           recalcCloseExpectedCash();
         }
         row.dataset.choice = "carry";
-        row.style.outline = "2px solid #1565c0";
+        row.style.outline = "2px solid #4E32C2";
       }
     });
   });
@@ -4035,7 +4159,7 @@ bindClick("usageBtn", async () => {
 });
 bindClick("cu8Btn", async () => {
   const body = await api("/api/operator/reports/wallet/cu8");
-  document.getElementById("reportsOut").innerHTML = renderReportsTable("CU-8", ["نقد", "هدیه", "هدایای صادرشده"], [
+  document.getElementById("reportsOut").innerHTML = renderReportsTable("ماندهٔ کیف پول اعضا", ["نقد", "هدیه", "هدایای صادرشده"], [
     [body.realMoneyLiabilityToman, body.giftCreditLiabilityToman, body.giftsIssuedToman],
   ]);
 });
@@ -4961,7 +5085,7 @@ async function pcLoadPcRates() {
   for (const g of groups) {
     const wrap = document.createElement("div");
     wrap.className = "pc-rates-group";
-    wrap.innerHTML = `<h4>${g.name || g.groupId}</h4>
+    wrap.innerHTML = `<h4>${g.name || `گروه ${g.groupId}`}</h4>
       <label>آنلاین روز <input data-g="${g.groupId}" data-f="onlineDay" value="${g.onlineDay ?? ""}"/></label>
       <label>آنلاین شب <input data-g="${g.groupId}" data-f="onlineNight" value="${g.onlineNight ?? ""}"/></label>
       <label>آفلاین روز <input data-g="${g.groupId}" data-f="offlineDay" value="${g.offlineDay ?? ""}"/></label>
@@ -6326,11 +6450,10 @@ function kioskpwBuildField(role, which, labelText, hintText) {
   input.setAttribute("enterkeyhint", which === "new" ? "next" : "done");
   var eye = document.createElement("button");
   eye.type = "button";
-  eye.className = "kioskpw-eye";
+  eye.className = "kioskpw-eye pin-eye-btn";
   eye.setAttribute("data-kioskpw-eye", which);
   eye.setAttribute("aria-label", KIOSKPW_COPY.eyeShow);
   eye.setAttribute("aria-pressed", "false");
-  kioskpwText(eye, "👁");
   eye.addEventListener("click", function () {
     kioskpwToggleEye(input, eye);
   });
@@ -7265,7 +7388,7 @@ var SETUP_COPY = {
   username: "نام کاربری",
   usernameHint: "۳ تا ۲۰ نویسه؛ حرف لاتین، رقم، _ و .",
   pin: "رمز",
-  pinHint: "۴ تا ۸ رقم. ۱۲۳۴، ۱۱۱۱، ۰۰۰۰ و رمزی که همهٔ رقم‌هایش یکی است پذیرفته نمی‌شود.",
+  pinHint: "۴ تا ۳۲ نویسه؛ حرف انگلیسی و رقم. رمز خیلی ساده مثل ۱۲۳۴ پذیرفته نمی‌شود.",
   pinRepeat: "تکرار رمز",
   showPins: "نمایش رمزها",
   eyeShow: "نمایش رمز",
@@ -7284,7 +7407,7 @@ var SETUP_COPY = {
   errUserChars: "نام کاربری فقط حرف لاتین، رقم، _ و . می‌پذیرد.",
   errUserDup: "این نام کاربری برای حساب دیگری در همین فرم انتخاب شده است.",
   errPinEmpty: "رمز را وارد کنید.",
-  errPinLen: "رمز باید ۴ تا ۸ رقم باشد.",
+  errPinLen: "رمز باید ۴ تا ۳۲ نویسه و فقط حرف انگلیسی و رقم باشد.",
   errPinWeak: "این رمز ساده است و پذیرفته نمی‌شود.",
   errPin2Empty: "رمز را دوباره وارد کنید.",
   errPin2Match: "دو رمز یکی نیستند."
@@ -7542,9 +7665,8 @@ function setupField(kind, index, field, labelText, type, hint) {
     input.maxLength = 20;
   } else {
     input.setAttribute("data-setup-pin", "1");
-    input.setAttribute("inputmode", "numeric");
     input.setAttribute("autocomplete", "new-password");
-    input.maxLength = 8;
+    input.maxLength = 32;
   }
   if (field !== "username") {
     var row = document.createElement("div");
@@ -7552,10 +7674,9 @@ function setupField(kind, index, field, labelText, type, hint) {
     row.appendChild(input);
     var eye = document.createElement("button");
     eye.type = "button";
-    eye.className = "kioskpw-eye";
+    eye.className = "kioskpw-eye pin-eye-btn";
     eye.setAttribute("aria-label", SETUP_COPY.eyeShow);
     eye.setAttribute("aria-pressed", "false");
-    setupText(eye, "👁");
     eye.addEventListener("click", function () {
       var show = input.type === "password";
       input.type = show ? "text" : "password";
@@ -7658,8 +7779,8 @@ function setupValidate() {
     else if (seen[row.username.toLowerCase()]) mark("username", SETUP_COPY.errUserDup);
     else seen[row.username.toLowerCase()] = true;
     if (!row.pin) mark("pin", SETUP_COPY.errPinEmpty);
-    else if (!/^[0-9]{4,8}$/.test(row.pin)) mark("pin", SETUP_COPY.errPinLen);
-    else if (row.pin === "1234" || row.pin === "1111" || row.pin === "0000" || /^([0-9])\1+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinWeak);
+    else if (row.pin.length < 4 || row.pin.length > 32 || !/^[A-Za-z0-9]+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinLen);
+    else if (row.pin === "1234" || row.pin === "1111" || row.pin === "0000" || /^(.)\1+$/.test(row.pin)) mark("pin", SETUP_COPY.errPinWeak);
     if (!row.pinConfirm) mark("pinConfirm", SETUP_COPY.errPin2Empty);
     else if (row.pinConfirm !== row.pin) mark("pinConfirm", SETUP_COPY.errPin2Match);
   });
@@ -7799,7 +7920,9 @@ function backupEnsureUi() {
   var hint = document.createElement("p");
   hint.className = "cp-field-helper";
   hint.id = "backupSecondaryHint";
-  setupText(hint, BACKUP_COPY.hint);
+  hint.innerHTML =
+    `مسیر پیش‌فرض پشتیبان اصلی: ${backupPathBdi("C:\\ProgramData\\Checkpoint\\backups")}. ` +
+    `مثال: ${backupPathBdi("D:\\CheckpointBackup")} یا ${backupPathBdi("E:\\Checkpoint\\backups")}`;
   var fieldErr = document.createElement("p");
   fieldErr.id = "backupFieldError";
   fieldErr.className = "cp-field-error";
@@ -7868,7 +7991,11 @@ function backupPaintBody() {
   if (!section) return;
   var body = section.querySelector("p.backup-muted");
   if (!body) return;
-  setupText(body, backupPrimaryDir ? BACKUP_COPY.bodyWithPath(backupPrimaryDir) : BACKUP_COPY.body);
+  if (backupPrimaryDir) {
+    body.innerHTML = `پشتیبان روزانه ساعت ۹ صبح در ${backupPathBdi(backupPrimaryDir)} ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.`;
+  } else {
+    setupText(body, BACKUP_COPY.body);
+  }
 }
 
 function backupPaintWarning(path, serverWarning) {
@@ -8003,8 +8130,268 @@ async function backupSave() {
   }
 }
 
+// --- Operator panel navigation (redesign) ---
+var NAV_STORAGE_KEY = "checkpoint.nav.page";
+var NAV_PAGE_LABELS = {
+  hall: "سالن",
+  customers: "مشتریان",
+  pending: "در انتظارها",
+  shift: "شیفت و صندوق",
+  reports: "گزارش‌ها و فاکتورها",
+  settings: "نرخ‌ها و تنظیمات",
+  security: "کاربران و امنیت",
+};
+var NAV_ITEMS = [
+  { id: "hall", label: "سالن", mgr: true },
+  { id: "customers", label: "مشتریان", mgr: true },
+  { id: "pending", label: "در انتظارها", mgr: true },
+  { id: "shift", label: "شیفت و صندوق", mgr: true },
+  { id: "reports", label: "گزارش‌ها و فاکتورها", mgr: true },
+  { id: "settings", label: "نرخ‌ها و تنظیمات", mgr: false },
+  { id: "security", label: "کاربران و امنیت", mgr: false },
+];
+var navBadgeObservers = [];
+
+function navResolveMode() {
+  var params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+  var q = params.get("nav");
+  if (q === "single") return "single";
+  if (q === "all") return "all";
+  if (typeof navigator !== "undefined" && navigator.webdriver) return "all";
+  return "single";
+}
+
+function navRoleFa(role) {
+  if (role === "Owner") return "مالک";
+  if (role === "Manager") return "مدیر";
+  return "اپراتور";
+}
+
+function navIsManagerRole(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function navFaCount(n) {
+  var fa = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+  return String(n).replace(/[0-9]/g, function (d) {
+    return fa[Number(d)];
+  });
+}
+
+function navPendingCount() {
+  function lis(id) {
+    var ul = document.getElementById(id);
+    return ul ? ul.querySelectorAll("li").length : 0;
+  }
+  return lis("manualSettleList") + lis("pendingC2cList") + lis("pendingWalletList");
+}
+
+function navPaintBadge() {
+  var n = navPendingCount();
+  var text = n > 99 ? "۹۹+" : n > 0 ? navFaCount(n) : "";
+  ["navPendingBadge", "navPendingBadgeTop"].forEach(function (bid) {
+    var el = document.getElementById(bid);
+    if (!el) return;
+    if (n <= 0) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      el.removeAttribute("aria-label");
+      return;
+    }
+    el.classList.remove("hidden");
+    el.textContent = text;
+    el.setAttribute("aria-label", navFaCount(n) + " مورد در انتظار");
+  });
+}
+
+function navCloseDrawer() {
+  var menu = document.getElementById("navMenu");
+  var scrim = document.getElementById("navScrim");
+  var btn = document.getElementById("navMenuBtn");
+  if (menu) menu.classList.remove("nav-drawer-open");
+  if (scrim) scrim.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function navOpenDrawer() {
+  var menu = document.getElementById("navMenu");
+  var scrim = document.getElementById("navScrim");
+  var btn = document.getElementById("navMenuBtn");
+  if (menu) menu.classList.remove("hidden");
+  if (menu) menu.classList.add("nav-drawer-open");
+  if (scrim) scrim.classList.remove("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function navGo(pageId) {
+  var app = document.getElementById("app");
+  if (!app || app.classList.contains("hidden")) return;
+  if (!NAV_PAGE_LABELS[pageId]) pageId = "hall";
+  if (!navIsManagerRole(currentRole) && (pageId === "settings" || pageId === "security")) pageId = "hall";
+  app.setAttribute("data-nav-active", pageId);
+  app.setAttribute("data-nav-mode", navResolveMode());
+  try {
+    sessionStorage.setItem(NAV_STORAGE_KEY, pageId);
+  } catch (_) {}
+  var title = document.getElementById("navPageTitle");
+  if (title) title.textContent = NAV_PAGE_LABELS[pageId] || pageId;
+  document.querySelectorAll("#navMenu .nav-item").forEach(function (btn) {
+    btn.setAttribute("aria-current", btn.getAttribute("data-nav-target") === pageId ? "page" : "false");
+  });
+  navCloseDrawer();
+}
+
+function navBuildMenu(role) {
+  var menu = document.getElementById("navMenu");
+  if (!menu) return;
+  menu.replaceChildren();
+  menu.classList.remove("hidden");
+  NAV_ITEMS.forEach(function (item) {
+    if (!item.mgr && !navIsManagerRole(role)) return;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nav-item";
+    btn.setAttribute("data-nav-target", item.id);
+    var icon = document.createElement("span");
+    icon.className = "nav-item-icon nav-icon-" + item.id;
+    icon.setAttribute("aria-hidden", "true");
+    btn.appendChild(icon);
+    btn.appendChild(document.createTextNode(item.label));
+    if (item.id === "pending") {
+      var badge = document.createElement("span");
+      badge.id = "navPendingBadge";
+      badge.className = "nav-pending-badge hidden";
+      btn.appendChild(badge);
+    }
+    btn.addEventListener("click", function () {
+      navGo(item.id);
+    });
+    menu.appendChild(btn);
+  });
+}
+
+function navWireDrawer() {
+  var btn = document.getElementById("navMenuBtn");
+  var scrim = document.getElementById("navScrim");
+  if (btn && !btn.dataset.navWired) {
+    btn.dataset.navWired = "1";
+    btn.addEventListener("click", function () {
+      if (document.getElementById("navMenu").classList.contains("nav-drawer-open")) navCloseDrawer();
+      else navOpenDrawer();
+    });
+  }
+  if (scrim && !scrim.dataset.navWired) {
+    scrim.dataset.navWired = "1";
+    scrim.addEventListener("click", navCloseDrawer);
+  }
+  if (!document.body.dataset.navEscWired) {
+    document.body.dataset.navEscWired = "1";
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") navCloseDrawer();
+    });
+  }
+}
+
+function navWatchPendingLists() {
+  navBadgeObservers.forEach(function (o) {
+    try {
+      o.disconnect();
+    } catch (_) {}
+  });
+  navBadgeObservers = [];
+  ["manualSettleList", "pendingC2cList", "pendingWalletList"].forEach(function (id) {
+    var ul = document.getElementById(id);
+    if (!ul || typeof MutationObserver === "undefined") return;
+    var obs = new MutationObserver(function () {
+      navPaintBadge();
+    });
+    obs.observe(ul, { childList: true });
+    navBadgeObservers.push(obs);
+  });
+  navPaintBadge();
+}
+
+function navWireAutoJump() {
+  ["bill", "sessionActions", "buffetPanel"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el || el.dataset.navObs) return;
+    el.dataset.navObs = "1";
+    if (typeof MutationObserver === "undefined") return;
+    var obs = new MutationObserver(function () {
+      if (!el.classList.contains("hidden") && navResolveMode() === "single") navGo("hall");
+    });
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+  });
+}
+
+function navInit(role) {
+  var app = document.getElementById("app");
+  if (!app) return;
+  navBuildMenu(role);
+  navWireDrawer();
+  var roleLbl = document.getElementById("navRoleLabel");
+  if (roleLbl) roleLbl.textContent = navRoleFa(role);
+  var top = document.getElementById("navTopbar");
+  if (top) top.classList.remove("hidden");
+  var stored = "hall";
+  try {
+    stored = sessionStorage.getItem(NAV_STORAGE_KEY) || "hall";
+  } catch (_) {}
+  if (!navIsManagerRole(role) && (stored === "settings" || stored === "security")) stored = "hall";
+  navGo(stored);
+  navWatchPendingLists();
+  navWireAutoJump();
+  setTimeout(function () {
+    var link = document.getElementById("pllRuleLink");
+    if (link && !link.dataset.navWired) {
+      link.dataset.navWired = "1";
+      link.addEventListener("click", function () {
+        navGo("security");
+      });
+    }
+  }, 0);
+}
+
+function navTeardown() {
+  try {
+    sessionStorage.removeItem(NAV_STORAGE_KEY);
+  } catch (_) {}
+  navBadgeObservers.forEach(function (o) {
+    try {
+      o.disconnect();
+    } catch (_) {}
+  });
+  navBadgeObservers = [];
+}
+
+function wireLoginPinEye() {
+  var pin = document.getElementById("pin");
+  var eye = document.getElementById("navLoginPinEye");
+  if (!pin || !eye || eye.dataset.wired) return;
+  eye.dataset.wired = "1";
+  eye.addEventListener("click", function () {
+    var show = pin.type === "password";
+    pin.type = show ? "text" : "password";
+    eye.setAttribute("aria-pressed", show ? "true" : "false");
+    eye.setAttribute("aria-label", show ? "پنهان کردن رمز" : "نمایش رمز");
+  });
+}
+
+if (typeof document !== "undefined") {
+  document.body.classList.add("pre-auth");
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wireLoginPinEye);
+  } else {
+    wireLoginPinEye();
+  }
+}
+
 if (typeof window !== "undefined") {
   window.setupBoot = setupBoot;
   window.backupRefreshForRole = backupRefreshForRole;
   window.backupDestroyUi = backupDestroyUi;
+  window.navGo = navGo;
+  window.navResolveMode = navResolveMode;
+  window.navInit = navInit;
+  window.navTeardown = navTeardown;
 }

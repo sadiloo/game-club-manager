@@ -69,9 +69,11 @@ await until(() => {
   const body = section && section.querySelector("p.backup-muted");
   return body && body.textContent.indexOf("D:\\Checkpoint\\backups") >= 0;
 }, "primary path in body");
+const primaryBody = dom.window.document.getElementById("backupSecondarySection").querySelector("p.backup-muted");
 assert(
-  dom.window.document.getElementById("backupSecondarySection").querySelector("p.backup-muted").textContent ===
-    "پشتیبان روزانه ساعت ۹ صبح در ⁨D:\\Checkpoint\\backups⁩ ساخته می‌شود. هیچ پشتیبانی خودکار پاک نمی‌شود.",
+  primaryBody.textContent.includes("D:\\Checkpoint\\backups") &&
+    primaryBody.textContent.includes("پشتیبان روزانه ساعت ۹ صبح") &&
+    primaryBody.querySelector("bdi[dir='ltr']"),
   "dynamic primary body",
 );
 assert(

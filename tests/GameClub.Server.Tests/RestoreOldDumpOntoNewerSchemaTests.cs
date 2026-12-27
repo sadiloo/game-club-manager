@@ -27,6 +27,19 @@ public sealed class RestoreOldDumpOntoNewerSchemaTests
     private static AppDbContext Db(string cs)
         => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(cs).Options);
 
+    private static string ResolvePwshExecutable()
+    {
+        var fromEnv = Environment.GetEnvironmentVariable("GAMECLUB_PWSH");
+        if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv;
+        foreach (var candidate in new[] { "/opt/pwsh/pwsh", "/usr/bin/pwsh", "pwsh" })
+        {
+            if (candidate == "pwsh") return candidate;
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return "pwsh";
+    }
+
     private static (int Exit, string Output) Run(string file, IEnumerable<string> args, IDictionary<string, string> env)
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -157,7 +170,7 @@ public sealed class RestoreOldDumpOntoNewerSchemaTests
             var command = drive + "function Stop-Service { param($Name, $ErrorAction) } ; function Start-Service { param($Name, $ErrorAction) } ; "
                 + $"& '{restore.Replace("'", "''")}' -DumpPath '{prep.Dump.Replace("'", "''")}' -ServerJsonPath '{serverJson.Replace("'", "''")}' ; exit $LASTEXITCODE";
             var env = new Dictionary<string, string> { ["ProgramData"] = programData };
-            var r = Run("pwsh", new[] { "-NoProfile", "-NonInteractive", "-Command", command }, env);
+            var r = Run(ResolvePwshExecutable(), new[] { "-NoProfile", "-NonInteractive", "-Command", command }, env);
             Assert.True(r.Exit == 0, "restore.ps1 failed: " + r.Output);
 
             var log = File.ReadAllText(Path.Combine(programData, "Checkpoint", "logs", "restore.log"));

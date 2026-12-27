@@ -114,6 +114,10 @@ function type(win, input, value) {
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
 }
 const layerOpen = (win) => !!$(win, ".cp-panel:not(.hidden)");
+const layerDateInputs = (win) => {
+  const panel = $(win, ".cp-panel:not(.hidden)");
+  return panel ? [...panel.querySelectorAll(".cp-date-cell input")] : [];
+};
 const fieldInput = (win, label) => {
   const lab = $$(win, ".cp-field-label").find((l) => l.textContent === label);
   assert(!!lab, "field label present: " + label);
@@ -394,7 +398,7 @@ function baseHandler(extra) {
   const win = boot(baseHandler());
   clickBtn(win, "mgrCustBirthdayBtn");
   await until(() => layerOpen(win), "F13 open");
-  const cells = $$(win, ".cp-date-cell input");
+  const cells = layerDateInputs(win);
   assert(cells.every((c) => c.value === ""), "M-27 empty start");
   await closeByCancel(win);
   assert(mutating().length === 0, "M-28 cancel 0");
@@ -403,7 +407,7 @@ function baseHandler(extra) {
   const win = boot(baseHandler());
   clickBtn(win, "mgrCustBirthdayBtn");
   await until(() => layerOpen(win), "open");
-  const cells = $$(win, ".cp-date-cell input");
+  const cells = layerDateInputs(win);
   type(win, cells[0], "1380");
   type(win, cells[1], "۰۵");
   type(win, cells[2], "۰۷");

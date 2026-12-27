@@ -118,7 +118,7 @@ async function boot(statusBody, setupHandler) {
   assert(kept && kept.value === "mgrtwo", "sync preserves extra values");
   const eye = doc.querySelector("#firstRunSetup .kioskpw-eye");
   assert(eye && eye.getAttribute("aria-label") === "نمایش رمز", "eye button");
-  assert(eye.textContent === "👁", "eye icon");
+  assert(eye.classList.contains("pin-eye-btn"), "eye icon css");
   doc.getElementById("setupShowPins").checked = true;
   doc.getElementById("setupShowPins").dispatchEvent(new dom.window.Event("change"));
   doc.getElementById("setupManagerCount").value = "2";
@@ -128,7 +128,7 @@ async function boot(statusBody, setupHandler) {
   const user = doc.querySelector('[data-setup-kind="managers"][data-setup-index="1"][data-setup-field="username"]');
   assert(user.getAttribute("maxlength") === "20" && user.getAttribute("autocomplete") === "off", "username a11y");
   const pin = doc.querySelector('[data-setup-kind="managers"][data-setup-index="1"][data-setup-field="pin"]');
-  assert(pin.getAttribute("inputmode") === "numeric" && pin.getAttribute("maxlength") === "8", "pin a11y");
+  assert(!pin.getAttribute("inputmode") && pin.getAttribute("maxlength") === "32", "pin a11y");
 }
 
 {

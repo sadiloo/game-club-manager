@@ -8,7 +8,16 @@
   <link rel="icon" href="/operator/brand/checkpoint-mark-small.svg" type="image/svg+xml" />
   <script src="/operator/lib/signalr.min.js"></script>
   <style>
-    body { font-family: system-ui, Tahoma, sans-serif; margin: 1rem; max-width: 1040px; }
+    :root {
+      --cp-bg: #F8FAFD; --cp-surface: #FFFFFF; --cp-surface-raised: #F3F6FB; --cp-border: #DDE3EE;
+      --cp-border-strong: #C5CEDC; --cp-border-input: #67748C; --cp-text: #0E1524; --cp-text-2: #556173;
+      --cp-primary: #4E32C2; --cp-primary-hover: #3F28A3; --cp-primary-soft: #EAE6F8; --cp-on-primary: #FFFFFF;
+      --cp-danger: #C41B40; --cp-danger-soft: #FDECEF; --cp-warning-soft: #FEF3C7; --cp-success-soft: #E8F7F0;
+      --cp-scrim: rgba(14, 21, 36, .40); --cp-radius-md: 12px; --cp-radius-lg: 16px;
+      --cp-shadow-card: 0 1px 2px rgba(14, 21, 36, .06), 0 1px 3px rgba(14, 21, 36, .04);
+      --cp-focus: 0 0 0 3px rgba(78, 50, 194, .28);
+    }
+    body { font-family: Vazirmatn, Tahoma, system-ui, sans-serif; margin: 0; max-width: none; background: var(--cp-bg); color: var(--cp-text); }
     #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.5rem; }
     .tile { border: 1px solid #ccc; padding: 0.75rem; border-radius: 8px; cursor: pointer; position: relative; }
     .tile[data-status="Free"] { background: #f4f4f4; }
@@ -20,7 +29,7 @@
     .tile[data-status="Broken"] { background: #ffcdd2; }
     .tile[data-status="Reserved"] { background: #e1bee7; }
     .buffet-icon { position: absolute; left: 6px; top: 6px; font-size: 1.1rem; border: none; background: #fff; border-radius: 6px; cursor: pointer; padding: 0.15rem 0.35rem; }
-    .tile-awaiting-bill-chip { display: block; width: 100%; box-sizing: border-box; margin-top: 0.5rem; min-height: 40px; background: #ffe082; border: 2px solid #f57f17; color: #3e2723; font-weight: 600; border-radius: 6px; cursor: pointer; }
+    .tile-awaiting-bill-chip { display: block !important; width: 100%; box-sizing: border-box; margin-top: 0.5rem; min-height: 40px; background: #ffe082; border: 2px solid #f57f17; color: #3e2723; font-weight: 600; border-radius: 6px; cursor: pointer; }
     @media (max-width: 767px) {
       .tile-awaiting-bill-chip { min-height: 44px; }
     }
@@ -33,7 +42,7 @@
       #logoutBtn { min-height: 44px; }
     }
     #sessionExpiryBanner { margin: 0.5rem 0; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     #error { color: #b00020; white-space: pre-wrap; }
     #mgrFreeIdleErr { color: #b00020; }
     #billDetail { font-size: 0.9rem; white-space: pre-wrap; }
@@ -98,7 +107,7 @@
     /* dir=rtl: first footer child (primary) sits on the inline-start (right) side */
     .cp-footer { display: flex; flex-direction: row; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     .cp-btn { flex: 1; min-width: 6rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid #ccc; cursor: pointer; }
-    .cp-btn-primary { background: #1565c0; color: #fff; border-color: #1565c0; }
+    .cp-btn-primary { background: #4E32C2; color: #fff; border-color: #4E32C2; }
     .cp-btn-danger { background: #c62828; color: #fff; border-color: #c62828; }
     .cp-btn-cancel { background: #f5f5f5; }
     .cp-radio-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid #eee; max-width: 100%; }
@@ -154,7 +163,14 @@
     .cp-neg-prefix { color: #111; font-weight: 600; flex: 0 0 auto; direction: ltr; }
     .cp-field-hidden { display: none !important; }
     .cp-date-row { display: flex; flex-direction: row; gap: 0.5rem; direction: rtl; }
+    .cp-date-row.cp-date-row-block {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+    }
     .cp-date-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+    .cp-date-row-block .cp-date-cell { flex: unset; }
     .cp-panel-wide { }
     @media (min-width: 768px) {
       .cp-panel.cp-panel-wide {
@@ -176,12 +192,15 @@
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
     /* S51-17 kiosk passwords */
     .kioskpw-section { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; max-width: 440px; }
+    @media (min-width: 1024px) {
+      .kioskpw-section, .users-section, #backupSecondarySection { max-width: none; }
+    }
     .kioskpw-title { margin: 0; font-size: 1.25rem; font-weight: 700; }
     .kioskpw-body { margin: 0; color: #556173; }
     .kioskpw-loading { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 1rem; color: #556173; }
     .kioskpw-loading.hidden, .kioskpw-cards.hidden, .kioskpw-section-error.hidden, .kioskpw-field-err.hidden,
     .kioskpw-advisory.hidden, .kioskpw-cross.hidden, .kioskpw-result.hidden, .kioskpw-hint.hidden { display: none; }
-    .kioskpw-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #1565c0; border-radius: 50%; display: inline-block; animation: kioskpw-spin 0.8s linear infinite; }
+    .kioskpw-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #4E32C2; border-radius: 50%; display: inline-block; animation: kioskpw-spin 0.8s linear infinite; }
     @keyframes kioskpw-spin { to { transform: rotate(360deg); } }
     .kioskpw-cards { display: flex; flex-direction: column; gap: 1rem; }
     .kioskpw-card { background: #fff; border: 1px solid #C5CEDC; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -196,13 +215,13 @@
     .kioskpw-input-row { display: flex; flex-direction: row-reverse; align-items: center; gap: 0; border: 1px solid #67748C; border-radius: 12px; background: #fff; }
     .kioskpw-input-row input { flex: 1; border: none; padding: 0.65rem 0.75rem; font-size: 1rem; direction: ltr; text-align: left; min-width: 0; background: transparent; }
     .kioskpw-input-row input:focus { outline: none; }
-    .kioskpw-input-row:focus-within { border-color: #1565c0; box-shadow: 0 0 0 2px #1565c0; }
+    .kioskpw-input-row:focus-within { border-color: #4E32C2; box-shadow: 0 0 0 2px #4E32C2; }
     .kioskpw-field:has([aria-invalid="true"]) .kioskpw-input-row { border-color: #C41B40; box-shadow: 0 0 0 2px #C41B40; }
     .kioskpw-eye { min-width: 44px; min-height: 44px; border: none; background: transparent; cursor: pointer; }
     .kioskpw-hint { margin: 0.25rem 0 0; font-size: 0.8rem; color: #556173; }
     .kioskpw-field-err, .kioskpw-inline-error, .kioskpw-danger { color: #C41B40; margin: 0.25rem 0 0; font-size: 0.85rem; }
     .kioskpw-warn, .kioskpw-advisory.kioskpw-warn, .kioskpw-cross { color: #e65100; margin: 0.25rem 0 0; font-size: 0.85rem; }
-    .kioskpw-save { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #1565c0; color: #fff; font-weight: 500; cursor: pointer; }
+    .kioskpw-save { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #4E32C2; color: #fff; font-weight: 500; cursor: pointer; }
     .kioskpw-save:disabled { background: #90a4ae; cursor: default; }
     .kioskpw-retry { width: 100%; min-height: 48px; margin-top: 0.5rem; border: 1px solid #ccc; border-radius: 8px; background: #f5f5f5; cursor: pointer; }
     .kioskpw-result { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; margin-top: 0.25rem; }
@@ -216,7 +235,7 @@
     .users-body.muted { margin: 0; color: #556173; font-size: 0.9rem; }
     .users-loading { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 1rem; color: #556173; }
     .users-loading.hidden, .users-section-error.hidden { display: none; }
-    .users-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #1565c0; border-radius: 50%; display: inline-block; animation: users-spin 0.8s linear infinite; }
+    .users-spinner { width: 1.25rem; height: 1.25rem; border: 2px solid #C5CEDC; border-top-color: #4E32C2; border-radius: 50%; display: inline-block; animation: users-spin 0.8s linear infinite; }
     @keyframes users-spin { to { transform: rotate(360deg); } }
     .users-section-error, .users-inline-error, .users-danger, .users-row-error { color: #C41B40; font-size: 0.85rem; }
     .users-section-error { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -230,10 +249,11 @@
     .users-badge-active { background: #e8f5e9; color: #2e7d32; }
     .users-remaining { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; min-width: 3.5rem; }
     .users-actions { margin-inline-start: auto; }
-    .users-unlock-btn { min-width: 44px; min-height: 44px; padding: 0.5rem 0.75rem; border: none; border-radius: 8px; background: #1565c0; color: #fff; cursor: pointer; }
+    .users-unlock-btn { min-width: 44px; min-height: 44px; padding: 0.5rem 0.75rem; border: none; border-radius: 8px; background: #4E32C2; color: #fff; cursor: pointer; }
     .users-unlock-btn:disabled { background: #90a4ae; cursor: default; }
     #usersRefreshBtn { min-height: 44px; min-width: 44px; }
-    #firstRunSetup, #backupSecondarySection { max-width: 440px; }
+    #firstRunSetup { max-width: 440px; }
+    #backupSecondarySection { max-width: 440px; }
     #firstRunSetup { margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
     #firstRunSetup h1, #backupSecondarySection h3 { margin: 0; font-size: 1.25rem; font-weight: 700; }
     #firstRunSetup .setup-sub, #backupSecondarySection .backup-muted { margin: 0; color: #556173; }
@@ -241,11 +261,12 @@
     #firstRunSetup .setup-account { border: 1px solid #C5CEDC; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
     #firstRunSetup .setup-account h3 { margin: 0; font-size: 1rem; font-weight: 600; }
     #firstRunSetup .cp-field, #backupSecondarySection .cp-field { display: flex; flex-direction: column; gap: 0.25rem; }
-    #firstRunSetup .cp-field-helper, #backupSecondarySection .cp-field-helper { margin: 0; font-size: 0.8rem; color: #556173; }
+    #firstRunSetup .cp-field-helper, #backupSecondarySection .cp-field-helper { margin: 0; font-size: 0.875rem; color: #556173; }
+    input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-height: 18px; max-width: 18px; flex-shrink: 0; margin: 0; accent-color: var(--cp-primary); vertical-align: middle; }
     #firstRunSetup .cp-field-error, #backupSecondarySection .cp-field-error, #setupServerError, #setupStatusFail { color: #C41B40; font-size: 0.85rem; margin: 0; }
     #firstRunSetup input[aria-invalid="true"], #backupSecondaryPath[aria-invalid="true"] { border-color: #C41B40; }
     #firstRunSetup .setup-check { display: flex; align-items: center; gap: 0.35rem; min-height: 44px; }
-    #firstRunSetup .kioskpw-save, #backupSaveBtn { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #1565c0; color: #fff; font-weight: 500; cursor: pointer; }
+    #firstRunSetup .kioskpw-save, #backupSaveBtn { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: #4E32C2; color: #fff; font-weight: 500; cursor: pointer; }
     #firstRunSetup .kioskpw-save:disabled, #backupSaveBtn:disabled, #backupCheckBtn:disabled { background: #90a4ae; cursor: default; }
     #backupSecondarySection .backup-actions { display: flex; flex-direction: row; gap: 0.5rem; }
     #backupCheckBtn, #backupRetryBtn, #setupStatusRetry { min-height: 44px; }
@@ -263,7 +284,157 @@
       .users-row { flex-direction: column; align-items: stretch; }
       .users-actions { margin-inline-start: 0; }
       .users-unlock-btn { width: 100%; }
+      .users-badge { align-self: flex-start; width: fit-content; max-width: 100%; white-space: nowrap; }
     }
+  /* --- redesign: login, buttons, nav --- */
+    body.pre-auth { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 32px 16px; box-sizing: border-box; }
+    #login, #firstRunSetup { width: 100%; max-width: 420px; margin: 0 auto; }
+    #firstRunSetup { max-width: 480px; }
+    #login { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 28px 24px; box-shadow: var(--cp-shadow-card); display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; }
+    #login h1, #firstRunSetupTitle { font-size: 20px; font-weight: 700; text-align: center; margin: 0; }
+    #loginBrandLockup, #firstRunBrandLockup { width: 220px; max-width: 100%; height: auto; margin: 0 auto 4px; }
+    #login input:not([type="checkbox"]), #firstRunSetup input:not([type="checkbox"]) { min-height: 46px; }
+    #loginBtn, #setupSubmitBtn { width: 100%; min-height: 48px; border: none; border-radius: 10px; background: var(--cp-primary); color: var(--cp-on-primary); font-weight: 600; cursor: pointer; }
+    #loginBtn:hover, #setupSubmitBtn:hover { background: var(--cp-primary-hover); }
+    #loginError, #setupStatusFail { color: var(--cp-danger); background: var(--cp-danger-soft); border: 1px solid var(--cp-danger); border-radius: var(--cp-radius-md); padding: 8px 12px; }
+    .banner-success { background: var(--cp-success-soft); border: 1px solid #1FB878; color: #187556; padding: 0.5rem 0.75rem; border-radius: 8px; font-weight: 600; }
+    .pin-eye-btn { width: 44px; height: 44px; min-width: 44px; padding: 0; border: 1px solid var(--cp-border-strong); border-radius: 10px; background-color: var(--cp-surface); background-repeat: no-repeat; background-position: center; background-size: 20px 20px; cursor: pointer; }
+    .pin-eye-btn[aria-pressed="false"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23556173' stroke-width='1.5'%3E%3Cpath d='M1 10s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z'/%3E%3Ccircle cx='10' cy='10' r='2.5'/%3E%3C/svg%3E"); }
+    .pin-eye-btn[aria-pressed="true"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23556173' stroke-width='1.5'%3E%3Cpath d='M2 2l16 16M7 7a4 4 0 006 6'/%3E%3Cpath d='M1 10s3-6 9-6a11 11 0 014 2'/%3E%3C/svg%3E"); }
+    button:not(.hidden):not(.cat-item):not(.customer-hit):not(.nav-item):not(.nav-menu-btn):not(.pin-eye-btn):not(.kioskpw-eye) { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cp-border-strong); background-color: var(--cp-surface); color: var(--cp-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    button.cat-item, button.customer-hit { display: block; width: 100%; text-align: right; justify-content: flex-start; }
+    button.hidden { display: none !important; }
+    @media (max-width: 767px) { button { min-height: 44px; } }
+    button:focus-visible { outline: none; box-shadow: var(--cp-focus); }
+    #confirmBtn, #loginBtn, #setupSubmitBtn, #closeShiftBtn, #saveCafeSettingsBtn, .btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
+    .btn-secondary, #logoutBtn { background: var(--cp-surface); }
+    #cancelBillBtn, #voidInvoiceBtn, .btn-danger { color: var(--cp-danger); border-color: var(--cp-danger); }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font: inherit; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--cp-border-input); border-radius: 10px; background: #fff; width: 100%; max-width: 100%; }
+    section.panel { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 20px; box-shadow: var(--cp-shadow-card); margin: 0 0 16px; }
+    #grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+    .tile { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 14px; min-height: 112px; box-shadow: var(--cp-shadow-card); border-inline-end-width: 4px; }
+    .tile[data-status="Free"] { border-inline-end-color: #1FB878; }
+    .tile[data-status="Playing"] { border-inline-end-color: var(--cp-primary); }
+    .tile[data-status="Paused"], .tile[data-status="Waiting for payment"] { border-inline-end-color: #D97706; }
+    .tile[data-status="Manual settle"], .tile[data-status="Broken"] { border-inline-end-color: var(--cp-danger); }
+    .tile[data-status="Buffet only"], .tile[data-status="FreeUse"] { border-inline-end-color: #00708A; }
+    .tile[data-status="Reserved"] { border-inline-end-color: var(--cp-text-2); }
+    .nav-role-label { margin: 0; font-size: 13px; color: var(--cp-text-2); font-weight: 500; }
+    #app:not(.hidden) { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; align-items: start; align-content: start; }
+    #app > * { grid-column: 2; min-width: 0; }
+    #app > #navSidebar { grid-column: 1; grid-row: 1 / span 200; position: fixed; inset-block: 0; right: 0; width: 240px; background: var(--cp-surface); border-inline-start: 1px solid #E2E8F0; pointer-events: none; z-index: 0; }
+    #appHeader { display: flex; justify-content: space-between; align-items: center; padding: 16px 12px 8px; flex-wrap: nowrap; }
+    #navMenu { display: flex; flex-direction: column; gap: 4px; }
+    @media (min-width: 1024px) {
+      #app > #appHeader {
+        position: fixed;
+        top: 0;
+        right: 0;
+        width: 240px;
+        box-sizing: border-box;
+        z-index: 2;
+        padding: 14px 12px 8px;
+        background: var(--cp-surface);
+      }
+      #app > #navMenu {
+        position: fixed;
+        top: 96px;
+        bottom: 60px;
+        right: 0;
+        width: 240px;
+        box-sizing: border-box;
+        z-index: 2;
+        overflow-y: auto;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        background: var(--cp-surface);
+      }
+      #app > #serverStatusChip {
+        position: fixed;
+        bottom: 0;
+        right: 0;
+        width: 240px;
+        box-sizing: border-box;
+        z-index: 2;
+        padding: 8px 12px 12px;
+        margin: 0;
+        background: var(--cp-surface);
+        pointer-events: none;
+      }
+    }
+    #logoutBtn { margin: 0; width: auto; box-sizing: border-box; flex-shrink: 0; }
+    #navPageBar { padding: 16px 24px 0; max-width: 1200px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+    #navPageTitle { margin: 0; font-size: 20px; font-weight: 700; }
+    #app > :is(#prepaidGlobalAlert, #error, #lowStockList, #grid, #buffetPanel, #customerPanel, #sessionActions, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #managerPanel, #bill, #shiftPanel, #reportsPanel, #invoicePanel) { max-width: 1200px; width: 100%; margin-left: auto; margin-right: auto; padding-left: 24px; padding-right: 24px; box-sizing: border-box; }
+    button.nav-item { display: flex; }
+    .nav-item { display: flex; align-items: center; justify-content: flex-start; text-align: start; width: 100%; min-height: 44px; border: none; background: transparent; gap: 10px; font-size: 14px; font-weight: 500; color: #344059; border-radius: 10px; padding: 0 12px; position: relative; }
+    .nav-item:hover { background: var(--cp-surface-raised); }
+    .nav-item[aria-current="page"] { background: var(--cp-primary-soft); color: var(--cp-primary); font-weight: 600; }
+    .nav-item[aria-current="page"]::after { content: ""; position: absolute; inset-block: 8px; inset-inline-end: 0; width: 3px; background: var(--cp-primary); border-radius: 4px; }
+    .nav-pending-badge { min-width: 20px; height: 20px; border-radius: 999px; background: var(--cp-danger); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; margin-inline-start: auto; }
+    .nav-menu-btn { width: 44px; height: 44px; border: none; background-color: transparent; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' fill='none' stroke='%230E1524' stroke-width='1.5'%3E%3Cpath d='M3 6h16M3 11h16M3 16h16'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: center; background-size: 22px 22px; }
+    .nav-item-icon { display: inline-block; width: 20px; height: 20px; flex-shrink: 0; background-color: transparent; background-repeat: no-repeat; background-position: center; background-size: 20px 20px; }
+    .nav-icon-hall { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Crect x='2' y='3' width='7' height='7' rx='1'/%3E%3Crect x='11' y='3' width='7' height='7' rx='1'/%3E%3Crect x='2' y='12' width='7' height='7' rx='1'/%3E%3Crect x='11' y='12' width='7' height='7' rx='1'/%3E%3C/svg%3E"); }
+    .nav-icon-customers { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Ccircle cx='10' cy='7' r='3'/%3E%3Cpath d='M4 17c0-3 2.5-5 6-5s6 2 6 5'/%3E%3C/svg%3E"); }
+    .nav-icon-pending { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M10 6v4l3 2'/%3E%3C/svg%3E"); }
+    .nav-icon-shift { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Crect x='3' y='6' width='14' height='11' rx='1'/%3E%3Cpath d='M7 6V4h6v2'/%3E%3C/svg%3E"); }
+    .nav-icon-reports { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Cpath d='M4 16V8M10 16V4M16 16v-6'/%3E%3C/svg%3E"); }
+    .nav-icon-settings { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='2.5'/%3E%3Cpath d='M10 2v2M10 16v2M2 10h2M16 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4'/%3E%3C/svg%3E"); }
+    .nav-icon-security { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23344059' stroke-width='1.5'%3E%3Cpath d='M10 2l7 3v5c0 4.5-3 7.5-7 8-4-.5-7-3.5-7-8V5l7-3z'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-item-icon { filter: none; }
+    .nav-item[aria-current="page"] .nav-icon-hall { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Crect x='2' y='3' width='7' height='7' rx='1'/%3E%3Crect x='11' y='3' width='7' height='7' rx='1'/%3E%3Crect x='2' y='12' width='7' height='7' rx='1'/%3E%3Crect x='11' y='12' width='7' height='7' rx='1'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-customers { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Ccircle cx='10' cy='7' r='3'/%3E%3Cpath d='M4 17c0-3 2.5-5 6-5s6 2 6 5'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-pending { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M10 6v4l3 2'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-shift { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Crect x='3' y='6' width='14' height='11' rx='1'/%3E%3Cpath d='M7 6V4h6v2'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-reports { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Cpath d='M4 16V8M10 16V4M16 16v-6'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-settings { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Ccircle cx='10' cy='10' r='2.5'/%3E%3Cpath d='M10 2v2M10 16v2M2 10h2M16 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4'/%3E%3C/svg%3E"); }
+    .nav-item[aria-current="page"] .nav-icon-security { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%234E32C2' stroke-width='1.5'%3E%3Cpath d='M10 2l7 3v5c0 4.5-3 7.5-7 8-4-.5-7-3.5-7-8V5l7-3z'/%3E%3C/svg%3E"); }
+    #navScrim { position: fixed; inset: 0; background: var(--cp-scrim); z-index: 899; }
+    #navTopbar { display: none; position: sticky; top: 0; z-index: 901; background: var(--cp-surface); border-bottom: 1px solid #E2E8F0; min-height: 56px; align-items: center; padding: 0 8px; gap: 8px; }
+    @media (max-width: 1023px) {
+      #app:not(.hidden) { grid-template-columns: 1fr; }
+      #app > * { grid-column: 1; }
+      #navSidebar { display: none; }
+      #navTopbar { display: flex; grid-column: 1; grid-row: 1; }
+      #app > #appHeader { position: static; width: auto; grid-row: 2; padding: 8px 12px; }
+      #navPageBar { grid-row: 3; padding-top: 8px; }
+      #app > #serverStatusChip { position: static; width: auto; grid-row: 4; padding: 0 12px 8px; margin: 0.25rem 0 0.75rem; }
+      #app > #navMenu {
+        position: fixed;
+        inset-block: 0;
+        top: 57px;
+        bottom: 0;
+        right: 0;
+        width: min(300px, 86vw);
+        transform: translateX(100%);
+        transition: transform .2s;
+        z-index: 900;
+        background: var(--cp-surface);
+        box-shadow: var(--cp-shadow-card);
+        pointer-events: auto;
+        padding: 8px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      #app > #navMenu.nav-drawer-open { transform: none; }
+      #logoutBtn { width: auto; margin: 0; }
+    }
+    #app[data-nav-mode="single"][data-nav-active="hall"] :is(#manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="customers"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="pending"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="shift"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="reports"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #managerPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="settings"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #reportsPanel, #invoicePanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="shift"] :is(#ss14GameRatesPanel, #pllIpSettingsSection) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="security"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #reportsPanel, #invoicePanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="settings"] #managerPanel :is(#usersAdminSection, #kioskPasswordsSection, #pllIpLocksSection, #mgrPairingCatalog) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="security"] #managerPanel :is(#mgrPcRatesBtn, #pcRatesPanel, #mgrGiftBtn, #mgrOpeningBtn, #mgrFloorBtn, #mgrLadderBtn, #mgrBirthdayBtn, #mgrRoundingBtn, #mgrDiscountCapBtn, #mgrPcWriteOffCapBtn, #mgrCustBirthdayBtn, #mgrGiftCapBtn, #mgrCorrectionsBtn, #backupSecondarySection) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="settings"] #shiftPanel > :not(#ss14GameRatesPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="security"] #shiftPanel > :not(#cafeSettings) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="security"] #cafeSettings > :not(#pllIpSettingsSection) { display: none !important; }
+    button.tile-awaiting-bill-chip { display: block !important; width: 100%; }
   </style>
 </head>
 <body>
@@ -271,23 +442,39 @@
     <img id="loginBrandLockup" src="/operator/brand/checkpoint-lockup-stacked-light.svg" alt="" />
     <h1>ورود اپراتور</h1>
     <p id="sessionExpiryBanner" class="alert hidden" role="alert">نشست شما منقضی شد. دوباره وارد شوید.</p>
-    <p id="setupDoneBanner" class="alert hidden" role="status"></p>
+    <p id="setupDoneBanner" class="banner-success hidden" role="status"></p>
     <p id="setupAlreadyBanner" class="alert hidden" role="alert"></p>
     <label>نام کاربری <input id="username" autocomplete="username" /></label>
-    <label>رمز <input id="pin" type="password" autocomplete="current-password" /></label>
+    <label>رمز
+      <span class="kioskpw-input-row login-pin-row">
+        <input id="pin" type="password" autocomplete="current-password" />
+        <button type="button" id="navLoginPinEye" class="kioskpw-eye pin-eye-btn" aria-label="نمایش رمز" aria-pressed="false"></button>
+      </span>
+    </label>
     <button id="loginBtn" type="button">ورود</button>
     <p id="loginError" class="hidden"></p>
     <p id="setupStatusFail" class="hidden"></p>
   </section>
   <section id="firstRunSetup" class="hidden" aria-labelledby="firstRunSetupTitle"></section>
   <p id="firstRunLanOnly" class="hidden"></p>
-  <section id="app" class="hidden">
+  <section id="app" class="hidden" data-nav-active="hall">
+    <div id="navSidebar" aria-hidden="true"></div>
+    <div id="navScrim" class="hidden" tabindex="-1"></div>
+    <header id="navTopbar" class="nav-topbar hidden">
+      <button type="button" id="navMenuBtn" class="nav-menu-btn" aria-controls="navMenu" aria-expanded="false" aria-label="بخش‌های پنل"></button>
+      <span id="navPendingBadgeTop" class="nav-pending-badge hidden" aria-live="polite"></span>
+    </header>
+    <nav id="navMenu" class="hidden" aria-label="بخش‌های پنل"></nav>
+    <header id="navPageBar"><h2 id="navPageTitle">سالن</h2></header>
     <div id="appHeader">
       <div id="appHeaderBrand">
         <img id="appHeaderMark" src="/operator/brand/checkpoint-mark-light.svg" alt="" width="36" height="36" />
-        <h1>سالن</h1>
+        <div class="app-header-titles">
+          <h1>سالن</h1>
+          <p id="navRoleLabel" class="nav-role-label"></p>
+        </div>
       </div>
-      <button id="logoutBtn" type="button" aria-label="خروج از حساب">خروج</button>
+      <button id="logoutBtn" type="button" class="btn-secondary" aria-label="خروج از حساب">خروج</button>
     </div>
     <p id="serverStatusChip" aria-live="polite"></p>
     <p id="prepaidGlobalAlert" class="hidden" role="alert"></p>
@@ -338,7 +525,7 @@
       <button id="resumeBtn" type="button">ادامه</button>
       <label>بازیکن
         <select id="playerCountSelect">
-          <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+          <option value="1">۱</option><option value="2">۲</option><option value="3">۳</option><option value="4">۴</option>
         </select>
       </label>
       <button id="playerCountBtn" type="button">تغییر تعداد</button>
@@ -368,7 +555,7 @@
     <section id="managerPanel" class="panel hidden">
       <h2>مدیر</h2>
       <div id="mgrPairingCatalog">
-        <label>ایستگاه <input id="mgrPairStationId" type="text" placeholder="PC-1" /></label>
+        <label>ایستگاه <input id="mgrPairStationId" type="text" placeholder="نام یا کد ایستگاه، مثل PC-1" /></label>
         <button id="mgrPairingCodeBtn" type="button">کد جفت‌سازی کیوسک</button>
         <button id="mgrCatalogAdminBtn" type="button">مدیریت بازی‌ها</button>
       </div>
@@ -377,13 +564,13 @@
         <div id="catalogAdminSummary"></div>
         <label>نام <input id="catalogName" type="text" /></label>
         <label>دسته <input id="catalogCategoryId" type="number" value="1" /></label>
-        <label>اجرایی/URI <input id="catalogExecutable" type="text" /></label>
+        <label>مسیر فایل اجرایی یا نشانی <input id="catalogExecutable" type="text" /></label>
         <label>آرگومان <input id="catalogArgs" type="text" /></label>
         <label>آیکن <input id="catalogIcon" type="text" /></label>
         <label>ترتیب <input id="catalogOrder" type="number" value="0" /></label>
         <label>فعال <input id="catalogEnabled" type="checkbox" checked /></label>
-        <label>گروه‌ها <input id="catalogGroups" type="text" placeholder="pc-normal,pc-vip" /></label>
-        <label>Allowlist <input id="catalogAllowlist" type="text" placeholder="game.exe" /></label>
+        <label>گروه‌ها <input id="catalogGroups" type="text" placeholder="کد گروه‌ها با ویرگول، مثل pc-normal" /></label>
+        <label>فایل‌های اجرایی مجاز <input id="catalogAllowlist" type="text" placeholder="مثل game.exe" /></label>
         <input id="catalogEditId" type="hidden" />
         <button id="catalogSaveBtn" type="button">ذخیره</button>
         <div id="catalogAdminEntries"></div>
@@ -446,9 +633,12 @@
       <button id="openShiftBtn" type="button">باز کردن شیفت</button>
       <button id="closePreviewBtn" type="button">پیش‌نمایش بستن</button>
       <div id="closeSessionList"></div>
-      <label>روزکاری (شمسی) سال <input id="closeJy" type="number" /></label>
-      <label>ماه <input id="closeJm" type="number" /></label>
-      <label>روز <input id="closeJd" type="number" /></label>
+      <p class="muted">روزکاری (شمسی)</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="closeJy" type="number" /></label>
+        <label class="cp-date-cell">ماه <input id="closeJm" type="number" /></label>
+        <label class="cp-date-cell">روز <input id="closeJd" type="number" /></label>
+      </div>
       <label>نقد شمارش‌شده <input id="closeCash" type="number" /></label>
       <label>جمع کارتخوان <input id="closeReader" type="number" /></label>
       <label>توضیح مغایرت <input id="closeExpl" /></label>
@@ -458,27 +648,58 @@
 
     <section id="reportsPanel" class="panel hidden">
       <h2>گزارش‌های مدیریتی</h2>
-      <label>روزکاری (شمسی) سال <input id="repJy" type="number" value="1405" /></label>
-      <label>ماه <input id="repJm" type="number" value="8" /></label>
-      <label>روز <input id="repJd" type="number" value="16" /></label>
+      <p class="muted">روزکاری (شمسی)</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="repJy" type="number" value="1405" /></label>
+        <label class="cp-date-cell">ماه <input id="repJm" type="number" value="8" /></label>
+        <label class="cp-date-cell">روز <input id="repJd" type="number" value="16" /></label>
+      </div>
       <button id="dailyIncomeBtn" type="button">درآمد روزانه</button>
       <button id="monthlyIncomeBtn" type="button">درآمد ماهانه (شمسی)</button>
       <button id="yearlyIncomeBtn" type="button">درآمد سالانه (شمسی)</button>
       <p>بازه مصرف (شمسی)</p>
-      <label>از — سال <input id="usageFromJy" type="number" value="1405" /> ماه <input id="usageFromJm" type="number" value="8" /> روز <input id="usageFromJd" type="number" value="16" /></label>
-      <label>تا — سال <input id="usageToJy" type="number" value="1405" /> ماه <input id="usageToJm" type="number" value="8" /> روز <input id="usageToJd" type="number" value="17" /></label>
+      <p class="muted">از</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="usageFromJy" type="number" value="1405" /></label>
+        <label class="cp-date-cell">ماه <input id="usageFromJm" type="number" value="8" /></label>
+        <label class="cp-date-cell">روز <input id="usageFromJd" type="number" value="16" /></label>
+      </div>
+      <p class="muted">تا</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="usageToJy" type="number" value="1405" /></label>
+        <label class="cp-date-cell">ماه <input id="usageToJm" type="number" value="8" /></label>
+        <label class="cp-date-cell">روز <input id="usageToJd" type="number" value="17" /></label>
+      </div>
       <button id="usageBtn" type="button">مصرف ایستگاه</button>
       <button id="freeUseReportBtn" type="button">استفادهٔ رایگان کیوسک</button>
-      <button id="cu8Btn" type="button">CU-8 کیف پول</button>
+      <button id="cu8Btn" type="button">ماندهٔ کیف پول اعضا</button>
       <p>فیلتر تاریخچه</p>
-      <label>از — سال <input id="histFromJy" type="number" /> ماه <input id="histFromJm" type="number" /> روز <input id="histFromJd" type="number" /></label>
-      <label>تا — سال <input id="histToJy" type="number" /> ماه <input id="histToJm" type="number" /> روز <input id="histToJd" type="number" /></label>
-      <label>ایستگاه <input id="histStation" type="text" placeholder="PS5-1" /></label>
-      <label>مشتری (UUID) <input id="histCustomer" type="text" /></label>
-      <label>اپراتور (UUID) <input id="histOperator" type="text" /></label>
-      <label>روش <input id="histMethod" type="text" placeholder="Cash" /></label>
+      <p class="muted">از</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="histFromJy" type="number" /></label>
+        <label class="cp-date-cell">ماه <input id="histFromJm" type="number" /></label>
+        <label class="cp-date-cell">روز <input id="histFromJd" type="number" /></label>
+      </div>
+      <p class="muted">تا</p>
+      <div class="cp-date-row cp-date-row-block">
+        <label class="cp-date-cell">سال <input id="histToJy" type="number" /></label>
+        <label class="cp-date-cell">ماه <input id="histToJm" type="number" /></label>
+        <label class="cp-date-cell">روز <input id="histToJd" type="number" /></label>
+      </div>
+      <label>ایستگاه <input id="histStation" type="text" placeholder="نام یا کد ایستگاه" /></label>
+      <label>مشتری <input id="histCustomer" type="text" placeholder="نام یا موبایل مشتری" /></label>
+      <label>اپراتور <input id="histOperator" type="text" placeholder="نام کاربری اپراتور" /></label>
+      <label>روش پرداخت
+        <select id="histMethod">
+          <option value="">همه</option>
+          <option value="Cash">نقد</option>
+          <option value="CardReader">کارتخوان</option>
+          <option value="CardToCard">کارت‌به‌کارت</option>
+          <option value="Wallet">کیف پول</option>
+        </select>
+      </label>
       <button id="historyBtn" type="button">تاریخچه</button>
-      <button id="exportHistoryBtn" type="button">خروجی CSV تاریخچه</button>
+      <button id="exportHistoryBtn" type="button">خروجی فایل تاریخچه (CSV)</button>
       <div id="reportsOut"></div>
     </section>
 

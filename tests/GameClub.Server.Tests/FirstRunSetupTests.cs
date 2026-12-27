@@ -26,6 +26,24 @@ public sealed class FirstRunSetupTests
     }
 
     [Fact]
+    public async Task alphanumeric_manager_pin_setup_and_login_succeed()
+    {
+        await using var host = await ZeroUserHost.StartAsync(IPAddress.Loopback);
+        var response = await host.Client.PostAsJsonAsync("/api/operator/setup", new
+        {
+            users = new[]
+            {
+                User("mgrone", "aBc9", "Manager"),
+                User("oper1", "4321", "Operator"),
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var login = await host.Client.PostAsJsonAsync("/api/operator/auth/login", new { username = "mgrone", pin = "aBc9" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    [Fact]
     public async Task loopback_setup_creates_hashed_manager_and_operator_who_can_login()
     {
         await using var host = await ZeroUserHost.StartAsync(IPAddress.Loopback);
