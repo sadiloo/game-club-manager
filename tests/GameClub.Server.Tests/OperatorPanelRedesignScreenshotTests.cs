@@ -98,6 +98,15 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.CloseAsync();
     }
 
+    private static async Task WaitForServerStatusChipAsync(IPage page)
+    {
+        await page.WaitForFunctionAsync(
+            @"() => {
+              const chip = document.getElementById('serverStatusChip');
+              return !!chip && chip.textContent.trim().length > 0;
+            }");
+    }
+
     private async Task CaptureManagerPagesAsync(int w, int h, string tag)
     {
         var page = await _panel!.NewPanelPageAsync();
@@ -107,6 +116,7 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.FillAsync("#pin", "1234");
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await WaitForServerStatusChipAsync(page);
         var pages = new[]
         {
             ("hall", "سالن"),
@@ -142,6 +152,7 @@ public sealed class OperatorPanelRedesignScreenshotTests(GameClubWebApplicationF
         await page.FillAsync("#pin", "1111");
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await WaitForServerStatusChipAsync(page);
         await page.ScreenshotAsync(new PageScreenshotOptions
         {
             Path = Path.Combine(ScreenshotDir, $"operator-hall-{tag}.png"),

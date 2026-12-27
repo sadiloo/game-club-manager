@@ -67,4 +67,33 @@ public sealed class OperatorPanelNavRedesignTests(GameClubWebApplicationFactory 
             "() => getComputedStyle(document.getElementById('shiftPanel')).display");
         Assert.Equal("none", shiftDisplay);
     }
+
+    [Fact]
+    public async Task mobile_drawer_first_nav_item_hittable_below_topbar()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await page.ClickAsync("#navMenuBtn");
+        await page.WaitForSelectorAsync("#navMenu.nav-drawer-open");
+        var hittable = await page.EvaluateAsync<bool>(
+            @"() => {
+              const first = document.querySelector('#navMenu .nav-item[data-nav-target=""hall""]');
+              if (!first) return false;
+              const r = first.getBoundingClientRect();
+              const x = r.left + r.width / 2;
+              const y = r.top + r.height / 2;
+              const hit = document.elementFromPoint(x, y);
+              if (!hit) return false;
+              const topbar = document.getElementById('navTopbar');
+              if (topbar && topbar.contains(hit)) return false;
+              return first === hit || first.contains(hit);
+            }");
+        Assert.True(hittable);
+    }
 }

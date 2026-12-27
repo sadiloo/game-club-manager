@@ -320,7 +320,7 @@
     .tile[data-status="Buffet only"], .tile[data-status="FreeUse"] { border-inline-end-color: #00708A; }
     .tile[data-status="Reserved"] { border-inline-end-color: var(--cp-text-2); }
     .nav-role-label { margin: 0; font-size: 13px; color: var(--cp-text-2); font-weight: 500; }
-    #app:not(.hidden) { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; align-items: start; }
+    #app:not(.hidden) { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; align-items: start; align-content: start; }
     #app > * { grid-column: 2; min-width: 0; }
     #app > #navSidebar { grid-column: 1; grid-row: 1 / span 200; position: fixed; inset-block: 0; right: 0; width: 240px; background: var(--cp-surface); border-inline-start: 1px solid #E2E8F0; pointer-events: none; z-index: 0; }
     #appHeader { display: flex; justify-content: space-between; align-items: center; padding: 16px 12px 8px; flex-wrap: nowrap; }
@@ -338,7 +338,7 @@
       }
       #app > #navMenu {
         position: fixed;
-        top: 84px;
+        top: 96px;
         bottom: 60px;
         right: 0;
         width: 240px;
@@ -404,7 +404,7 @@
       #app > #navMenu {
         position: fixed;
         inset-block: 0;
-        top: 0;
+        top: 57px;
         bottom: 0;
         right: 0;
         width: min(300px, 86vw);
