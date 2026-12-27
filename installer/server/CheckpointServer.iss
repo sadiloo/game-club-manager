@@ -42,6 +42,8 @@ AllowUNCPath=no
 AllowNetworkDrive=no
 AllowRootDirectory=no
 DisableProgramGroupPage=yes
+DefaultGroupName={#AppName}
+UsePreviousGroup=no
 PrivilegesRequired=admin
 DisableWelcomePage=no
 WizardStyle=modern
@@ -103,7 +105,14 @@ Type: files; Name: "{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\WebView2Loader.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\runtimes\win-x64\native\WebView2Loader.dll"
 Type: files; Name: "{userdesktop}\چک‌پوینت — پیشخوان.lnk"
-Type: files; Name: "{userdesktop}\Checkpoint.lnk"
+Type: files; Name: "{autodesktop}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{group}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{autoprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{commonprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{userprograms}\چک‌پوینت سرور\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{commonprograms}\(Default)\چک‌پوینت — پیشخوان.lnk"
+Type: dirifempty; Name: "{autoprograms}\چک‌پوینت سرور"
+Type: dirifempty; Name: "{commonprograms}\چک‌پوینت سرور"
 
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
