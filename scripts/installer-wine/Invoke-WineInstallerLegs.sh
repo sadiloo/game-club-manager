@@ -39,11 +39,23 @@ done; done
 
 echo "== compile 4 installers (ISCC 6.7.1)"
 mkdir -p "$WORK/out"
+wine_extra_disk_bytes() { # <stage root>
+  local st=$1
+  pwsh -NoProfile -Command "
+    . '$ROOT/installer/tools/Get-CheckpointInnoMinimumFileBytes.ps1'
+    \$e = Get-CheckpointExtraDiskSpaceBytes -RepoRoot '$ROOT' -StagingServerDir '$st/server' -StagingShellDir '$st/shell' -StagingWebView2 '$st/wv2.exe'
+    Write-Output \$e
+  "
+}
 compile() { # <iss dir> <iss> <hooks 0|1> <stage dir> <label>
-  local dir=$1 iss=$2 h=$3 st=$4 label=$5 stw; stw="$(winp "$st")"
+  local dir=$1 iss=$2 h=$3 st=$4 label=$5 stw extra; stw="$(winp "$st")"
+  extra=""
+  if [ "$dir" = "server" ] && [ "$iss" = "CheckpointServer.iss" ]; then
+    extra="$(wine_extra_disk_bytes "$st")" || { fail "compute Extra $label"; return; }
+  fi
   ( cd "$ROOT/installer/$dir" && WINEPREFIX="$ISCC_PREFIX" timeout 900 wine 'C:\is\ISCC.exe' /Q /DAppVersion=9.9.9 /DCheckpointInternalTestHooks=$h \
       "/O$(winp "$WORK/out")" "/DStagingServerDir=$stw\\server" "/DStagingShellDir=$stw\\shell" "/DStagingPgDir=$stw\\pg" "/DStagingWebView2=$stw\\wv2.exe" \
-      "/DStagingKioskDir=$stw\\kiosk" "/DStagingGuardDir=$stw\\guard" "$iss" ) > "$WORK/iscc-$label.txt" 2>&1 \
+      "/DStagingKioskDir=$stw\\kiosk" "/DStagingGuardDir=$stw\\guard" ${extra:+/DCheckpointExtraDiskSpaceBytes=$extra} "$iss" ) > "$WORK/iscc-$label.txt" 2>&1 \
     && pass "compile $label" || { fail "compile $label: $(grep -m1 -iE 'error|unknown' "$WORK/iscc-$label.txt")"; }
 }
 compile server CheckpointServer.iss 0 "$WORK/stage-release" server-release

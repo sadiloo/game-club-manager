@@ -17,6 +17,9 @@
 #ifndef CheckpointInternalTestHooks
   #define CheckpointInternalTestHooks "0"
 #endif
+#ifndef CheckpointExtraDiskSpaceBytes
+  #error CheckpointExtraDiskSpaceBytes must be passed via /DCheckpointExtraDiskSpaceBytes
+#endif
 
 #define AppName "چک‌پوینت سرور"
 #if CheckpointInternalTestHooks == "1"
@@ -57,6 +60,7 @@ CloseApplications=no
 RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+ExtraDiskSpaceRequired={#CheckpointExtraDiskSpaceBytes}
 ChangesAssociations=no
 #ifdef CheckpointTestUncompressedHeader
 InternalCompressLevel=none

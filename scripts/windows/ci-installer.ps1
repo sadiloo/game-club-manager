@@ -8,6 +8,7 @@ $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $root
 
 Import-Module (Join-Path $root "installer/tools/CheckpointInstall.Common.psm1") -Force
+. (Join-Path $root "installer/tools/Get-CheckpointInnoMinimumFileBytes.ps1")
 
 $manifestPath = Join-Path $root "artifacts/installer/ci-acceptance-manifest.json"
 if ($Phase -eq "Acceptance") {
@@ -170,6 +171,7 @@ $staticTests = @(
     "UnifiedDataDirsUninstall.Tests.ps1",
     "UninstallPurgeData.Tests.ps1",
     "InnoScriptRealWindowsGuards.Tests.ps1",
+    "CheckpointServerDiskSpaceStatic.Tests.ps1",
     "BrandLogoWindows.Tests.ps1",
     "Ps51ShortTempPath.Tests.ps1"
 )
@@ -327,6 +329,8 @@ if (-not $decision.Ok) {
     exit 1
 }
 
+$script:CheckpointInnoDiskSpaceCompileLog = New-Object System.Collections.Generic.List[object]
+
 function Invoke-IsccCompile {
     param(
         [string] $IssPath,
@@ -344,6 +348,26 @@ function Invoke-IsccCompile {
     )
     if ($InternalTestHooks) {
         $defines += "/DCheckpointInternalTestHooks=1"
+    }
+    $serverIssResolved = (Resolve-Path -LiteralPath (Join-Path $root "installer/server/CheckpointServer.iss")).Path
+    $issResolved = (Resolve-Path -LiteralPath $IssPath).Path
+    if ($issResolved -eq $serverIssResolved) {
+        $wv2 = Join-Path $root "artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+        $modeLabel = if ($InternalTestHooks) { "hooks" } else { "release" }
+        $uBytes = Get-CheckpointInnoMinimumFileBytes -RepoRoot $root -StagingServerDir $stageServer `
+            -StagingShellDir $stageShell -StagingWebView2 $wv2
+        $extraBytes = [int64]$CheckpointMinimumSpaceBytes - $uBytes
+        if ($extraBytes -lt 0) {
+            throw "ci-installer: CheckpointInnoMinimumFileBytes U=$uBytes exceeds $CheckpointMinimumSpaceBytes (mode=$modeLabel)"
+        }
+        $defines += "/DCheckpointExtraDiskSpaceBytes=$extraBytes"
+        Write-Host "ci-installer: CheckpointInnoMinimumFileBytes mode=$modeLabel U=$uBytes Extra=$extraBytes"
+        [void]$script:CheckpointInnoDiskSpaceCompileLog.Add([ordered]@{
+                Mode    = $modeLabel
+                Version = $Version
+                U       = "$uBytes"
+                Extra   = "$extraBytes"
+            })
     }
     Write-Host "ci-installer: iscc $IssPath AppVersion=$Version"
     $compileLog = & $realIscc $defines $IssPath 2>&1 | Out-String
@@ -379,6 +403,13 @@ Invoke-StagedPayloadPs51Check -Label "hooks"
 $serverHighHooks = Invoke-IsccCompile -IssPath $serverIss -Version $appVersion -InternalTestHooks
 $kioskHighHooks = Invoke-IsccCompile -IssPath $kioskIss -Version $appVersion -InternalTestHooks
 Sync-InstallerStagedTools -Mode Release
+
+$diskSpaceManifestPath = Join-Path $root "artifacts/installer/checkpoint-inno-disk-space.json"
+@{
+    MinimumSpaceBytes = "$CheckpointMinimumSpaceBytes"
+    Compiles          = @($script:CheckpointInnoDiskSpaceCompileLog)
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $diskSpaceManifestPath -Encoding UTF8
+Write-Host "ci-installer: wrote $diskSpaceManifestPath"
 
 foreach ($outPath in @($serverLow, $serverHigh, $serverHigh2, $serverHighHooks, $kioskLow, $kioskHigh, $kioskHighHooks)) {
     $len = (Get-Item -LiteralPath $outPath).Length

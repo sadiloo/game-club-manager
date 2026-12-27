@@ -88,7 +88,7 @@ function Invoke-AcceptanceLeg {
 # ---- THE leg list (single source of truth) and its one pin ------------------------------------------------------
 # SHA-256 (lower-case hex) of the leg names in table order joined with "\n". Changing the leg list needs this pin too.
 # The leg count is NOT written anywhere: it is derived from the table below (R10h, rr6 report honesty).
-$script:AcceptanceLegNamesSha256 = "8b848a01a5f6361f987caca665aa964a1f0676b90b6be06f4b7ac6ffe0ad9c27"
+$script:AcceptanceLegNamesSha256 = "c67bccf3309a8d88c181c900f8e91285d5d0af8f7b81bfda97bf86772034a7ee"
 $script:AcceptanceLegTable = @(
     @{ Name = "Reset-1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B2-WithoutOpenSessions"; Script = "Invoke-B2-Upgrade.ps1"; OkPattern = '^B-2 \(WithoutOpenSessions\): ok$'; Params = @{
@@ -101,6 +101,7 @@ $script:AcceptanceLegTable = @(
     @{ Name = "B057-SilentZeroUser"; Script = "Invoke-B057-SilentZeroUserSetup.ps1"; OkPattern = '^B057-silent: ok$'; Params = @{ ServerSetup = $serverHigh; LogsDir = $logRoot } }
     @{ Name = "Reset-057-B1"; Script = "Reset-InstallerAcceptanceMachine.ps1"; OkPattern = '^Reset-InstallerAcceptanceMachine: ok$' }
     @{ Name = "B1"; Script = "Invoke-B1-CleanServerInstall.ps1"; OkPattern = '^B-1: ok$'; Params = @{ ServerSetup = $serverHigh; AccountsFile = $accounts; LogsDir = $logRoot } }
+    @{ Name = "SP-InstallDiskBudget"; Script = "Invoke-SP-InstallDiskBudget.ps1"; OkPattern = '^SP-InstallDiskBudget: ok$'; Params = @{ LogsDir = $logRoot } }
     @{ Name = "B3-BackupNeverDeletes"; Script = "Invoke-B3-BackupNeverDeletes.ps1"; OkPattern = '^B-3: ok dumps=[1-9]'; Params = @{ LogsDir = $logRoot } }
     @{ Name = "B3-BackupFlags"; Script = "Invoke-B3-BackupFlags.ps1"; OkPattern = '^B-3-flags: ok$'; Params = @{ LogsDir = $logRoot; AccountsFile = $accounts } }
     @{ Name = "B3-Restore"; Script = "Invoke-B3-Restore.ps1"; OkPattern = '^B-3-restore: ok dump='; Params = @{ LogsDir = $logRoot } }

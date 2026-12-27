@@ -11,6 +11,7 @@ $markers = [ordered]@{
     "Reset-InstallerAcceptanceMachine.ps1"     = "Reset-InstallerAcceptanceMachine: ok"
     "Invoke-B2-Upgrade.ps1"                    = 'B-2 ($Mode): ok'
     "Invoke-B1-CleanServerInstall.ps1"         = "B-1: ok"
+    "Invoke-SP-InstallDiskBudget.ps1"          = "SP-InstallDiskBudget: ok"
     "Invoke-B057-InteractiveCleanInstall.ps1" = "B057-interactive: ok"
     "Invoke-B057-SilentZeroUserSetup.ps1"     = "B057-silent: ok"
     "Invoke-B3-BackupNeverDeletes.ps1"         = "B-3: ok dumps=2"
