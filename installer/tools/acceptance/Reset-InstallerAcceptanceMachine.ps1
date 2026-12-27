@@ -5,7 +5,7 @@ Get-Process -Name "GameClub.Shell" -ErrorAction SilentlyContinue | ForEach-Objec
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 
-$desktopLnk = "C:\Users\Public\Desktop\چک‌پوینت — پیشخوان.lnk"
+$desktopLnk = "C:\Users\Public\Desktop\Checkpoint.lnk"
 if (Test-Path -LiteralPath $desktopLnk) {
     Remove-Item -LiteralPath $desktopLnk -Force
 }

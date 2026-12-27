@@ -21,7 +21,7 @@
   #error CheckpointExtraDiskSpaceBytes must be passed via /DCheckpointExtraDiskSpaceBytes
 #endif
 
-#define AppName "چک‌پوینت سرور"
+#define AppName "Checkpoint"
 #if CheckpointInternalTestHooks == "1"
   #define SetupBase "CheckpointServerSetupHooks-" + AppVersion
 #else
@@ -103,6 +103,7 @@ Type: files; Name: "{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\WebView2Loader.dll"
 Type: files; Name: "{code:GetServerPayloadDest}\runtimes\win-x64\native\WebView2Loader.dll"
 Type: files; Name: "{userdesktop}\چک‌پوینت — پیشخوان.lnk"
+Type: files; Name: "{userdesktop}\Checkpoint.lnk"
 
 [Dirs]
 Name: "{code:GetDataRoot}"; Check: IsUnifiedInstallLayout; Flags: uninsneveruninstall
@@ -117,8 +118,8 @@ Name: "{commonappdata}\Checkpoint\backups"; Check: IsLegacyInstallLayout
 Name: "{commonappdata}\Checkpoint\logs"; Check: IsLegacyInstallLayout
 
 [Icons]
-Name: "{autodesktop}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
-Name: "{group}\چک‌پوینت — پیشخوان"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
+Name: "{autodesktop}\Checkpoint"; Filename: "{code:GetShellExePath}"; Tasks: desktopicon; Check: ShellExeExists
+Name: "{group}\Checkpoint"; Filename: "{code:GetShellExePath}"; Check: ShellExeExists
 Name: "{group}\راهنمای نصب"; Filename: "{app}\docs\server-install.fa.md"
 
 [Tasks]

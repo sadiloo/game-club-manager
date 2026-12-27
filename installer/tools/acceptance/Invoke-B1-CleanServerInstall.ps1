@@ -88,7 +88,7 @@ if ($LASTEXITCODE -ne 0) { throw "B-1: icacls $shellExe failed exit ${LASTEXITCO
 if ($acl -notmatch "Administrators") { throw "B-1: shell exe ACL unexpected" }
 Write-Host "B-1: shell exe ACL ok"
 
-$desktopLnk = "C:\Users\Public\Desktop\چک‌پوینت — پیشخوان.lnk"
+$desktopLnk = "C:\Users\Public\Desktop\Checkpoint.lnk"
 if (-not (Test-Path -LiteralPath $desktopLnk)) {
     throw "B-1: desktop shortcut missing at $desktopLnk"
 }

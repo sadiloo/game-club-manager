@@ -35,7 +35,8 @@ $requiredDeletes = @(
     '{code:GetServerPayloadDest}\GameClub.Shell.exe.config',
     '{code:GetServerPayloadDest}\Microsoft.Web.WebView2.*.dll',
     '{code:GetServerPayloadDest}\WebView2Loader.dll',
-    '{userdesktop}\چک‌پوینت — پیشخوان.lnk'
+    '{userdesktop}\چک‌پوینت — پیشخوان.lnk',
+    '{userdesktop}\Checkpoint.lnk'
 )
 foreach ($name in $requiredDeletes) {
     if ($installDelete.IndexOf($name, [StringComparison]::Ordinal) -lt 0) {

@@ -28,7 +28,7 @@ internal sealed class ShellTrayHost : IDisposable
         _icon = new NotifyIcon
         {
             Visible = true,
-            Text = "\u200fچک‌پوینت",
+            Text = ShellBranding.CounterAppDisplayName,
             Icon = LoadIcon("tray-stopped.ico"),
         };
         CurrentNotifyIcon = _icon;
@@ -86,7 +86,7 @@ internal sealed class ShellTrayHost : IDisposable
         _trayHintShown = true;
         _icon.ShowBalloonTip(
             5000,
-            "\u200fچک‌پوینت هنوز باز است",
+            ShellBranding.CounterAppDisplayName,
             "\u200fپنل در آیکن چک‌پوینت کنار ساعت ویندوز است. برای باز کردنش روی آیکن بزنید.",
             ToolTipIcon.Info);
     }
