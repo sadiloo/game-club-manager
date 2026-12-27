@@ -35,6 +35,7 @@ public sealed class VariantCWave1ColourAuditTests
     [InlineData("app.js")]
     [InlineData("cp-layer.js")]
     [InlineData("tokens.css")]
+    [InlineData("index.html")]
     public void operator_file_has_no_disallowed_colour_literals(string fileName)
     {
         var text = File.ReadAllText(Path.Combine(OperatorDir(), fileName));
@@ -53,6 +54,11 @@ public sealed class VariantCWave1ColourAuditTests
         if (fileName == "app.js")
         {
             Assert.DoesNotMatch(new Regex(@"\bwindow\.(alert|confirm)\s*\(", RegexOptions.None), text);
+        }
+
+        if (fileName is "index.html" or "app.js" or "cp-layer.js")
+        {
+            Assert.DoesNotContain("%23", text, StringComparison.Ordinal);
         }
     }
 }

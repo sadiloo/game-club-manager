@@ -300,7 +300,7 @@ public sealed class BrandLogoWebE2eTests(GameClubWebApplicationFactory factory) 
                 const markMid = mr.left + mr.width / 2;
                 let logoutVisible = false;
                 let logoutMid = headerMid;
-                if (logout) {
+                if (logout && header.contains(logout)) {
                   const lr = logout.getBoundingClientRect();
                   const st = getComputedStyle(logout);
                   logoutVisible = st.display !== 'none' && st.visibility !== 'hidden' && lr.width > 0;

@@ -5124,14 +5124,29 @@ async function pcInternetConfirmToggle(tile, turnOn) {
     tone: "danger",
     onConfirm: async () => {
       const commandId = newCommandId();
-      await api(`/api/operator/sessions/${sessionId}/internet`, {
-        method: "POST",
-        body: JSON.stringify({
-          on: turnOn,
-          expectedVersion: version,
-          commandId,
-        }),
-      });
+      try {
+        await api(`/api/operator/sessions/${sessionId}/internet`, {
+          method: "POST",
+          suppressError: true,
+          body: JSON.stringify({
+            on: turnOn,
+            expectedVersion: version,
+            commandId,
+          }),
+        });
+      } catch (e) {
+        if (e?.code === "stale_version") {
+          await refreshGrid();
+          const staleFresh = lastGridTiles.find((x) => x.id === tile.id);
+          if (staleFresh && selectedTile?.id === tile.id) {
+            selectedTile = staleFresh;
+            pcInternetRefreshSessionUi(staleFresh);
+          }
+          if (typeof cpLayer !== "undefined" && cpLayer.closeAll) cpLayer.closeAll();
+          return;
+        }
+        throw e;
+      }
       await refreshGrid();
       const fresh = lastGridTiles.find((x) => x.id === tile.id);
       if (fresh && selectedTile?.id === tile.id) {
@@ -7940,11 +7955,11 @@ async function setupSubmit() {
       return;
     }
     if (!res.ok) {
-      setupText(err, body.message || BACKUP_COPY.generic);
+      setupText(err, normalizeOperatorDisplayMessage(body.message || BACKUP_COPY.generic));
       if (body && body.index != null && body.field) {
         var card = cards[body.index];
         if (card) {
-          var input = setupMarkField(card.kind, card.index, body.field, body.message || BACKUP_COPY.generic);
+          var input = setupMarkField(card.kind, card.index, body.field, normalizeOperatorDisplayMessage(body.message || BACKUP_COPY.generic));
           if (input) input.focus();
         }
       }
@@ -8200,7 +8215,7 @@ async function backupCheck() {
     });
     var body = await res.json();
     if (!res.ok) {
-      backupShowFieldError(body.message || BACKUP_COPY.generic);
+      backupShowFieldError(normalizeOperatorDisplayMessage(body.message || BACKUP_COPY.generic));
       return;
     }
     backupSetResult(BACKUP_COPY.checkOk, "ok");
@@ -8224,7 +8239,7 @@ async function backupSave() {
     });
     var body = await res.json();
     if (!res.ok) {
-      backupShowFieldError(body.message || BACKUP_COPY.generic);
+      backupShowFieldError(normalizeOperatorDisplayMessage(body.message || BACKUP_COPY.generic));
       return;
     }
     backupSetResult((input && !input.value) ? BACKUP_COPY.savedCleared : BACKUP_COPY.saved, "ok");
