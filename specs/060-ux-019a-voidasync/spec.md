@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Stage 1 Spec Kit — plan **r4** (stage-2 `REPORT-r3.md` `3eb1d953…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
+**Status**: Stage 1 Spec Kit — plan **r5** (stage-2 `REPORT-r4.md` `8c595427…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
 
 **Input (locked sources — verify sha256 before implement)**:
 
@@ -107,12 +107,12 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 - **FR-006**: **Remove** inner commit from wallet reversal path used by void; reversal participates in outer void transaction (**INV-2**).
 - **FR-007 (S8 / BL-3):** In `ReverseInvoiceEffectsAsync` (void path, ambient tx): **both** branches `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; `FirstOrDefaultAsync`; if `null` ⇒ throw (rollback); then **`ReloadAsync`** on the tracked member (same as `ReloadMemberForUpdateAsync` `:64`). **Do not** call `EnsureMemberAsync` / `ReloadMemberForUpdateAsync` (no silent INSERT).
 - **FR-008 (BL-2):** `ConfirmCardToCardAsync` / `RejectCardToCardAsync`: in one tx, resolve `InvoiceId`, **lock parent `invoices` row `FOR UPDATE` first**, re-read `Status`; if `"void"` ⇒ `409 invoice_voided`; **then** lock/update `payment_lines`. Never `ExecuteUpdateAsync` on `payment_lines` before invoice lock (**INV-5**, **TC-V06**).
-- **FR-009 (BL-1 / R3-1):** `OperatorShiftCloseService.CloseCoreAsync` (in close tx):
-  1. After shift row lock or working-day advisory lock (`:318` / `:330`), **before** the settle loop (`:347`), lock period invoices with the **same predicates as `StampPeriodInvoicesAsync`** (`CloseRecordId == null`, `Status != "void"`, shift/period filters): `SELECT "Id" FROM invoices WHERE … ORDER BY "Id" FOR UPDATE`.
-  2. Run settle-during-close loop (`SettleSessionDuringCloseAsync`).
-  3. **Repeat** the same invoice lock query **before** `BuildExpectedAsync` (`:355`) so concurrently committed checkouts are locked.
-  4. `StampPeriodInvoicesAsync` keeps its **current predicate query** and stamps **every** matching non-void row (including settle-created and late-committed invoices). **Never** stamp `Status == "void"`. Stamp is **not** limited to the first lock snapshot.
-  Lock DAG: `shift/advisory → invoices (asc) → sessions/settle → customer_members → (re-lock invoices) → stamp` aligned with void `invoices → …` (**TC-V07**, **INV-4**).
+- **FR-009 (BL-1 / R3-1 / R4-1):** `OperatorShiftCloseService.CloseCoreAsync` (in close tx):
+  1. After shift row `FOR UPDATE` or `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` (`:318` / `:330`), **before** the settle loop (`:347`), lock period invoices with the **same predicates as `StampPeriodInvoicesAsync`** (`:501-508`): `SELECT "Id" FROM invoices WHERE … ORDER BY "Id" FOR UPDATE`.
+  2. Run settle-during-close loop (`SettleSessionDuringCloseAsync`); invoices inserted here belong to **this** transaction.
+  3. `BuildExpectedAsync` / `StampPeriodInvoicesAsync`: stamp query **unchanged** — stamp **every** matching non-void row (including settle-created). **Never** stamp `Status == "void"`. **No** post-settle invoice re-lock step (dropped per **R4-1**).
+  Lock DAG: `shift/advisory → invoices (asc) → settle → customer_members → stamp` — same global order as void `invoices → payment_lines → customer_members → catalog_items` (**TC-V07**, **INV-4**).
+- **FR-009c (R4-1, working-day):** When `ShiftsEnabled == false`, every invoice-inserting confirm path takes `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` **inside its transaction before insert**, including `FinalizeFromPendingAsync` for **session confirm** and **buffet-only confirm** (`DomainServices.cs` `:351+`, `:414`). Checkout either completes before close holds the advisory lock (invoice included in step 1) or **blocks** on the lock until close commits (next period). Shift-enabled mode unchanged (`EnsureOpenShiftForMoneyAsync` already serializes on open shift row).
 - **FR-009b:** `VoidAsync` follows same invoice/member/catalog lock order after acquiring invoice row lock (no shift lock required when void only touches one invoice).
 - **FR-010**: Role guard remains Manager/Owner on base; note **UX-019B** will remove stored `Owner` — no Owner migration in this PR.
 
@@ -156,7 +156,7 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 | TC-V04 | `SaveChangesInterceptor` throws on `invoice.void` audit and/or `CatalogItemEntity` restock save | Fresh `DbContext`: `invoice.Status == "confirmed"`; wallet/loyalty/stock/audit unchanged |
 | TC-V05 | Void `CloseRecordId != null` | `409 invoice_in_closed_period`; nothing changes |
 | TC-V06 | Void vs C2C confirm/reject | Sequential: void then C2C → `409 invoice_voided`, line `Pending`. Barrier: winner-dependent (void first → 409/Pending; C2C first → C2C success then void `204`); never confirm/reject **after** `invoice.void` audit |
-| TC-V07 | Void vs shift close | M-V02: shift-lock + void **pause before** invoice `FOR UPDATE` (no invoice barrier). Partition runs. **Variant:** close with member settle ∥ void of another invoice same member → no deadlock; all period invoices stamped; no void invoice stamped |
+| TC-V07 | Void vs shift close | M-V02: shift/advisory-lock + void pause before invoice `FOR UPDATE`. **T041b (shift):** pre-existing invoice same member. **T041c (working-day, R4-1):** checkout creates new invoice J mid-close while settle holds M; void J — no deadlock/`shift_busy`; voided invoice never stamped |
 | TC-V08 | Cancellation / missing member row | All-or-nothing; no silent skip |
 | TC-V09 | Operator void; legacy Owner (post-019B note) | Operator `403`; document interaction with 019B separately |
 | TC-V10 | Walk-in void twice + parallel | First succeeds, 1 audit; repeats non-mutating |
@@ -210,7 +210,7 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 | C2C on voided invoice | **`409 invoice_voided`** after invoice `FOR UPDATE` |
 | Client `restockBuffet` | Explicit `true`/`false` when checkbox shown; omit when hidden |
 | Concurrency test harness | External connection holds invoice `FOR UPDATE` until N waiters block; **no** `ManualResetEventSlim`-only overlap |
-| PR-R2 (`UX-021`) | Also edits `OperatorShiftCloseService` — **rebases onto `main` after PR-R1 merges** |
+| PR-R2 (`UX-021`) | Also edits `OperatorShiftCloseService` / working-day close — **rebases after PR-R1** and **must preserve** `WorkingDayCloseAdvisoryLock` serialization on invoice insert (**FR-009c**) |
 
 **STOP before implement.** Await **PLAN GO** and `APPROVED: implement specs/060-ux-019a-voidasync`.
 
@@ -226,7 +226,8 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 
 - `OperatorBillService` (void, C2C confirm/reject, `ListPendingCardToCardAsync` filter)
 - `OperatorMemberServices` void reversal (S8 lock; no `EnsureMemberAsync`)
-- `OperatorShiftCloseService` (invoice `FOR UPDATE` before `BuildExpectedAsync`; stamp locked rows only)
+- `OperatorShiftCloseService` (invoice `FOR UPDATE` before settle; stamp all matching non-void)
+- `DomainServices.cs` (`FinalizeFromPendingAsync`: working-day advisory lock before invoice insert — **FR-009c**)
 - `OperatorControllers` + `openapi.json`
 - `wwwroot/operator/app.js`, `cp-layer.js` (minimal checkbox helper), `index.html` (§1.الف markup + void-checkbox CSS)
 - New/updated tests under `tests/GameClub.Server.Tests/`

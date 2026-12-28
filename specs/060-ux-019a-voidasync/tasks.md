@@ -1,7 +1,7 @@
 # Tasks: UX-019A — `VoidAsync` remediation (`060-ux-019a-voidasync`)
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) · `REPORT-r3.md` **sha256** `3eb1d9534260938594035495196e3eedff029d9af1991ef5153b2c076fe75860`  
-**Branch**: `cursor/batch01-pr-r1-voidasync` · **Plan r4**  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) · `REPORT-r4.md` **sha256** `8c5954272995d1656959b7cf428a89c91783d339e95a28d8961fa835e9be57d8`  
+**Branch**: `cursor/batch01-pr-r1-voidasync` · **Plan r5**  
 **Status**: Stage 1 — **STOP before implement**.  
 **Rule**: TDD RED→GREEN. Server concurrency requests use **active Manager** session (401/403 must not block before locks). **M-V02:** external **shift/advisory** lock + **`DbCommandInterceptor`** pause before void invoice `FOR UPDATE` (not invoice barrier). **Parallel void/C2C:** `InvoiceRowLockBarrier` on invoice row. **No sleeps.** **TC-V04:** `SaveChangesInterceptor`. Mutants M-V01..M-V26 (no M-V17).
 
@@ -10,7 +10,7 @@
 ## Phase 0 — Gate (before any product or test edit)
 
 - [ ] T000 Confirm explicit `APPROVED: implement specs/060-ux-019a-voidasync` from صادق
-- [ ] T001 [P] Re-read Stage 3 allow-list (`OperatorShiftCloseService` included) / forbidden list
+- [ ] T001 [P] Re-read allow-list (`OperatorShiftCloseService`, **`DomainServices.cs`** per FR-009c)
 - [ ] T002 [P] Confirm locked + Ui/Ux hashes; stage-2 blockers mapped in this revision
 - [ ] T003 [P] Base `8817b74fa4b80faac0e60fec2702bef6c01aef2b` or merge latest `main` before product edits
 - [ ] T004 [P] Confirm **no EF migration** (Option A)
@@ -48,13 +48,14 @@
 
 - [ ] T040 **TC-V05** — stamped invoice → `409` (**M-V03**, **TC-V16**)
 - [ ] T041 **TC-V07 / M-V02** — Manager; external shift/advisory lock; close blocked; void paused **before** invoice `FOR UPDATE`; release shift → close 200 → void `409`; `confirmed`, `CloseRecordId`, 0 void audits
-- [ ] T041b **TC-V07 variant** — Manager; close with member settle ∥ void other invoice same member; no deadlock; all period invoices stamped; void invoice not stamped
-- [ ] T041c Partition void-wins vs close-wins (non-M-V02)
+- [ ] T041b **TC-V07 variant (shift mode)** — Manager; close with settle ∥ void **pre-existing** invoice same member
+- [ ] T041c **TC-V07 variant (working-day, R4-1)** — `ShiftsEnabled == false`; external `FOR UPDATE` on member M; close settles M; checkout creating J blocks on **`WorkingDayCloseAdvisoryLock`** (or explicit order: close holds lock before checkout starts); void J; release M; no deadlock/`shift_busy`; voided invoice never stamped
+- [ ] T041d Partition void-wins vs close-wins (non-M-V02)
 
 ### Additional coverage — C2C (R3-3)
 
 - [ ] T050 **TC-V06 sequential** — void commits then confirm/reject → `409 invoice_voided`, `Pending` (**M-V12**, **M-V25** killer)
-- [ ] T050b **TC-V06 barrier** — Manager; invoice barrier; record winner; void-first vs C2C-first; never C2C terminal commit after `invoice.void` audit
+- [ ] T050b **TC-V06 barrier** — Manager; invoice barrier; winner = **HTTP completion order** verified against **`AuditLog` timestamps** (`invoice.void` vs C2C confirm/reject); void-first vs C2C-first; invariant: no C2C terminal audit after void audit
 - [ ] T051 **TC-V09** — active Operator void → `403` (**M-V23**)
 - [ ] T052 **TC-V11** — regression suites
 - [ ] T053 **TC-V12** — UI double-submit
@@ -75,7 +76,8 @@
 
 ## Phase 2 — Server GREEN (void + close + C2C)
 
-- [ ] T100 **R3-1** `CloseCoreAsync`: invoice `ORDER BY "Id" FOR UPDATE` (Stamp predicates) **after shift/advisory, before settle loop**; **repeat before `BuildExpectedAsync`**; stamp all matching non-void rows (not first-snapshot only)
+- [ ] T099 **R4-1** `DomainServices.FinalizeFromPendingAsync`: when `!ShiftsEnabled`, `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` before invoice insert (session + buffet-only)
+- [ ] T100 **R3-1** `CloseCoreAsync`: invoice `ORDER BY "Id" FOR UPDATE` **after shift/advisory, before settle**; **no** post-settle re-lock; stamp all matching non-void
 - [ ] T101 `VoidAsync`: single tx; invoice `FOR UPDATE`; guards 404 → void replay `204` → `CloseRecordId` `409`
 - [ ] T102 `restockBuffet`: null/omitted ⇒ `true`; honor `false`
 - [ ] T103 **BL-3** `ReverseInvoiceEffectsAsync`: ambient tx; `customer_members FOR UPDATE`; throw if null; **`ReloadAsync`** after lock; **no** `EnsureMemberAsync`
