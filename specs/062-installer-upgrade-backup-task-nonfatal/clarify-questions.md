@@ -1,8 +1,8 @@
-# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r2)
+# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r3)
 
 **Feature dir**: `specs/062-installer-upgrade-backup-task-nonfatal`  
 **Spec**: `spec.md` § Clarifications — **T4** locked by بن (2026-12-28); **T1** / **T2** pending owner confirmation (not blocking plan r2).  
-**Round**: clarify r2 after Stage 2 PLAN NO-GO (`REPORT.md` sha256 `b1fc203720c870f68630359c5ab622a2a15c76b7fe36cefd5415c9f8094e4569`) + owner addendum (**C:** full; TEMP and Task Scheduler store on **C:**; task **Ready** on **2026-12-28**).
+**Round**: plan r3. Disk-full **confirmed**: **C:** **~1.96 GB free (~2%)** (owner, 2026-12-28). See `spec.md` Background / evidence.
 
 **0 open clarify questions** (no new owner ballot items). Stage 1 continues; **STOP before implement**. **No `APPROVED: implement` token.**
 
@@ -43,7 +43,9 @@
 
 ## TECHNICAL
 
-Develop-owned constants **T5**..**T12** in `plan.md` (retry without delete, flag file, CI gate, PS 5.1 capture, timeouts, manual `-LogsDir` resolution).
+Develop-owned constants in `plan.md` (safe writes **FR-014**/**FR-015**, preflight **FR-012**, CI gate, PS 5.1, timeouts in **F-2** follow-up).
+
+**Plan r3 (technical):** **BL-R2-1** safe diagnostic writes on full disk; **BL-R2-2** preflight never throws. Legacy **C:** logs dir noted in `REPORT-r2.md`.
 
 ---
 
