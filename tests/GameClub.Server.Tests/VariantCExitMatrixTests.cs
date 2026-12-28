@@ -9,9 +9,11 @@ namespace GameClub.Server.Tests;
 public sealed class VariantCExitMatrixTests(GameClubWebApplicationFactory factory) : IAsyncLifetime
 {
     private const string PanelOrigin = "http://panel.test";
-    private static readonly string ScreenshotDir =
-        Environment.GetEnvironmentVariable("OPERATOR_PANEL_SCREENSHOT_DIR")
-        ?? "/cursor/stores/bot/briefs/variant-c-mvp-wave1/screenshots";
+
+    private static string ScreenshotDir =>
+        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPERATOR_PANEL_SCREENSHOT_DIR"))
+            ? Path.Combine(Path.GetTempPath(), "checkpoint-variant-c-wave1-screenshots")
+            : Environment.GetEnvironmentVariable("OPERATOR_PANEL_SCREENSHOT_DIR")!;
 
     private static readonly (int W, int H, string Tag)[] Viewports =
     [
@@ -33,11 +35,6 @@ public sealed class VariantCExitMatrixTests(GameClubWebApplicationFactory factor
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(ScreenshotDir);
-        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "*.png"))
-        {
-            File.Delete(path);
-        }
-
         await BrowserInstallGate.EnsureChromiumAsync();
         _playwright = await Playwright.CreateAsync();
         _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
@@ -54,6 +51,11 @@ public sealed class VariantCExitMatrixTests(GameClubWebApplicationFactory factor
     [Fact]
     public async Task exit_matrix_full_screenshots_light_dark()
     {
+        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "*.png"))
+        {
+            File.Delete(path);
+        }
+
         foreach (var theme in new[] { "light", "dark" })
         {
             await CaptureLoginScreenshotsAsync(theme);
@@ -177,7 +179,13 @@ public sealed class VariantCExitMatrixTests(GameClubWebApplicationFactory factor
             await page.ClickAsync("#loginBtn");
             await page.WaitForSelectorAsync("#grid .tile");
             await page.EvaluateAsync(@"() => {
-              cpConfirm({ title: 'overlay', body: 'body', confirmLabel: 'تأیید', cancelLabel: 'انصراف', tone: 'danger' });
+              cpConfirm({
+                title: 'قطع اینترنت ایستگاه ۱؟',
+                body: 'از همین لحظه نرخ می‌شود ۸۰٬۰۰۰ تومان در ساعت (آنلاین روز).',
+                confirmLabel: 'قطع اینترنت',
+                cancelLabel: 'انصراف',
+                tone: 'danger'
+              });
             }");
             await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
             await page.ScreenshotAsync(new PageScreenshotOptions

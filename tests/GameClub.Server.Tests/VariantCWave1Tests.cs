@@ -55,10 +55,45 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#app:not(.hidden)");
         Assert.Equal("مدیر", (await page.InnerTextAsync("#navRoleLabel")).Trim());
-        var normalized = await page.EvaluateAsync<string>(
-            @"() => normalizeOperatorDisplayMessage('فقط مدیر یا مالک می‌تواند این کار را انجام دهد.')");
-        Assert.DoesNotContain("مالک", normalized, StringComparison.Ordinal);
-        Assert.Contains("مدیر", normalized, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task W1_T02_malik_403_from_api_renders_without_malik_in_error()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "operator");
+        await page.FillAsync("#pin", "1111");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await page.WaitForFunctionAsync(@"() => !!document.querySelector('#manualSettleList .pending-empty')");
+        await page.RouteAsync("**/api/operator/users", async route =>
+        {
+            if (route.Request.Method is "GET")
+            {
+                await route.FulfillAsync(new()
+                {
+                    Status = 403,
+                    ContentType = "application/json",
+                    Body = """{"code":"forbidden","message":"فقط مدیر یا مالک می‌تواند این کار را انجام دهد."}""",
+                });
+                return;
+            }
+
+            await route.ContinueAsync();
+        });
+        await page.EvaluateAsync(@"async () => {
+          try { await api('/api/operator/users'); } catch (_) {}
+        }");
+        await page.WaitForFunctionAsync(@"() => {
+          const el = document.getElementById('error');
+          return el && String(el.textContent || '').trim().length > 0;
+        }");
+        var err = await page.InnerTextAsync("#error");
+        Assert.DoesNotContain("مالک", err, StringComparison.Ordinal);
+        Assert.Contains("مدیر", err, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -118,6 +153,15 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
             Assert.True(res.IsSuccessStatusCode);
             Assert.StartsWith("font/", res.Content.Headers.ContentType?.MediaType ?? "", StringComparison.OrdinalIgnoreCase);
         }
+
+        var page = await _panel!.NewPanelPageAsync();
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html");
+        var fontsOk = await page.EvaluateAsync<bool>(@"async () => {
+          const specs = ['400 16px Vazirmatn', '500 16px Vazirmatn', '700 16px Vazirmatn', '900 16px Vazirmatn'];
+          for (const s of specs) await document.fonts.load(s);
+          return specs.every(s => document.fonts.check(s));
+        }");
+        Assert.True(fontsOk);
     }
 
     [Theory]
@@ -148,32 +192,35 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         var page = await _panel!.NewPanelPageAsync();
         await page.GotoAsync($"{PanelOrigin}/operator/index.html");
         await page.FocusAsync("#loginBtn");
-        var outline = await page.EvaluateAsync<string>(@"() => {
+        var probe = await page.EvaluateAsync<string>(@"() => {
           const b = document.getElementById('loginBtn');
           b.focus();
           const s = getComputedStyle(b);
-          return s.outlineWidth + '|' + s.boxShadow;
+          return [s.outlineWidth, s.outlineStyle, s.boxShadow].join('|');
         }");
-        Assert.Contains("2px", outline, StringComparison.Ordinal);
+        var parts = probe.Split('|');
+        Assert.Contains("2px", parts[0], StringComparison.Ordinal);
+        Assert.Contains("solid", parts[1], StringComparison.Ordinal);
+        Assert.True(string.IsNullOrWhiteSpace(parts[2]) || parts[2] == "none", "focus ring must not rely on box-shadow");
     }
 
     [Fact]
     public async Task W1_T05b_dark_theme_tokens_on_login_surfaces()
     {
+        await S3TestHelpers.ResetAsync(factory);
         var page = await _panel!.NewPanelPageAsync();
-        await page.GotoAsync($"{PanelOrigin}/operator/index.html");
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#grid .tile");
         await page.EvaluateAsync(@"() => window.cpApplyTheme('dark')");
         await page.WaitForFunctionAsync(@"() => document.documentElement.getAttribute('data-theme') === 'dark'");
-        var sample = await page.EvaluateAsync<string>(@"() => {
-          const input = document.querySelector('#login input:not([type=checkbox])');
-          const panel = document.querySelector('.cp-panel') || document.querySelector('#login');
-          const i = input ? getComputedStyle(input) : null;
-          const p = panel ? getComputedStyle(panel) : null;
-          return [i?.backgroundColor, i?.color, p?.backgroundColor, p?.color].join('|');
-        }");
-        Assert.Contains("rgb", sample, StringComparison.Ordinal);
-        var lockup = await page.GetAttributeAsync("#loginBrandLockup", "src") ?? "";
-        Assert.Contains("checkpoint-lockup-stacked-dark.svg", lockup, StringComparison.Ordinal);
+        var panelBg = await page.EvaluateAsync<string>(
+            @"() => getComputedStyle(document.querySelector('section.panel')).backgroundColor");
+        Assert.Equal("rgb(18, 24, 28)", panelBg);
+        var lockup = await page.GetAttributeAsync("#appHeaderMark", "src") ?? "";
+        Assert.Contains("checkpoint-mark-dark.svg", lockup, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -195,6 +242,7 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
 
     [Theory]
     [InlineData(320, 568)]
+    [InlineData(360, 640)]
     [InlineData(390, 844)]
     public async Task W1_T06b_bottom_nav_tabs_hittable_and_64px_tall(int w, int h)
     {
@@ -209,18 +257,38 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         var height = await page.EvaluateAsync<double>(
             @"() => Math.round(document.getElementById('navBottomNav').getBoundingClientRect().height)");
         Assert.InRange(height, 64, 66);
-        var tabBox = await page.Locator("#navBottomNav .nav-bottom-tab").Last.BoundingBoxAsync();
-        Assert.NotNull(tabBox);
-        Assert.True(tabBox!.X + tabBox.Width <= w + 1, "all tabs fit in viewport width");
-        for (var i = 0; i < 5; i++)
-        {
-            await page.Locator("#navBottomNav .nav-bottom-tab").Nth(i).ClickAsync(new LocatorClickOptions { Force = true });
-        }
-        var pad = await page.EvaluateAsync<double>(@"() => {
-          const sc = document.getElementById('appMainScroll');
-          return sc ? parseFloat(getComputedStyle(sc).paddingBottom) : 0;
+        var tabProbe = await page.EvaluateAsync<string>(@"() => {
+          const w = window.innerWidth;
+          return [...document.querySelectorAll('#navBottomNav .nav-bottom-tab')].map(btn => {
+            const r = btn.getBoundingClientRect();
+            const cx = r.left + r.width / 2;
+            const cy = r.top + r.height / 2;
+            const hit = document.elementFromPoint(cx, cy);
+            const hittable = !!(hit && (hit === btn || btn.contains(hit)));
+            return [r.x, r.x + r.width, w, hittable ? 1 : 0].join(':');
+          }).join('|');
         }");
-        Assert.InRange(pad, 84, 96);
+        foreach (var chunk in tabProbe.Split('|', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = chunk.Split(':');
+            Assert.Equal(4, p.Length);
+            var x = double.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture);
+            var right = double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(x >= -0.5 && right <= w + 0.5, $"tab out of viewport: {chunk}");
+            Assert.Equal("1", p[3]);
+        }
+
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"pending\"]");
+        Assert.Equal("pending", await page.GetAttributeAsync("#app", "data-nav-active"));
+
+        if (w <= 360)
+        {
+            var pad = await page.EvaluateAsync<double>(@"() => {
+              const sc = document.getElementById('appMainScroll');
+              return sc ? parseFloat(getComputedStyle(sc).paddingBottom) : 0;
+            }");
+            Assert.InRange(pad, 100, 125);
+        }
     }
 
     [Fact]
@@ -296,7 +364,35 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         }
     }
 
+    [Fact]
+    public async Task W1_T03b_pending_lists_render_empty_placeholders_after_login()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "operator");
+        await page.FillAsync("#pin", "1111");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#app:not(.hidden)");
+        await page.EvaluateAsync(@"async () => {
+          await refreshManualSettle();
+          await refreshPendingC2c();
+          await refreshPendingWalletTopups();
+        }");
+        await page.WaitForFunctionAsync(@"() => !!document.querySelector('#pendingWalletList .pending-empty')?.textContent?.trim()");
+        var manual = await page.EvaluateAsync<string>(
+            @"() => document.querySelector('#manualSettleList .pending-empty')?.textContent || ''");
+        var c2c = await page.EvaluateAsync<string>(
+            @"() => document.querySelector('#pendingC2cList .pending-empty')?.textContent || ''");
+        var wallet = await page.EvaluateAsync<string>(
+            @"() => document.querySelector('#pendingWalletList .pending-empty')?.textContent || ''");
+        Assert.Contains("صف تسویه", manual, StringComparison.Ordinal);
+        Assert.Contains("کارت‌به‌کارت", c2c, StringComparison.Ordinal);
+        Assert.Contains("کیف پول", wallet, StringComparison.Ordinal);
+    }
+
     [Theory]
+    [InlineData(320, 568)]
     [InlineData(740, 360)]
     [InlineData(667, 375)]
     public async Task W1_T08_landscape_pending_third_empty_line_visible(int w, int h)
@@ -311,26 +407,17 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.WaitForSelectorAsync("#navBottomNav");
         await page.EvaluateAsync(@"() => window.navGo('pending')");
         await page.WaitForSelectorAsync("#pendingWalletList .pending-empty");
-        var scrollProof = await page.EvaluateAsync<string>(@"() => {
+        var walletCopy = await page.InnerTextAsync("#pendingWalletList .pending-empty");
+        Assert.Contains("شارژ کیف پول در انتظاری وجود ندارد", walletCopy, StringComparison.Ordinal);
+        var clearance = await page.EvaluateAsync<double>(@"() => {
           const li = document.querySelector('#pendingWalletList .pending-empty');
           const nav = document.getElementById('navBottomNav');
           const sc = document.getElementById('appMainScroll');
-          if (!li || !nav || !sc) return 'missing';
-          const gapAt0 = nav.getBoundingClientRect().top - li.getBoundingClientRect().bottom;
+          if (!li || !nav || !sc) return -999;
           sc.scrollTop = sc.scrollHeight;
-          const gapAtMax = nav.getBoundingClientRect().top - li.getBoundingClientRect().bottom;
-          const range = sc.scrollHeight - sc.clientHeight;
-          return [gapAt0, gapAtMax, range, nav.getBoundingClientRect().height].join(',');
+          return nav.getBoundingClientRect().top - li.getBoundingClientRect().bottom;
         }");
-        var parts = scrollProof.Split(',');
-        Assert.Equal(4, parts.Length);
-        var gapAt0 = double.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
-        var gapAtMax = double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
-        var range = double.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture);
-        var navH = double.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
-        Assert.InRange(navH, 64, 66);
-        Assert.True(range > 48, $"pending scroll range {range}");
-        Assert.True(gapAtMax + 8 >= gapAt0, "scrolling moves wallet empty state toward nav clearance");
+        Assert.True(clearance >= 2, $"wallet empty clearance {clearance}px at {w}x{h}");
     }
 
     [Fact]
@@ -377,6 +464,140 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
           return r.right >= window.innerWidth - 260 && r.left >= window.innerWidth - 280;
         }");
         Assert.True(onRight);
+    }
+
+    [Fact]
+    public async Task W1_T14_hamburger_and_topbar_hidden()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "operator");
+        await page.FillAsync("#pin", "1111");
+        await page.ClickAsync("#loginBtn");
+        await page.WaitForSelectorAsync("#navBottomNav");
+        Assert.True(await page.EvaluateAsync<bool>(@"() => {
+          const btn = document.getElementById('navMenuBtn');
+          const bar = document.getElementById('navTopbar');
+          const hidden = el => !el || getComputedStyle(el).display === 'none';
+          return hidden(btn) && hidden(bar);
+        }"));
+    }
+
+    [Fact]
+    public async Task W1_T16_operator_more_sheet_omits_manager_only_rows()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "operator");
+        await page.FillAsync("#pin", "1111");
+        await page.ClickAsync("#loginBtn");
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
+        await page.WaitForSelectorAsync(".cp-pick-row");
+        var body = await page.InnerTextAsync("#cpLayerRoot .cp-panel");
+        Assert.Contains("گزارش", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("نرخ‌ها و تنظیمات", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("کاربران و امنیت", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task W1_T17_pending_badge_bottom_visible_when_count_positive()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var apiClient = factory.CreateClientWithKey();
+        await S3TestHelpers.RegisterPc(apiClient, "PC-BADGE", PilotSeed.PcNormalGroupId);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(apiClient, "PC-BADGE", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 15, 0);
+        await S3TestHelpers.CheckpointAsync(apiClient, sessionId, S3TestHelpers.T(2026, 6, 3, 15, 0));
+        await S3TestHelpers.CheckpointAsync(apiClient, sessionId, S3TestHelpers.T(2026, 6, 3, 14, 30));
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "operator");
+        await page.FillAsync("#pin", "1111");
+        await page.ClickAsync("#loginBtn");
+        await page.EvaluateAsync(@"() => navGo('pending')");
+        await OperatorPanelPlaywrightHelper.RefreshManualSettleAsync(page);
+        await page.WaitForFunctionAsync(
+            @"() => !!document.querySelector('#manualSettleList li:not(.pending-empty)')");
+        await page.WaitForFunctionAsync(@"() => {
+          const b = document.getElementById('navPendingBadgeBottom');
+          return b && !b.classList.contains('hidden') && (b.textContent || '').trim().length > 0;
+        }");
+    }
+
+    [Fact]
+    public async Task W1_T30_owner_more_sheet_includes_manager_nav_rows()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "owner");
+        await page.FillAsync("#pin", "5678");
+        await page.ClickAsync("#loginBtn");
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
+        await page.WaitForSelectorAsync(".cp-pick-row");
+        var body = await page.InnerTextAsync("#cpLayerRoot .cp-panel");
+        Assert.Contains("نرخ‌ها و تنظیمات", body, StringComparison.Ordinal);
+        Assert.Contains("کاربران و امنیت", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task W1_T31_no_demo_button_in_rendered_dom()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var page = await _panel!.NewPanelPageAsync();
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        Assert.True(await page.EvaluateAsync<bool>(@"() => {
+          const t = document.body.innerText || '';
+          if (/دموی|demo/i.test(t)) return false;
+          return !document.querySelector('#navDemoBtn, [data-demo], button.demo');
+        }"));
+    }
+
+    [Fact]
+    public async Task W1_T32_close_session_selected_row_uses_accent_outline()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        await S3TestHelpers.EnableShiftsAsync(mgr, true);
+        await S3TestHelpers.OpenShiftAsync(mgr);
+        var apiClient = factory.CreateClientWithKey();
+        await S3TestHelpers.RegisterPc(apiClient, "PC-CLOSE", PilotSeed.PcNormalGroupId);
+        await S3TestHelpers.StartSession(apiClient, "PC-CLOSE");
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
+        await page.FillAsync("#username", "manager");
+        await page.FillAsync("#pin", "1234");
+        await page.ClickAsync("#loginBtn");
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"shift\"]");
+        await page.WaitForSelectorAsync("#closePreviewBtn", new() { State = WaitForSelectorState.Visible });
+        await page.ClickAsync("#closePreviewBtn");
+        await page.WaitForSelectorAsync("#closeSessionList button[data-action='settle']");
+        await page.ClickAsync("#closeSessionList button[data-action='settle']");
+        await page.WaitForSelectorAsync("#closeSessionList .cp-close-session-selected");
+        Assert.True(await page.EvaluateAsync<bool>(@"() => {
+          const row = document.querySelector('.cp-close-session-selected');
+          if (!row) return false;
+          const probe = document.createElement('span');
+          probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--cp-accent').trim();
+          document.body.appendChild(probe);
+          const accentRgb = getComputedStyle(probe).color;
+          probe.remove();
+          const outline = getComputedStyle(row).outlineColor;
+          const w = getComputedStyle(row).outlineWidth;
+          const s = getComputedStyle(row).outlineStyle;
+          return accentRgb === outline && w === '2px' && s === 'solid';
+        }"));
     }
 
     [Fact]

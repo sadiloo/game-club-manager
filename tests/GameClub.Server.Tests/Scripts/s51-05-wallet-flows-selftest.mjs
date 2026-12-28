@@ -897,5 +897,27 @@ const PERCENT_ERR = {
   await until(() => !layerOpen(win), "layer closed");
 }
 
+/* ===================== M-8: multiline corrections body ===================== */
+{
+  const win = boot((req) => {
+    if (req.url.includes("/wallet/corrections")) {
+      return jsonRes([
+        { atUtc: "2026-06-01T10:00:00Z", beforeAmountToman: 1000, afterAmountToman: 2000, beforeGiftToman: 0, afterGiftToman: 100 },
+        { atUtc: "2026-06-02T11:00:00Z", beforeAmountToman: 2000, afterAmountToman: 2500, beforeGiftToman: 100, afterGiftToman: 150 },
+      ]);
+    }
+    return baseHandler()(req);
+  });
+  void Promise.resolve(win.document.getElementById("mgrCorrectionsBtn").onclick()).catch(() => {});
+  await until(() => layerOpen(win), "corrections multiline open");
+  const body = $(win, ".cp-body");
+  assert(body, "M-8 body node");
+  const lines = (body.textContent || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  assert(lines.length >= 2, "M-8 at least two correction lines, got " + lines.length);
+  assert((body.textContent || "").includes("\n"), "M-8 newline preserved in body");
+  click(win, '[data-cp="primary"]');
+  await until(() => !layerOpen(win), "M-8 closed");
+}
+
 console.log("s51-05-wallet-flows-selftest: ok");
 process.exit(0);

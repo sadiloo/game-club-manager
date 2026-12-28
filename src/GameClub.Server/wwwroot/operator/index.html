@@ -262,7 +262,7 @@
     #firstRunSetup .cp-field-error, #backupSecondarySection .cp-field-error, #setupServerError, #setupStatusFail { color: var(--cp-error-fg); font-size: 0.85rem; margin: 0; }
     #firstRunSetup input[aria-invalid="true"], #backupSecondaryPath[aria-invalid="true"] { border-color: var(--cp-error-fg); }
     #firstRunSetup .setup-check { display: flex; align-items: center; gap: 0.35rem; min-height: 44px; }
-    #firstRunSetup .kioskpw-save, #backupSaveBtn { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: var(--cp-accent); color: var(--cp-surface); font-weight: 500; cursor: pointer; }
+    #firstRunSetup .kioskpw-save, #backupSaveBtn { width: 100%; min-height: 48px; border: none; border-radius: 8px; background: var(--cp-primary); color: var(--cp-on-primary); font-weight: 500; cursor: pointer; }
     #firstRunSetup .kioskpw-save:disabled, #backupSaveBtn:disabled, #backupCheckBtn:disabled { background: var(--cp-disabled-text); cursor: default; }
     #backupSecondarySection .backup-actions { display: flex; flex-direction: row; gap: 0.5rem; }
     #backupCheckBtn, #backupRetryBtn, #setupStatusRetry { min-height: 44px; }
@@ -310,7 +310,7 @@
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 2l16 16M7 7a4 4 0 006 6'/%3E%3Cpath d='M1 10s3-6 9-6a11 11 0 014 2'/%3E%3C/svg%3E");
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 2l16 16M7 7a4 4 0 006 6'/%3E%3Cpath d='M1 10s3-6 9-6a11 11 0 014 2'/%3E%3C/svg%3E");
     }
-    button:not(.hidden):not(.cat-item):not(.customer-hit):not(.nav-item):not(.nav-menu-btn):not(.pin-eye-btn):not(.kioskpw-eye) { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cp-border-strong); background-color: var(--cp-surface); color: var(--cp-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    button:not(.hidden):not(.cat-item):not(.customer-hit):not(.nav-item):not(.nav-menu-btn):not(.pin-eye-btn):not(.kioskpw-eye):not(.nav-bottom-tab):not(.cp-btn-primary):not(.cp-btn-danger) { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cp-border-strong); background-color: var(--cp-surface); color: var(--cp-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
     button.cat-item, button.customer-hit { display: block; width: 100%; text-align: right; justify-content: flex-start; }
     button.hidden { display: none !important; }
     @media (max-width: 767px) { button { min-height: 44px; } }
@@ -324,7 +324,8 @@
     #confirmBtn, #loginBtn, #setupSubmitBtn, #closeShiftBtn, #saveCafeSettingsBtn, .btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
     .btn-secondary, #logoutBtn { background: var(--cp-surface); }
     #cancelBillBtn, #voidInvoiceBtn, .btn-danger { color: var(--cp-danger); border-color: var(--cp-danger); }
-    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font: inherit; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--cp-border-input); border-radius: 10px; background: var(--cp-surface); width: 100%; max-width: 100%; }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font: inherit; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--cp-border-input); border-radius: 10px; background: var(--cp-surface); color: var(--cp-text); width: 100%; max-width: 100%; }
+    html[data-theme="dark"] { color-scheme: dark; }
     section.panel { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 20px; margin: 0 0 16px; }
     #grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
     .tile { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 14px; min-height: 112px; border-inline-end-width: 4px; }
@@ -442,9 +443,11 @@
     }
     body.cp-layer-open #navBottomNav { display: none !important; }
     .nav-bottom-tabs { display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; margin: 0; padding: 2px 4px; list-style: none; gap: 0; box-sizing: border-box; height: 56px; align-items: stretch; }
+    .nav-bottom-tabs > li { flex: 1 1 0; min-width: 0; display: flex; }
     .nav-bottom-tab {
+      width: 100%; min-width: 0; padding: 0 2px; box-sizing: border-box;
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-      min-height: 44px; max-height: 56px; min-width: 0; flex: 1 1 0; border: none; background: transparent; color: var(--cp-muted);
+      min-height: 44px; max-height: 56px; border: none; background: transparent; color: var(--cp-muted);
       font: inherit; font-size: 10px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; border-radius: var(--cp-radius-sm); position: relative;
     }
     .nav-bottom-tab[aria-current="page"] { color: var(--cp-primary); background: var(--cp-primary-soft); font-weight: 600; }
@@ -459,6 +462,7 @@
         padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
         scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
       }
+      #appScrollSpacer { height: 140px; }
     }
     @media (min-width: 1024px) {
       #appMainScroll { padding-bottom: 0; }
@@ -488,6 +492,11 @@
     @media (max-width: 360px) {
       .nav-bottom-tab { font-size: 0; gap: 0; }
       .nav-bottom-tab .nav-item-icon { width: 24px; height: 24px; mask-size: 24px 24px; -webkit-mask-size: 24px 24px; }
+      #appScrollSpacer { height: 160px; }
+      #appMainScroll {
+        padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+        scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+      }
     }
     #app[data-nav-mode="single"][data-nav-active="hall"] :is(#manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="customers"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
