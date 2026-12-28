@@ -1,165 +1,208 @@
 # Implementation Plan: Non-fatal `CheckpointDailyBackup` registration on upgrade (`062-installer-upgrade-backup-task-nonfatal`)
 
-**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Date**: 2026-12-28 | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Date**: 2026-12-28 | **Plan r2 + disk-full addendum** | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `specs/062-installer-upgrade-backup-task-nonfatal/spec.md` (**0 open clarify questions**, **T1**..**T9**).
+**Input**: `spec.md`; Stage 2 `REPORT.md` (sha256 `b1fc203720c870f68630359c5ab622a2a15c76b7fe36cefd5415c9f8094e4569`); owner addendum (C: full, TEMP on C:).
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
 ## Summary
 
-Refactor daily-backup task registration so **upgrade `upgrade-start`** survives `schtasks` failures (environmental `0x80004005`), with retries and support logging, while **fresh `backup`** remains fatal. Implementation stays in installer PowerShell and Pester; no C# unless discovered mandatory (none expected).
+**Leading hypothesis (owner evidence, not proven in repo logs):** system drive **C:** was full; `%TEMP%` and the Windows Task Scheduler store live on **C:**; existing `CheckpointDailyBackup` remained **Ready** (last run **2026-12-28**, result 0). `schtasks /Create /XML … /F` returning `0x80004005` is **most likely disk-full**, not a stale task. Mitigation: never `/Delete` the task on failure; retry **`/Create /F` only** ( `/F` replaces definition in place); on upgrade warn and continue; log free space + schtasks output; persistent `backup-task-missing.flag`.
 
 ## Technical context
 
 | Item | Value |
 | --- | --- |
-| Language | PowerShell 5.1+ (postinstall); Pester in `installer/tests` |
-| Primary scripts | `Register-CheckpointDailyBackup.ps1`, `CheckpointInstall.Common.psm1`, `server-postinstall.ps1` |
-| Testing | New `UpgradeDailyBackupTaskNonfatal.Tests.ps1`; optional extension to `Ps51ShortTempPath.Tests.ps1` stub only |
-| CI | Ubuntu: Pester via existing installer test entrypoints; no new workflow required |
-| Constraints | Stage 1 = specs only; TDD; behavioural mutant killers only; zero invented Persian |
+| Runtime | Windows PowerShell **5.1** (postinstall / register); tests must pass on **Windows CI** |
+| Scripts | `CheckpointInstall.Common.psm1`, `Register-CheckpointDailyBackup.ps1`, `server-postinstall.ps1` |
+| Tests | `installer/tests/UpgradeDailyBackupTaskNonfatal.Tests.ps1` (NEW) |
+| CI gate | Job **`windows-2022 installer`** → `scripts/windows/ci-installer.ps1` — file **must** appear in `$staticTests` |
+| Linux pwsh 7 | May run harness smoke locally; **does not** substitute for PS 5.1 stderr/`Continue` proof (**M-17**) |
 
-## Constitution check
+## Constitution check (plan-only push)
 
 | Gate | Status |
 | --- | --- |
-| Spec Kit Stage 1 only | PASS |
-| File fence Stage 1 = `specs/062-*/**` only | PASS |
-| TDD RED→GREEN | PASS |
-| No PR / no implement on Stage 1 push | PASS |
+| Spec-only diff | PASS |
+| No implement / no APPROVED token | PASS |
+| TDD order in tasks.md | PASS |
 
 ---
 
 ## Architecture
 
-### 1. Registration core (FR-001, FR-002)
+### 1. Registration core (**FR-001**, **FR-002**, **FR-003**, **FR-013**)
 
-Add `Invoke-CheckpointRegisterDailyBackup` in `CheckpointInstall.Common.psm1` (exported) that:
+`Invoke-CheckpointRegisterDailyBackup` in `CheckpointInstall.Common.psm1`:
 
-1. Builds the same task XML as today (logic may move from `Register-CheckpointDailyBackup.ps1` or the script dot-sources/calls the helper).
-2. For each attempt: run `/Create /XML ... /F`, capture **merged** stdout+stderr, append one block to `checkpoint-daily-backup-register.log` with attempt number and exit code.
-3. On non-zero exit: run `/Delete /TN CheckpointDailyBackup /F` (capture optional), `Start-Sleep -Seconds 1`, retry until **T5** attempts exhausted.
-4. Returns `@{ Ok = $true }` or `@{ Ok = $false; ExitCode = ...; Attempts = ...; LastCombinedOutput = ... }`.
+1. **Disk preflight** (**FR-012**, upgrade path only when caller sets `-LogUpgradePreflight`): resolve drives for `%TEMP%` (or `[System.IO.Path]::GetTempPath()`), `%SystemDrive%` (or `C:` root), and `LogsDir` root; record `freeTempMB=`, `freeSystemMB=`, `freeDataMB=` (omit or duplicate when same drive). Append one `upgrade.log` line **before** first registration attempt when `upgrade-start` runs.
+2. Build task XML (unchanged semantics: SYSTEM, 09:00 Tehran, XML-escaped args).
+3. **Temp XML** (`checkpoint-daily-backup-task.xml` under temp): write with try/catch. **Write failure** (e.g. TEMP full) → treat as registration failure for that attempt: log `tempXmlWriteFailed=1` + exception message to `checkpoint-daily-backup-register.log`; do **not** call `schtasks` without XML; count toward attempt budget. **Always** remove temp XML in `finally` (best-effort; swallow remove errors, log if remove fails).
+4. **Retry loop (max 3, 1 s delay):** only `schtasks /Create /TN CheckpointDailyBackup /XML <path> /F`. **No `/Delete` ever** in this feature (**BL-1**). `/F` overwrites when scheduler accepts the create; when create fails, the prior task (if any) remains.
+5. **Native capture (**BL-5**):** for each schtasks call, save `$ErrorActionPreference`, set **`Continue`**, invoke, merge streams to string (`2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { $_ } }`), read `$LASTEXITCODE`, restore preference. Apply to `/Create`, `/Query`, `/Change`.
+6. **Timeout (**T11** follow-up):** each schtasks invocation bounded (e.g. **120 s** via `Start-Process -Wait` wrapper or job timeout); on timeout log `timedOut=1` and treat as failure for that attempt.
+7. After final failure: `schtasks /Query /TN CheckpointDailyBackup` → log `taskPresent=true|false` in register log; return `@{ Ok=$false; … }`.
 
-`Register-CheckpointDailyBackup.ps1` becomes a thin CLI wrapper: parameters `-BackupScriptPath`, `-SecondaryBackupDir`, `-LogsDir`, `-FailureMode` (`Stop` | `WarnUpgrade`), default `Stop`.
+`Register-CheckpointDailyBackup.ps1`: `-BackupScriptPath`, `-SecondaryBackupDir`, `-LogsDir`, `-InstallDir` (manual layout), `-FailureMode` (`Stop` | `WarnUpgrade`), `-InstallPhase` (for **FR-005** routing audit). Default `Stop`.
 
-### 2. Postinstall wiring (FR-003, FR-004, FR-005, FR-006)
+**Manual `-LogsDir`:** postinstall passes `Join-Path $layout.DataRoot 'logs'` (e.g. `F:\Checkpoint\logs`). Manual run: `-LogsDir` explicit, else `Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir` → `DataRoot\logs`.
 
-| Phase | `-FailureMode` | On register `Ok=$false` |
+### 2. Postinstall wiring (**FR-005**..**FR-008**)
+
+| `InstallPhase` | `-FailureMode` | Register failure after retries |
 | --- | --- | --- |
-| `backup` (fresh) | `Stop` | Throw (trap → **139**) — same as today |
-| `upgrade-start` | `WarnUpgrade` | `Write-CheckpointDailyBackupRegisterWarning` (new): **T6** INI + **T7** `upgrade.log`; **do not throw**; continue to `Start-Service` |
+| `upgrade-start` | `WarnUpgrade` | Warn artifacts; **no throw**; `Start-Service`; exit **0** |
+| `backup` | `Stop` | Throw → trap → **139** |
+| `install-all` upgrade | Both blocks run | `upgrade-start` may warn; later `backup` still **Stop** (**C10**) |
 
-`Write-CheckpointDailyBackupRegisterWarning` (new in Common.psm1):
+Mode from **`InstallPhase`** (and explicit parameter), **never** `$isUpgrade` alone (**M-12**).
 
-- Path: existing `checkpoint-setup-failure.ini` filename (operators already know it); content includes `severity=warning`, `installerExitCode=0`, `phase=upgrade-start`, `message=` English single line with exit code (no Persian).
-- Does **not** call `Exit-CheckpointPostinstallFailure`.
+`Write-CheckpointDailyBackupRegisterWarning`:
 
-Successful `upgrade-start` after a prior warning should clear warning INI when register succeeds (call existing `Clear-CheckpointSetupFailureRecord` before exit **0**, or only when `Ok=$true`).
+- `upgrade.log` append (**English**, **T12**; Persian pending):
 
-### 3. Re-registration (T4)
+```text
+<ISO8601> CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED action=re-run_Setup_to_register_daily_backup freeTempMB=<n> freeSystemMB=<n> freeDataMB=<n> taskPresent=<true|false> lastExit=<code> attempts=<n>
+```
 
-| Mechanism | Exists on `8817b74f`? |
-| --- | --- |
-| Next upgrade `upgrade-start` | Yes — calls register |
-| Fresh install `backup` | Yes |
-| `install-all` | Yes |
-| Server service start | **No** — not added in this feature |
-| Manual `Register-CheckpointDailyBackup.ps1` | Yes — document optional README note in Stage 3 |
+- `<!-- PERSIAN_APPROVED: pending owner; do not ship Farsi until approved -->`
+- `logs\backup-task-missing.flag` — English body (Persian pending); same facts as log line.
+- Optional `checkpoint-setup-failure.ini`: `severity=warning`, `installerExitCode=0`, `phase=upgrade-start`.
+- Clear flag + INI on successful registration (**M-18**, **M-20**).
+
+Preflight line in `upgrade.log` (before register, `upgrade-start` only):
+
+```text
+<ISO8601> checkpointDailyBackup=preflight freeTempMB=<n> freeSystemMB=<n> freeDataMB=<n>
+```
+
+Warning line repeats free-space fields when register fails.
+
+### 3. Re-registration (**T4**, بن)
+
+Next installer run only (no server hook). Manual elevated `Register-CheckpointDailyBackup.ps1`.
+
+### 4. `/Change /TZ` (**follow-up**)
+
+Log non-zero exit; do not fail success if `/Create` succeeded.
 
 ---
 
-## Stage 3 allow-list (planned; **not implemented this Stage 1 push**)
+## Stage 3 allow-list
 
 ```text
 installer/tools/CheckpointInstall.Common.psm1
 installer/tools/Register-CheckpointDailyBackup.ps1
 installer/tools/server-postinstall.ps1
-installer/tests/UpgradeDailyBackupTaskNonfatal.Tests.ps1          (NEW)
-installer/tests/Ps51ShortTempPath.Tests.ps1                       (stub block only, if shared stub extracted)
-installer/README.md                                               (optional one English support sentence)
+installer/tests/UpgradeDailyBackupTaskNonfatal.Tests.ps1                    (NEW)
+scripts/windows/ci-installer.ps1                                            ($staticTests + required line)
+installer/README.md                                                         (optional English support note)
 specs/062-installer-upgrade-backup-task-nonfatal/**
 ```
 
-### Strictly forbidden in Stage 3
+**ci-installer.ps1:** append `"UpgradeDailyBackupTaskNonfatal.Tests.ps1"` to `$staticTests`. Add `$staticTestRequiredLines` entry, e.g. `'^UpgradeDailyBackupTaskNonfatal: ok$'` (throw-style driver like `Ps51ShortTempPath`).
 
-- `src/**`, `tests/GameClub.*`, EF migrations
-- Inno `.iss` unless a minimal hook is required (plan expects **none** — PS exit **0** stays success)
-- `PackageRemoval*` / Persian installer strings
-- `scripts/installer-wine/**` (behaviour change is covered by Pester; wine harness update is optional follow-up)
-
----
-
-## TDD order
-
-1. **RED** — Add `UpgradeDailyBackupTaskNonfatal.Tests.ps1` with stub `schtasks` and service stubs; run on base `8817b74f`; save log snippets in `tasks.md`.
-2. **GREEN** — Implement helper + wiring; tests pass on Linux pwsh.
-3. **Mutant pass** — Apply each mutant locally, confirm RED, revert.
-4. **Verify** — `scripts/agent/check-branch-final-newlines.sh 8817b74f`; full Pester suite for `installer/tests` (or project’s documented installer test command).
-
-### RED demos (expected on base `8817b74f`)
-
-| Case | Why RED today |
-| --- | --- |
-| **C1** `CREATE_FAIL_MODE=once` on `upgrade-start` | First fail throws → exit **144**, not **0** |
-| **C2** `CREATE_FAIL_MODE=always` on `upgrade-start` | Exit **144**; `Start-Service` never reached in failure path before abort |
-| **C3** Stub echoes `ERROR: 0x80004005` to stderr | No file `checkpoint-daily-backup-register.log` / no captured text in logs |
-| **C4** `CREATE_FAIL_MODE=always` on `backup` | Already fails (exit **139**) — test documents **fatal** expectation; fails if someone makes fresh non-fatal |
+**Forbidden:** `src/**`, Inno unless unavoidable, invented Persian, committing mutants.
 
 ---
 
 ## Test design (`UpgradeDailyBackupTaskNonfatal.Tests.ps1`)
 
-- Harness pattern: reuse ideas from `scripts/installer-wine/Invoke-BoxPostinstallUpgradeRestore.ps1` (PSDrive `C:`, stub `Start-Service` logging, copy tools to temp) but self-contained in Pester.
-- Place enhanced `schtasks.exe` stub on PATH before real Windows system32 (same as `Ps51ShortTempPath.Tests.ps1`):
-  - Count `/Create` invocations; honor `CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE`.
-  - On fail: `Write-Error` or stderr line containing `0x80004005`; `exit -2147467259`.
-- Prepare upgrade-start: marker + non-empty `preupgrade-dump.current` + dump file (so restore semantics are not confused with register failure).
+- Invoke **real** `server-postinstall.ps1` / registration path with tools copied to temp; stub `schtasks.exe` on PATH; stub `Start-Service` / `Stop-Service`; PSDrive `C:` layout; child invocation quoting matches `Ps51ShortTempPath.Tests.ps1` (quoted arg string).
+- Stub `schtasks` maintains **task state file** (exists / absent). **`/Create /F`** updates state on success; **never** clear state on failed create. **`/Delete` must not be required** for tests to pass.
+- Env **`CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE`**: `off` | `once` | `always` (fail with exit **-2147467259**, distinct stderr/stdout lines).
+- Inject free space: helper accepts scriptblock `GetFreeSpaceMegabytes` override (or env `CHECKPOINT_TEST_FREE_MB_TEMP` etc.) so **C11** can force low values without filling a disk.
 
-### Assertions (behavioural)
+| ID | Scenario | Key asserts |
+| --- | --- | --- |
+| **C1** | `once`, `upgrade-start` + dump | Exit **0**; no warning flag; service started; 2× `/Create` |
+| **C2** | `always`, `upgrade-start` | Exit **0**; flag + warning log; `taskPresent=true` if stub had task; one `START CheckpointServer`; trace `status=ok`, no `upgrade_restore=` |
+| **C3** | `always` | Register log: stderr+stdout lines, `exit=-2147467259`, `attempt=1`..`3`, no `Password=` |
+| **C4** | `always`, `backup` install | Exit **139**; no `severity=warning` |
+| **C5** | `always`, `backup` + **`server.json` present** | Exit **139** (**M-12**) |
+| **C6** | `always`, `-InstallMode upgrade` `-InstallPhase backup` | Exit **139** |
+| **C7** | register ok, `Start-Service` throws | Exit **144**; restore trace |
+| **C8** | success `upgrade-start` + `backup` | `/Change /TZ`; temp XML gone; `downtimeSeconds=` in upgrade.log |
+| **C9** | after C2, delete INI only | Flag + upgrade.log remain; success clears flag |
+| **C10** | `install-all` upgrade, `always` | Exit **139** (fatal second `backup` register) |
+| **C11** | stub low `freeTempMB`/`freeSystemMB`, `always` fail | Preflight + warning lines include low values; exit **0** on upgrade |
+| **C12** | inject temp XML write failure (mock full TEMP) | Counts as register failure; logged `tempXmlWriteFailed`; upgrade warn exit **0** |
 
-| Test | Assert |
-| --- | --- |
-| **C1** | Process exit **0**; no `severity=warning`; stub `Start-Service` log contains `CheckpointServer`; task query stub shows create succeeded on attempt 2 |
-| **C2** | Exit **0**; INI contains `severity=warning` and `installerExitCode=0`; `upgrade.log` matches `checkpointDailyBackup=register_failed`; `Start-Service` called |
-| **C3** | `checkpoint-daily-backup-register.log` contains stub stderr literal `0x80004005` |
-| **C4** | `-InstallPhase backup` (install mode): exit **139**; INI `installerExitCode=139`; no `severity=warning` |
+**Harness proof line:** `UpgradeDailyBackupTaskNonfatal: ok`
 
 ---
 
-## Mutant killers (product scripts — behavioural only)
+## Mutant killers (behavioural; real scripts + stub)
 
-| Mutant | Killer test | Exact assert |
+| ID | Mutant intent | Killer |
 | --- | --- | --- |
-| **M-1** | Upgrade always-fail path still throws / exit **144** | **C2** expects exit **0** — fails |
-| **M-2** | Fresh `backup` uses `WarnUpgrade` | **C4** expects **139** — fails |
-| **M-3** | Remove `/Delete` between retries; stub requires delete for second create success | **C1** never reaches success within 3 tries — exit **144** or warning when should succeed clean |
-| **M-4** | Single attempt only (drop retry loop) | Stub `once` mode: **C1** fails (exit **144**) |
-| **M-5** | Do not write `checkpoint-daily-backup-register.log` | **C3** file missing or lacks `0x80004005` |
-| **M-6** | Discard stderr (revert to `$null =`) | **C3** fails |
-| **M-7** | Warning path skips `Start-Service` | **C2** service log empty |
-| **M-8** | Success path leaves `severity=warning` INI from prior run | **C1** after seeded warning INI: assert INI cleared on success |
+| **M-1** | Warn path still throws / exit **144** | **C2** exit **0** |
+| **M-2** | Fresh uses `WarnUpgrade` / `$isUpgrade` | **C4**, **C5** exit **139**; RED on mutant |
+| **M-3'** | On `/Create` fail, call `/Delete` or clear stub task | Stub task exists at start; `always` fail; assert task state **still exists** + log `taskPresent=true` (**BL-1**, addendum §2) |
+| **M-4** | Single attempt / unbounded retries | **C1** `once`; **M-9**: exactly **3** `/Create`, finish within **30 s** |
+| **M-7** | Warn path skips `Start-Service` | **C2** service log |
+| **M-9** | >3 `/Create` | Stub count = 3 |
+| **M-10** | No final `/Query` / `taskPresent=` | **C2**, **M-3'** log |
+| **M-11** | Warn triggers restore / `status=fail` | **C2** trace |
+| **M-12** | Mode from `$isUpgrade` | **C5**, **C6** |
+| **M-13** | Post-register `Start-Service` fail non-fatal | **C7** |
+| **M-14** | Success skips `/Change`, leaves XML | **C8** |
+| **M-15** | Warn exit ≠ **0** | **C2**, **C11**, **C12** exact **0** |
+| **M-16** | Log drops stdout/exit/attempt | **C3** |
+| **M-17** | No `Continue` around schtasks (PS 5.1 stderr terminates) | **C1**–**C3** on **Windows CI PS 5.1**; retries + register log present (**BL-5**, addendum §3) |
+| **M-18** | Warning only in INI | **C9** flag survives INI delete |
+| **M-19** | `install-all` double-register undefined | **C10** |
+| **M-20** | Success leaves stale flag | **C9** second half |
+| **M-21** | No disk preflight on upgrade | **C11** missing `checkpointDailyBackup=preflight` |
+| **M-22** | TEMP write fail throws uncaught / fatal upgrade | **C12** exit **0** + log |
 
-Temporary mutants: local edits only; never committed.
+---
+
+## TDD order
+
+1. RED: add test file + ci-installer entry (test file exists → CI would fail until listed); run on base; record `tasks.md` RED log.
+2. GREEN: helper + wiring.
+3. Mutants locally; revert.
+4. Pre-push checklist; **`windows-2022 installer`** green on SHA.
 
 ---
 
 ## Pre-push checklist (Stage 3)
 
-1. `git fetch origin main` and merge/rebase onto latest `main` if implementation branch drifted.
-2. `scripts/agent/check-branch-final-newlines.sh 8817b74f` → **OK** (or current merged base SHA).
-3. No C# touched → skip Release build; if accidentally touched, `scripts/agent/build.sh` + `-warnaserror` projects.
-4. Run new tests RED-recorded, then GREEN: `pwsh -File installer/tests/UpgradeDailyBackupTaskNonfatal.Tests.ps1` (or repo-standard installer Pester driver).
-5. Run affected installer tests: `Ps51ShortTempPath.Tests.ps1` if stub shared; `PostinstallPhaseExitCodes.Tests.ps1` unchanged expectations for **139**/**144** mapping.
-6. Confirm allow-list only; no Persian invented; BOM/LF per **FR-008**.
-7. Single push to `cursor/installer-upgrade-backup-task-nonfatal`; open PR only after explicit implement approval (not this task).
+1. `git fetch origin main`; rebase if needed.
+2. `scripts/agent/check-branch-final-newlines.sh 8817b74fa4b80faac0e60fec2702bef6c01aef2b` → OK.
+3. `windows-2022 installer` job green on commit SHA.
+4. Allow-list only; **FR-011** encoding; no Persian without approval.
 
-## Implementation order
+---
 
-1. RED tests + stub (**C1**–**C4**).
-2. `Invoke-CheckpointRegisterDailyBackup` + logging.
-3. Warning helper + postinstall wiring.
-4. Thin `Register-CheckpointDailyBackup.ps1` parameters.
-5. Mutant loop **M-1**..**M-8** locally.
-6. Pre-push checklist.
+## Follow-ups (non-blocking)
+
+| # | Item |
+| --- | --- |
+| F-1 | Fail or warn on `/Change /TZ` non-zero (log today) |
+| F-2 | Per-call schtasks timeout tuning |
+| F-3 | Wine `Invoke-BoxPostinstallUpgradeRestore.ps1` leg `restore with dump`: after change, register non-fatal → `Start-Service` throw path still exit **144** with two `START CheckpointServer` when stubbed; on Linux without schtasks, document base vs post-change |
+| F-4 | Block upgrade when free space below threshold (policy; today log-only) |
+
+---
+
+## Blocker mapping (plan r2)
+
+| Blocker | Resolution |
+| --- | --- |
+| **BL-1** | No delete; `/Create /F` only; **M-3'**; disk-full hypothesis documented |
+| **BL-2** | `backup-task-missing.flag` + upgrade.log; **C9** |
+| **BL-3** | `ci-installer.ps1` on allow-list + `$staticTests` |
+| **BL-4** | **C1**–**C12**, mutants **M-1**–**M-22** |
+| **BL-5** | `Continue` + **M-17** on Windows PS 5.1 CI |
+
+## Addendum mapping (disk-full)
+
+| # | Resolution |
+| --- | --- |
+| 1 | **FR-012**, preflight + **C11** + warning fields |
+| 2 | **FR-001**, **M-3'** (/F replaces; task survives) |
+| 3 | **FR-002**, **M-17** |
+| 4 | **FR-013**, **C12** |

@@ -1,41 +1,52 @@
-# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal
+# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r2)
 
 **Feature dir**: `specs/062-installer-upgrade-backup-task-nonfatal`  
-**Spec**: `spec.md` § Clarifications — develop-owned **T1**..**T4** (no owner round required).  
-**Round**: clarify complete without owner questions.  
-**Lock**: 2026-12-28 per Stage 1 brief (`plan-brief.md`).
+**Spec**: `spec.md` § Clarifications — **T4** locked by بن (2026-12-28); **T1** / **T2** pending owner confirmation (not blocking plan r2).  
+**Round**: clarify r2 after Stage 2 PLAN NO-GO (`REPORT.md` sha256 `b1fc203720c870f68630359c5ab622a2a15c76b7fe36cefd5415c9f8094e4569`) + owner addendum (**C:** full; TEMP and Task Scheduler store on **C:**; task **Ready** on **2026-12-28**).
 
-**0 open clarify questions.** Stage 1 continues through `plan` → `tasks`. **STOP before implement.**
+**0 open clarify questions** (no new owner ballot items). Stage 1 continues; **STOP before implement**. **No `APPROVED: implement` token.**
 
 ---
 
 ## BUSINESS
 
-None open. The Stage 1 brief already locks **upgrade `upgrade-start` must not fail** when `CheckpointDailyBackup` registration fails after bounded retries.
-
-Develop-owned rulings recorded in `spec.md` (not owner ballot):
+### Locked (بن)
 
 | ID | Ruling |
 | --- | --- |
-| **T1** | **Fresh install** `backup` phase: registration failure remains **fatal** (exit **139**). An uninstaller-grade install without a daily-backup task is not “installed”; the operator reruns Setup after fixing `schtasks`/permissions. |
-| **T2** | **Upgrade** `upgrade-start`: registration failure after retries is **non-fatal** (process exit **0**). `Start-Service CheckpointServer` still runs. |
-| **T3** | **Operator installer UI**: no new dialogs or Persian strings. Success/failure UX stays exit-code driven. Support reads `upgrade.log` and `checkpoint-setup-failure.ini` (warning severity). |
-| **T4** | **Re-registration** when upgrade warned: next successful **installer** pass that runs `Register-CheckpointDailyBackup.ps1` (`backup` on fresh install, `upgrade-start` on upgrade, or `install-all`). No server-start hook (none exists on `main` `8817b74f`). Operators may also run `{tools}\Register-CheckpointDailyBackup.ps1` elevated (documented in `installer/README.md` only if Stage 3 adds one English line). |
+| **T4** | Re-registration **only** on the next **installer** run (or manual elevated `Register-CheckpointDailyBackup.ps1`). **No** server-start hook. When upgrade registration fails after retries, `upgrade.log` MUST include an explicit operator-facing warning that the daily backup task was not registered and Setup must be run again. |
+
+### Pending owner confirmation (plan r2 uses as recorded; implement gate may wait)
+
+| ID | Provisional ruling |
+| --- | --- |
+| **T1** | Fresh `backup` phase: registration failure remains **fatal** (exit **139**), including when `server.json` already exists during that phase. |
+| **T2** | Upgrade `upgrade-start`: registration failure after retries is **non-fatal** (process exit **0**); `Start-Service CheckpointServer` still runs; must not delete an existing working task (see **FR-001**). |
+
+### Operator visibility (technical minimum locked; UI copy pending)
+
+| ID | Ruling |
+| --- | --- |
+| **T3** | No new Inno wizard dialogs in Stage 3. Persistent `logs\backup-task-missing.flag` (English body until Persian approved) plus `upgrade.log` warning line (English now; **Persian slot** marked in `plan.md`). `checkpoint-setup-failure.ini` may still carry `severity=warning` + `installerExitCode=0` but is **not** relied on for persistence (`InitializeSetup` clears it every run). |
 
 ---
 
 ## PERSIAN UI COPY
 
-None. No new user-visible Persian. `PackageRemoval*` and existing `backup-secondary-missing.flag` copy untouched.
+| Item | Status |
+| --- | --- |
+| `backup-task-missing.flag` body | **Pending owner approval** — Stage 3 ships English only; do not invent Persian. |
+| `upgrade.log` operator warning line | **Pending owner approval** for Persian equivalent; English line locked in `plan.md` §Architecture 2. |
+| `PackageRemoval*` / existing flags | Untouched. |
 
 ---
 
 ## TECHNICAL
 
-All open technical choices are locked in `plan.md` (**T5**..**T9**): retry count, log format, warning INI keys, stub env vars, test file name.
+Develop-owned constants **T5**..**T12** in `plan.md` (retry without delete, flag file, CI gate, PS 5.1 capture, timeouts, manual `-LogsDir` resolution).
 
 ---
 
 ## Stop condition
 
-**0 open clarify questions.** Stage 1 `plan` / `tasks` follow. **STOP before implement.**
+**0 open clarify questions.** Plan r2 updates `spec.md` / `plan.md` / `tasks.md`. **STOP before implement.**
