@@ -1,8 +1,8 @@
 # Tasks: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r6**)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r7**)  
 **Branch**: `cursor/batch01-pr-r5-mobile-bottomnav`  
-**Status**: Plan r6 — **STOP before implement**.
+**Status**: Plan r7 — **STOP before implement**.
 
 **Rules**: Red-first Playwright. Behavioural killers only. Zero invented Persian. No `Skip=`. No server C#. **Do not edit PR-R1 test files.** T004/T062 unchanged.
 
@@ -53,7 +53,7 @@
 | T045 | M-R5-19 | No primary tabs in sheet |
 | T046 | M-R5-20 | Manager row `rect.top` order; بستن last; no Figma note |
 | T047 | M-R5-23 | No role=tab; haspopup/controls |
-| T048 | M-R5-24 | 44×44; probe/log CDP `Emulation.setSafeAreaOverride`; if supported → override + `padding-bottom` match; else CSS safe-area path + minimum `padding-bottom` on `#navBottomNav` (**no Skip**) |
+| T048 | M-R5-24, R6-1 | @390×844: 44×44; set `--cp-safe-bottom: 34px` → (a) `padding-bottom` **34px**, (b) nav flush bottom, (c) tabs above inset, (d) content +34px if wired; optional CDP probe (log; `wasn't found` = unsupported) — **no CSS text reads; no Skip** |
 | T049 | M-R5-25 | 320/360 in viewport + hittable. **375, 390, 420**: label visible, `font-size>0`, `scrollWidth<=clientWidth`. **≤360**: accName fallback only if labels hidden |
 | T050 | M-R5-26 | Badge edge (if not covered by T019) |
 | T051 | M-R5-27 | 1023 vs 1024 chrome |
@@ -70,14 +70,14 @@
 
 ## Phase 2 — GREEN product (**T130–T139**)
 
-- [ ] T130 `index.html` (nav CSS, tabindex on title fallbacks, forced-colors)
+- [ ] T130 `index.html` (nav CSS incl. `--cp-safe-bottom` + `padding-bottom: var(--cp-safe-bottom)`; content padding token if needed; tabindex on title fallbacks; forced-colors)
 - [ ] T131 `app.js` `navBuildBottomNav` / `navSyncBottomNav`
 - [ ] T132 `app.js` `navOpenMoreSheet` — `cpCustom({ cancelOnly: true, isNavMoreSheet: true, … })`; `onClose(reason, meta)` sidebar/title focus **only** if `meta.desktopNavFocus`; id on `#cpLayerRoot .cp-panel`
 - [ ] T133 `app.js` `navPaintBadge`
 - [ ] T134 `cp-layer.js` `cpCustom` — `cancelOnly`, scoped focus (R3-1), `isNavMoreSheet` on internal layer, `onClose(reason, meta)` / `desktopNavFocus` (R4-1/R4-2)
 - [ ] T135 `cp-layer.js` `setPageInert` + `#navBottomNav`
 - [ ] T136 `cp-layer.js` `closeActive` — inert lift (Q4); no public `skipOpenerFocus` for more dismiss
-- [ ] T137 `cp-layer.js` `syncLayerPresentationForViewport` — `desktopNavFocusAfterClose` + more-only ≥1024 (option a); clear flag if `closeActive` refused (busy)
+- [ ] T137 `cp-layer.js` `syncLayerPresentationForViewport` — `desktopNavFocusAfterClose` + more-only ≥1024 (option a); clear flag when close skipped (`layer.busy` before or `active` after; `closeActive` returns void)
 - [ ] T138 `cp-layer.js` handle after `clearPanel`
 - [ ] T139 PrR5 filter **GREEN**
 

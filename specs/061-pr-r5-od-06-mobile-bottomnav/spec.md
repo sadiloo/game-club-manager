@@ -2,10 +2,10 @@
 
 **Feature branch (implementation)**: `cursor/batch01-pr-r5-mobile-bottomnav`  
 **SpecKit dir**: `specs/061-pr-r5-od-06-mobile-bottomnav`  
-**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r6 (2026-12-29)  
-**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r6). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
+**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r7 (2026-12-29)  
+**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r7). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
 
-**Stage 2 reviews**: `REPORT-r5.md` sha256 `dd18d3c47e4ea439030e94bc2f173ea4535d53f9ad02f3cf4d621fc8cede025a` (r6 fixes below); prior `REPORT-r4.md` `f0438601…8410`.
+**Stage 2 reviews**: `REPORT-r6.md` sha256 `11288de160a835ca31cd27cd3e1c2a42c893c22962cc98fc28a1498500b7eb5a` (r7 fixes below); prior reports under `stage2/`.
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
@@ -157,7 +157,7 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 **Chosen fix (a)** — do **not** move focus on every `onClose`:
 
-1. **`syncLayerPresentationForViewport`** (cp-layer.js): when `active.isNavMoreSheet` and width crosses to **≥1024**, set internal flag **`layer.desktopNavFocusAfterClose = true`**, then close **only** that layer. Other layers unchanged. If **`closeActive`** refuses the close because `layer.busy && !opts.force` (cp-layer.js ~571), **clear `desktopNavFocusAfterClose`** so it cannot apply on a later close of the same layer.
+1. **`syncLayerPresentationForViewport`** (cp-layer.js): when `active.isNavMoreSheet` and width crosses to **≥1024**, set internal flag **`layer.desktopNavFocusAfterClose = true`**, then close **only** that layer. Other layers unchanged. **`closeActive` returns nothing**; if the close does not run because `layer.busy && !opts.force` (cp-layer.js ~571), the caller detects refusal by checking **`layer.busy` before** the call or that **`active` is still that layer** after — then **clear `desktopNavFocusAfterClose`**.
 2. **`layer.onClosed`** invokes `options.onClose(reason, meta)` **inside `onClosed`, after `opener.focus()` in `finish`** (cp-layer.js ~577–582). Pass `meta.desktopNavFocus === true` **only** when `layer.desktopNavFocusAfterClose` was set **and** `innerWidth >= 1024` at close time; clear the flag after read.
 3. **app.js `onClose`**: if `meta?.desktopNavFocus`, focus `#navMenu .nav-item[data-nav-target="<pageId>"]` or `#navPageTitle` / `#appHeader h1` (`tabindex="-1"`). **Else no focus logic** — preserves AC-NV9 / **T042** (dismiss → «بیشتر») and **T053** (row pick → destination title via `navGo` after close, not via `onClose`).
 4. **`skipOpenerFocus`**: not used on public more-close paths in this design. (Internal `closeAll` unchanged.)
@@ -166,13 +166,21 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 **Tests**: **T036** (resize 768→1024, focus sidebar — hall + reports; sheet stays closed @1024). **T024** (resize history — **no Back**): open more @768 → resize **1024** → wait until history drop finishes (sheet closed, no stale cpLayer state); assert URL still `/operator/…`, `#app` visible, `history.length` === value **before** open; `activeElement` === sidebar item for **hall** and **reports**; optionally **Forward** → sheet does **not** reopen. **Do not** press Back after resize — `closeActive` already consumed the sheet history entry via `history.back()`. **T042** / **T053** unchanged.
 
-### T048 safe-area (no Skip)
+### R6-1 / T048 — Safe-area via `--cp-safe-bottom` (AC-NV6, M-R5-24)
 
-**T048** asserts bottom-nav **44×44** touch targets and **safe-area padding** on Chromium (CI Playwright browser). **Never** `Skip=` or a skip note.
+**Product** (`index.html` nav block): define **`--cp-safe-bottom: env(safe-area-inset-bottom, 0px)`** and **`#navBottomNav { padding-bottom: var(--cp-safe-bottom); }`** (replace direct `env()` on padding if present). If main content bottom padding must follow the inset, wire the same token into that calc (e.g. `calc(88px + var(--cp-safe-bottom))` or equivalent in the nav block).
 
-1. At test start, **probe** CDP for `Emulation.setSafeAreaOverride` (e.g. `Browser.getVersion` / `Target.getBrowserContexts` then attempt call or inspect supported domains). **Log** whether the command exists.
-2. **If supported**: call `Emulation.setSafeAreaOverride` with a non-zero bottom inset; assert computed `padding-bottom` on `#navBottomNav` matches (inset + any documented minimum from CSS).
-3. **If not supported** (e.g. Chromium 131 / Playwright 1.49): **fallback** — assert the authored CSS rule for safe-area applies (`env(safe-area-inset-bottom)` on the padding path resolves without error) and computed `padding-bottom` is **≥** the spec minimum bottom padding (bar keeps its minimum inset behaviour; no CDP required for the assertion).
+**T048** viewport **390×844** on Chromium (CI Playwright). **Never** `Skip=` or a skip note. **No** reading CSS rule text or stylesheet source.
+
+**Mandatory** (always runs):
+
+1. Record baseline: `padding-bottom` on `#navBottomNav`, nav `getBoundingClientRect()`, each tab rect, and content bottom padding if it uses the inset.
+2. At runtime set **`--cp-safe-bottom: 34px`** via `style.setProperty` on `:root` or `#navBottomNav`.
+3. Assert **(a)** computed `padding-bottom` on `#navBottomNav` is exactly **`34px`**; **(b)** nav **`rect.bottom`** equals viewport height (flush to bottom); **(c)** every bottom-tab **`rect.bottom <= nav.rect.bottom - 34`** (tabs above inset); **(d)** if content padding uses the inset, its computed bottom padding grows by **34px** vs baseline.
+
+**44×44**: tab hit targets meet minimum width/height at the same viewport (bounding-box asserts).
+
+**Optional CDP** (does not replace mandatory steps): send **`Emulation.setSafeAreaOverride`**; treat protocol **“wasn't found”** as unsupported; **log** probe outcome. If supported, set a non-zero bottom inset and assert `padding-bottom` equals that inset **exactly** in addition to or instead of step 2’s `34px` override (custom-property test still **required**).
 
 ### Visual / typography (follow-ups in this PR)
 
