@@ -2,10 +2,10 @@
 
 **Feature branch (implementation)**: `cursor/batch01-pr-r5-mobile-bottomnav`  
 **SpecKit dir**: `specs/061-pr-r5-od-06-mobile-bottomnav`  
-**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan r3**: 2026-12-29 (Stage 2 review fixes)  
-**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r3). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
+**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r4 (2026-12-29)  
+**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r4). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
 
-**Stage 2 review**: `/cursor/stores/bot/briefs/batch-01/pr-r5/stage2/REPORT.md` sha256 `14de1bd2b41a092ff0ab45bd6861fc0cffd2b79a1b953fcff42f9227b8920048` — blockers addressed in `plan.md` / `tasks.md` (BL-1..BL-4).
+**Stage 2 reviews**: `stage2/REPORT.md` (r2) · `stage2/REPORT-r3.md` sha256 `317372a6f0784ccd13d035349e62b8d05a55e64dfb832bce7a663d4a1a22e340` (r3 NO-GO fixes in `plan.md` / `tasks.md`).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
@@ -137,24 +137,24 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 ---
 
-## Implementation requirements (plan r3 — from Stage 2 review)
+## Implementation requirements (plan r4)
 
-### BL-1 — More sheet via `cpCustom` with `cancelOnly`
+### R3-1 / BL-1 — `cpCustom.cancelOnly` + scoped initial focus
 
-- Add an **additive** `cancelOnly` option to `cpCustom` in `cp-layer.js`, implemented **outside** PR-R1’s checkbox helper branch (~1371–1382). When `cancelOnly: true`, footer shows **only** cancel `buildFooter(..., { cancelOnly: true })` with label **بستن** — **no** primary «تأیید».
-- Initial focus: **first destination row** in the more body (not primary/cancel). Header × keeps existing accessible name **بستن**.
-- `navOpenMoreSheet` mounts Q1 rows in `onMount`; does **not** use `cpPick`.
+- Add **additive** `cancelOnly` to `cpCustom` (~1612–1706), **outside** PR-R1 checkbox branch (~1371–1382).
+- **Initial focus rule applies only when** `options.cancelOnly === true` **or** `options.initialFocusSelector` is set. All other `cpCustom` callers (e.g. **جدول سطح‌ها** at `app.js:3307`, `wide`, `primaryDisabled`) keep the **existing** focus expression: `input:not([disabled]), button[data-cp="primary"], button[data-cp="cancel"]` (~1700).
+- When `cancelOnly`: footer **only** [«بستن»]; focus first destination row (or `initialFocusSelector`). Regression test **T023** locks ladder-table dialog initial focus to base behaviour.
 
-### BL-2 — `cpMoreSheet` id lifecycle
+### R3-2 / BL-2 — `cpMoreSheet` id (no `mountApi.panel`)
 
-- Set `panel.id = "cpMoreSheet"` **only** while the «بیشتر» layer is active (`kind` or host flag). Clear `panel.id` in that layer’s `onClosed` / close path before the next layer reuses the singleton `.cp-panel`.
-- «بیشتر» button: `aria-controls="cpMoreSheet"`. After more closes, opening e.g. a confirm layer must **not** expose `id="cpMoreSheet"` on the panel.
+- Set id on `#cpLayerRoot .cp-panel` via `document.querySelector('#cpLayerRoot .cp-panel')` in `onMount`; clear in **more** layer `onClose` / `onClosed`. **Do not** overwrite `layer.kind` (stays `"custom"`); use **`layer.isNavMoreSheet = true`** for ≥1024 / resize logic.
+- Tests **T034**: id **present** while open; `aria-controls` resolves; no leak after confirm, **Back**, or **≥1024** resize close.
 
-### BL-3 — Resize and ≥1024 close (Q2)
+### R3-2 / BL-3 — Resize, ≥1024 close, focus timing
 
-- **600px sheet ↔ dialog**: On width change while «بیشتر» is open, **keep the same DOM content** and **preserve focused element** (e.g. theme row). Below 600: `cp-mode-sheet`, exactly **one** `.cp-sheet-handle`. At ≥600 and &lt;1024: centred dialog, **zero** handles. Re-run `appendSheetHandleIfMobile` / `prependSheetHandleIfMobile` after conversion.
-- **≥1024**: Close **only** the «بیشتر» layer (identify by host `kind` / `navMoreLayer` flag — **not** `closeActive` on every open layer). **All other layers stay open**, including PR-R1 void `cpForm`, confirm, and danger dialogs.
-- **Focus after ≥1024 more close**: `#navMenu .nav-item[data-nav-target="<current page>"]` if visible, else `#navPageTitle` / `#appHeader h1` for the current page.
+- **600px**: same DOM + focused element; handle count 1 vs 0.
+- **≥1024**: close **only** `isNavMoreSheet` layer; void/confirm/danger stay open.
+- **Focus after ≥1024 more close**: run **inside more layer `options.onClose`** (after `closeActive`’s `finish` / `opener.focus`), **or** pass `skipOpenerFocus` on resize-initiated close. Target: `#navMenu .nav-item[data-nav-target="<pageId>"]` when visible; else `#navPageTitle` or `#appHeader h1` with **`tabindex="-1"`** (set in `index.html` or once in nav init). **T036**: wait until history drop settled (no fixed sleep); assert `activeElement` for **hall** and **reports** more-pages.
 
 ### Visual / typography (follow-ups in this PR)
 
@@ -165,11 +165,15 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 ### Regression gate (with PR-R1 merged)
 
-After rebase onto `main` containing PR-R1, **PR-R1 void UI tests** (buffet checkbox default ON; closed-shift **409** dialog copy) must pass at viewports **390** and **768** with layers open — proves shared `cp-layer` chrome did not break void UX.
+**T004** / **T062** (unchanged): after rebase and after GREEN, run **PR-R1 void UI tests** at **390** and **768** — checkbox default ON; **409** dialog. **PR-R5 must not edit PR-R1 test files**; report selector drift to PR-R1 lane instead.
 
 ### Wave 1 selector updates
 
-`W1_T13`, `W1_T16`, `W1_T30`: update selectors off `.cp-pick-row` to the new more-sheet row buttons; **same behavioural assertions** (logout → login; operator omits manager rows; owner sees manager rows). **No** `Skip=`, **no** weakened asserts.
+`W1_T13`, `W1_T16`, `W1_T30` (**T060**): new row selectors only; **same** behaviour. No Skip, no weaken.
+
+### R3-3 — Killer precision (see `plan.md` mutant table)
+
+Strengthen **T034**, **T036**, **T042**, **T043**, **T049**, **T053** with full observable assertions (no shortened “or” at 375+).
 
 ---
 
@@ -179,8 +183,8 @@ After rebase onto `main` containing PR-R1, **PR-R1 void UI tests** (buffet check
 | --- | --- |
 | `/speckit.specify` | Done |
 | `/speckit.clarify` | **Done — 0 open** |
-| `/speckit.plan` | Done — `plan.md` |
-| `/speckit.tasks` | Done — `tasks.md` |
+| `/speckit.plan` | Done — `plan.md` (r4) |
+| `/speckit.tasks` | Done — `tasks.md` (r4; Phase 2 = T130+) |
 | `/speckit.implement` | **NOT AUTHORIZED** |
 
 **Gate**: `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav` after PLAN GO.
