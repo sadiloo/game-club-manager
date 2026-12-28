@@ -662,23 +662,72 @@
     },
     "/api/operator/setup/status": {
       "get": {
-        "tags": ["OperatorSetup"],
+        "tags": [
+          "OperatorSetup"
+        ],
         "summary": "GET /api/operator/setup/status",
         "responses": {
-          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } }
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
         },
         "security": []
       }
     },
     "/api/operator/setup": {
       "post": {
-        "tags": ["OperatorSetup"],
+        "tags": [
+          "OperatorSetup"
+        ],
         "summary": "POST /api/operator/setup",
         "responses": {
-          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
-          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
-          "403": { "description": "Error codes: `setup_localhost_only`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
-          "409": { "description": "Error codes: `setup_already_done`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `setup_localhost_only`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: `setup_already_done`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
         },
         "security": []
       }
@@ -9073,35 +9122,125 @@
     },
     "/api/operator/settings/backup": {
       "get": {
-        "tags": ["OperatorBackup"],
+        "tags": [
+          "OperatorBackup"
+        ],
         "summary": "GET /api/operator/settings/backup",
         "responses": {
-          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
-          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `backup_forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
         },
-        "security": [ { "OperatorSession": [] } ]
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
       },
       "put": {
-        "tags": ["OperatorBackup"],
+        "tags": [
+          "OperatorBackup"
+        ],
         "summary": "PUT /api/operator/settings/backup",
         "responses": {
-          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
-          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
-          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `backup_forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
         },
-        "security": [ { "OperatorSession": [] } ]
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
       }
     },
     "/api/operator/settings/backup/check": {
       "post": {
-        "tags": ["OperatorBackup"],
+        "tags": [
+          "OperatorBackup"
+        ],
         "summary": "POST /api/operator/settings/backup/check",
         "responses": {
-          "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
-          "400": { "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } },
-          "403": { "description": "Error codes: `backup_forbidden`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OperatorApiError" } } } }
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: `username_required`, `pin_weak`, `pin_mismatch`, `duplicate_username_form`, `backup_path_format`, `backup_path_not_found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `backup_forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
         },
-        "security": [ { "OperatorSession": [] } ]
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
       }
     },
     "/api/operator/settings/rounding": {
@@ -10586,6 +10725,861 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/stations/admin": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/stations/admin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/stations/admin",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
+      }
+    },
+    "/api/operator/stations/admin/{id}": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/stations/admin/{id}",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "PATCH /api/operator/stations/admin/{id}",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/stations/admin/{id}/deactivate": {
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/stations/admin/{id}/deactivate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/stations/admin/{id}/activate": {
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/stations/admin/{id}/activate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/console-table-rates": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/console-table-rates",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
+      }
+    },
+    "/api/operator/console-table-rates/{groupId}": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/console-table-rates/{groupId}",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "PUT /api/operator/console-table-rates/{groupId}",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/catalog/items/{id}/deactivate": {
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/catalog/items/{id}/deactivate",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/users/{id}/deactivate": {
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/users/{id}/deactivate",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/users/{id}/activate": {
+      "post": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "POST /api/operator/users/{id}/activate",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/users/{id}/role": {
+      "patch": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "PATCH /api/operator/users/{id}/role",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/users/{id}/pin": {
+      "patch": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "PATCH /api/operator/users/{id}/pin",
+        "responses": {
+          "204": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/sessions/{sessionId}/transfer-preview": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/sessions/{sessionId}/transfer-preview",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetStationId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/operator/stations/{stationId}/start-quote": {
+      "get": {
+        "tags": [
+          "OperatorPanel"
+        ],
+        "summary": "GET /api/operator/stations/{stationId}/start-quote",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "stationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "playerCount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isOnline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ]

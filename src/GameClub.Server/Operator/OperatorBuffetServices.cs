@@ -110,10 +110,10 @@ public sealed class CatalogSeed
 
 public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, OperatorContext context)
 {
-    public async Task<IReadOnlyList<object>> ListCatalogAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<object>> ListCatalogAsync(bool includeInactive, CancellationToken ct)
     {
         var categories = await db.CatalogCategories.AsNoTracking()
-            .Include(c => c.Items.Where(i => i.IsActive))
+            .Include(c => c.Items.Where(i => includeInactive || i.IsActive))
             .OrderBy(c => c.SortOrder)
             .ToListAsync(ct);
         return categories.Select(c => new
@@ -129,6 +129,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
                 stockQuantity = i.StockQuantity,
                 lowStockWarningThreshold = i.LowStockWarningThreshold,
                 lowStockWarning = i.StockQuantity is int q && i.LowStockWarningThreshold is int t && q <= t,
+                isActive = i.IsActive,
             }),
         }).Cast<object>().ToList();
     }
@@ -159,7 +160,8 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         string Kind,
         long UnitPriceToman,
         int? StockQuantity,
-        int? LowStockWarningThreshold);
+        int? LowStockWarningThreshold,
+        bool? Reactivate = null);
 
     public Task<CatalogItemEntity> UpsertItemAsync(
         string id,
@@ -221,10 +223,38 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         existing.UnitPriceToman = input.UnitPriceToman;
         existing.StockQuantity = kind == CatalogProductKind.Stocked ? input.StockQuantity : null;
         existing.LowStockWarningThreshold = kind == CatalogProductKind.Stocked ? input.LowStockWarningThreshold : null;
-        existing.IsActive = true;
+        if (db.Entry(existing).State == EntityState.Added)
+        {
+            existing.IsActive = true;
+        }
+        else if (input.Reactivate == true)
+        {
+            existing.IsActive = true;
+        }
+
         await audit.AppendAsync("catalog.item_upsert", new { input.Id, before, after = input }, ct);
         await db.SaveChangesAsync(ct);
         return existing;
+    }
+
+    public async Task DeactivateItemAsync(string itemId, CancellationToken ct)
+    {
+        EnsureMayEditCatalog();
+        if (string.Equals(itemId, CatalogSeed.CustomServiceId, StringComparison.Ordinal))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "not_eligible", "Item cannot be deactivated.");
+        }
+
+        var item = await db.CatalogItems.FirstOrDefaultAsync(i => i.Id == itemId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Catalog item not found.");
+        if (!item.IsActive)
+        {
+            return;
+        }
+
+        item.IsActive = false;
+        await audit.AppendAsync("catalog.item_deactivate", new { itemId }, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task AdjustStockAsync(string itemId, int delta, string? reason, CancellationToken ct)

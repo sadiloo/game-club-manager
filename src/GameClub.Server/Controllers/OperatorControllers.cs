@@ -120,16 +120,20 @@ public sealed class OperatorPanelController(
     public IActionResult UpdateCustomer(Guid customerId)
         => StatusCode(StatusCodes.Status403Forbidden, new { code = "forbidden", message = "Customer profile edit is not available." });
 
-    public sealed record ConsoleStartBody(int? GameTitleId);
+    public sealed record ConsoleStartBody(int? GameTitleId, int? PlayerCount, string? Mode, bool? IsOnline);
 
     [HttpPost("stations/{stationId}/start")]
     public async Task<IActionResult> StartStation(string stationId, ConsoleStartBody? body, CancellationToken ct)
     {
         var station = await stations.GetAsync(stationId, ct);
+        var mode = ResolveOperatorStartMode(station, body);
+        var players = station.Group?.Kind == StationKind.Pc
+            ? station.DefaultPlayerCount
+            : body?.PlayerCount ?? station.DefaultPlayerCount;
         var session = await sessions.StartAsync(
             station.Id,
-            station.DefaultPlayerCount,
-            station.DefaultPlayMode,
+            players,
+            mode,
             null,
             body?.GameTitleId,
             ct);
@@ -140,7 +144,29 @@ public sealed class OperatorPanelController(
             session.Status,
             rowVersion = session.RowVersion,
             currentGameTitleId = session.CurrentGameTitleId,
+            playerCount = session.PlayerCount,
+            mode = session.Mode.ToString(),
         });
+    }
+
+    private static PlayMode ResolveOperatorStartMode(StationEntity station, ConsoleStartBody? body)
+    {
+        if (station.Group?.Kind == StationKind.Pc)
+        {
+            return PlayMode.Online;
+        }
+
+        if (body?.IsOnline is bool online)
+        {
+            return online ? PlayMode.Online : PlayMode.Offline;
+        }
+
+        if (!string.IsNullOrWhiteSpace(body?.Mode) && Enum.TryParse<PlayMode>(body.Mode, true, out var parsed))
+        {
+            return parsed;
+        }
+
+        return station.DefaultPlayMode;
     }
 
     public sealed record GameChangeBody(int? GameTitleId, uint ExpectedVersion, Guid CommandId);
@@ -428,7 +454,15 @@ public sealed class OperatorPanelController(
         => Ok(await invoices.ListPendingCardToCardAsync(ct));
 
     [HttpGet("catalog")]
-    public async Task<IActionResult> Catalog(CancellationToken ct) => Ok(await catalog.ListCatalogAsync(ct));
+    public async Task<IActionResult> Catalog([FromQuery] bool includeInactive, CancellationToken ct)
+    {
+        if (includeInactive)
+        {
+            catalog.EnsureMayEditCatalog();
+        }
+
+        return Ok(await catalog.ListCatalogAsync(includeInactive, ct));
+    }
 
     [HttpGet("catalog/low-stock")]
     public async Task<IActionResult> LowStock(CancellationToken ct) => Ok(await catalog.LowStockAsync(ct));
@@ -437,13 +471,15 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> PutCatalogItem(string id, PutCatalogItemRequest body, CancellationToken ct)
     {
         var item = await catalog.UpsertItemAsync(
-            id,
-            body.CategoryId,
-            body.Name,
-            body.Kind,
-            body.UnitPriceToman,
-            body.StockQuantity,
-            body.LowStockWarningThreshold,
+            new OperatorCatalogService.CatalogItemInput(
+                id,
+                body.CategoryId,
+                body.Name,
+                body.Kind,
+                OperatorStrictMoneyJson.ParseMoney(body.UnitPriceToman),
+                body.StockQuantity,
+                body.LowStockWarningThreshold,
+                body.Reactivate),
             ct);
         return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
     }
@@ -454,7 +490,8 @@ public sealed class OperatorPanelController(
         string Kind,
         System.Text.Json.JsonElement UnitPriceToman,
         int? StockQuantity,
-        int? LowStockWarningThreshold);
+        int? LowStockWarningThreshold,
+        bool? Reactivate = null);
 
     [HttpPost("catalog/items/{id}/stock-adjust")]
     public async Task<IActionResult> AdjustStock(string id, StockAdjustRequest body, CancellationToken ct)
@@ -556,12 +593,15 @@ public sealed class OperatorPanelController(
     [HttpGet("users")]
     public async Task<IActionResult> ListUsers(CancellationToken ct)
     {
-        var rows = users.ListWithLockState(await users.ListAsync(ct));
+        var entities = await users.ListAsync(ct);
+        var rows = users.ListWithLockState(entities);
+        var activeById = entities.ToDictionary(u => u.Id, u => u.IsActive);
         return Ok(rows.Select(u => new
         {
             u.Id,
             u.Username,
             role = u.Role.ToString(),
+            isActive = activeById.GetValueOrDefault(u.Id, true),
             isLocked = u.IsLocked,
             lockedUntilUtc = u.LockedUntilUtc,
         }));

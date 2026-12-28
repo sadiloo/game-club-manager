@@ -51,6 +51,8 @@ public sealed class OpenApiOperatorRoutesDriftTests
         ["/api/operator/reports/history/export"] = ["fromUtc", "toUtc", "stationId", "customerId", "operatorId", "method"],
         ["/api/operator/reports/usage"] = ["fromUtc", "toUtc"],
         ["/api/operator/reports/free-use"] = ["fromUtc", "toUtc"],
+        ["/api/operator/sessions/{sessionId}/transfer-preview"] = ["targetStationId"],
+        ["/api/operator/stations/{stationId}/start-quote"] = ["playerCount", "mode", "isOnline"],
     };
 
     private static readonly Dictionary<(string Method, string Path), string> PrimarySuccessByOp = BuildPrimarySuccessMap();
@@ -86,7 +88,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             AssertAllRefsResolve(root);
 
             var live = DiscoverLiveOperatorRoutes();
-            Assert.Equal(128, live.Count);
+            Assert.Equal(144, live.Count);
 
             foreach (var tomb in PackageTombstones)
             {
@@ -96,7 +98,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             Assert.Equal(3, PackageTombstones.Length);
 
             var expected = live.Where(op => !TombstoneSet.Contains(op)).ToHashSet();
-            Assert.Equal(125, expected.Count);
+            Assert.Equal(141, expected.Count);
             Assert.Equal(live.Count, expected.Count + PackageTombstones.Length);
 
             var openapiOps = ExtractOperatorOps(pathsEl);
@@ -116,7 +118,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
                 Assert.DoesNotContain(tomb, openapiOps);
             }
 
-            Assert.Equal(125, openapiOps.Count);
+            Assert.Equal(141, openapiOps.Count);
 
             AssertSecurity(root, pathsEl);
             AssertNonOperatorSnapshot(root, pathsEl);
@@ -133,8 +135,8 @@ public sealed class OpenApiOperatorRoutesDriftTests
         // RED-8 / ADJ-3: identity lock — exclusion list length is part of the contract.
         Assert.Equal(3, PackageTombstones.Length);
         var live = DiscoverLiveOperatorRoutes();
-        Assert.Equal(128, live.Count);
-        Assert.Equal(125, live.Count - PackageTombstones.Length);
+        Assert.Equal(144, live.Count);
+        Assert.Equal(141, live.Count - PackageTombstones.Length);
     }
 
     /// <summary>B1: error responses must list live codes (not bare "Error"); login/correct/#404 coverage.</summary>
@@ -702,6 +704,11 @@ public sealed class OpenApiOperatorRoutesDriftTests
         Set("POST", "/api/operator/games", "201");
         Set("POST", "/api/operator/game-titles", "201");
         Set("POST", "/api/operator/users", "201");
+        Set("POST", "/api/operator/stations/admin", "201");
+        Set("POST", "/api/operator/catalog/items/{id}/deactivate", "204");
+        Set("POST", "/api/operator/users/{id}/deactivate", "204");
+        Set("POST", "/api/operator/users/{id}/activate", "204");
+        Set("PATCH", "/api/operator/users/{id}/pin", "204");
         Set("POST", "/api/operator/sessions/{sessionId}/pause", "204");
         Set("POST", "/api/operator/sessions/{sessionId}/resume", "204");
         Set("PATCH", "/api/operator/sessions/{sessionId}/player-count", "204");

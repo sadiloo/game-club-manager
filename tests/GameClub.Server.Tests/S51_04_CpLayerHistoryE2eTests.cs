@@ -423,6 +423,7 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
                 else if (closeHow == "scrim")
                 {
                     await page.ClickAsync(".cp-scrim");
+                    await page.ClickAsync("[data-cp='cancel']");
                 }
                 else if (closeHow == "close")
                 {
@@ -475,6 +476,7 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
             else if (how == "scrim")
             {
                 await page.ClickAsync(".cp-scrim");
+                await page.ClickAsync("[data-cp='cancel']");
             }
             else if (how == "close")
             {
@@ -568,7 +570,7 @@ public sealed class S51_04_CpLayerHistoryE2eTests(GameClubWebApplicationFactory 
         await page.ClickAsync("#transferBtn");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
         Assert.False(dialogSeen);
-        Assert.Equal("پرش ایستگاه", await page.Locator(".cp-title").InnerTextAsync());
+        Assert.Equal("انتقال جلسه", await page.Locator(".cp-title").InnerTextAsync());
         Assert.False(await page.IsVisibleAsync("#ss14TransferConfirm"));
     }
 

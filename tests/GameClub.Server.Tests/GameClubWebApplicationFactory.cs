@@ -441,6 +441,8 @@ internal static class S3TestHelpers
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.ExecuteSqlRawAsync(TruncateSql);
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
+        await LiveDatabaseReset.RestorePs5ConsoleTableRateLinesAsync(db);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         await EnsureCatalogCategoryTwoForTestsAsync(db);
         scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>().ClearAllForTests();
         scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Apply(PanelLoginClientIpThresholds.FromDefaults());

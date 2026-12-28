@@ -256,7 +256,7 @@
       root.appendChild(toastHost);
     }
     scrim.addEventListener("click", function () {
-      if (active && !active.busy) closeActive("cancel");
+      if (active && !active.busy && active.kind !== "confirm") closeActive("cancel");
     });
     if (!keyListenerBound) {
       keyListenerBound = true;
@@ -497,11 +497,57 @@
     while (panel.firstChild) panel.removeChild(panel.firstChild);
   }
 
+  function appendSheetHandleIfMobile() {
+    if (global.innerWidth >= 600) {
+      panel.classList.remove("cp-mode-sheet");
+      return;
+    }
+
+    panel.classList.add("cp-mode-sheet");
+  }
+
+  function prependSheetHandleIfMobile() {
+    if (global.innerWidth >= 600) {
+      return;
+    }
+
+    if (panel.querySelector(".cp-sheet-handle")) {
+      return;
+    }
+
+    var handle = el("div", "cp-sheet-handle");
+    if (panel.firstChild) {
+      panel.insertBefore(handle, panel.firstChild);
+    } else {
+      panel.appendChild(handle);
+    }
+  }
+
+  function toneIconNode(tone) {
+    if (tone === "danger" || tone === "warning") {
+      var w = el("span", "cp-tone-icon cp-tone-warning");
+      w.setAttribute("aria-hidden", "true");
+      w.appendChild(textNode("▲"));
+      return w;
+    }
+
+    if (tone === "info") {
+      var i = el("span", "cp-tone-icon cp-tone-info");
+      i.setAttribute("aria-hidden", "true");
+      i.appendChild(textNode("◆"));
+      return i;
+    }
+
+    return null;
+  }
+
   function showChrome(kind, tone) {
     ensureDom();
     clearPanel();
     scrim.classList.remove("hidden");
     panel.classList.remove("hidden");
+    appendSheetHandleIfMobile();
+    prependSheetHandleIfMobile();
     panel.setAttribute("role", tone === "danger" || kind === "confirm" && tone === "danger" ? "alertdialog" : kind === "alert" && tone === "danger" ? "alertdialog" : "dialog");
     if (kind === "confirm" && tone === "danger") panel.setAttribute("role", "alertdialog");
     panel.setAttribute("aria-modal", "true");
@@ -650,7 +696,7 @@
       );
   }
 
-  function buildHeader(title, onClose, onBack) {
+  function buildHeader(title, onClose, onBack, headerTone) {
     var head = el("div", "cp-header");
     var closeBtn = el("button", "cp-close", { type: "button", "data-cp": "close", "aria-label": "بستن" });
     closeBtn.appendChild(textNode("×"));
@@ -660,7 +706,9 @@
     var h = el("h2", "cp-title");
     h.id = "cpLayerTitle";
     h.appendChild(textNode(title || ""));
+    var icon = toneIconNode(headerTone);
     head.appendChild(closeBtn);
+    if (icon) head.appendChild(icon);
     head.appendChild(h);
     if (typeof onBack === "function") {
       var backBtn = el("button", "cp-back", { type: "button", "data-cp": "back", "aria-label": "برگشت" });
@@ -715,7 +763,7 @@
         showChrome("confirm", tone);
         panel.appendChild(buildHeader(options.title || "", function () {
           closeActive("cancel");
-        }));
+        }, undefined, tone === "danger" ? "warning" : tone));
         if (options.body) {
           var body = el("p", "cp-body");
           body.id = "cpLayerDesc";
@@ -779,7 +827,7 @@
         showChrome("alert", tone);
         panel.appendChild(buildHeader(options.title || "", function () {
           closeActive("cancel");
-        }));
+        }, undefined, tone === "danger" ? "warning" : tone === "warning" ? "warning" : "info"));
         if (options.body) {
           var body = el("p", "cp-body");
           body.appendChild(textNode(options.body));
@@ -850,7 +898,15 @@
   }
 
   function isInputKind(kind) {
-    return kind === "money" || kind === "number" || kind === "text" || kind === "textarea" || kind === "select" || kind === "jalaliDate";
+    return (
+      kind === "money" ||
+      kind === "number" ||
+      kind === "text" ||
+      kind === "password" ||
+      kind === "textarea" ||
+      kind === "select" ||
+      kind === "jalaliDate"
+    );
   }
 
   function applyFieldVisibility(ctls, values) {
@@ -1021,6 +1077,14 @@
         autocomplete: "off",
       });
       if (f.value != null) input.value = String(f.value);
+    } else if (kind === "password") {
+      input = el("input", "cp-input", {
+        id: fid,
+        type: "password",
+        dir: "ltr",
+        autocomplete: "new-password",
+      });
+      if (f.value != null) input.value = String(f.value);
     } else {
       input = el("input", "cp-input", { id: fid, type: "text", dir: f.dir || "auto", autocomplete: "off" });
       if (f.value != null) input.value = String(f.value);
@@ -1175,6 +1239,9 @@
             clearServerError();
             applyFieldVisibility(ctls, values);
             if (typeof f.onChange === "function") f.onChange(values);
+            if (typeof options.onValuesChange === "function") {
+              options.onValuesChange(Object.assign({}, values));
+            }
           });
           lab.appendChild(inp);
           var nameSpan = el("span", "cp-radio-name");
@@ -1196,6 +1263,9 @@
         fieldsHost.appendChild(radioWrap);
         if (matched) {
           values[radioName] = f.value;
+          if (typeof options.onValuesChange === "function") {
+            options.onValuesChange(Object.assign({}, values));
+          }
         } else {
           st.primaryDisabled = true;
           values[radioName] = null;
@@ -1214,6 +1284,90 @@
             clearError: function () {},
           });
         }
+      } else if (f.kind === "search") {
+        var searchName = f.name || "search";
+        var searchWrap = el("div", "cp-field", { "data-cp-field": searchName });
+        if (f.label) {
+          var sLab = el("div", "cp-field-label");
+          sLab.appendChild(textNode(f.label));
+          searchWrap.appendChild(sLab);
+        }
+        var sInp = el("input", "cp-input", {
+          type: "search",
+          autocomplete: "off",
+          placeholder: f.placeholder || "",
+        });
+        var sRes = el("div", "cp-search-results");
+        var sSel = el("p", "cp-search-selected hidden");
+        var searchTimer = null;
+        var selectedId = f.value != null ? f.value : null;
+        function paintSelected(label) {
+          sSel.classList.remove("hidden");
+          sSel.replaceChildren();
+          sSel.appendChild(textNode(label || ""));
+        }
+        if (selectedId) values[searchName] = selectedId;
+        sInp.addEventListener("input", function () {
+          clearTimeout(searchTimer);
+          selectedId = null;
+          values[searchName] = null;
+          sSel.classList.add("hidden");
+          sRes.replaceChildren();
+          var q = sInp.value.trim();
+          if (!q) return;
+          searchTimer = setTimeout(function () {
+            var run =
+              typeof f.onSearch === "function"
+                ? f.onSearch(q)
+                : typeof global.w2CustomerSearchFetch === "function"
+                  ? global.w2CustomerSearchFetch(q)
+                  : Promise.resolve([]);
+            Promise.resolve(run)
+              .then(function (rows) {
+                sRes.replaceChildren();
+                (rows || []).forEach(function (row) {
+                  var hit = el("button", "customer-hit", { type: "button" });
+                  var code = row.membershipCode ? " · " + row.membershipCode : "";
+                  hit.appendChild(
+                    textNode(String(row.name || "") + " — " + String(row.mobile || "") + code)
+                  );
+                  hit.addEventListener("click", function () {
+                    selectedId = row.id;
+                    values[searchName] = row.id;
+                    paintSelected(hit.textContent);
+                    sRes.replaceChildren();
+                    clearServerError();
+                    if (typeof f.onChange === "function") f.onChange(values);
+                  });
+                  sRes.appendChild(hit);
+                });
+                if (!(rows && rows.length) && f.emptyText) {
+                  var emptyS = el("p", "cp-empty");
+                  emptyS.appendChild(textNode(f.emptyText));
+                  sRes.appendChild(emptyS);
+                }
+              })
+              .catch(function () {
+                sRes.replaceChildren();
+              });
+          }, 250);
+        });
+        searchWrap.appendChild(sInp);
+        searchWrap.appendChild(sRes);
+        searchWrap.appendChild(sSel);
+        fieldsHost.appendChild(searchWrap);
+        ctls.push({
+          name: searchName,
+          kind: "search",
+          wrap: searchWrap,
+          input: sInp,
+          empty: false,
+          validate: function () {
+            return { ok: true, value: values[searchName] };
+          },
+          showError: function () {},
+          clearError: function () {},
+        });
       } else if (f.kind === "checkbox") {
         var lab2 = el("label", "cp-check");
         var inp2 = el("input", "", { type: "checkbox" });
@@ -1287,6 +1441,7 @@
       );
     }
     panel.appendChild(foot);
+    prependSheetHandleIfMobile();
     return st;
   }
 
@@ -1378,14 +1533,19 @@
                     p.removeAttribute("data-cp-keep-disabled");
                   }
                   clearServerError();
+                  if (typeof options.onValuesChange === "function") {
+                    options.onValuesChange(Object.assign({}, values));
+                  }
                 });
                 lab.appendChild(inp);
                 var nameSpan = el("span", "cp-radio-name");
                 nameSpan.appendChild(textNode(item.title || ""));
                 lab.appendChild(nameSpan);
-                var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
-                idSpan.appendChild(textNode(item.subtitle || String(item.id)));
-                lab.appendChild(idSpan);
+                if (!f.hideId) {
+                  var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
+                  idSpan.appendChild(textNode(item.subtitle || String(item.id)));
+                  lab.appendChild(idSpan);
+                }
                 group.appendChild(lab);
               });
               fieldsHost.insertBefore(group, fieldsHost.firstChild);

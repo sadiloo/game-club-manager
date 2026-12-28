@@ -1,3 +1,4 @@
+using GameClub.Billing;
 using GameClub.Server.Data;
 using GameClub.Server.Data.Entities;
 using GameClub.Server.Services;
@@ -35,6 +36,37 @@ public static class LiveDatabaseReset
           WHERE "GroupId" = 'pc-vip' AND "IsSpecialBand" = true AND "PlayMode" = 'Online' AND "PlayerCount" IS NULL;
         """;
 
+    /// <summary>Clears Wave 2 test mutations to console/table/ps5 <c>rate_lines</c> and restores ps5 pilot defaults.</summary>
+    public static async Task RestorePs5ConsoleTableRateLinesAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var mutatedGroups = new[] { GameTimerReference.Ps5GroupId, PilotSeed.ConsoleGroupId, PilotSeed.TableGroupId };
+        var stale = await db.RateLines.Where(l => mutatedGroups.Contains(l.GroupId)).ToListAsync(ct);
+        db.RateLines.RemoveRange(stale);
+        await db.SaveChangesAsync(ct);
+        foreach (var line in RateConfigService.PilotSeedLines().Where(l => l.GroupId == GameTimerReference.Ps5GroupId))
+        {
+            db.RateLines.Add(new RateLineEntity
+            {
+                GroupId = line.GroupId,
+                PlayMode = line.PlayMode,
+                PlayerCount = line.PlayerCount,
+                IsSpecialBand = line.IsSpecialBand,
+                HourlyToman = line.HourlyToman,
+            });
+        }
+
+        db.RateLines.Add(new RateLineEntity
+        {
+            GroupId = PilotSeed.ConsoleGroupId,
+            PlayMode = nameof(PlayMode.Offline),
+            PlayerCount = 1,
+            IsSpecialBand = false,
+            HourlyToman = 50_000,
+        });
+
+        await db.SaveChangesAsync(ct);
+    }
+
     public static async Task ResetAsync(string? connectionString = null)
     {
         connectionString ??= Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE")
@@ -44,6 +76,7 @@ public static class LiveDatabaseReset
         await using var db = new AppDbContext(options);
         await db.Database.ExecuteSqlRawAsync(TruncateSqlPreserveLeaseSigningKeys);
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
+        await RestorePs5ConsoleTableRateLinesAsync(db);
         if (!await db.GameCatalogCategories.AnyAsync(c => c.Id == 2))
         {
             db.GameCatalogCategories.Add(new GameCatalogCategoryEntity { Id = 2, Name = "اختصاصی", SortOrder = 2 });

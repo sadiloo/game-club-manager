@@ -481,7 +481,7 @@ const fmt = (iso) =>
   const win = boot(topUpsHandler());
   clickBtn(win, "walletCorrectBtn");
   await until(() => layerOpen(win), "pick open");
-  assert($(win, ".cp-title").textContent === "اصلاح شارژ (موقت)", "pick title");
+  assert($(win, ".cp-title").textContent === "اصلاح شارژ کیف‌پول", "pick title");
   assert($(win, ".cp-body").textContent === "شارژی را که می‌خواهید اصلاح کنید انتخاب کنید.", "pick prompt");
   const rows = $$(win, ".cp-pick-row");
   assert(rows.length === 3, "3 rows");
@@ -508,7 +508,7 @@ const fmt = (iso) =>
   $$(win, ".cp-pick-row")[2].click(); // نقد
   await settle(10);
   assert(win.__pushes === 1, "M-HIST-SECOND-PUSH none on step 2");
-  assert($(win, ".cp-title").textContent === "اصلاح شارژ (موقت)", "form title");
+  assert($(win, ".cp-title").textContent === "اصلاح شارژ کیف‌پول", "form title");
   assert($(win, ".cp-body").textContent === "نقد · 10000 تومان + هدیه 500 تومان", "form subtitle: " + $(win, ".cp-body").textContent);
   const amount = fieldInput(win, "مبلغ پرداختی درست (تومان)");
   const gift = fieldInput(win, "هدیه درست (تومان)");
@@ -802,7 +802,7 @@ const PERCENT_ERR = {
   clickBtn(win, "mgrGiftCapBtn");
   await until(() => layerOpen(win), "F15 open");
   assert(requests[0].method === "GET" && requests[0].url === "/api/operator/members/settings/operator-gift-cap", "GET first");
-  assert($(win, ".cp-title").textContent === "سقف هدیه اپراتور (موقت)", "F15 title");
+  assert($(win, ".cp-title").textContent === "سقف هدیه اپراتور", "F15 title");
   const money = fieldInput(win, "سقف مبلغ هدیه (تومان)");
   const pct = fieldInput(win, "سقف درصد هدیه");
   assert(money.value === "40000" && pct.value === "15", "prefill from server");
@@ -892,7 +892,7 @@ const PERCENT_ERR = {
   await until(() => layerOpen(win), "corrections cp-layer");
   assert(win.__native.length === 0, "no native alert for corrections");
   const title = $(win, ".cp-title");
-  assert(title && title.textContent.trim() === "اصلاح‌های شارژ (موقت)", "corrections alert title");
+  assert(title && title.textContent.trim() === "اصلاح موجودی کیف‌پول", "corrections alert title");
   click(win, '[data-cp="primary"]');
   await until(() => !layerOpen(win), "layer closed");
 }

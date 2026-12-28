@@ -169,6 +169,7 @@ public sealed class GameTariffService(AppDbContext db, AuditService audit)
                 (r, _) => r)
             .ToListAsync(ct);
         return lines
+            .Where(r => !(string.Equals(r.PlayMode, nameof(PlayMode.Online), StringComparison.Ordinal) && r.PlayerCount != null))
             .Select(r => (
                 Enum.Parse<PlayMode>(r.PlayMode, true),
                 r.PlayerCount))
