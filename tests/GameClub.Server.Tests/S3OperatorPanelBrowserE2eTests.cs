@@ -335,7 +335,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await OperatorPanelPlaywrightHelper.AddC2cLineAsync(page, "80000", "card-a", "1234");
         await OperatorPanelPlaywrightHelper.ConfirmBillAsync(page);
         await OperatorPanelPlaywrightHelper.WaitForTileStatusAsync(page, "PC-1", "Free");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -346,7 +346,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         }
 
         await page.Locator("#pendingC2cList button", new() { HasText = "تأیید" }).ClickAsync();
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li:not(.pending-empty)')");
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -438,7 +438,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         factory.Clock.SetTehran(2026, 6, 3, 15, 0);
         var page = await _panel!.LoginAsync();
         await OperatorPanelPlaywrightHelper.RefreshManualSettleAsync(page);
-        await page.WaitForSelectorAsync("#manualSettleList li");
+        await page.WaitForSelectorAsync("#manualSettleList li:not(.pending-empty)");
         await page.GetByRole(AriaRole.Button, new() { Name = "صورتحساب تا چک‌پوینت" }).ClickAsync();
         await page.WaitForSelectorAsync("#bill:not(.hidden)");
         await OperatorPanelPlaywrightHelper.WaitForBillDetailContainsAsync(page, "80000");
@@ -480,7 +480,7 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
         await page.GetByRole(AriaRole.Button, new() { Name = "صورتحساب تا زمان پایان دلخواه" }).ClickAsync();
         await page.WaitForFunctionAsync("() => (document.getElementById('error')?.textContent || '').length > 0");
         Assert.True(await page.Locator("#bill").EvaluateAsync<bool>("el => el.classList.contains('hidden')"));
-        Assert.True(await page.Locator("#manualSettleList li").CountAsync() >= 1);
+        Assert.True(await page.Locator("#manualSettleList li:not(.pending-empty)").CountAsync() >= 1);
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

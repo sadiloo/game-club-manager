@@ -768,7 +768,7 @@ function assertForbiddenBannerVisible(win, label) {
   await until(
     () =>
       (win.__doc.getElementById("kioskPasswordsSection")?.textContent || "").includes(
-        "فقط مدیر یا مالک می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
+        "فقط مدیر می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
       ),
     "403 role",
   );
@@ -788,7 +788,7 @@ function assertForbiddenBannerVisible(win, label) {
   await until(
     () =>
       (win.__doc.getElementById("kioskpwSectionError")?.textContent || "").includes(
-        "فقط مدیر یا مالک می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
+        "فقط مدیر می‌تواند رمزهای کیوسک را بسازد یا عوض کند.",
       ),
     "GET 403 role",
   );

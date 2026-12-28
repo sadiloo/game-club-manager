@@ -69,7 +69,7 @@ public sealed class OperatorPanelNavRedesignTests(GameClubWebApplicationFactory 
     }
 
     [Fact]
-    public async Task mobile_drawer_first_nav_item_hittable_below_topbar()
+    public async Task mobile_bottom_nav_hall_tab_hittable_at_390()
     {
         await S3TestHelpers.ResetAsync(factory);
         var page = await _panel!.NewPanelPageAsync();
@@ -79,34 +79,27 @@ public sealed class OperatorPanelNavRedesignTests(GameClubWebApplicationFactory 
         await page.FillAsync("#pin", "1234");
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#app:not(.hidden)");
-        await page.ClickAsync("#navMenuBtn");
-        await page.WaitForSelectorAsync("#navMenu.nav-drawer-open");
-        await page.WaitForFunctionAsync(
+        await page.WaitForSelectorAsync("#navBottomNav");
+        var topbarHidden = await page.EvaluateAsync<bool>(
             @"() => {
-              const menu = document.getElementById('navMenu');
-              const first = menu && menu.querySelector('.nav-item[data-nav-target=""hall""]');
-              if (!menu || !first) return false;
-              const tf = getComputedStyle(menu).transform;
-              if (tf && tf !== 'none') {
-                const m = new DOMMatrixReadOnly(tf);
-                if (Math.abs(m.e) > 1) return false;
-              }
-              const r = first.getBoundingClientRect();
-              const w = window.innerWidth;
-              return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= w;
+              const top = document.getElementById('navTopbar');
+              if (!top) return true;
+              return getComputedStyle(top).display === 'none' || top.classList.contains('hidden');
             }");
+        Assert.True(topbarHidden);
+        await page.WaitForFunctionAsync(@"() => {
+          const tab = document.querySelector('#navBottomNav .nav-bottom-tab[data-nav-target=""hall""]');
+          if (!tab) return false;
+          const r = tab.getBoundingClientRect();
+          return r.width >= 44 && r.height >= 44;
+        }");
         var hittable = await page.EvaluateAsync<bool>(
             @"() => {
-              const first = document.querySelector('#navMenu .nav-item[data-nav-target=""hall""]');
-              if (!first) return false;
-              const r = first.getBoundingClientRect();
-              const x = r.left + r.width / 2;
-              const y = r.top + r.height / 2;
-              const hit = document.elementFromPoint(x, y);
-              if (!hit) return false;
-              const topbar = document.getElementById('navTopbar');
-              if (topbar && topbar.contains(hit)) return false;
-              return first === hit || first.contains(hit);
+              const tab = document.querySelector('#navBottomNav .nav-bottom-tab[data-nav-target=""hall""]');
+              if (!tab) return false;
+              const r = tab.getBoundingClientRect();
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return hit === tab || tab.contains(hit);
             }");
         Assert.True(hittable);
     }

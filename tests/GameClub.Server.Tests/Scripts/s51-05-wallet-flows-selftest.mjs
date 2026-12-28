@@ -107,7 +107,7 @@ function boot(handler, opts = {}) {
 
 const $ = (win, sel) => win.document.querySelector(sel);
 const $$ = (win, sel) => [...win.document.querySelectorAll(sel)];
-const BRAND_IMG_IDS = new Set(["loginBrandLockup", "appHeaderMark", "firstRunBrandLockup"]);
+const BRAND_IMG_IDS = new Set(["loginBrandLockup", "appHeaderMark", "firstRunBrandLockup", "firstRunLanLockup"]);
 const injectedImg = (win) => $$(win, "img").some((img) => !BRAND_IMG_IDS.has(img.id));
 function type(win, input, value) {
   input.value = value;
@@ -884,14 +884,39 @@ const PERCENT_ERR = {
 
 /* ===================== scope guard (C12) ===================== */
 {
-  // S51-07 migrated mgrFloorBtn; F16 corrections remains native alert (out of S51-05/S51-07 scope).
   const win = boot((req) => {
     if (req.url.includes("/wallet/corrections")) return jsonRes([]);
     return baseHandler()(req);
   });
   void Promise.resolve(win.document.getElementById("mgrCorrectionsBtn").onclick()).catch(() => {});
-  await settle(30);
-  assert(win.__native.length === 1 && win.__native[0][0] === "alert", "M-TOUCH-OTHER-FLOW out-of-scope alert flow untouched");
+  await until(() => layerOpen(win), "corrections cp-layer");
+  assert(win.__native.length === 0, "no native alert for corrections");
+  const title = $(win, ".cp-title");
+  assert(title && title.textContent.trim() === "اصلاح‌های شارژ (موقت)", "corrections alert title");
+  click(win, '[data-cp="primary"]');
+  await until(() => !layerOpen(win), "layer closed");
+}
+
+/* ===================== M-8: multiline corrections body ===================== */
+{
+  const win = boot((req) => {
+    if (req.url.includes("/wallet/corrections")) {
+      return jsonRes([
+        { atUtc: "2026-06-01T10:00:00Z", beforeAmountToman: 1000, afterAmountToman: 2000, beforeGiftToman: 0, afterGiftToman: 100 },
+        { atUtc: "2026-06-02T11:00:00Z", beforeAmountToman: 2000, afterAmountToman: 2500, beforeGiftToman: 100, afterGiftToman: 150 },
+      ]);
+    }
+    return baseHandler()(req);
+  });
+  void Promise.resolve(win.document.getElementById("mgrCorrectionsBtn").onclick()).catch(() => {});
+  await until(() => layerOpen(win), "corrections multiline open");
+  const body = $(win, ".cp-body");
+  assert(body, "M-8 body node");
+  const lines = (body.textContent || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  assert(lines.length >= 2, "M-8 at least two correction lines, got " + lines.length);
+  assert((body.textContent || "").includes("\n"), "M-8 newline preserved in body");
+  click(win, '[data-cp="primary"]');
+  await until(() => !layerOpen(win), "M-8 closed");
 }
 
 console.log("s51-05-wallet-flows-selftest: ok");

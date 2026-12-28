@@ -27,7 +27,7 @@ vm.createContext(window);
 vm.runInContext(js.slice(start, saveEnd), window);
 
 const forbidden = window.kioskOpFreeIdleErrorMessage("free_idle_forbidden", "mgr.freeIdle.err.forbidden");
-if (forbidden !== "فقط مدیر یا مالک می‌تواند این را عوض کند.") {
+if (forbidden !== "فقط مدیر می‌تواند این را عوض کند.") {
   console.error("unexpected forbidden text", forbidden);
   process.exit(1);
 }

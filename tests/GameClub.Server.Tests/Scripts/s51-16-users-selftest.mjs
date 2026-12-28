@@ -371,7 +371,7 @@ console.log("s51-16-users selftest start");
   }, "M-11 forbidden");
   const err = win.__doc.getElementById("usersSectionError");
   assert(err.getAttribute("role") === "alert", "M-11 role=alert");
-  assert((err.textContent || "").includes("فقط مدیر یا مالک می‌تواند این کار را انجام دهد."), "M-11 copy");
+  assert((err.textContent || "").includes("فقط مدیر می‌تواند این کار را انجام دهد."), "M-11 copy");
   assert(!err.querySelector("button"), "M-11 no retry");
   assert(win.__doc.getElementById("usersListHost").children.length === 0, "M-11 no rows");
 }
@@ -386,9 +386,14 @@ console.log("s51-16-users selftest start");
   win.currentUserId = "self";
   await win.usersRefreshForRole("Manager");
   await until(() => win.__doc.querySelectorAll(".users-row").length === 3, "rows");
+  const ownerRow = win.__doc.querySelector('[data-users-id="1"]');
+  const managerRow = win.__doc.querySelector('[data-users-id="2"]');
+  assert(ownerRow, "M-12 owner row");
+  assert(managerRow, "M-12 manager row");
+  assert((ownerRow.textContent || "").includes("مدیر"), "M-12 owner label مدیر");
+  assert(!(ownerRow.textContent || "").includes("مالک"), "M-12 owner no مالک");
+  assert((managerRow.textContent || "").includes("مدیر") && (managerRow.textContent || "").includes("فعال"), "M-12 manager active");
   const texts = [...win.__doc.querySelectorAll(".users-row")].map((r) => r.textContent);
-  assert(texts.some((t) => t.includes("مالک") && t.includes("فعال")), "M-12 owner active");
-  assert(texts.some((t) => t.includes("مدیر") && t.includes("فعال")), "M-12 manager active");
   assert(texts.some((t) => t.includes("اپراتور") && t.includes("قفل‌شده")), "M-12 op locked");
 }
 
