@@ -2,7 +2,7 @@
 
 **Branch**: `cursor/batch01-pr-r1-voidasync` | **Date**: 2026-12-28 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Locked Batch 01 UX-019A spec (sha256 `9c51052b…`), decisions register, master report. **LD-04**, **LD-05**. **0 open clarify questions**.
+**Input**: Locked UX-019A spec (`9c51052b…`), decisions register, master report; **final UI copy** `batch-01-pr-r1-copy-and-pr-r5-clarifications.md` (**sha256** `f6e4cfac151c9b70571cff5c4fe6b5abfbeede90f394a9d7597a7b3135bac010`). **LD-04**, **LD-05**. **0 open clarify questions**.
 
 **Stage 1**: `specify` + `clarify` + `plan` + `tasks` only. **STOP before implement.** **NO PR** this push. **NO product code.**
 
@@ -28,7 +28,7 @@ Stage 3 (after `APPROVED: implement specs/060-ux-019a-voidasync`) will:
 | Runtime | ASP.NET Core / EF Core / PostgreSQL |
 | Hot path | `OperatorInvoiceService.VoidAsync` (`OperatorBillService.cs`); `OperatorMemberBillingService.ReverseInvoiceEffectsAsync`; shift close `StampPeriodInvoicesAsync`; buffet `RemoveLineCoreAsync` stock pattern |
 | API | `POST /api/operator/invoices/{number}/void`; invoice GET for panel |
-| UI | `wwwroot/operator/app.js` void `cpForm` |
+| UI | `app.js` void flow; minimal `cp-layer.js` checkbox helper; `index.html` §1.الف + checkbox CSS |
 | Tests | xUnit + `GameClubWebApplicationFactory`; race helpers (`WalletLoyaltyFixRound5Tests.RaceAsync` pattern); isolated DB per test |
 | Constraints | DDD — void orchestration in operator services; thin controllers; TDD; no regex mutant killers; locked Persian only |
 
@@ -118,8 +118,48 @@ sequenceDiagram
 ### 6. API + UI
 
 - `VoidRequest`: add `bool? RestockBuffet`.
-- Invoice GET: expose `closeRecordId` and signal for stocked buffet lines (e.g. `hasStockedBuffetLines` or catalog line kinds) for modal UX.
-- Panel: checkbox default checked with locked label; disable void when closed; POST body includes `restockBuffet` when unchecked (and optionally when checked for client-default test).
+- Invoice GET: `closeRecordId`, `hasStockedBuffetLines`.
+- Void flow fetches fresh invoice for `#invoiceNumber` before `cpForm`; clears §1.الف / disabled state on number change.
+
+### 7. Final Ui/Ux copy (PR-R1 §1 — verbatim strings in `spec.md`)
+
+| Ref | Behaviour |
+| --- | --- |
+| **(الف)** | `#invoicePanel`: insert hidden-by-default `.cp-warning` between `#voidInvoiceBtn` (`index.html:855`) and `#invoiceDetail` (`:856`). Show when loaded invoice has `closeRecordId`; set `#voidInvoiceBtn.disabled = true`; link via `aria-describedby`. Tokens: existing `.cp-warning`, `--cp-warning-*`, disabled button tokens per Ui/Ux. |
+| **(الف-۲)** | In `voidInvoiceBtn.onclick` / `onSubmit`: on API `409` + `invoice_in_closed_period`, re-open or morph active `cp-layer` to inform-only — title «فاکتور باطل نشد», body §1.الف-۲, single confirm «بستن» (use `cpForm` empty fields + `cancelOnly` or existing inform pattern in `cp-layer.js`). No toast duplicate. |
+| **(ب)** | `cpForm` fields after reason textarea: optional `{ kind: "checkbox", name: "restockBuffet", label: "اقلام بوفه به انبار برگردد", value: true, helper: "…" }` only if `hasStockedBuffetLines`. POST `{ reason, restockBuffet: true|false }` when shown; omit `restockBuffet` when hidden. |
+
+### 8. `cp-layer.js` checkbox helper (minimal additive)
+
+**Options in Ui/Ux brief:** (1) inject helper from `app.js` after render, or (2) add helper support to `cp-layer.js`.
+
+**Choice: (2) extend `cp-layer.js`** — in `cpForm` field loop, `f.kind === "checkbox"` branch (`~1371-1382`):
+
+- Wrap in `div.cp-field` (optional) for layout only if needed for void-specific CSS in `index.html`.
+- Keep `label.cp-check` with checkbox + label text (RTL: 18×18 checkbox, 8px gap, min 44px row — styled in `index.html` under a void-scoped selector e.g. `#invoicePanel .cp-field-void-restock` to avoid changing global `.cp-check`).
+- If `f.helper`, append sibling `div.cp-field-helper` with `id` `{fieldId}-help`, **outside** `label`; set `inp2.setAttribute("aria-describedby", helpId)`.
+
+**Justification:** Matches existing input-field helper pattern (`renderInputField`, `~1048-1110`); satisfies WCAG wiring without DOM hacks from `app.js`; ~15–25 lines, no moves/reformat elsewhere — **trivial rebase** for PR-R5.
+
+**Not in PR-R1:** changing `cpForm` sheet handle, bottom nav, or global `.cp-check` rules (PR-R5 scope).
+
+### 9. File overlap / merge order (PR-R5 BottomNav)
+
+| Item | Decision |
+| --- | --- |
+| **PR-R5 branch** | `cursor/batch01-pr-r5-mobile-bottomnav` — also edits `cp-layer.js`, `app.js`, `index.html` |
+| **Merge order** | **PR-R1 merges first** (urgent money fix). **PR-R5 rebases onto `main` after PR-R1 lands.** |
+| **PR-R1 discipline** | Small **additive** edits only in shared files; no reformatting, no unrelated moves. |
+
+**Exact PR-R1 touch regions (base `8817b74f`):**
+
+| File | Region | Change |
+| --- | --- | --- |
+| `cp-layer.js` | `cpForm` → `fields.forEach` → `else if (f.kind === "checkbox")` (`~1371-1382`) | Optional `helper` + `aria-describedby`; optional `wrap` class via `f.wrapClass` only if needed (prefer `index.html` descendant selectors) |
+| `app.js` | `#voidInvoiceBtn` handler (`~2460-2487`) | Prefetch invoice; §1.الف state; conditional checkbox field; 409 → §1.الف-۲; explicit `restockBuffet`; invoice number change hook near `#invoiceNumber` / `#loadInvoiceBtn` |
+| `app.js` | `refreshVoidInvoiceUi` (new small helper) | Manager-only: toggle disabled void + inline warning from `closeRecordId` |
+| `index.html` | `#invoicePanel` (`~851-856`) | e.g. `<div id="voidInvoiceClosedWarning" class="cp-warning hidden" role="status">` + verbatim §1.الف text |
+| `index.html` | `<style>` block (panel CSS ~300-400) | Void restock checkbox row + helper (§1.ب appearance); reuse existing tokens only |
 
 ---
 
@@ -128,7 +168,7 @@ sequenceDiagram
 | # | Requirement | Test IDs | Implementation hooks |
 | --- | --- | --- | --- |
 | **1** | Concurrency double void; tx + row lock; idempotent | TC-V01, V02, V03, V10, V15 | `FOR UPDATE` invoice; single successful transition |
-| **2** | Restock exactly once; default ON API + client | TC-V13, V14, V15, V16 | `restockBuffet` default; modal default; only on first void |
+| **2** | Restock exactly once; default ON API + client | TC-V13, V14, V15, V16, UI visibility | Checkbox default checked when shown; explicit `true`/`false`; hidden when !`hasStockedBuffetLines` |
 | **3** | Full rollback on restock/audit failure | TC-V04, V08 | Fault-inject audit (test double / wrapper); failed stock path rolls back status |
 | **4** | Void vs shift close race; void blocked after close | TC-V05, V07 | `CloseRecordId` guard under lock; race test |
 
@@ -150,9 +190,12 @@ sequenceDiagram
 | TC-V10 | Server integration | Double + parallel void walk-in |
 | TC-V11 | Server integration | Run related wallet/shift suites |
 | TC-V12 | jsdom or Playwright | Double confirm on void modal |
-| TC-V13–V16 | Server + optional UI | Restock/default/close block |
+| TC-V13–V16 | Server + UI | Restock/default/close block |
+| UI-α | jsdom | §1.الف visible + button disabled when `closeRecordId`; absent for Operator |
+| UI-β | jsdom | 409 → §1.الف-۲ copy + sole «بستن»; no duplicate error |
+| UI-γ | jsdom | Checkbox visible iff `hasStockedBuffetLines`; default checked; absent for time-only invoice |
 
-New fixture file建议: `tests/GameClub.Server.Tests/Ux019aVoidAsyncTests.cs` (name final at implement).
+New fixture: `tests/GameClub.Server.Tests/Ux019aVoidAsyncTests.cs`; jsdom `Scripts/ux019a-void-modal-selftest.mjs`.
 
 ---
 
@@ -177,6 +220,9 @@ Reachable single-line intents — Stage 3 tests must kill survivors (no source-r
 | M-V13 | Panel | Omit `restockBuffet: false` when unchecked |
 | M-V14 | Panel | Default checkbox unchecked |
 | M-V15 | Panel | Allow void when `closeRecordId` set |
+| M-V16 | Panel | Show checkbox when no Stocked lines |
+| M-V17 | Panel | Omit `restockBuffet: false` when unchecked |
+| M-V18 | cp-layer | Helper inside `label` (a11y violation) |
 
 ---
 
@@ -199,7 +245,8 @@ src/GameClub.Server/Operator/OperatorMemberServices.cs   # reversal participatio
 src/GameClub.Server/Controllers/OperatorControllers.cs   # VoidRequest, invoice GET fields
 src/GameClub.Server/openapi.json
 src/GameClub.Server/wwwroot/operator/app.js
-src/GameClub.Server/wwwroot/operator/index.html            # only if checkbox markup required
+src/GameClub.Server/wwwroot/operator/cp-layer.js           # checkbox helper only (~1371-1382)
+src/GameClub.Server/wwwroot/operator/index.html            # §1.الف markup + scoped CSS
 tests/GameClub.Server.Tests/Ux019aVoidAsyncTests.cs        # NEW (name may adjust)
 tests/GameClub.Server.Tests/Scripts/ux019a-void-modal-selftest.mjs   # NEW if jsdom for TC-V12/V13 UI
 tests/GameClub.Server.Tests/*JsTests.cs                    # wrapper if jsdom added
@@ -223,7 +270,8 @@ specs/060-ux-019a-voidasync/**
 | Deadlock void vs close vs wallet top-up | Fixed lock order; follow close’s advisory lock pattern where needed; TC-V07 stress |
 | Nested tx regression in other callers of `ReverseInvoiceEffectsAsync` | Default behaviour for non-void callers unchanged; void uses explicit ambient-tx path |
 | OpenAPI drift | Update `openapi.json` + drift test |
-| Panel copy | Only locked **متن موقت** strings |
+| PR-R5 rebase conflict | Minimal `cp-layer` diff; merge order R1 before R5 |
+| Panel copy | Only Ui/Ux brief §1 verbatim strings |
 
 ## Complexity tracking
 

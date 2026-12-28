@@ -13,10 +13,11 @@
 | `/cursor/stores/bot/briefs/batch-01/locked/02-UX-019A-VOIDASYNC-LOCKED-SPEC.md` | `9c51052b975e1d7c1f56431dc8d8c563c125d6a48ec5e1d670d212a66af640a5` |
 | `/cursor/stores/bot/briefs/batch-01/locked/01-LOCKED-DECISIONS-REGISTER.md` | `b674f4fc3c525e41eba4288e4c17821169d81b7d41ce9ec8722d68ee8b4c1a5e` |
 | `/cursor/stores/bot/briefs/batch-01/locked/00-MASTER-LOCKED-REMEDIATION-SPECIFICATION-REPORT.md` | `ad3abacf61fa1d04a4709eedb8ea4605d6abc836ae9a44fc426228179b3cbbff` |
+| `/cursor/stores/bot/briefs/batch-01/batch-01-pr-r1-copy-and-pr-r5-clarifications.md` (PR-R1 §1 — final UI copy) | `f6e4cfac151c9b70571cff5c4fe6b5abfbeede90f394a9d7597a7b3135bac010` |
 
 **Base commit**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (Merge PR #163 — Wave 2).
 
-**Classification (Stage 3)**: **FULL financial gate** — money, loyalty, buffet stock, shift close stamping, audit atomicity, operator panel void modal. Behavioural xUnit (+ optional jsdom/Playwright where UI is in scope). TDD RED→GREEN. Zero invented Persian copy (only strings from locked UX-019A spec / existing panel patterns).
+**Classification (Stage 3)**: **FULL financial gate** — money, loyalty, buffet stock, shift close stamping, audit atomicity, operator panel void modal. Behavioural xUnit (+ jsdom/Playwright for UI). TDD RED→GREEN. **Zero invented Persian** — every user-visible string verbatim from the Ui/Ux copy brief (below).
 
 ---
 
@@ -60,12 +61,37 @@ On base `8817b74f`, `VoidAsync` (`OperatorBillService.cs:1619-1644`) loads the i
 | ID | Rule |
 | --- | --- |
 | **LD-04** | Void is **completely blocked** when `invoice.CloseRecordId != null` (shift/working-day already closed). Server: `409` `invoice_in_closed_period`, no mutation. |
-| **LD-05** | Void modal: optional **return buffet to stock** checkbox, **default ON**. API: `restockBuffet: bool?` — omitted/null ⇒ **`true`**. |
+| **LD-05** | Void modal: optional **return buffet to stock** checkbox, **default ON**. API: `restockBuffet: bool?` — omitted/null ⇒ **`true`** when the client omits the field (no stocked lines on invoice). |
 
-Proposed user-visible copy (from locked spec only — **متن موقت**):
+### Final user-visible copy (verbatim — `batch-01-pr-r1-copy-and-pr-r5-clarifications.md` §1)
 
-- Post-close block (inline when void disabled): «این فاکتور در شیفت بسته‌شده ثبت شده و قابل ابطال نیست.»
-- Restock checkbox label: «اقلام بوفه به موجودی برگردد»
+**§1.الف — inline block (LD-04), in `#invoicePanel` below `#voidInvoiceBtn`, above `#invoiceDetail`:**
+
+```text
+این فاکتور قابل ابطال نیست، چون شیفت آن بسته شده است. حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.
+```
+
+**§1.الف-۲ — `409 invoice_in_closed_period` (inform-only `cp-layer`):**
+
+- Title: `فاکتور باطل نشد`
+- Body:
+
+```text
+شیفت این فاکتور بسته شده است و حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. با این درخواست هیچ تغییری ثبت نشد. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.
+```
+
+- Sole footer button: `بستن` (header close keeps existing accessible name «بستن»). On 409: remove reason field, checkbox, and «باطل کن»; focus message or «بستن». After close: show inline §1.الف; no duplicate toast/error.
+
+**§1.ب — restock checkbox (LD-05):**
+
+- Label: `اقلام بوفه به انبار برگردد`
+- Helper (sibling `.cp-field-helper` below checkbox, **not** inside `label.cp-check`):
+
+```text
+این گزینه اختیاری است و فقط روی کالاهایی اثر دارد که موجودی آن‌ها ثبت می‌شود. اگر کالا مصرف یا خراب شده است، تیک را بردارید.
+```
+
+Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-server-error` → «باطل کن» / «انصراف».
 
 ---
 
@@ -86,14 +112,16 @@ Proposed user-visible copy (from locked spec only — **متن موقت**):
 
 ### API / OpenAPI
 
-- **FR-011**: Extend `VoidRequest` with optional `restockBuffet` (`bool?`); document in `openapi.json`. Omitted/null server default **`true`**.
-- **FR-012**: Extend invoice detail GET (or dedicated fields) so the client can disable void when `closeRecordId != null` and show stocked buffet lines for checkbox visibility (**LD-04**, **LD-05**).
+- **FR-011**: Extend `VoidRequest` with optional `restockBuffet` (`bool?`); document in `openapi.json`. Server: omitted/null ⇒ **`true`**. Client when checkbox **shown**: always send explicit `restockBuffet: true` or `false` (Ui/Ux §1.ب — omitting field means restock). When checkbox **hidden** (no `Stocked` lines): omit `restockBuffet` from body; server default applies.
+- **FR-012**: Invoice GET for the void flow: `closeRecordId`, `hasStockedBuffetLines` (≥1 catalog line whose current item `Kind == Stocked`). Refresh state for the **exact** `#invoiceNumber` before opening void form; on number change, clear stale message/disabled state.
 
 ### Operator panel UI
 
-- **FR-013**: Void `cpForm`: add checkbox (default **checked**) with locked label «اقلام بوفه به موجودی برگردد» when invoice has ≥1 stocked buffet catalog line; POST includes `restockBuffet` (omit field when default ON is acceptable if server treats omitted as `true` — **both** paths must be tested: omitted and explicit `true`).
-- **FR-014**: When `closeRecordId` present, disable/hide void action with locked explanation string above; server remains authority.
-- **FR-015**: Double-submit / double-click «باطل کن» must yield at most one effective void (**TC-V12**).
+- **FR-013**: Show restock checkbox **only** when `hasStockedBuffetLines`; default **checked** each open; preserve manager choice on retryable errors while form stays open. Unchecking does not disable «باطل کن». Disable checkbox during submit; initial focus remains «انصراف».
+- **FR-014**: **LD-04 UI**: `#voidInvoiceBtn` **`disabled`** (not hidden) when `closeRecordId != null`; `aria-describedby` → inline §1.الف (`.cp-warning`). Do not open void form. Operator: button stays hidden; no inline message.
+- **FR-015**: On `409 invoice_in_closed_period` during submit, morph layer to §1.الف-۲ inform-only; then inline §1.الف.
+- **FR-016**: Double-submit / double-click «باطل کن» ≤1 effective void (**TC-V12**).
+- **FR-017**: Checkbox field uses `cpForm` `kind: "checkbox"`, `name: "restockBuffet"`, `value: true`; styles in `index.html` per Ui/Ux §1.ب (RTL row, 44px hit target, tokens).
 
 ---
 
@@ -137,7 +165,7 @@ Proposed user-visible copy (from locked spec only — **متن موقت**):
 These MUST appear in **plan**, **tasks**, and **tests**:
 
 1. **Concurrency / double void** — transaction + invoice row lock; idempotent replay (**TC-V01**, **TC-V02**, **TC-V03**, **TC-V10**, **TC-V15**).
-2. **Buffet restock exactly once; default ON** in API and client (**TC-V13**, **TC-V14**, **TC-V15**, **TC-V16**, **FR-013**).
+2. **Buffet restock exactly once; default ON** in API and client — checkbox default checked when shown; explicit `true`/`false` when shown; omit field when hidden (**TC-V13**, **TC-V14**, **TC-V15**, **TC-V16**, **FR-013**).
 3. **Full rollback** when restock or audit write fails (**TC-V04**, **TC-V08**).
 4. **Deterministic void vs shift close race** — void blocked after close (**TC-V05**, **TC-V07**).
 
@@ -145,20 +173,33 @@ These MUST appear in **plan**, **tasks**, and **tests**:
 
 ## Clarifications
 
-### `/speckit.clarify` — 2026-12-28
+### Final Ui/Ux copy — `batch-01-pr-r1-copy-and-pr-r5-clarifications.md`
+
+**sha256** `f6e4cfac151c9b70571cff5c4fe6b5abfbeede90f394a9d7597a7b3135bac010` · dated 2026-12-29 (Tehran). Replaces all prior **متن موقت** for PR-R1 void UI.
+
+| Ref | Requirement |
+| --- | --- |
+| **(الف)** | Inline `.cp-warning` under `#voidInvoiceBtn` with verbatim §1.الف text; `disabled` void button + `aria-describedby`. |
+| **(الف-۲)** | On `409 invoice_in_closed_period`: inform-only layer — title «فاکتور باطل نشد», body §1.الف-۲, sole «بستن»; strip form controls. |
+| **(ب)** | Checkbox «اقلام بوفه به انبار برگردد» + helper §1.ب; under «دلیل باطل», above action buttons; default ON; **visible only** when `hasStockedBuffetLines`. |
+
+**cp-layer checkbox helper (engineering):** Ui/Ux allows helper via `app.js` **or** additive `cp-layer.js` support. **Plan choice:** extend `cp-layer.js` `checkbox` field with optional `helper` + `aria-describedby` (mirror input fields) — minimal additive block; see `plan.md` § PR-R5 merge order.
+
+### `/speckit.clarify` — 2026-12-28 (policy) + 2026-12-29 (copy)
 
 **0 open clarify questions.**
 
-Rationale: Owner policy **LD-04** and **LD-05** are closed (`OWNER_APPROVED_PRODUCT_RULE`, 2026-12-28). Remaining items in the locked UX-019A spec are **engineering choices** (Option A vs B, S8 fail vs audited skip, replay HTTP code) and are **resolved in `plan.md` for Stage 3** without new owner input. Register §C lists Option A vs B as non-policy. No `[NEEDS CLARIFICATION]` markers. No `clarify-questions.md` required.
+Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1 locked in Ui/Ux brief above (design UX; not re-escalated to owner per that document). Engineering choices in `plan.md`. No `clarify-questions.md`.
 
 | Engineering decision | Stage 3 resolution (plan) |
 | --- | --- |
-| Option A vs B | **Option A** — single tx + `FOR UPDATE`; no `commandId` table; **no EF migration** |
-| S8 missing member | **Fail void** (rollback); never silent skip |
-| Already-void replay | **204** No Content; no additional audit/mutation (**INV-6**) |
-| Post-close error code | **`409` `invoice_in_closed_period`** per locked spec |
+| Option A vs B | **Option A** — single tx + `FOR UPDATE`; **no EF migration** |
+| S8 missing member | **Fail void** (rollback) |
+| Already-void replay | **204**; no new audit (**INV-6**) |
+| Post-close error | **`409` `invoice_in_closed_period`** + UI §1.الف-۲ |
+| Client `restockBuffet` | Explicit `true`/`false` when checkbox shown; omit when hidden |
 
-Proceed through `plan` → `tasks`. **STOP before implement.** Do **not** write `APPROVED: implement specs/060-ux-019a-voidasync` until صادق authorizes.
+**STOP before implement.** Await **PLAN GO** and `APPROVED: implement specs/060-ux-019a-voidasync`.
 
 ---
 
@@ -173,7 +214,7 @@ Proceed through `plan` → `tasks`. **STOP before implement.** Do **not** write 
 - `OperatorBillService` / `OperatorMemberServices` void + reversal
 - C2C confirm/reject guards as needed
 - `OperatorControllers` + `openapi.json`
-- `wwwroot/operator/app.js` (+ `index.html` only if markup needed for checkbox/disable)
+- `wwwroot/operator/app.js`, `cp-layer.js` (minimal checkbox helper), `index.html` (§1.الف markup + void-checkbox CSS)
 - New/updated tests under `tests/GameClub.Server.Tests/`
 - `specs/060-ux-019a-voidasync/**`
 
@@ -192,4 +233,5 @@ Proceed through `plan` → `tasks`. **STOP before implement.** Do **not** write 
 - Four mandatory technical checks evidenced in CI logs.
 - Existing void permission tests (`s3_scenario_14`, wallet round5 races) remain GREEN or updated only with documented oracle change.
 - **Zero** EF migrations in this PR.
-- No new Persian strings except the two locked **متن موقت** lines above.
+- All Persian UI matches Ui/Ux brief §1 verbatim (§1.الف, §1.الف-۲, §1.ب).
+- Acceptance spot-checks from Ui/Ux §4 (manager closed-shift + stocked vs non-stocked checkbox visibility).
