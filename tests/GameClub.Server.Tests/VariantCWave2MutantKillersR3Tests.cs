@@ -120,6 +120,7 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
         var json = await op.GetFromJsonAsync<JsonElement>(
             $"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=PS5-GT2");
         Assert.Equal(61_000, json.GetProperty("sourceLeg").GetProperty("hourlyToman").GetInt64());
+        Assert.Equal(GameTimerReference.Ps5OnePlayerHourly, json.GetProperty("targetLeg").GetProperty("hourlyToman").GetInt64());
     }
 
     [Fact]

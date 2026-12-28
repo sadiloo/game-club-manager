@@ -109,19 +109,16 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         mgrC.PinHash = OperatorAuthService.HashPin(mgrC, "aBc9");
         db.OperatorUsers.Add(mgrC);
         await db.SaveChangesAsync();
+        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
         var clientC = await factory.CreateOperatorClientAsync("mgr-c", "aBc9");
-        mgrC.IsActive = false;
-        await db.SaveChangesAsync();
-        var res = await clientC.PatchAsJsonAsync(
-            $"/api/operator/users/{mgrA.Id}/role",
-            new { role = "Operator" });
-        Assert.True(
-            res.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Unauthorized,
-            $"expected 409 or 401, got {res.StatusCode}");
-        if (res.StatusCode == HttpStatusCode.Conflict)
-        {
-            Assert.Equal("last_active_manager", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
-        }
+        var results = await Task.WhenAll(
+            clientC.PatchAsJsonAsync(
+                $"/api/operator/users/{mgrA.Id}/role",
+                new { role = "Operator" }),
+            clientA.PostAsync($"/api/operator/users/{mgrC.Id}/deactivate", null));
+        Assert.Equal(1, results.Count(r => r.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.OK));
+        var blocked = results.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal("last_active_manager", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]
@@ -140,18 +137,16 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
         db.OperatorUsers.Add(mgrB);
         await db.SaveChangesAsync();
+        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
         var clientB = await factory.CreateOperatorClientAsync("mgr-peer", "aBc9");
-        (await clientB.PatchAsJsonAsync(
-            $"/api/operator/users/{mgrA.Id}/role",
-            new { role = "Operator" })).EnsureSuccessStatusCode();
-        mgrB.IsActive = false;
-        await db.SaveChangesAsync();
-        var blocked = await clientB.PatchAsJsonAsync(
-            $"/api/operator/users/{mgrB.Id}/role",
-            new { role = "Operator" });
-        Assert.True(
-            blocked.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Unauthorized,
-            $"expected 409 or 401, got {blocked.StatusCode}");
+        var results = await Task.WhenAll(
+            clientB.PatchAsJsonAsync(
+                $"/api/operator/users/{mgrA.Id}/role",
+                new { role = "Operator" }),
+            clientA.PostAsync($"/api/operator/users/{mgrB.Id}/deactivate", null));
+        Assert.Equal(1, results.Count(r => r.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.OK));
+        var blocked = results.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal("last_active_manager", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]

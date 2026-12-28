@@ -547,6 +547,7 @@
     scrim.classList.remove("hidden");
     panel.classList.remove("hidden");
     appendSheetHandleIfMobile();
+    prependSheetHandleIfMobile();
     panel.setAttribute("role", tone === "danger" || kind === "confirm" && tone === "danger" ? "alertdialog" : kind === "alert" && tone === "danger" ? "alertdialog" : "dialog");
     if (kind === "confirm" && tone === "danger") panel.setAttribute("role", "alertdialog");
     panel.setAttribute("aria-modal", "true");
