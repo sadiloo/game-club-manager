@@ -142,33 +142,34 @@ public sealed class VariantCWave2IntegrationTests(GameClubWebApplicationFactory 
     }
 
     [Fact]
-    public async Task W2_M18_concurrent_transfer_preview_a_and_b_succeed()
+    public async Task W2_M18_concurrent_manager_deactivate_one_204_one_409()
     {
         await S3TestHelpers.ResetAsync(factory);
-        var api = factory.CreateClientWithKey();
-        var op = await factory.CreateOperatorClientAsync();
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
-        await mgr.PutAsJsonAsync(
-            $"/api/operator/console-table-rates/{PilotSeed.ConsoleGroupId}",
-            new
-            {
-                cells = new[]
-                {
-                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 50_000L },
-                },
-            });
-        (await mgr.PostAsJsonAsync(
-            "/api/operator/stations/admin",
-            new { id = "CON-A", name = "Console A", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
-        (await mgr.PostAsJsonAsync(
-            "/api/operator/stations/admin",
-            new { id = "CON-B", name = "Console B", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
-        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
-        var sessionId = await S3TestHelpers.StartSession(api, "CON-A", 1);
-        var previews = await Task.WhenAll(
-            op.GetAsync($"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=CON-B"),
-            op.GetAsync($"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=CON-B"));
-        Assert.All(previews, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
+        {
+            o.IsActive = false;
+        }
+
+        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var mgrB = new OperatorUserEntity
+        {
+            Id = Guid.NewGuid(),
+            Username = "mgr-conc",
+            Role = UserRole.Manager,
+            IsActive = true,
+        };
+        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
+        db.OperatorUsers.Add(mgrB);
+        await db.SaveChangesAsync();
+        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
+        var clientB = await factory.CreateOperatorClientAsync("mgr-conc", "aBc9");
+        var results = await Task.WhenAll(
+            clientA.PostAsync($"/api/operator/users/{mgrB.Id}/deactivate", null),
+            clientB.PostAsync($"/api/operator/users/{mgrA.Id}/deactivate", null));
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.NoContent));
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
     }
 
     [Fact]

@@ -892,7 +892,7 @@ const PERCENT_ERR = {
   await until(() => layerOpen(win), "corrections cp-layer");
   assert(win.__native.length === 0, "no native alert for corrections");
   const title = $(win, ".cp-title");
-  assert(title && title.textContent.trim() === "اصلاح‌های شارژ (موقت)", "corrections alert title");
+  assert(title && title.textContent.trim() === "اصلاح موجودی کیف‌پول", "corrections alert title");
   click(win, '[data-cp="primary"]');
   await until(() => !layerOpen(win), "layer closed");
 }

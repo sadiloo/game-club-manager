@@ -454,7 +454,15 @@ public sealed class OperatorPanelController(
         => Ok(await invoices.ListPendingCardToCardAsync(ct));
 
     [HttpGet("catalog")]
-    public async Task<IActionResult> Catalog(CancellationToken ct) => Ok(await catalog.ListCatalogAsync(ct));
+    public async Task<IActionResult> Catalog([FromQuery] bool includeInactive, CancellationToken ct)
+    {
+        if (includeInactive)
+        {
+            catalog.EnsureMayEditCatalog();
+        }
+
+        return Ok(await catalog.ListCatalogAsync(includeInactive, ct));
+    }
 
     [HttpGet("catalog/low-stock")]
     public async Task<IActionResult> LowStock(CancellationToken ct) => Ok(await catalog.LowStockAsync(ct));

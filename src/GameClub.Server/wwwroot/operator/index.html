@@ -536,6 +536,11 @@
     .w2-group-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); font-size: 0.8rem; }
     .w2-filter-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
     .w2-filter-chip[aria-pressed="true"] { background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); border-color: var(--cp-primary); }
+    .w2-stock-stepper { display: inline-flex; gap: 0.25rem; margin-inline-start: 0.35rem; align-items: center; }
+    .w2-stock-btn { width: 32px; height: 32px; min-width: 32px; padding: 0; line-height: 1; }
+    @media (max-width: 599px) {
+      .w2-stock-btn { width: 44px; height: 44px; min-width: 44px; }
+    }
     .w2-mobile-only { display: none; }
     .w2-desktop-only { display: table; }
     @media (max-width: 599px) {

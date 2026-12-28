@@ -1,4 +1,6 @@
+using GameClub.Billing;
 using Microsoft.Playwright;
+using System.Net.Http.Json;
 
 namespace GameClub.Server.Tests;
 
@@ -36,27 +38,51 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
     [Fact]
     public async Task wave2_exit_matrix_twenty_frames_light_dark()
     {
-        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "wave2-frame-*.png"))
+        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "*.png"))
         {
             File.Delete(path);
         }
 
         await S3TestHelpers.ResetAsync(factory);
+        var api = factory.CreateClientWithKey();
+        var op = await factory.CreateOperatorClientAsync();
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "CON-1", name = "کنسول ۱", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "CON-2", name = "کنسول ۲", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+        await mgr.PutAsJsonAsync(
+            $"/api/operator/console-table-rates/{PilotSeed.ConsoleGroupId}",
+            new
+            {
+                cells = new[]
+                {
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 50_000L },
+                    new { playerCount = 2, mode = "Online", isSpecialBand = false, hourlyToman = 80_000L },
+                },
+            });
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(api, "CON-1", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
+
         await CaptureAsync(1, "dark", 1440, 900, CaptureStartSessionOverlayAsync);
         await CaptureAsync(2, "light", 1440, 900, CaptureStartSessionOverlayAsync);
-        await CaptureAsync(3, "dark", 1440, 900, CaptureCheckoutDrawerAsync);
-        await CaptureAsync(4, "light", 1440, 900, CaptureCheckoutDrawerAsync);
+        await CaptureAsync(3, "dark", 1440, 900, CaptureCheckoutBillAsync);
+        await CaptureAsync(4, "light", 1440, 900, CaptureCheckoutBillAsync);
         await CaptureAsync(5, "dark", 1440, 900, CaptureTransferDialogAsync);
         await CaptureAsync(6, "light", 1440, 900, CaptureTransferDialogAsync);
         await CaptureAsync(7, "dark", 768, 1024, CaptureTransferDialogAsync);
-        await CaptureAsync(8, "dark", 390, 844, CaptureTransferSheetAsync);
-        await CaptureAsync(9, "dark", 390, 844, CaptureBuffetDrawerAsync);
-        await CaptureAsync(10, "light", 390, 844, CaptureBuffetDrawerAsync);
+        await CaptureAsync(8, "dark", 390, 844, CaptureTransferDialogAsync);
+        await CaptureAsync(9, "dark", 390, 844, CaptureBuffetPanelAsync);
+        await CaptureAsync(10, "light", 390, 844, CaptureBuffetPanelAsync);
         await CaptureAsync(11, "light", 768, 1024, CaptureTransferDialogAsync);
-        await CaptureAsync(12, "light", 390, 844, CaptureTransferSheetAsync);
-        await CaptureAsync(13, "dark", 1440, 900, CaptureStationEditModalAsync);
-        await CaptureAsync(14, "light", 1440, 900, CaptureStationEditModalAsync);
-        await CaptureAsync(15, "dark", 1440, 900, CaptureAddUserModalAsync);
+        await CaptureAsync(12, "light", 390, 844, CaptureTransferDialogAsync);
+        await CaptureAsync(13, "dark", 1440, 900, CaptureConsoleRatesTabAsync);
+        await CaptureAsync(14, "light", 1440, 900, CaptureBuffetSettingsTabAsync);
+        await CaptureAsync(15, "dark", 1440, 900, CaptureStationEditModalAsync);
         await CaptureAsync(16, "light", 1440, 900, CaptureAddUserModalAsync);
         await CaptureAsync(17, "dark", 390, 844, CaptureOq07ConfirmAsync);
         await CaptureAsync(18, "light", 390, 844, CaptureOq07ConfirmAsync);
@@ -106,67 +132,62 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
 
     private static async Task CaptureStartSessionOverlayAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => {
-          cpForm({
-            title: 'شروع جلسه',
-            confirmLabel: 'شروع جلسه',
-            cancelLabel: 'انصراف',
-            body: 'نمونه',
-            fields: [
-              { kind: 'radios', name: 'playerCount', label: 'تعداد دسته', items: [{ id: '1', title: '۱ دسته' }], value: '1' },
-              { kind: 'radios', name: 'mode', label: 'حالت اتصال', items: [{ id: 'Offline', title: 'آفلاین' }], value: 'Offline' }
-            ]
-          });
-        }");
+        await OperatorPanelPlaywrightHelper.RefreshGridAsync(page);
+        await page.ClickAsync(".tile[data-station-id='CON-2']");
         await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
     }
 
-    private static async Task CaptureCheckoutDrawerAsync(IPage page)
+    private static async Task CaptureCheckoutBillAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => {
-          cpForm({ title: 'تسویه و پرداخت', body: 'نمونه', confirmLabel: 'ثبت پرداخت', cancelLabel: 'انصراف' });
-        }");
-        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await OperatorPanelPlaywrightHelper.RefreshGridAsync(page);
+        await page.EvaluateAsync(
+            @"async () => {
+              await refreshGrid();
+              const t = (lastGridTiles || []).find((x) => x.id === 'CON-1');
+              if (t?.sessionId) await openBillScreen(t.sessionId);
+            }");
+        await page.WaitForSelectorAsync("#bill:not(.hidden)", new() { Timeout = 15000 });
     }
 
     private static async Task CaptureTransferDialogAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => {
-          cpForm({
-            title: 'انتقال جلسه',
-            confirmLabel: 'انتقال جلسه',
-            cancelLabel: 'انصراف',
-            fields: [{ kind: 'radios', name: 'targetStationId', items: [{ id: 'A', title: 'ایستگاه آزاد' }] }]
-          });
-        }");
-        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)");
+        await page.EvaluateAsync("async () => { await refreshGrid(); const t = (lastGridTiles||[]).find(x => x.id === 'CON-1'); if (t) { selectedSessionId = t.sessionId; document.getElementById('sessionActions').classList.remove('hidden'); document.getElementById('transferBtn').click(); } }");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
     }
 
-    private static async Task CaptureTransferSheetAsync(IPage page) => await CaptureTransferDialogAsync(page);
-
-    private static async Task CaptureBuffetDrawerAsync(IPage page)
+    private static async Task CaptureBuffetPanelAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => {
-          cpForm({ title: 'سفارش سریع بوفه', confirmLabel: 'افزودن', cancelLabel: 'انصراف', body: 'نمونه' });
-        }");
-        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.EvaluateAsync("async () => { await refreshGrid(); const t = (lastGridTiles||[]).find(x => x.id === 'CON-1'); if (t) await openBuffetPanel(t); }");
+        await page.WaitForSelectorAsync("#buffetPanel:not(.hidden)", new() { Timeout = 15000 });
+    }
+
+    private static async Task CaptureConsoleRatesTabAsync(IPage page)
+    {
+        await page.EvaluateAsync("() => { navGo('settings'); w2EnsureShell(); w2SelectTab('consoleRates'); }");
+        await page.WaitForSelectorAsync("#w2RatesHost .w2-rate-matrix", new() { Timeout = 15000 });
+    }
+
+    private static async Task CaptureBuffetSettingsTabAsync(IPage page)
+    {
+        await page.EvaluateAsync("() => { navGo('settings'); w2EnsureShell(); w2SelectTab('buffet'); }");
+        await page.WaitForSelectorAsync("#w2BuffetHost .w2-buffet-list", new() { Timeout = 15000 });
     }
 
     private static async Task CaptureStationEditModalAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => { navGo('settings'); if (typeof w2SelectTab === 'function') w2SelectTab('stations'); }");
+        await page.EvaluateAsync("() => { navGo('settings'); w2EnsureShell(); w2SelectTab('stations'); }");
         await page.WaitForTimeoutAsync(400);
         await page.EvaluateAsync(@"() => {
-          if (typeof w2StationForm === 'function') w2StationForm({ id: 'demo', name: 'نمونه', groupId: 'console' });
+          if (typeof w2StationForm === 'function') w2StationForm({ id: 'CON-2', name: 'کنسول ۲', groupId: 'console' });
         }");
         await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
     }
 
     private static async Task CaptureAddUserModalAsync(IPage page)
     {
-        await page.EvaluateAsync(@"() => { navGo('security'); }");
+        await page.EvaluateAsync("() => { navGo('security'); }");
         await page.WaitForTimeoutAsync(400);
-        await page.EvaluateAsync(@"() => { if (typeof w2UsersOpenForm === 'function') w2UsersOpenForm(null); }");
+        await page.EvaluateAsync("() => { if (typeof w2UsersOpenForm === 'function') w2UsersOpenForm(null); }");
         await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
     }
 
@@ -174,7 +195,7 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
     {
         await page.EvaluateAsync(@"() => {
           cpConfirm({
-            title: 'قطع اینترنت PC-01؟',
+            title: 'قطع اینترنت \u2066PC-01\u2069؟',
             body: 'از همین لحظه نرخ می‌شود ۴۰٬۰۰۰ تومان در ساعت (آفلاین روز).',
             confirmLabel: 'قطع اینترنت',
             cancelLabel: 'انصراف',
@@ -187,7 +208,7 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
     private static async Task CaptureOq07AlertAsync(IPage page)
     {
         await page.EvaluateAsync(@"() => {
-          cpAlert({ title: 'اصلاح‌های شارژ (موقت)', body: 'اصلاحی ثبت نشده', confirmLabel: 'بستن' });
+          cpAlert({ title: 'اصلاح موجودی کیف\u200Cپول', body: 'اصلاحی ثبت نشده', confirmLabel: 'بستن' });
         }");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
     }

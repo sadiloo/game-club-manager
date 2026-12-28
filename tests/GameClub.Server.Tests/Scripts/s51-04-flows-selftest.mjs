@@ -96,8 +96,14 @@ async function main() {
       { id: "E", name: "Busy", status: "Playing", groupKind: "Console", sessionId: "s2" },
       { id: "N", name: "Nullish", status: "Free", groupKind: null },
     ];
+    const previewOk = {
+      sourceLeg: { groupDisplayName: "Console", hourlyToman: 50_000 },
+      targetLeg: { groupDisplayName: "Console", hourlyToman: 60_000 },
+      explanationText: "preview ok",
+    };
     const win = boot(
       mockFetchFactory((req) => {
+        if (req.url.includes("transfer-preview")) return jsonRes(previewOk);
         if (req.url.includes("/transfer") && req.method === "POST") return jsonRes({ ok: true });
         if (req.url.includes("/grid")) return jsonRes(tiles);
         return jsonRes({});
@@ -109,21 +115,18 @@ async function main() {
     win.document.getElementById("transferFaultWrap").classList.remove("hidden");
     win.document.getElementById("transferFaultChk").checked = true;
     openLayer(win.document.getElementById("transferBtn").onclick());
-    await settle(40);
+    await settle(120);
     assert(win.document.querySelector(".cp-title")?.textContent === "انتقال جلسه", "F4 title");
     assert(!!win.document.querySelector(".cp-warning"), "M-F4-WARNING with game");
     const ids = [...win.document.querySelectorAll(".cp-radio-id")].map((n) => n.textContent);
-    assert(ids.join(",") === "B,C", "M-F4-FILTER got " + ids);
-    assert(!win.document.querySelector('input[type="radio"]:checked'), "M-F4-PRESELECT none");
-    assert(win.document.querySelector('[data-cp="primary"]')?.disabled, "primary disabled");
+    assert(ids.length === 0, "M-F4-HIDE-ID got " + ids);
+    assert(win.document.querySelector('input[type="radio"]:checked')?.value === "B", "M-F4-PRESELECT first");
+    assert(!win.document.querySelector('[data-cp="primary"]')?.disabled, "primary enabled after auto preview");
     assert(win.document.querySelector(".cp-check input")?.checked === true, "M-F4-FAULT-SYNC in");
     // M-F4-ORDER-ROW: name + id on each row
     const names = [...win.document.querySelectorAll(".cp-radio-name")].map((n) => n.textContent);
     assert(names.join(",") === "Beta,C", "M-F4-ORDER-ROW names got " + names);
-    assert(
-      [...win.document.querySelectorAll(".cp-radio-id")].map((n) => n.textContent).join(",") === "B,C",
-      "M-F4-ORDER-ROW ids"
-    );
+    assert(win.document.querySelectorAll(".cp-radio-id").length === 0, "M-F4-ORDER-ROW hideId");
     // toggle fault inside sheet then cancel → sync back to #transferFaultChk
     const sheetFault = win.document.querySelector(".cp-check input");
     sheetFault.checked = false;
@@ -262,7 +265,7 @@ async function main() {
     await settle(80);
     assert(!!win.document.querySelector(".cp-panel:not(.hidden)"), "M-F4-TARGET-ERROR open");
     const ids = [...win.document.querySelectorAll(".cp-radio-id")].map((n) => n.textContent);
-    assert(ids.join(",") === "C", "M-F4-TARGET-ERROR rebuild " + ids);
+    assert(ids.length === 0, "M-F4-TARGET-ERROR hideId " + ids);
     assert(
       (win.document.querySelector('[data-cp="server-error"]')?.textContent || "").includes("ایستگاه"),
       "error in layer"

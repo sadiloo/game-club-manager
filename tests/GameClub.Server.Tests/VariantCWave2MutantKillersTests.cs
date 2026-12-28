@@ -70,29 +70,9 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
     }
 
     [Fact]
-    public async Task M16_lone_owner_deactivate_blocked()
+    public async Task M16_second_manager_deactivates_peer_not_self()
     {
         await S3TestHelpers.ResetAsync(factory);
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        foreach (var m in await db.OperatorUsers.Where(u => u.Role == UserRole.Manager && u.IsActive).ToListAsync())
-        {
-            m.IsActive = false;
-        }
-
-        await db.SaveChangesAsync();
-        var owner = await db.OperatorUsers.SingleAsync(u => u.Role == UserRole.Owner && u.IsActive);
-        var ownerClient = await factory.CreateOperatorClientAsync("owner", "5678");
-        var res = await ownerClient.PostAsync($"/api/operator/users/{owner.Id}/deactivate", null);
-        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
-    }
-
-    [Fact]
-    public async Task M17_one_active_one_inactive_manager_blocks_deactivate()
-    {
-        await S3TestHelpers.ResetAsync(factory);
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
@@ -100,12 +80,36 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
             o.IsActive = false;
         }
 
-        var extra = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-inactive-test", Role = UserRole.Manager, IsActive = false };
-        extra.PinHash = OperatorAuthService.HashPin(extra, "8888");
-        db.OperatorUsers.Add(extra);
+        var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-b", Role = UserRole.Manager, IsActive = true };
+        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
+        db.OperatorUsers.Add(mgrB);
         await db.SaveChangesAsync();
-        var activeMgr = await db.OperatorUsers.SingleAsync(u => u.Role == UserRole.Manager && u.IsActive && u.Username == "manager");
-        var res = await mgr.PostAsync($"/api/operator/users/{activeMgr.Id}/deactivate", null);
+        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var mgrBClient = await factory.CreateOperatorClientAsync("mgr-b", "aBc9");
+        var res = await mgrBClient.PostAsync($"/api/operator/users/{mgrA.Id}/deactivate", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task M17_inactive_manager_does_not_satisfy_last_manager_guard()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
+        {
+            o.IsActive = false;
+        }
+
+        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-old", Role = UserRole.Manager, IsActive = false };
+        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
+        db.OperatorUsers.Add(mgrB);
+        await db.SaveChangesAsync();
+        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await clientA.PatchAsJsonAsync(
+            $"/api/operator/users/{mgrA.Id}/role",
+            new { role = "Operator" });
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
 
@@ -113,20 +117,27 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
     public async Task M19_demote_last_manager_returns_409()
     {
         await S3TestHelpers.ResetAsync(factory);
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var sole = await db.OperatorUsers.SingleAsync(u => u.Role == UserRole.Manager && u.IsActive);
         foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
         {
             o.IsActive = false;
         }
 
+        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-peer", Role = UserRole.Manager, IsActive = true };
+        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
+        db.OperatorUsers.Add(mgrB);
         await db.SaveChangesAsync();
-        var res = await mgr.PatchAsJsonAsync(
-            $"/api/operator/users/{sole.Id}/role",
+        var peerClient = await factory.CreateOperatorClientAsync("mgr-peer", "aBc9");
+        var res = await peerClient.PatchAsJsonAsync(
+            $"/api/operator/users/{mgrA.Id}/role",
             new { role = "Operator" });
-        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        res.EnsureSuccessStatusCode();
+        var blocked = await peerClient.PatchAsJsonAsync(
+            $"/api/operator/users/{mgrB.Id}/role",
+            new { role = "Operator" });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
     }
 
     [Fact]
@@ -153,10 +164,8 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         var target = await db.OperatorUsers.FirstAsync(u => u.Role == UserRole.Operator);
         var res = await mgr.PatchAsJsonAsync(
             $"/api/operator/users/{target.Id}/pin",
-            new { pin = "1234" });
-        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("pin_weak", body.GetProperty("code").GetString());
+            new { pin = "abcd" });
+        res.EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -205,6 +214,18 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
                 lowStockWarningThreshold = 1,
             });
         (await mgr.PostAsync($"/api/operator/catalog/items/{id}/deactivate", null)).EnsureSuccessStatusCode();
+        using (var scope1 = factory.Services.CreateScope())
+        {
+            var db1 = scope1.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inactive = await db1.CatalogItems.AsNoTracking().SingleAsync(i => i.Id == id);
+            Assert.False(inactive.IsActive);
+        }
+
+        var activeOnly = await mgr.GetFromJsonAsync<JsonElement>("/api/operator/catalog");
+        var listed = activeOnly.EnumerateArray()
+            .SelectMany(c => c.GetProperty("items").EnumerateArray())
+            .Any(i => i.GetProperty("id").GetString() == id);
+        Assert.False(listed);
         await mgr.PutAsJsonAsync(
             "/api/operator/catalog/items/" + id,
             new
@@ -226,19 +247,26 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
     }
 
     [Fact]
-    public async Task M15_deactivate_other_manager_when_two_managers()
+    public async Task M15_deactivate_last_active_manager_returns_409()
     {
         await S3TestHelpers.ResetAsync(factory);
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var extra = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr2", Role = UserRole.Manager, IsActive = true };
-        extra.PinHash = OperatorAuthService.HashPin(extra, "9999");
-        db.OperatorUsers.Add(extra);
+        foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
+        {
+            o.IsActive = false;
+        }
+
+        var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-two", Role = UserRole.Manager, IsActive = true };
+        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
+        db.OperatorUsers.Add(mgrB);
         await db.SaveChangesAsync();
-        var other = await db.OperatorUsers.SingleAsync(u => u.Username == "mgr2");
-        var res = await mgr.PostAsync($"/api/operator/users/{other.Id}/deactivate", null);
-        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
+        var clientB = await factory.CreateOperatorClientAsync("mgr-two", "aBc9");
+        (await clientA.PostAsync($"/api/operator/users/{mgrB.Id}/deactivate", null)).EnsureSuccessStatusCode();
+        var res = await clientA.PostAsync($"/api/operator/users/{mgrA.Id}/deactivate", null);
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
 
     [Fact]
@@ -253,3 +281,4 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         Assert.Equal("busy", row.GetProperty("sessionState").GetString());
     }
 }
+

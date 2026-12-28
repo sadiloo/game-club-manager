@@ -1223,6 +1223,9 @@
             clearServerError();
             applyFieldVisibility(ctls, values);
             if (typeof f.onChange === "function") f.onChange(values);
+            if (typeof options.onValuesChange === "function") {
+              options.onValuesChange(Object.assign({}, values));
+            }
           });
           lab.appendChild(inp);
           var nameSpan = el("span", "cp-radio-name");
@@ -1244,6 +1247,9 @@
         fieldsHost.appendChild(radioWrap);
         if (matched) {
           values[radioName] = f.value;
+          if (typeof options.onValuesChange === "function") {
+            options.onValuesChange(Object.assign({}, values));
+          }
         } else {
           st.primaryDisabled = true;
           values[radioName] = null;
@@ -1419,6 +1425,7 @@
       );
     }
     panel.appendChild(foot);
+    appendSheetHandleIfMobile();
     return st;
   }
 
@@ -1518,9 +1525,11 @@
                 var nameSpan = el("span", "cp-radio-name");
                 nameSpan.appendChild(textNode(item.title || ""));
                 lab.appendChild(nameSpan);
-                var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
-                idSpan.appendChild(textNode(item.subtitle || String(item.id)));
-                lab.appendChild(idSpan);
+                if (!f.hideId) {
+                  var idSpan = el("span", "cp-radio-id", { dir: "ltr" });
+                  idSpan.appendChild(textNode(item.subtitle || String(item.id)));
+                  lab.appendChild(idSpan);
+                }
                 group.appendChild(lab);
               });
               fieldsHost.insertBefore(group, fieldsHost.firstChild);

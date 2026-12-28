@@ -2002,6 +2002,7 @@ document.getElementById("transferBtn").onclick = async () => {
       {
         kind: "radios",
         name: "targetStationId",
+        hideId: true,
         items: f4RadioItems(f4AllowedTargets(tile)),
         emptyText: "ایستگاه آزادی از همین نوع نیست.",
       },
@@ -2017,6 +2018,9 @@ document.getElementById("transferBtn").onclick = async () => {
     return fields;
   };
   const fields0 = buildFields();
+  if (fields0[0].items && fields0[0].items.length > 0) {
+    fields0[0].value = fields0[0].items[0].id;
+  }
   const empty = !fields0[0].items || fields0[0].items.length === 0;
   let transferPreviewGen = 0;
   let transferPreviewEl = null;
@@ -2034,6 +2038,37 @@ document.getElementById("transferBtn").onclick = async () => {
         transferPreviewEl.className = "cp-transfer-preview muted";
         transferPreviewEl.setAttribute("data-transfer-preview", "");
         host.appendChild(transferPreviewEl);
+      }
+      if (apiObj?.getValues) {
+        const v0 = apiObj.getValues();
+        if (v0?.targetStationId) {
+          void (async () => {
+            const tid = v0.targetStationId;
+            if (!tid || !transferPreviewEl || !selectedSessionId) return;
+            const gen = ++transferPreviewGen;
+            try {
+              const prev = await api(
+                `/api/operator/sessions/${selectedSessionId}/transfer-preview?targetStationId=${encodeURIComponent(String(tid))}`
+              );
+              if (gen !== transferPreviewGen) return;
+              const s = prev?.sourceLeg;
+              const t = prev?.targetLeg;
+              transferPreviewEl.textContent =
+                s && t
+                  ? `نرخ تا این لحظه (${s.groupDisplayName}): ${s.hourlyToman} · نرخ از این لحظه (${t.groupDisplayName}): ${t.hourlyToman}\n${prev.explanationText || ""}`
+                  : "";
+            } catch (e) {
+              if (gen !== transferPreviewGen) return;
+              transferPreviewEl.textContent = "";
+              if (sheetApi?.setServerError) sheetApi.setServerError(e?.message || "");
+              const pbtn = document.querySelector("#cpLayerRoot .cp-btn-primary");
+              if (pbtn) {
+                pbtn.disabled = true;
+                pbtn.setAttribute("data-cp-keep-disabled", "1");
+              }
+            }
+          })();
+        }
       }
     },
     onValuesChange: async (values) => {
@@ -2099,6 +2134,7 @@ document.getElementById("transferBtn").onclick = async () => {
               sheetApi.rebuildRadios({
                 kind: "radios",
                 name: "targetStationId",
+                hideId: true,
                 items: f4RadioItems(f4AllowedTargets(fresh)),
                 emptyText: "ایستگاه آزادی از همین نوع نیست.",
               });
@@ -3211,7 +3247,7 @@ bindClick("mgrCorrectionsBtn", async () => {
       `${fmtWalletTopUpWhen(r.atUtc)}: موجودی ${r.beforeAmountToman}←${r.afterAmountToman} · هدیه ${r.beforeGiftToman}←${r.afterGiftToman}`
   );
   await cpAlert({
-    title: "اصلاح‌های شارژ (موقت)",
+    title: "اصلاح موجودی کیف‌پول",
     body: lines.length ? lines.join("\n") : "اصلاحی ثبت نشده",
     okLabel: "بستن",
   });
@@ -5153,7 +5189,7 @@ function pcInternetRefreshSessionUi(tile) {
 async function pcInternetConfirmToggle(tile, turnOn) {
   const modeWord = turnOn ? "آنلاین" : "آفلاین";
   const bandWord = tile.nextBand === "night" ? "شب" : "روز";
-  const title = `${turnOn ? "وصل" : "قطع"} اینترنت ${tile.id}؟`;
+  const title = `${turnOn ? "وصل" : "قطع"} اینترنت \u2066${tile.id}\u2069؟`;
   const rate = pcInternetFormatToman(tile.nextHourlyToman);
   let body = `از همین لحظه نرخ می‌شود ${rate} تومان در ساعت (${modeWord} ${bandWord}).`;
   if (!tile.kioskConnected) body += "\n\nاین PC الان به سرور وصل نیست؛ دستور در صف می‌ماند.";
@@ -8636,6 +8672,7 @@ async function w2StationForm(existing) {
       {
         kind: "radios",
         name: "groupId",
+        hideId: true,
         items: groups.map(function (g) {
           return { id: g.id, title: g.title };
         }),
@@ -8814,7 +8851,7 @@ async function w2LoadBuffet() {
   var host = document.getElementById("w2BuffetHost");
   if (!host) return;
   try {
-    var cats = await api("/api/operator/catalog");
+    var cats = await api("/api/operator/catalog?includeInactive=true");
     w2BuffetItems = [];
     (cats || []).forEach(function (c) {
       (c.items || []).forEach(function (it) {
@@ -8840,10 +8877,36 @@ async function w2LoadBuffet() {
 
 function w2BuffetFiltered() {
   return w2BuffetItems.filter(function (it) {
+    if (w2BuffetFilter === "inactive") return it.isActive === false;
+    if (it.isActive === false) return false;
     if (w2BuffetFilter === "food") return it.categoryId === "food";
     if (w2BuffetFilter === "all") return true;
     return it.categoryId === w2BuffetFilter;
   });
+}
+
+async function w2BuffetStockAdjust(it, delta) {
+  await api("/api/operator/catalog/items/" + encodeURIComponent(it.id) + "/stock-adjust", {
+    method: "POST",
+    body: JSON.stringify({ delta: delta }),
+  });
+  await w2LoadBuffet();
+}
+
+async function w2BuffetReactivate(it) {
+  await api("/api/operator/catalog/items/" + encodeURIComponent(it.id), {
+    method: "PUT",
+    body: JSON.stringify({
+      categoryId: it.categoryId,
+      name: it.name,
+      kind: it.kind,
+      unitPriceToman: it.unitPriceToman,
+      stockQuantity: it.stockQuantity,
+      lowStockWarningThreshold: it.lowStockWarningThreshold,
+      reactivate: true,
+    }),
+  });
+  await w2LoadBuffet();
 }
 
 async function w2BuffetOpenForm(existing) {
@@ -8940,6 +9003,7 @@ function w2RenderBuffetUi(host) {
     { id: "food", label: "تنقلات" },
     { id: "food2", label: "غذا", filter: "food" },
     { id: "services", label: "خدمت" },
+    { id: "inactive", label: "غیرفعال" },
   ].forEach(function (c) {
     var id = c.filter || c.id;
     if (c.id === "food2") id = "food";
@@ -8972,28 +9036,61 @@ function w2RenderBuffetUi(host) {
     var pill = document.createElement("span");
     pill.className = "w2-stock-pill";
     var stock = it.stockQuantity;
-    if (stock === 0) pill.textContent = "ناموجود";
+    if (it.isActive === false) pill.textContent = "غیرفعال";
+    else if (stock === 0) pill.textContent = "ناموجود";
     else if (stock == null) pill.textContent = "خدمت";
     else if (it.lowStockWarning) pill.textContent = "کمبود";
     else pill.textContent = "موجود";
     row.appendChild(pill);
+    if (it.kind !== "Service" && it.kind !== "ServiceCustom" && it.isActive !== false) {
+      var step = document.createElement("span");
+      step.className = "w2-stock-stepper";
+      var minus = document.createElement("button");
+      minus.type = "button";
+      minus.className = "w2-stock-btn w2-stock-minus";
+      minus.textContent = "−";
+      minus.disabled = !(stock > 0);
+      minus.onclick = function () {
+        void w2BuffetStockAdjust(it, -1);
+      };
+      var plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "w2-stock-btn w2-stock-plus";
+      plus.textContent = "+";
+      plus.onclick = function () {
+        void w2BuffetStockAdjust(it, 1);
+      };
+      step.appendChild(minus);
+      step.appendChild(plus);
+      row.appendChild(step);
+    }
     if (it.id !== "custom-service") {
       var actions = document.createElement("span");
       actions.className = "w2-buffet-actions";
-      var edit = document.createElement("button");
-      edit.type = "button";
-      edit.textContent = "ویرایش";
-      edit.onclick = function () {
-        void w2BuffetOpenForm(it);
-      };
-      actions.appendChild(edit);
-      var off = document.createElement("button");
-      off.type = "button";
-      off.textContent = "غیرفعال";
-      off.onclick = function () {
-        void w2BuffetDeactivate(it);
-      };
-      actions.appendChild(off);
+      if (it.isActive === false) {
+        var react = document.createElement("button");
+        react.type = "button";
+        react.textContent = "فعال‌سازی مجدد";
+        react.onclick = function () {
+          void w2BuffetReactivate(it);
+        };
+        actions.appendChild(react);
+      } else {
+        var edit = document.createElement("button");
+        edit.type = "button";
+        edit.textContent = "ویرایش";
+        edit.onclick = function () {
+          void w2BuffetOpenForm(it);
+        };
+        actions.appendChild(edit);
+        var off = document.createElement("button");
+        off.type = "button";
+        off.textContent = "غیرفعال";
+        off.onclick = function () {
+          void w2BuffetDeactivate(it);
+        };
+        actions.appendChild(off);
+      }
       row.appendChild(actions);
     }
     list.appendChild(row);
@@ -9019,6 +9116,7 @@ async function w2OpenStartSession(tile) {
       kind: "radios",
       name: "playerCount",
       label: "تعداد دسته",
+      hideId: true,
       items: [1, 2, 3, 4].map(function (n) {
         return { id: String(n), title: String(n) + " دسته" };
       }),
@@ -9028,6 +9126,7 @@ async function w2OpenStartSession(tile) {
       kind: "radios",
       name: "mode",
       label: "حالت اتصال",
+      hideId: true,
       items: [
         { id: "Online", title: "آنلاین" },
         { id: "Offline", title: "آفلاین" },
@@ -9199,6 +9298,7 @@ async function w2UsersOpenForm(existing) {
             kind: "radios",
             name: "role",
             label: "نقش",
+            hideId: true,
             items: [
               { id: "Manager", title: "مدیر" },
               { id: "Operator", title: "اپراتور" },
@@ -9226,6 +9326,7 @@ async function w2UsersChangeRole(row) {
       {
         kind: "radios",
         name: "role",
+        hideId: true,
         items: [
           { id: "Manager", title: "مدیر" },
           { id: "Operator", title: "اپراتور" },

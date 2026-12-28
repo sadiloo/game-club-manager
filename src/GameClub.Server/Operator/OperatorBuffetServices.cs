@@ -110,10 +110,10 @@ public sealed class CatalogSeed
 
 public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, OperatorContext context)
 {
-    public async Task<IReadOnlyList<object>> ListCatalogAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<object>> ListCatalogAsync(bool includeInactive, CancellationToken ct)
     {
         var categories = await db.CatalogCategories.AsNoTracking()
-            .Include(c => c.Items.Where(i => i.IsActive))
+            .Include(c => c.Items.Where(i => includeInactive || i.IsActive))
             .OrderBy(c => c.SortOrder)
             .ToListAsync(ct);
         return categories.Select(c => new
@@ -129,6 +129,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
                 stockQuantity = i.StockQuantity,
                 lowStockWarningThreshold = i.LowStockWarningThreshold,
                 lowStockWarning = i.StockQuantity is int q && i.LowStockWarningThreshold is int t && q <= t,
+                isActive = i.IsActive,
             }),
         }).Cast<object>().ToList();
     }
