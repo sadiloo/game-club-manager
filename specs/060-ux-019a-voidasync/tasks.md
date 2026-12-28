@@ -1,16 +1,16 @@
 # Tasks: UX-019A — `VoidAsync` remediation (`060-ux-019a-voidasync`)
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) · `REPORT-r4.md` **sha256** `8c5954272995d1656959b7cf428a89c91783d339e95a28d8961fa835e9be57d8`  
-**Branch**: `cursor/batch01-pr-r1-voidasync` · **Plan r5**  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) · `REPORT-r5.md` **sha256** `fe8532b9b5dbc3de14cc300832d1ccbcc6fbd191b89b05db96b46ee3b8eea06e`  
+**Branch**: `cursor/batch01-pr-r1-voidasync` · **Plan r6**  
 **Status**: Stage 1 — **STOP before implement**.  
-**Rule**: TDD RED→GREEN. Server concurrency requests use **active Manager** session (401/403 must not block before locks). **M-V02:** external **shift/advisory** lock + **`DbCommandInterceptor`** pause before void invoice `FOR UPDATE` (not invoice barrier). **Parallel void/C2C:** `InvoiceRowLockBarrier` on invoice row. **No sleeps.** **TC-V04:** `SaveChangesInterceptor`. Mutants M-V01..M-V26 (no M-V17).
+**Rule**: TDD RED→GREEN. Server concurrency requests use **active Manager** session (401/403 must not block before locks). **M-V02:** external **shift/advisory** lock + **`DbCommandInterceptor`** pause before void invoice `FOR UPDATE` (not invoice barrier). **Parallel void/C2C:** `InvoiceRowLockBarrier` on invoice row. **No sleeps** — **T041c** uses **`pg_locks`**. **TC-V04:** `SaveChangesInterceptor`. Mutants M-V01..M-V27 (no M-V17).
 
 ---
 
 ## Phase 0 — Gate (before any product or test edit)
 
 - [ ] T000 Confirm explicit `APPROVED: implement specs/060-ux-019a-voidasync` from صادق
-- [ ] T001 [P] Re-read allow-list (`OperatorShiftCloseService`, **`DomainServices.cs`** per FR-009c)
+- [ ] T001 [P] Re-read allow-list (`OperatorShiftCloseService`, **`OperatorShiftGate.cs`**, **`OperatorBuffetServices.cs`**, `DomainServices.cs` per FR-009c)
 - [ ] T002 [P] Confirm locked + Ui/Ux hashes; stage-2 blockers mapped in this revision
 - [ ] T003 [P] Base `8817b74fa4b80faac0e60fec2702bef6c01aef2b` or merge latest `main` before product edits
 - [ ] T004 [P] Confirm **no EF migration** (Option A)
@@ -49,7 +49,7 @@
 - [ ] T040 **TC-V05** — stamped invoice → `409` (**M-V03**, **TC-V16**)
 - [ ] T041 **TC-V07 / M-V02** — Manager; external shift/advisory lock; close blocked; void paused **before** invoice `FOR UPDATE`; release shift → close 200 → void `409`; `confirmed`, `CloseRecordId`, 0 void audits
 - [ ] T041b **TC-V07 variant (shift mode)** — Manager; close with settle ∥ void **pre-existing** invoice same member
-- [ ] T041c **TC-V07 variant (working-day, R4-1)** — `ShiftsEnabled == false`; external `FOR UPDATE` on member M; close settles M; checkout creating J blocks on **`WorkingDayCloseAdvisoryLock`** (or explicit order: close holds lock before checkout starts); void J; release M; no deadlock/`shift_busy`; voided invoice never stamped
+- [ ] T041c **TC-V07 variant (working-day, R5-2)** — Manager; `pg_locks` (no sleep). **(a)** Hold M; close holds advisory, waits M; checkout blocks advisory; release M → close `200`, J commits `CloseRecordId==null`, void J `204`. **(b)** Close holds advisory on M; wallet session **and** buffet-only checkout blocked on advisory **without** M; release M → both `200`; no deadlock/`shift_busy` (**M-V27**)
 - [ ] T041d Partition void-wins vs close-wins (non-M-V02)
 
 ### Additional coverage — C2C (R3-3)
@@ -76,7 +76,7 @@
 
 ## Phase 2 — Server GREEN (void + close + C2C)
 
-- [ ] T099 **R4-1** `DomainServices.FinalizeFromPendingAsync`: when `!ShiftsEnabled`, `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` before invoice insert (session + buffet-only)
+- [ ] T099 **R5-1** `OperatorShiftGate.EnsureOpenShiftForMoneyAsync`: when `!ShiftsEnabled`, advisory lock before any session/sale/member lock; **`ConfirmBuffetOnlyAsync`**: `EnsureOpenShiftForMoneyAsync` before `open_sales` + member locks
 - [ ] T100 **R3-1** `CloseCoreAsync`: invoice `ORDER BY "Id" FOR UPDATE` **after shift/advisory, before settle**; **no** post-settle re-lock; stamp all matching non-void
 - [ ] T101 `VoidAsync`: single tx; invoice `FOR UPDATE`; guards 404 → void replay `204` → `CloseRecordId` `409`
 - [ ] T102 `restockBuffet`: null/omitted ⇒ `true`; honor `false`
@@ -113,7 +113,7 @@
 
 ## Phase 5 — Mutants + full verification
 
-- [ ] T200 Kill **M-V01..M-V26** per `plan.md` mutant table (document mapping in PR); **M-V17 absent**
+- [ ] T200 Kill **M-V01..M-V27** per `plan.md` mutant table (document mapping in PR); **M-V17 absent**; **M-V27** → **T041c**
 - [ ] T201 `scripts/agent/build.sh` Server
 - [ ] T202 `scripts/agent/test.sh` filtered runs
 - [ ] T203 `scripts/agent/test.sh all` before PR (post-approval)

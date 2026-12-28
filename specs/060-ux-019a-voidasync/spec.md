@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Stage 1 Spec Kit — plan **r5** (stage-2 `REPORT-r4.md` `8c595427…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
+**Status**: Stage 1 Spec Kit — plan **r6** (stage-2 `REPORT-r5.md` `fe8532b9…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
 
 **Input (locked sources — verify sha256 before implement)**:
 
@@ -112,7 +112,10 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
   2. Run settle-during-close loop (`SettleSessionDuringCloseAsync`); invoices inserted here belong to **this** transaction.
   3. `BuildExpectedAsync` / `StampPeriodInvoicesAsync`: stamp query **unchanged** — stamp **every** matching non-void row (including settle-created). **Never** stamp `Status == "void"`. **No** post-settle invoice re-lock step (dropped per **R4-1**).
   Lock DAG: `shift/advisory → invoices (asc) → settle → customer_members → stamp` — same global order as void `invoices → payment_lines → customer_members → catalog_items` (**TC-V07**, **INV-4**).
-- **FR-009c (R4-1, working-day):** When `ShiftsEnabled == false`, every invoice-inserting confirm path takes `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` **inside its transaction before insert**, including `FinalizeFromPendingAsync` for **session confirm** and **buffet-only confirm** (`DomainServices.cs` `:351+`, `:414`). Checkout either completes before close holds the advisory lock (invoice included in step 1) or **blocks** on the lock until close commits (next period). Shift-enabled mode unchanged (`EnsureOpenShiftForMoneyAsync` already serializes on open shift row).
+- **FR-009c (R4-1 / R5-1, working-day):** When `ShiftsEnabled == false`, **`pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)`** must be acquired **before** any `sessions`, `open_sales`, or `customer_members` row lock on checkout (global order: **`advisory` → `sessions` / `open_sales` → `customer_members`** → insert invoice):
+  1. **`OperatorShiftGate.EnsureOpenShiftForMoneyAsync`**: when `!ShiftsEnabled`, take the advisory lock (same constant as close `:330`). Session confirm already calls this at the start of `WithSessionBillLockAsync` (`OperatorBillService.cs:1149`) **before** `sessions FOR UPDATE` and before `LockMemberWalletRowIfNeededAsync` — re-acquire inside close’s tx via `FinalizeFromPendingAsync` is re-entrant.
+  2. **`OperatorBuffetServices.ConfirmBuffetOnlyAsync`**: call `EnsureOpenShiftForMoneyAsync` **before** `WithOpenSaleLockAsync` locks `open_sales` and **before** `LockMemberWalletRowIfNeededAsync` (`:525-580`).
+  Invoice insert remains only in **`DomainServices.FinalizeFromPendingAsync`** (`:351`) and **`FinalizeBuffetOnlyAsync`** (`:407`); C2C inserts no invoice. Dropping close step-3 re-lock is safe once advisory precedes session/sale/member locks. Shift mode unchanged (open `shifts` row `FOR UPDATE` in `EnsureOpenShiftForMoneyAsync`).
 - **FR-009b:** `VoidAsync` follows same invoice/member/catalog lock order after acquiring invoice row lock (no shift lock required when void only touches one invoice).
 - **FR-010**: Role guard remains Manager/Owner on base; note **UX-019B** will remove stored `Owner` — no Owner migration in this PR.
 
@@ -156,7 +159,7 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 | TC-V04 | `SaveChangesInterceptor` throws on `invoice.void` audit and/or `CatalogItemEntity` restock save | Fresh `DbContext`: `invoice.Status == "confirmed"`; wallet/loyalty/stock/audit unchanged |
 | TC-V05 | Void `CloseRecordId != null` | `409 invoice_in_closed_period`; nothing changes |
 | TC-V06 | Void vs C2C confirm/reject | Sequential: void then C2C → `409 invoice_voided`, line `Pending`. Barrier: winner-dependent (void first → 409/Pending; C2C first → C2C success then void `204`); never confirm/reject **after** `invoice.void` audit |
-| TC-V07 | Void vs shift close | M-V02: shift/advisory-lock + void pause before invoice `FOR UPDATE`. **T041b (shift):** pre-existing invoice same member. **T041c (working-day, R4-1):** checkout creates new invoice J mid-close while settle holds M; void J — no deadlock/`shift_busy`; voided invoice never stamped |
+| TC-V07 | Void vs shift close | M-V02: shift/advisory-lock + void pause before invoice `FOR UPDATE`. **T041b (shift):** pre-existing invoice same member. **T041c (working-day, R5-1/R5-2):** Manager session; **`pg_locks`** (no sleeps): **(a)** omitted-advisory killer — M held externally; close holds advisory, waits on M; checkout blocks on advisory; release M → close `200`, checkout commits J (`CloseRecordId == null`), void J `204`; **(b)** lock-order killer — close holds advisory on M; wallet checkout (session + buffet-only) blocked on advisory **without** holding M; release M → both `200`; no deadlock/`shift_busy` (**M-V27**) |
 | TC-V08 | Cancellation / missing member row | All-or-nothing; no silent skip |
 | TC-V09 | Operator void; legacy Owner (post-019B note) | Operator `403`; document interaction with 019B separately |
 | TC-V10 | Walk-in void twice + parallel | First succeeds, 1 audit; repeats non-mutating |
@@ -210,7 +213,7 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 | C2C on voided invoice | **`409 invoice_voided`** after invoice `FOR UPDATE` |
 | Client `restockBuffet` | Explicit `true`/`false` when checkbox shown; omit when hidden |
 | Concurrency test harness | External connection holds invoice `FOR UPDATE` until N waiters block; **no** `ManualResetEventSlim`-only overlap |
-| PR-R2 (`UX-021`) | Also edits `OperatorShiftCloseService` / working-day close — **rebases after PR-R1** and **must preserve** `WorkingDayCloseAdvisoryLock` serialization on invoice insert (**FR-009c**) |
+| PR-R2 (`UX-021`) | Also edits `OperatorShiftCloseService` / working-day close — **rebases after PR-R1** and **must preserve** **FR-009c** (`EnsureOpenShiftForMoneyAsync` advisory + buffet confirm ordering) |
 
 **STOP before implement.** Await **PLAN GO** and `APPROVED: implement specs/060-ux-019a-voidasync`.
 
@@ -227,7 +230,9 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 - `OperatorBillService` (void, C2C confirm/reject, `ListPendingCardToCardAsync` filter)
 - `OperatorMemberServices` void reversal (S8 lock; no `EnsureMemberAsync`)
 - `OperatorShiftCloseService` (invoice `FOR UPDATE` before settle; stamp all matching non-void)
-- `DomainServices.cs` (`FinalizeFromPendingAsync`: working-day advisory lock before invoice insert — **FR-009c**)
+- `OperatorShiftGate.cs` (**FR-009c**: working-day advisory lock in `EnsureOpenShiftForMoneyAsync`)
+- `OperatorBuffetServices.cs` (**FR-009c**: `EnsureOpenShiftForMoneyAsync` before `open_sales` / member locks on buffet-only confirm)
+- `DomainServices.cs` (`FinalizeFromPendingAsync` `:351`, `FinalizeBuffetOnlyAsync` `:407` — invoice insert only; advisory via gate per **FR-009c**)
 - `OperatorControllers` + `openapi.json`
 - `wwwroot/operator/app.js`, `cp-layer.js` (minimal checkbox helper), `index.html` (§1.الف markup + void-checkbox CSS)
 - New/updated tests under `tests/GameClub.Server.Tests/`
