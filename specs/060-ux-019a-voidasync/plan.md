@@ -4,7 +4,7 @@
 
 **Input**: Locked UX-019A spec (`9c51052b…`), decisions register, master report; **final UI copy** `batch-01-pr-r1-copy-and-pr-r5-clarifications.md` (**sha256** `f6e4cfac151c9b70571cff5c4fe6b5abfbeede90f394a9d7597a7b3135bac010`). **LD-04**, **LD-05**. **0 open clarify questions**.
 
-**Stage 1**: plan **r3** after stage-2 **PLAN NO-GO** (`REPORT.md` `d47698d0…`). **STOP before implement.** **NO product code.**
+**Stage 1**: plan **r4** after stage-2 **PLAN NO-GO** (`REPORT-r3.md` `3eb1d953…`). **STOP before implement.** **NO product code.**
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
@@ -30,7 +30,7 @@ Stage 3 (after `APPROVED: implement specs/060-ux-019a-voidasync`) will:
 | Hot path | `OperatorInvoiceService.VoidAsync` (`OperatorBillService.cs`); `OperatorMemberBillingService.ReverseInvoiceEffectsAsync`; shift close `StampPeriodInvoicesAsync`; buffet `RemoveLineCoreAsync` stock pattern |
 | API | `POST /api/operator/invoices/{number}/void`; invoice GET for panel |
 | UI | `app.js` void flow; minimal `cp-layer.js` checkbox helper; `index.html` §1.الف + checkbox CSS |
-| Tests | xUnit + `GameClubWebApplicationFactory`; **`InvoiceRowLockBarrier`** (second `NpgsqlConnection` holds `FOR UPDATE` until overlap proven); EF `SaveChangesInterceptor` for **TC-V04**; **no sleep / no `RaceAsync`-only** for concurrency mutants |
+| Tests | xUnit + `GameClubWebApplicationFactory`; **active Manager** HTTP clients for all server concurrency cases (never blocked by 401/403 before locks); **`InvoiceRowLockBarrier`** on invoice row for parallel voids/C2C; **shift/advisory external lock** + **`DbCommandInterceptor`** pause before void invoice lock for **M-V02**; `SaveChangesInterceptor` for **TC-V04**; **no sleeps** |
 | Constraints | DDD — void orchestration in operator services; thin controllers; TDD; no regex mutant killers; locked Persian only |
 
 ## Engineering decisions (non-policy, locked for Stage 3)
@@ -106,18 +106,35 @@ sequenceDiagram
 ### 3. Reversal refactor (**BL-3**)
 
 - `ReverseInvoiceEffectsAsync` participates in **ambient** void transaction — **no** inner `BeginTransactionAsync` / commit on wallet branch.
-- **Both** branches: `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; `FirstOrDefaultAsync`; if `null` ⇒ throw (rollback). **Never** `EnsureMemberAsync` / `ReloadMemberForUpdateAsync` on void path (avoids silent INSERT and `25P02` abort).
+- **Both** branches: `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; `FirstOrDefaultAsync`; if `null` ⇒ throw; **`await db.Entry(member).ReloadAsync(ct)`** (or equivalent) before applying reversal — same refresh as `:64`, without `EnsureMemberAsync`.
 - Replace non-wallet silent return (`:1009-1012`) and wallet `ReloadMemberForUpdateAsync` (`:973`).
 
-### 4. Shift close interaction (**BL-1**, mandatory check #4)
+### 4. Shift close interaction (**BL-1 / R3-1**, mandatory check #4)
 
-- In `CloseAsync` tx, **after** shift/advisory lock, **before** `BuildExpectedAsync` / `BuildReceivedAsync`:
-  - `ExecuteSqlRaw`: lock period invoices `CloseRecordId IS NULL AND Status <> 'void'` (+ shift/period predicates) **`ORDER BY "Id" FOR UPDATE`**.
-- `StampPeriodInvoicesAsync` updates **only** rows already locked in that set (re-load or track ids); never stamp `Status == 'void'`.
-- `VoidAsync`: locks single invoice `FOR UPDATE` first; re-read `CloseRecordId` under lock ⇒ `409` if set.
-- **TC-V07:** deterministic TOCTOU — hold invoice lock (or pause void after pre-window) while close stamps `CloseRecordId` and commits; release void → assert `409 invoice_in_closed_period`, `Status == confirmed`, stamped `CloseRecordId`, 0 new `invoice.void` audits. Plus partition tests (void wins → excluded from stamp).
+Inside `CloseCoreAsync` tx (`OperatorShiftCloseService.cs`):
 
-### 5. C2C vs void (**BL-2**, **INV-5**)
+1. **After** shift row `FOR UPDATE` or `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` (`:318` / `:330`), **before** settle loop (`:347-349`):
+   - Lock period invoices: same WHERE as `StampPeriodInvoicesAsync` (`:501-508`): `CloseRecordId == null`, `Status != 'void'`, shift/period predicates → `ORDER BY "Id" FOR UPDATE`.
+2. Run `SettleSessionDuringCloseAsync` (may insert invoices, touch `customer_members`).
+3. **Before** `BuildExpectedAsync` (`:355`): **repeat** the same invoice lock query (captures concurrently committed checkouts).
+4. `BuildExpectedAsync` / close commit / `StampPeriodInvoicesAsync`: stamp query **unchanged** — every matching non-void row gets `CloseRecordId` (settle-created + late rows included). **Never** stamp void invoices. Not restricted to first lock snapshot.
+5. `VoidAsync`: invoice `FOR UPDATE` first; re-read `CloseRecordId` under lock.
+
+**TC-V07 / M-V02 killer (R3-2)** — **no invoice-row barrier**:
+
+| Step | Action |
+| --- | --- |
+| a | External conn: `FOR UPDATE` on **open `shifts` row** or hold **working-day advisory** lock |
+| b | Start close; wait until blocked on shift/advisory (`pg_locks` / `pg_stat_activity`) |
+| c | Start void; `DbCommandInterceptor` **pauses** immediately before void's `invoices … FOR UPDATE` SQL |
+| d | Release shift lock; wait for close **200** and commit |
+| e | Resume void → correct code: `409 invoice_in_closed_period`; mutant early-read: would mutate |
+
+Assert: `409`, `Status==confirmed`, `CloseRecordId==closeId`, 0 `invoice.void` audits; wallet/stock unchanged.
+
+**TC-V07 variant (R3-1):** close with settle on member session ∥ void on **another** invoice same member (invoice barrier on void only). Assert: no deadlock / no spurious `shift_busy`; every period invoice including settle-created has `CloseRecordId`; voided invoice never stamped.
+
+### 5. C2C vs void (**BL-2 / R3-3**, **INV-5**)
 
 - `ConfirmCardToCardAsync` / `RejectCardToCardAsync`:
   1. Resolve `paymentLine` → `InvoiceId`.
@@ -125,7 +142,11 @@ sequenceDiagram
   3. **`SELECT … FROM invoices WHERE … FOR UPDATE`** (parent row).
   4. If `invoice.Status == "void"` → `409 invoice_voided` (rollback).
   5. Lock/update `payment_lines` (replace bare `ExecuteUpdateAsync` first).
-- **TC-V06:** sequential void → confirm/reject `409`; plus external `FOR UPDATE` barrier racing void vs confirm/reject.
+- **TC-V06 (sequential killer):** void commits → confirm/reject → `409 invoice_voided`, line stays `Pending`, 0 terminal C2C side rows/audits.
+- **TC-V06 (barrier):** external invoice `FOR UPDATE`; queue void + C2C; record **winner**:
+  - Void first: C2C `409`, `Pending`.
+  - C2C first: C2C success, void `204`.
+  - **Invariant:** no `Confirmed`/`Rejected` with confirm/reject audit **after** `invoice.void` audit; no deadlock.
 
 ### 6. API + UI
 
@@ -149,8 +170,8 @@ sequenceDiagram
 
 - Wrap in `div.cp-field` (optional) for layout only if needed for void-specific CSS in `index.html`.
 - Apply `f.wrapClass: "cp-field-void-restock"` on void checkbox field; style **`.cp-field-void-restock`** in `index.html` (cpForm renders under `body.cp-layer`, **not** inside `#invoicePanel`).
-- Push checkbox `inp2` into `ctls` so submit path disables it during `onSubmit` (**follow-up** from stage-2 review).
 - If `f.helper`, append sibling `div.cp-field-helper` with `id` `{fieldId}-help`, **outside** `label`; set `inp2.setAttribute("aria-describedby", helpId)`.
+- **Do not** push checkbox `inp2` into `ctls` — breaks `validateFieldControls` (`:1168-1183`) for void and existing checkbox forms (`app.js:2012`, `:2929`, `:2998`). Submit-disable uses existing **`setBusy`** / `runWithBusy` (`:613-631`, `:653`).
 
 **Justification:** Matches existing input-field helper pattern (`renderInputField`, `~1048-1110`); satisfies WCAG wiring without DOM hacks from `app.js`; ~15–25 lines, no moves/reformat elsewhere — **trivial rebase** for PR-R5.
 
@@ -169,8 +190,8 @@ sequenceDiagram
 
 | File | Region | Change |
 | --- | --- | --- |
-| `cp-layer.js` | `cpForm` → `fields.forEach` → `else if (f.kind === "checkbox")` (`~1371-1382`) | Optional `helper` + `aria-describedby`; `f.wrapClass`; register `inp2` in `ctls` for submit-disable |
-| `OperatorShiftCloseService.cs` | `CloseAsync` before `BuildExpectedAsync`; `StampPeriodInvoicesAsync` | Period invoice `ORDER BY "Id" FOR UPDATE`; stamp locked non-void only (**BL-1**) |
+| `cp-layer.js` | `cpForm` checkbox branch (`~1371-1382`) | Optional `helper` + `aria-describedby`; `f.wrapClass` only (**no** `ctls` entry) |
+| `OperatorShiftCloseService.cs` | `CloseCoreAsync` `:330`→`:347`→`:355` | Invoice lock **before settle** + **before BuildExpectedAsync**; stamp all matching non-void (**R3-1**) |
 | `OperatorBillService.cs` | `ConfirmCardToCardAsync`, `RejectCardToCardAsync`, `VoidAsync`, `ListPendingCardToCardAsync` | Invoice lock first (**BL-2**); pending list excludes voided parents (**follow-up**) |
 | `app.js` | `#voidInvoiceBtn` handler (`~2460-2487`) | Prefetch invoice; §1.الف state; conditional checkbox field; 409 → §1.الف-۲; explicit `restockBuffet`; invoice number change hook near `#invoiceNumber` / `#loadInvoiceBtn` |
 | `app.js` | `refreshVoidInvoiceUi` (new small helper) | Manager-only: toggle disabled void + inline warning from `closeRecordId` |
@@ -199,8 +220,8 @@ sequenceDiagram
 | TC-V03 | Server | (a) Replay after success omitted/`true` (b) void `false` then replay `true` | `204`; no extra rows; (b) stock unchanged |
 | TC-V04 | Server | `SaveChangesInterceptor` → audit and/or catalog path | Fresh ctx: `Status==confirmed`, 0 reversal, stock/wallet unchanged |
 | TC-V05 | Server | Pre-stamped `CloseRecordId` | `409 invoice_in_closed_period`; no mutation |
-| TC-V06 | Server | Sequential + barrier void∥confirm/reject | `409 invoice_voided`; line stays `Pending`; 0 confirm/reject side effects |
-| TC-V07 | Server | Deterministic TOCTOU close stamp vs void + partition runs | `409` or void-wins exclusion; no `void`+`CloseRecordId` |
+| TC-V06 | Server | Sequential void→C2C; barrier with winner asserts | See §5 R3-3; Manager session |
+| TC-V07 | Server | Shift-lock + void interceptor pause (M-V02); settle∥void variant; partitions | `409` TOCTOU; all period invoices stamped; Manager session |
 | TC-V08 | Server | SQL-delete `customer_members` (wallet + non-wallet cases) | Error; `confirmed`; row not re-created |
 | TC-V09 | Server | Active Operator POST void | `403`; `confirmed`; 0 audits |
 | TC-V10 | Server | Double void + barrier parallel | 1 audit; replays `204` |
@@ -216,7 +237,15 @@ sequenceDiagram
 | UI-β | jsdom | Mock 409 closed period | §1.الف-۲ + sole «بستن» |
 | UI-γ | jsdom | `hasStockedBuffetLines` | Checkbox visibility + default + POST body |
 
-Fixtures: `Ux019aVoidAsyncTests.cs`, `InvoiceRowLockBarrier.cs` (or shared helper), `VoidFaultInjectionInterceptor.cs`, `Scripts/ux019a-void-modal-selftest.mjs`.
+Fixtures: `Ux019aVoidAsyncTests.cs`; helpers `InvoiceRowLockBarrier`, `ShiftCloseLockBarrier`, `VoidInvoiceLockPauseInterceptor`, `SaveChangesInterceptor`; `Scripts/ux019a-void-modal-selftest.mjs`.
+
+### Lock-order summary (required after R3-1)
+
+| Path | Order |
+| --- | --- |
+| Void | `invoices` → `payment_lines` → `customer_members` → `catalog_items` (asc) |
+| Close | `shift/advisory` → `invoices` (asc) → settle/sessions → `customer_members` → re-lock `invoices` → stamp all matching non-void |
+| C2C | `invoices` → `payment_lines` |
 
 ---
 
@@ -227,7 +256,7 @@ Stage 3 **T200** must kill every row. No source-regex proofs. **`M-V17` removed*
 | ID | Surface | Mutant intent | Killer test | Deterministic barrier / setup | Exact observable assertion |
 | --- | --- | --- | --- | --- | --- |
 | M-V01 | VoidAsync | Omit `FOR UPDATE` on invoice | TC-V01, TC-V02 | External conn holds `FOR UPDATE` until N void tasks block | Exactly 1 reversal row; 1 audit; wallet/loyalty counts |
-| M-V02 | VoidAsync | Check `CloseRecordId` before lock (TOCTOU) | TC-V07 | Close commits stamp while void blocked; release void | `409 invoice_in_closed_period`; `Status==confirmed`; `CloseRecordId` set; 0 void audits |
+| M-V02 | VoidAsync | Check `CloseRecordId` before lock (TOCTOU) | TC-V07 | External **shift/advisory** lock blocks close; void **paused before** invoice `FOR UPDATE` (interceptor); release shift → close 200 → resume void | `409 invoice_in_closed_period`; `Status==confirmed`; `CloseRecordId==closeId`; 0 void audits |
 | M-V03 | VoidAsync | Skip `CloseRecordId` check | TC-V05 | Pre-stamped invoice | `409`; no `Status`/`VoidReason`/stock/wallet change |
 | M-V04 | VoidAsync | Commit wallet reversal in inner tx | TC-V04 | Interceptor on audit save after reversal staged | Fresh ctx: `confirmed`; 0 `InvoiceVoidReversal` |
 | M-V05 | VoidAsync | Restock on replay / ignore replay policy | TC-V03 | Void `restockBuffet:false` then replay `true` | `204`; `StockQuantity==before`; still 1 audit |
@@ -237,7 +266,7 @@ Stage 3 **T200** must kill every row. No source-regex proofs. **`M-V17` removed*
 | M-V09 | VoidAsync | Persist audit after commit (non-atomic) | TC-V04 | Interceptor on `AuditLogEntry` `invoice.void` | Rollback: `confirmed`; 0 audit rows |
 | M-V10 | VoidAsync | **Commit `Status=void` before reversal/restock** (split tx) | TC-V04, TC-V08 | Interceptor or forced failure mid-flow | Fresh ctx: `Status==confirmed`; `VoidReason==null` |
 | M-V11 | ReverseInvoiceEffects | Silent skip / recreate member | TC-V08 | SQL delete member (wallet + non-wallet) | Non-success; `confirmed`; member not inserted |
-| M-V12 | C2C confirm | Confirm on voided invoice | TC-V06 | Void then confirm; barrier void∥confirm | `409 invoice_voided`; line not `Confirmed` |
+| M-V12 | C2C confirm | Confirm on voided invoice | TC-V06 | **Sequential:** void then confirm `409`, `Pending`. **Barrier:** if void won → `409`/`Pending`; if confirm won → success then void `204`; never confirm audit after void audit |
 | M-V13 | Panel | Omit `restockBuffet:false` when unchecked | T022 / UI-γ | jsdom submit unchecked | POST body contains `restockBuffet:false` |
 | M-V14 | Panel | Default checkbox unchecked | UI-γ | Open void form stocked invoice | `checked===true` |
 | M-V15 | Panel | Allow void when `closeRecordId` | UI-α, TC-V05 | Load closed invoice | `voidInvoiceBtn.disabled`; form not opened |
@@ -249,7 +278,7 @@ Stage 3 **T200** must kill every row. No source-regex proofs. **`M-V17` removed*
 | M-V22 | Shift close / reports | Voided invoice still in preview/income | TC-V18 | Mixed payment; preview before/after void | Expected totals − payment splits |
 | M-V23 | VoidAsync | Operator may void | TC-V09 | Operator session POST void | `403`; unchanged invoice |
 | M-V24 | VoidAsync | Wrong restock qty / merge lines | TC-V13 | Qty 3 item A + qty 2 item B | Per-item `before+line.Quantity` in DB + audit |
-| M-V25 | RejectCardToCardAsync | Reject on voided invoice | TC-V06 | Void then reject; barrier void∥reject | `409`; not `Rejected`; 0 orphan rows |
+| M-V25 | RejectCardToCardAsync | Reject on voided invoice | TC-V06 | Same pattern as M-V12 for reject / `RejectedCardToCard` rows |
 | M-V26 | VoidAsync | Restock failure does not roll back | TC-V04 | Interceptor on `CatalogItemEntity` update | Fresh ctx: wallet/loyalty/`confirmed`/stock unchanged |
 
 ---
@@ -306,9 +335,10 @@ specs/060-ux-019a-voidasync/**
 
 ## Non-blocking follow-ups (in this PR, low cost)
 
-1. **CSS:** Use `.cp-field-void-restock` via `f.wrapClass`, not `#invoicePanel …` (**§8**).
-2. **`cp-layer.js`:** Add checkbox `inp2` to `ctls` for submit-disable (**T126**).
-3. **`ListPendingCardToCardAsync`:** `Where(… && p.Invoice!.Status != "void")` (**T112**).
+1. **CSS:** `.cp-field-void-restock` via `f.wrapClass`, not `#invoicePanel …` (**§8**).
+2. **Submit disable:** `setBusy` only — jsdom: void checkbox `disabled` in-flight; transfer/settings checkbox forms still submit (**T127a**).
+3. **`ListPendingCardToCardAsync`:** exclude voided parent invoices (**T112**).
+4. **Member reload:** `ReloadAsync` after `FOR UPDATE` (**§3**, FR-007).
 
 ## Complexity tracking
 

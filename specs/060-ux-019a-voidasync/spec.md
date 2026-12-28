@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Stage 1 Spec Kit — plan **r3** (stage-2 review `REPORT.md` `d47698d0…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
+**Status**: Stage 1 Spec Kit — plan **r4** (stage-2 `REPORT-r3.md` `3eb1d953…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
 
 **Input (locked sources — verify sha256 before implement)**:
 
@@ -61,7 +61,7 @@ On base `8817b74f`, `VoidAsync` (`OperatorBillService.cs:1619-1644`) loads the i
 | ID | Rule |
 | --- | --- |
 | **LD-04** | Void is **completely blocked** when `invoice.CloseRecordId != null` (shift/working-day already closed). Server: `409` `invoice_in_closed_period`, no mutation. |
-| **LD-05** | Void modal: optional **return buffet to stock** checkbox, **default ON**. API: `restockBuffet: bool?` — omitted/null ⇒ **`true`** when the client omits the field (no stocked lines on invoice). |
+| **LD-05** | Void modal: optional **return buffet to stock** checkbox, **default ON**. API: `restockBuffet: bool?` — omitted/null ⇒ **`true`**. |
 
 ### Final user-visible copy (verbatim — `batch-01-pr-r1-copy-and-pr-r5-clarifications.md` §1)
 
@@ -105,9 +105,14 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 - **FR-004**: On successful transition `confirmed → void`: set `Status`, `VoidReason`; reverse wallet/loyalty via member billing (**exactly once**, **INV-1**, **INV-3**); if restock ON, for each `InvoiceCatalogLine` whose current catalog item is `Kind == Stocked`, lock catalog rows ascending `CatalogItemId`, add `line.Quantity` to `StockQuantity` (**INV-7**); skip deleted/`Unstocked` items with skip recorded in audit payload.
 - **FR-005**: Append audit `invoice.void` in the **same** transaction with payload including `restockBuffet`, wallet/loyalty reversal facts, and per-item stock `before/after` (and skips). **INV-2**.
 - **FR-006**: **Remove** inner commit from wallet reversal path used by void; reversal participates in outer void transaction (**INV-2**).
-- **FR-007 (S8 / BL-3):** In `ReverseInvoiceEffectsAsync` (void path, ambient tx): **both** wallet and non-wallet branches `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; load row; if `null` ⇒ throw (rollback). **Do not** call `EnsureMemberAsync` / `ReloadMemberForUpdateAsync` on this path (no silent INSERT).
+- **FR-007 (S8 / BL-3):** In `ReverseInvoiceEffectsAsync` (void path, ambient tx): **both** branches `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; `FirstOrDefaultAsync`; if `null` ⇒ throw (rollback); then **`ReloadAsync`** on the tracked member (same as `ReloadMemberForUpdateAsync` `:64`). **Do not** call `EnsureMemberAsync` / `ReloadMemberForUpdateAsync` (no silent INSERT).
 - **FR-008 (BL-2):** `ConfirmCardToCardAsync` / `RejectCardToCardAsync`: in one tx, resolve `InvoiceId`, **lock parent `invoices` row `FOR UPDATE` first**, re-read `Status`; if `"void"` ⇒ `409 invoice_voided`; **then** lock/update `payment_lines`. Never `ExecuteUpdateAsync` on `payment_lines` before invoice lock (**INV-5**, **TC-V06**).
-- **FR-009 (BL-1):** `OperatorShiftCloseService.CloseAsync`: inside close tx, **before** `BuildExpectedAsync`, lock all period invoices matching `CloseRecordId == null && Status != "void"` (and period/shift predicates) with `SELECT "Id" FROM invoices WHERE … ORDER BY "Id" FOR UPDATE`; `StampPeriodInvoicesAsync` stamps **only** those locked non-void rows. Lock DAG: `shift/advisory → invoices (asc Id) → payment_lines → customer_members → catalog_items` (**TC-V07**, **INV-4**).
+- **FR-009 (BL-1 / R3-1):** `OperatorShiftCloseService.CloseCoreAsync` (in close tx):
+  1. After shift row lock or working-day advisory lock (`:318` / `:330`), **before** the settle loop (`:347`), lock period invoices with the **same predicates as `StampPeriodInvoicesAsync`** (`CloseRecordId == null`, `Status != "void"`, shift/period filters): `SELECT "Id" FROM invoices WHERE … ORDER BY "Id" FOR UPDATE`.
+  2. Run settle-during-close loop (`SettleSessionDuringCloseAsync`).
+  3. **Repeat** the same invoice lock query **before** `BuildExpectedAsync` (`:355`) so concurrently committed checkouts are locked.
+  4. `StampPeriodInvoicesAsync` keeps its **current predicate query** and stamps **every** matching non-void row (including settle-created and late-committed invoices). **Never** stamp `Status == "void"`. Stamp is **not** limited to the first lock snapshot.
+  Lock DAG: `shift/advisory → invoices (asc) → sessions/settle → customer_members → (re-lock invoices) → stamp` aligned with void `invoices → …` (**TC-V07**, **INV-4**).
 - **FR-009b:** `VoidAsync` follows same invoice/member/catalog lock order after acquiring invoice row lock (no shift lock required when void only touches one invoice).
 - **FR-010**: Role guard remains Manager/Owner on base; note **UX-019B** will remove stored `Owner` — no Owner migration in this PR.
 
@@ -118,7 +123,7 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 
 ### Operator panel UI
 
-- **FR-013**: Show restock checkbox **only** when `hasStockedBuffetLines`; default **checked** each open; preserve manager choice on retryable errors while form stays open. Unchecking does not disable «باطل کن». Disable checkbox during submit; initial focus remains «انصراف».
+- **FR-013**: Show restock checkbox **only** when `hasStockedBuffetLines`; default **checked** each open; preserve manager choice on retryable errors while form stays open. Unchecking does not disable «باطل کن». During submit, checkbox disabled via existing `cpForm` **`setBusy`** (all panel inputs); initial focus remains «انصراف».
 - **FR-014**: **LD-04 UI**: `#voidInvoiceBtn` **`disabled`** (not hidden) when `closeRecordId != null`; `aria-describedby` → inline §1.الف (`.cp-warning`). Do not open void form. Operator: button stays hidden; no inline message.
 - **FR-015**: On `409 invoice_in_closed_period` during submit, morph layer to §1.الف-۲ inform-only; then inline §1.الف.
 - **FR-016**: Double-submit / double-click «باطل کن» ≤1 effective void (**TC-V12**).
@@ -150,8 +155,8 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 | TC-V03 | Retry after success; conflicting `restockBuffet` on replay | `204`; no second wallet/loyalty/stock/audit mutation; replay with different `restockBuffet` **ignored** (Option A) |
 | TC-V04 | `SaveChangesInterceptor` throws on `invoice.void` audit and/or `CatalogItemEntity` restock save | Fresh `DbContext`: `invoice.Status == "confirmed"`; wallet/loyalty/stock/audit unchanged |
 | TC-V05 | Void `CloseRecordId != null` | `409 invoice_in_closed_period`; nothing changes |
-| TC-V06 | Void ∥ C2C confirm/reject, ≥50 runs | Serialized; no confirmed/rejected C2C on voided invoice |
-| TC-V07 | Void ∥ shift close, ≥50 runs | Void before stamp **or** blocked after close; reports agree; no deadlock |
+| TC-V06 | Void vs C2C confirm/reject | Sequential: void then C2C → `409 invoice_voided`, line `Pending`. Barrier: winner-dependent (void first → 409/Pending; C2C first → C2C success then void `204`); never confirm/reject **after** `invoice.void` audit |
+| TC-V07 | Void vs shift close | M-V02: shift-lock + void **pause before** invoice `FOR UPDATE` (no invoice barrier). Partition runs. **Variant:** close with member settle ∥ void of another invoice same member → no deadlock; all period invoices stamped; no void invoice stamped |
 | TC-V08 | Cancellation / missing member row | All-or-nothing; no silent skip |
 | TC-V09 | Operator void; legacy Owner (post-019B note) | Operator `403`; document interaction with 019B separately |
 | TC-V10 | Walk-in void twice + parallel | First succeeds, 1 audit; repeats non-mutating |
