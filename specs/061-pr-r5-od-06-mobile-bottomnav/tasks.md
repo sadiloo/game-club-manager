@@ -1,84 +1,115 @@
 # Tasks: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (r3)  
 **Branch**: `cursor/batch01-pr-r5-mobile-bottomnav`  
-**Status**: Stage 1 — tasks written; **STOP before implement**.
+**Status**: Plan r3 — **STOP before implement**.
 
-**Rules**: Red-first Playwright (+ optional Node selftest). Behavioural asserts only — **no** source-regex killers. Zero invented Persian. No `Skip=`. No server C#. Screenshot dir: `OPERATOR_PANEL_SCREENSHOT_DIR` or `Path.GetTempPath()`. Rebase onto `main` **after PR-R1 merges** before product edits.
+**Rules**: Red-first Playwright. Behavioural killers only — **no** source-regex. Zero invented Persian. No `Skip=`. No server C#. Screenshots: `OPERATOR_PANEL_SCREENSHOT_DIR` or `Path.GetTempPath()`. Rebase after PR-R1 before product edits.
 
 ---
 
 ## Phase 0 — Gate
 
 - [ ] T000 Explicit `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav`
-- [ ] T001 Rebase branch onto `main` with PR-R1 merged; resolve `cp-layer.js` without reformatting unrelated code
-- [ ] T002 Confirm allow-list / forbidden list in `plan.md`
-- [ ] T003 Confirm 0 open clarify; Q1–Q7 in `spec.md` § Clarifications
+- [ ] T001 Rebase onto `main` with PR-R1 merged; minimal `cp-layer.js` merge (checkbox branch ~1371–1382 untouched by PR-R5)
+- [ ] T002 Allow-list / forbidden list (`plan.md`)
+- [ ] T003 Clarifications Q1–Q7 in `spec.md`
+- [ ] T004 **PR-R1 void UI gate**: after rebase, run PR-R1 void tests (checkbox default ON; **409** closed-shift dialog) at viewports **390** and **768** — must pass before PR-R5 GREEN work continues
 
-**Checkpoint**: No product edits until T000 + T001.
-
----
-
-## Phase 1 — RED tests
-
-- [ ] T010 Create `PrR5Od06MobileBottomNavTests.cs` — Playwright `[Collection("server")]`, Chromium, panel routing
-- [ ] T011 Fact: RTL tab labels order `سالن` → `در انتظارها` → `مشتریان` → `شیفت و صندوق` → `بیشتر` at 390 and 768 (`PrR5Od06MobileBottomNavTests.cs`)
-- [ ] T012 Fact: `aria-label="ناوبری اصلی"` on `#navBottomNav` (Q7)
-- [ ] T013 Fact: inactive tabs lack `aria-current`; active has `aria-current="page"` + 3px indicator probe (Q5)
-- [ ] T014 Fact: operator more sheet rows — reports, no manager labels; manager has both (Q1)
-- [ ] T015 Fact: theme row shows `تم تیره` or `تم روشن`; toggling keeps layer open (Q3)
-- [ ] T016 Fact: layer open at 390 — `#navBottomNav` still `display:flex`, `inert` true (Q4)
-- [ ] T017 Fact: 599px — `.cp-sheet-handle` visible; 600px more open — no handle (Q2)
-- [ ] T018 Fact: pending badge `#navPendingBadgeBottom` uses error-dot/on-primary when count &gt; 0 (Q6)
-- [ ] T019 Fact: pending tab accessible name `در انتظارها، {n} مورد` with Persian digits when badge shown (Q6)
-- [ ] T020 Fact: `navGo('reports')` → more tab active chrome, not primary tabs (Q5)
-- [ ] T021 Optional: `Scripts/pr-r5-od06-bottom-nav-selftest.mjs` + `PrR5Od06BottomNavJsTests.cs` wiring for DOM order without browser
-- [ ] T022 Run targeted filter — expect **RED**
-
-**Checkpoint**: RED documented before HTML/JS edits.
+**Checkpoint**: T000 + T001 + T004 before `index.html` / `app.js` / `cp-layer.js` edits.
 
 ---
 
-## Phase 2 — GREEN product (ordered)
+## Phase 1 — RED tests (`PrR5Od06MobileBottomNavTests.cs`)
 
-- [ ] T030 `index.html`: remove `body.cp-layer-open #navBottomNav` hide; Q5/Q6 CSS; `.cp-more-*` styles; `aria-label` on nav (Q7)
-- [ ] T031 `app.js` `navBuildBottomNav` + `navSyncBottomNav` — order, labels, ARIA (Q2/Q5/Q7)
-- [ ] T032 `app.js` `navOpenMoreSheet` — cpCustom more UI, `cpMoreSheet`, Q1 rows + Q3 theme + logout + بستن
-- [ ] T033 `app.js` `navPaintBadge` — Q6 button accessible name on pending tab
-- [ ] T034 `cp-layer.js` `setPageInert` — include `#navBottomNav` (Q4)
-- [ ] T035 `cp-layer.js` `closeActive` — inert lift before focus return to more opener (Q4)
-- [ ] T036 `cp-layer.js` resize / `syncLayerPresentationForViewport` — 600 sheet↔dialog, ≥1024 close (Q2)
-- [ ] T037 `cp-layer.js` handle re-append after `clearPanel` on reopen (AC-NV3)
-- [ ] T038 Targeted Playwright filter **GREEN**
+Create class once (**T010**), then add facts (each maps to locked killer in `plan.md`):
+
+| Task | Killer | Fact summary |
+| --- | --- | --- |
+| T010 | — | Harness: `[Collection("server")]`, Chromium, panel route, helper methods for login manager/operator |
+| T011 | M1 | RTL labels + decreasing `.left` at 320/390/768/1023 both roles |
+| T012 | M2 | «شیفت و صندوق» exact both roles |
+| T013 | M4 | Active `::before` 3px bar geometry + height parity |
+| T014 | M5 | `aria-current` presence rules |
+| T016 | M10, M-R5-23 partial | `aria-label` ناوبری اصلی |
+| T015 | M7, M-R5-19 | Operator sheet rows 390+768; no manager-only text |
+| T017 | M11, M-R5-13 | 599 handle + sheet geometry; 600 dialog no handle |
+| T018 | M6 | Bottom badge token probe light+dark |
+| T019 | M-R5-26 | Pending accessible name patterns (0 / 3 / 99+) |
+| T020 | M12, M-R5-28 partial | Reports route → more active chrome |
+| T021 | — | Optional jsdom selftest — **not** a killer |
+| T033 | M-R5-21, BL-1 | Footer only [بستن]; initial focus first row |
+| T034 | M-R5-22, BL-2 | cpMoreSheet id only while more open |
+| T035 | M-R5-14, BL-3 | Resize 390↔768 content+focus; handle count |
+| T036 | M-R5-15, BL-3 | More closes @1024; confirm stays @1024 |
+| T037 | M3 | Nav visible+inert under more **and** confirm at 390/768 |
+| T038 | M8 | Handle count 1 across reopen cycles |
+| T039 | M9, M-R5-32 partial | Theme toggle in sheet |
+| T040 | M12 | aria-expanded vs aria-current when opening more |
+| T041 | M-R5-13 | Sheet attaches to bottom &lt;600 |
+| T042 | M-R5-16 | Focus trap + dismiss paths |
+| T043 | M-R5-17 | history.back behaviour |
+| T044 | M-R5-18 | inert lift before focus |
+| T045 | M-R5-19 | No primary tab duplication in sheet |
+| T046 | M-R5-20 | Manager row vertical order |
+| T047 | M-R5-23 | No role=tab; haspopup/controls on more |
+| T048 | M-R5-24 | 44×44 + safe-area emulation |
+| T049 | M-R5-25 | 320/360 clipping; 375+ labels or accName |
+| T050 | M-R5-26 | Badge edge cases (may merge with T019) |
+| T051 | M-R5-27 | 1024/1440 desktop chrome |
+| T052 | M-R5-28 | settings/security → more active |
+| T053 | M-R5-29 | Row navigation + logout |
+| T054 | M-R5-30 | Reload on reports restores more active |
+| T055 | M-R5-31 | Token-only colours probe |
+| T056 | M-R5-32 | Theme row label on open |
+| T057 | Q5 follow-up | `forcedColors: 'active'` active bar Highlight |
+| T058 | M-R5-33 | Sidebar badge unchanged @1440 |
+| T059 | — | Run `FullyQualifiedName~PrR5Od06` — expect **RED** |
+
+**Checkpoint**: RED before Phase 2.
 
 ---
 
-## Phase 3 — Wave 1 / 2 regression
+## Phase 2 — GREEN product
 
-- [ ] T040 Update `VariantCWave1Tests.cs` only if old order/label/hidden-nav assertions fail — align with Q2/Q5
-- [ ] T041 Update `OperatorPanelNavRedesignTests.cs` / screenshot tests if needed
-- [ ] T042 `scripts/agent/test.sh tests/GameClub.Server.Tests/GameClub.Server.Tests.csproj --filter "FullyQualifiedName~VariantCWave1|FullyQualifiedName~PrR5"` — green
-- [ ] T043 `scripts/agent/test.sh all` — full green
+- [ ] T030 `index.html`: delete nav hide rule; 11/16/700 labels; **8px** tab radius; Q5/Q6 CSS; `.cp-more-*`; ≤360 `font-size:0` preserved; forced-colors bar
+- [ ] T031 `app.js` `navBuildBottomNav` / `navSyncBottomNav` / ARIA
+- [ ] T032 `app.js` `navOpenMoreSheet` — `cpCustom({ cancelOnly: true, … })`, Q1 rows, BL-2 id lifecycle
+- [ ] T033 `app.js` `navPaintBadge` + pending tab name (Q6)
+- [ ] T034 `cp-layer.js` `cpCustom` **cancelOnly** + initial focus (BL-1, away from ~1371–1382)
+- [ ] T035 `cp-layer.js` `setPageInert` + `#navBottomNav`
+- [ ] T036 `cp-layer.js` `closeActive` inert-then-focus (Q4)
+- [ ] T037 `cp-layer.js` `syncLayerPresentationForViewport` + resize (BL-3); more-only ≥1024 close
+- [ ] T038 `cp-layer.js` handle survival after `clearPanel` (M8)
+- [ ] T039 Targeted PrR5 filter **GREEN**
 
 ---
 
-## Phase 4 — Screenshots (non-gating artifacts)
+## Phase 3 — Wave 1 / PR-R1 regression
 
-- [ ] T050 Implement capture for frames F1–F14 (`plan.md`) light+dark → temp dir default `Path.GetTempPath()/checkpoint-pr-r5-od06-screenshots`
-- [ ] T051 Document screenshot paths in implement PR notes (not committed PNGs)
+- [ ] T060 Update **W1_T13**, **W1_T16**, **W1_T30** selectors for new more-sheet rows; **same** behaviour (logout; operator omit; owner include) — no Skip, no weaken
+- [ ] T061 Other `VariantCWave1Tests` only if order/label assertions require Q2 alignment
+- [ ] T062 Re-run **T004** PR-R1 void tests @390/768 after PR-R5 GREEN
+- [ ] T063 `scripts/agent/test.sh` filter Wave1+PrR5 — green
+- [ ] T064 `scripts/agent/test.sh all` — green
+
+---
+
+## Phase 4 — Screenshots (optional artifacts)
+
+- [ ] T070 F1–F14 + 599 (`plan.md`) light/dark → `Path.GetTempPath()/checkpoint-pr-r5-od06-screenshots` when env unset
 
 ---
 
 ## Phase 5 — Mutants (local, reverted)
 
-- [ ] T060 M1–M12 (`plan.md` table): inject each mutant, confirm mapped test RED, revert — zero leftover diff
-- [ ] T061 `git diff --name-only` ⊆ Stage 3 allow-list
+- [ ] T080 Inject **M1–M12** and **M-R5-13..M-R5-33** per `plan.md`; mapped Phase 1 fact goes RED; revert each — no committed mutant diff
+- [ ] T081 `git diff --name-only` ⊆ allow-list
 
 ---
 
 ## Dependencies
 
-- Phase 0 → 1 → 2 → 3 → 5; Phase 4 may follow Phase 2 GREEN
-- PR-R1 merge before Phase 2 `cp-layer.js` work (Phase 0 T001)
+Phase 0 → Phase 1 → Phase 2 → Phase 3 → Phase 5. T004 runs after T001 and again after T062.
 
 **STOP**: No implementation until `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav`.

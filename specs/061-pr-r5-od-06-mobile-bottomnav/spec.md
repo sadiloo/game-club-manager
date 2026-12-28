@@ -2,8 +2,10 @@
 
 **Feature branch (implementation)**: `cursor/batch01-pr-r5-mobile-bottomnav`  
 **SpecKit dir**: `specs/061-pr-r5-od-06-mobile-bottomnav`  
-**Created**: 2026-12-28 · **Clarified**: 2026-12-29  
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks`**. **0 open clarify**. **STOP before implement**. **NO PR**. **NO product or test code** until explicit approval.
+**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan r3**: 2026-12-29 (Stage 2 review fixes)  
+**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r3). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
+
+**Stage 2 review**: `/cursor/stores/bot/briefs/batch-01/pr-r5/stage2/REPORT.md` sha256 `14de1bd2b41a092ff0ab45bd6861fc0cffd2b79a1b953fcff42f9227b8920048` — blockers addressed in `plan.md` / `tasks.md` (BL-1..BL-4).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
@@ -132,6 +134,42 @@ Visual QA viewports (answer doc §4): **320, 390, 599, 600, 768, 1023, 1024** px
 ## Persian copy (implementation)
 
 Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels, clarification blocks above, and existing cp-layer strings (`بستن`, `خروج`). Theme row: **تم تیره** / **تم روشن** (Q3). Nav: **ناوبری اصلی** (Q7).
+
+---
+
+## Implementation requirements (plan r3 — from Stage 2 review)
+
+### BL-1 — More sheet via `cpCustom` with `cancelOnly`
+
+- Add an **additive** `cancelOnly` option to `cpCustom` in `cp-layer.js`, implemented **outside** PR-R1’s checkbox helper branch (~1371–1382). When `cancelOnly: true`, footer shows **only** cancel `buildFooter(..., { cancelOnly: true })` with label **بستن** — **no** primary «تأیید».
+- Initial focus: **first destination row** in the more body (not primary/cancel). Header × keeps existing accessible name **بستن**.
+- `navOpenMoreSheet` mounts Q1 rows in `onMount`; does **not** use `cpPick`.
+
+### BL-2 — `cpMoreSheet` id lifecycle
+
+- Set `panel.id = "cpMoreSheet"` **only** while the «بیشتر» layer is active (`kind` or host flag). Clear `panel.id` in that layer’s `onClosed` / close path before the next layer reuses the singleton `.cp-panel`.
+- «بیشتر» button: `aria-controls="cpMoreSheet"`. After more closes, opening e.g. a confirm layer must **not** expose `id="cpMoreSheet"` on the panel.
+
+### BL-3 — Resize and ≥1024 close (Q2)
+
+- **600px sheet ↔ dialog**: On width change while «بیشتر» is open, **keep the same DOM content** and **preserve focused element** (e.g. theme row). Below 600: `cp-mode-sheet`, exactly **one** `.cp-sheet-handle`. At ≥600 and &lt;1024: centred dialog, **zero** handles. Re-run `appendSheetHandleIfMobile` / `prependSheetHandleIfMobile` after conversion.
+- **≥1024**: Close **only** the «بیشتر» layer (identify by host `kind` / `navMoreLayer` flag — **not** `closeActive` on every open layer). **All other layers stay open**, including PR-R1 void `cpForm`, confirm, and danger dialogs.
+- **Focus after ≥1024 more close**: `#navMenu .nav-item[data-nav-target="<current page>"]` if visible, else `#navPageTitle` / `#appHeader h1` for the current page.
+
+### Visual / typography (follow-ups in this PR)
+
+- Tab label typography: UX §4.5 **Bold 11px / 16px line-height** (Vazirmatn stack unchanged).
+- Tab/home radius: UX §4.2 / CP Mobile BottomNav — **8px** (`--cp-radius-md` if 8px in tokens, else explicit 8px on bottom-tab only).
+- **≤360px**: keep `font-size: 0` on labels if already in base; **accessible name** on each tab must remain the full Persian label (Q5/Q6 patterns).
+- **Forced-colors**: Q5 3px active bar uses system **Highlight** (Playwright `forcedColors: 'active'` probe).
+
+### Regression gate (with PR-R1 merged)
+
+After rebase onto `main` containing PR-R1, **PR-R1 void UI tests** (buffet checkbox default ON; closed-shift **409** dialog copy) must pass at viewports **390** and **768** with layers open — proves shared `cp-layer` chrome did not break void UX.
+
+### Wave 1 selector updates
+
+`W1_T13`, `W1_T16`, `W1_T30`: update selectors off `.cp-pick-row` to the new more-sheet row buttons; **same behavioural assertions** (logout → login; operator omits manager rows; owner sees manager rows). **No** `Skip=`, **no** weakened asserts.
 
 ---
 
