@@ -2,10 +2,10 @@
 
 **Feature branch (implementation)**: `cursor/batch01-pr-r5-mobile-bottomnav`  
 **SpecKit dir**: `specs/061-pr-r5-od-06-mobile-bottomnav`  
-**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r4 (2026-12-29)  
-**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r4). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
+**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r5 (2026-12-29)  
+**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r5). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
 
-**Stage 2 reviews**: `stage2/REPORT.md` (r2) · `stage2/REPORT-r3.md` sha256 `317372a6f0784ccd13d035349e62b8d05a55e64dfb832bce7a663d4a1a22e340` (r3 NO-GO fixes in `plan.md` / `tasks.md`).
+**Stage 2 reviews**: `REPORT-r4.md` sha256 `f04386010a390dd83a728cc7fd0b6bdfe9ac05c95cc19b9d1c1205902ecf8410` (r5 fixes below).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
@@ -137,7 +137,7 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 ---
 
-## Implementation requirements (plan r4)
+## Implementation requirements (plan r5)
 
 ### R3-1 / BL-1 — `cpCustom.cancelOnly` + scoped initial focus
 
@@ -145,16 +145,30 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 - **Initial focus rule applies only when** `options.cancelOnly === true` **or** `options.initialFocusSelector` is set. All other `cpCustom` callers (e.g. **جدول سطح‌ها** at `app.js:3307`, `wide`, `primaryDisabled`) keep the **existing** focus expression: `input:not([disabled]), button[data-cp="primary"], button[data-cp="cancel"]` (~1700).
 - When `cancelOnly`: footer **only** [«بستن»]; focus first destination row (or `initialFocusSelector`). Regression test **T023** locks ladder-table dialog initial focus to base behaviour.
 
-### R3-2 / BL-2 — `cpMoreSheet` id (no `mountApi.panel`)
+### R4-1 / BL-2 — `cpMoreSheet` id + more-layer identity (R4-1)
 
-- Set id on `#cpLayerRoot .cp-panel` via `document.querySelector('#cpLayerRoot .cp-panel')` in `onMount`; clear in **more** layer `onClose` / `onClosed`. **Do not** overwrite `layer.kind` (stays `"custom"`); use **`layer.isNavMoreSheet = true`** for ≥1024 / resize logic.
-- Tests **T034**: id **present** while open; `aria-controls` resolves; no leak after confirm, **Back**, or **≥1024** resize close.
+- `layer.kind` stays **`"custom"`** always.
+- **`cpCustom({ isNavMoreSheet: true, … })`**: additive option; **cp-layer.js** copies `options.isNavMoreSheet === true` onto the internal `layer` object (~1640–1650). **app.js cannot assign on the layer** (not exposed via `mountApi`). Existing callers omit the option.
+- Alternate detection (implementation detail only): `active.isNavMoreSheet` **or** `panel.id === 'cpMoreSheet'` while open.
+- Id: set/clear on `#cpLayerRoot .cp-panel` in `onMount` / `onClose` (not via `mountApi.panel`).
+- **T034**: id present while open; leak checks after Back and ≥1024 resize.
 
-### R3-2 / BL-3 — Resize, ≥1024 close, focus timing
+### R4-2 / BL-3 — Resize, ≥1024 close, scoped desktop focus (option **a**)
 
-- **600px**: same DOM + focused element; handle count 1 vs 0.
-- **≥1024**: close **only** `isNavMoreSheet` layer; void/confirm/danger stay open.
-- **Focus after ≥1024 more close**: run **inside more layer `options.onClose`** (after `closeActive`’s `finish` / `opener.focus`), **or** pass `skipOpenerFocus` on resize-initiated close. Target: `#navMenu .nav-item[data-nav-target="<pageId>"]` when visible; else `#navPageTitle` or `#appHeader h1` with **`tabindex="-1"`** (set in `index.html` or once in nav init). **T036**: wait until history drop settled (no fixed sleep); assert `activeElement` for **hall** and **reports** more-pages.
+**Chosen fix (a)** — do **not** move focus on every `onClose`:
+
+1. **`syncLayerPresentationForViewport`** (cp-layer.js): when `active.isNavMoreSheet` and width crosses to **≥1024**, set internal flag **`layer.desktopNavFocusAfterClose = true`**, then close **only** that layer. Other layers unchanged.
+2. **`layer.onClosed`** invokes `options.onClose(reason, meta)` **inside `onClosed`, after `opener.focus()` in `finish`** (cp-layer.js ~577–582). Pass `meta.desktopNavFocus === true` **only** when `layer.desktopNavFocusAfterClose` was set **and** `innerWidth >= 1024` at close time; clear the flag after read.
+3. **app.js `onClose`**: if `meta?.desktopNavFocus`, focus `#navMenu .nav-item[data-nav-target="<pageId>"]` or `#navPageTitle` / `#appHeader h1` (`tabindex="-1"`). **Else no focus logic** — preserves AC-NV9 / **T042** (dismiss → «بیشتر») and **T053** (row pick → destination title via `navGo` after close, not via `onClose`).
+4. **`skipOpenerFocus`**: not used on public more-close paths in this design. (Internal `closeAll` unchanged.)
+
+**600px** sheet↔dialog: same DOM + focus; handle count 1/0.
+
+**Tests**: **T036** (resize 768→1024, focus sidebar — hall + reports); **T024** (open more @768 → resize 1024 → **Back** → sheet closed, focus sidebar item or page title). **T042** / **T053** unchanged.
+
+### T048 safe-area (no Skip)
+
+**T048** uses Playwright Chromium **CDP** `Emulation.setSafeAreaOverride` (same browser as CI). Assert `padding-bottom` on `#navBottomNav` matches overridden inset. **No** `Skip=` and no optional skip note.
 
 ### Visual / typography (follow-ups in this PR)
 
@@ -183,8 +197,8 @@ Strengthen **T034**, **T036**, **T042**, **T043**, **T049**, **T053** with full 
 | --- | --- |
 | `/speckit.specify` | Done |
 | `/speckit.clarify` | **Done — 0 open** |
-| `/speckit.plan` | Done — `plan.md` (r4) |
-| `/speckit.tasks` | Done — `tasks.md` (r4; Phase 2 = T130+) |
+| `/speckit.plan` | Done — `plan.md` (r5) |
+| `/speckit.tasks` | Done — `tasks.md` (r5; Phase 2 = T130+) |
 | `/speckit.implement` | **NOT AUTHORIZED** |
 
 **Gate**: `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav` after PLAN GO.

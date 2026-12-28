@@ -1,10 +1,10 @@
 # Implementation Plan: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r4**) | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r5**) | **Spec**: [spec.md](./spec.md)
 
-**Input**: clarify answers + Stage 2 `stage2/REPORT-r3.md` sha256 `317372a6f0784ccd13d035349e62b8d05a55e64dfb832bce7a663d4a1a22e340`.
+**Input**: Stage 2 `stage2/REPORT-r4.md` sha256 `f04386010a390dd83a728cc7fd0b6bdfe9ac05c95cc19b9d1c1205902ecf8410`.
 
-**Stage**: plan + tasks (r4). **STOP before implement.**
+**Stage**: plan + tasks (r5). **STOP before implement.**
 
 **Base**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
@@ -28,35 +28,37 @@
   - **Else** (all existing callers): unchanged — `panel.querySelector('input:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]')` (~1700).
 - Regression: **T023** — «جدول سطح‌ها» `cpCustom` (`app.js:3307`, `wide`, `primaryDisabled`) → same `document.activeElement` as base `8817b74f` (first focusable input in ladder body).
 
-**More sheet**: `cpCustom({ cancelOnly: true, …, initialFocusSelector: '[data-nav-more-dest]' })` or first row button class. Killer **T033** / **M-R5-21**.
+**More sheet**: `cpCustom({ cancelOnly: true, isNavMoreSheet: true, … })`. Killer **T033** / **M-R5-21**.
 
 ---
 
-## R3-2 — `cpMoreSheet` id + layer flag
+## R4-1 — `isNavMoreSheet` via `cpCustom` option (R4-1)
 
-- `layer.kind` remains **`"custom"`** (cp-layer key handling). Set **`layer.isNavMoreSheet = true`** only for «بیشتر».
-- Id: `document.querySelector('#cpLayerRoot .cp-panel').id = 'cpMoreSheet'` in `onMount`; `removeAttribute('id')` in `onClose` / `onClosed`. **No** `mountApi.panel` (not exposed).
-- Killer **T034** / **M-R5-22** (full text in mutant table).
+- **cp-layer.js** `cpCustom` (~1640–1650): `layer.isNavMoreSheet = options.isNavMoreSheet === true`. **`kind` stays `"custom"`**.
+- **app.js** `navOpenMoreSheet`: pass `isNavMoreSheet: true` on the `cpCustom` call only — **do not** assign on `layer` in `onMount`.
+- `cpMoreSheet` id on `#cpLayerRoot .cp-panel` in `onMount`; clear in `onClose`. Killer **T034**.
 
 ---
 
-## R3-2 — Resize / ≥1024 close + focus (BL-3)
+## R4-2 — Resize / ≥1024 + scoped desktop focus (**option a**)
 
 | Event | Behaviour |
 | --- | --- |
-| Cross **600** while `isNavMoreSheet` | Same DOM; preserve `activeElement` if connected; handle 1 (&lt;600) or 0 (≥600). |
-| **≥1024** while `isNavMoreSheet` | Close that layer only; non-more layers (void cpForm, confirm, danger) **stay open**. |
-| Focus after ≥1024 more close | In **`options.onClose`** of more `cpCustom` (runs after `layer.onClosed`, after `closeActive` `opener.focus()` in `finish`), **or** `closeActive(..., { skipOpenerFocus: true })` on resize path — then focus `#navMenu .nav-item[data-nav-target="${pageId}"]` if visible, else `#navPageTitle` / `#appHeader h1` (**must** have `tabindex="-1"`). |
+| Cross **600** while `active.isNavMoreSheet` | Same DOM; preserve focus; handle 1 (&lt;600) or 0 (≥600). |
+| **≥1024** while `active.isNavMoreSheet` | Set `layer.desktopNavFocusAfterClose = true`; close that layer only; void/confirm/danger **stay open**. |
+| `onClose(reason, meta)` | Invoked **inside `layer.onClosed`, after `opener.focus()`**. `meta.desktopNavFocus` true only for the ≥1024 resize close above. |
+| app.js `onClose` | Focus sidebar/title **only** when `meta.desktopNavFocus`. All other closes: no extra focus (T042 → «بیشتر»; T053 → title after `navGo`). |
+| Public API | **Do not** expose `skipOpenerFocus` to app.js for more dismissals. |
 
-**T036** / **M-R5-15**: after resize 768→1024, **wait** for history state / layer hidden (e.g. `WaitForFunctionAsync` on no `#cpMoreSheet`, not `Task.Delay`); `activeElement` === sidebar item for current page — cases **`hall`** (primary) and **`reports`** (more-page). Confirm layer @768→1024 still open (optional void/danger if cheap).
+**T036**: resize 768→1024 → focus sidebar (hall + reports). **T024**: more @768 → resize 1024 → **Back** → closed, focus sidebar or title. **T042** / **T053** unchanged.
 
 ---
 
 ## Code touch regions (summary)
 
-- `index.html`: nav CSS; `#navPageTitle` / `#appHeader h1` `tabindex="-1"` for focus fallback.
-- `app.js`: nav block; `navOpenMoreSheet` sets `isNavMoreSheet` on layer object in `onMount` hook pattern.
-- `cp-layer.js`: `setPageInert`, handles, `syncLayerPresentationForViewport`, `closeActive` (+ optional `skipOpenerFocus`), scoped `cpCustom` focus + `cancelOnly`; optional `closeActive` opts for resize.
+- `index.html`: nav CSS; title `tabindex="-1"`.
+- `app.js`: `navOpenMoreSheet` — `cpCustom({ cancelOnly, isNavMoreSheet: true, onClose(reason, meta) { … } })`.
+- `cp-layer.js`: `setPageInert`, handles, `syncLayerPresentationForViewport`, `closeActive` (inert lift); **`cpCustom`** — `cancelOnly`, scoped focus, **`isNavMoreSheet`**, **`onClose(reason, meta)`** with `desktopNavFocus` meta; ~1371–1382 unchanged.
 
 ---
 
@@ -80,7 +82,7 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 | M12 | aria-current on open more | **T040**: hall stays `page`; more `expanded` only. |
 | M-R5-13 | Not bottom sheet &lt;600 | **T041**: 390+599 `#cpMoreSheet` geometry, `dialog`, `aria-modal`. |
 | M-R5-14 | Resize loses focus | **T035**: 390↔768 theme row focus + handles. |
-| M-R5-15 | Wrong ≥1024 close/focus | **T036**: more closes, focus **exact** sidebar item after history settled — **hall** + **reports**; confirm stays open @1024. |
+| M-R5-15 | Wrong ≥1024 close/focus | **T036** + **T024**: **T036** resize 768→1024 → focus sidebar (hall, reports). **T024** more @768 → resize 1024 → Back → closed, focus sidebar/title. Confirm stays open @1024. |
 | M-R5-16 | Trap/dismiss | **T042**: on open, focus **inside** sheet (first row or title). **Separate** facts or steps: Esc, scrim, footer «بستن», header × — each closes and `activeElement` === more button; nav not inert after. Tab wrap first↔last. |
 | M-R5-17 | History | **T043**: `goBack` closes sheet, URL `/operator/`, `#app` visible. After **Esc** close: same URL, `#app` visible, `history.length` === pre-open. After **scrim** close: same three asserts. Then Esc + Back: sheet does not reopen; length unchanged. |
 | M-R5-18 | inert before focus | **T044**: focus spy order. |
@@ -89,7 +91,7 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 | M-R5-21 | Footer/focus | **T033**: footer text buttons == [بستن]; open focus first destination row. |
 | M-R5-22 | Id lifecycle | **T034**: while open — visible `#cpMoreSheet`, `role=dialog`, more `aria-controls` resolves to that node. After close → confirm layer: **no** id. Repeat leak check after **Back** close and after **≥1024** resize close. |
 | M-R5-23 | ARIA roles | **T047**. |
-| M-R5-24 | 44×44 + safe-area | **T048** (CDP safe-area or skip note in test if CDP unavailable — prefer CDP in CI Chromium). |
+| M-R5-24 | 44×44 + safe-area | **T048**: Chromium **CDP** `Emulation.setSafeAreaOverride`; assert nav `padding-bottom` matches inset. **Required** on CI Chromium — no Skip, no skip note. |
 | M-R5-25 | Clipping | **T049**: 320/360 tabs in viewport, hittable. **375, 390, 420**: label `font-size > 0`, `scrollWidth <= clientWidth` (not truncated). **≤360 only**: if `font-size:0`, `computedName` / `aria-label` === full Persian tab label. |
 | M-R5-26 | Badge | **T019** / **T050**. |
 | M-R5-27 | Desktop chrome | **T051**: 1023 bottom nav visible, sidebar hidden; 1024+ inverse; header theme hidden desktop. |
@@ -127,12 +129,13 @@ tests/GameClub.Server.Tests/OperatorPanel*.cs / VariantC*ExitMatrix*.cs  # PR-R5
 
 ---
 
-## Constitution check (r4)
+## Constitution check (r5)
 
 | Gate | Status |
 | --- | --- |
-| R3-1..R3-3 | Addressed this revision |
-| Phase 2 renumbered T130+ | PASS |
-| PR-R1 tests read-only | PASS |
-| T004/T062 unchanged | PASS |
+| R4-1 `isNavMoreSheet` via cpCustom option | PASS (this revision) |
+| R4-2 desktop focus scoped (option a) | PASS |
+| T042/T053 preserved | PASS |
+| T048 CDP required | PASS |
+| Phase 2 T130+; PR-R1 tests read-only; T004/T062 | PASS |
 | No implement this push | PASS |
