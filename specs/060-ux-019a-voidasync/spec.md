@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks`**. Locked Batch 01 policy applied (**LD-04**, **LD-05**). **0 open clarify questions**. **STOP before implement**. **NO PR** this push. **NO product / test / migration code** this push.
+**Status**: Stage 1 Spec Kit — plan **r3** (stage-2 review `REPORT.md` `d47698d0…`, **PLAN NO-GO** remediated in spec/plan/tasks only). **STOP before implement**. **NO product code**.
 
 **Input (locked sources — verify sha256 before implement)**:
 
@@ -105,9 +105,10 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 - **FR-004**: On successful transition `confirmed → void`: set `Status`, `VoidReason`; reverse wallet/loyalty via member billing (**exactly once**, **INV-1**, **INV-3**); if restock ON, for each `InvoiceCatalogLine` whose current catalog item is `Kind == Stocked`, lock catalog rows ascending `CatalogItemId`, add `line.Quantity` to `StockQuantity` (**INV-7**); skip deleted/`Unstocked` items with skip recorded in audit payload.
 - **FR-005**: Append audit `invoice.void` in the **same** transaction with payload including `restockBuffet`, wallet/loyalty reversal facts, and per-item stock `before/after` (and skips). **INV-2**.
 - **FR-006**: **Remove** inner commit from wallet reversal path used by void; reversal participates in outer void transaction (**INV-2**).
-- **FR-007**: Missing `customer_members` row when reversal requires it ⇒ **fail void** (rollback), not silent skip (**S8** engineering lock in plan).
-- **FR-008**: C2C confirm/reject must not succeed on a voided parent invoice — conditional check and/or lock on parent invoice `Status != "void"` (**INV-5**, **TC-V06**).
-- **FR-009**: Void vs shift close: shared lock ordering so close stamping and void serialize; void blocked if close commits first (**TC-V07**, **INV-4**).
+- **FR-007 (S8 / BL-3):** In `ReverseInvoiceEffectsAsync` (void path, ambient tx): **both** wallet and non-wallet branches `SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE`; load row; if `null` ⇒ throw (rollback). **Do not** call `EnsureMemberAsync` / `ReloadMemberForUpdateAsync` on this path (no silent INSERT).
+- **FR-008 (BL-2):** `ConfirmCardToCardAsync` / `RejectCardToCardAsync`: in one tx, resolve `InvoiceId`, **lock parent `invoices` row `FOR UPDATE` first**, re-read `Status`; if `"void"` ⇒ `409 invoice_voided`; **then** lock/update `payment_lines`. Never `ExecuteUpdateAsync` on `payment_lines` before invoice lock (**INV-5**, **TC-V06**).
+- **FR-009 (BL-1):** `OperatorShiftCloseService.CloseAsync`: inside close tx, **before** `BuildExpectedAsync`, lock all period invoices matching `CloseRecordId == null && Status != "void"` (and period/shift predicates) with `SELECT "Id" FROM invoices WHERE … ORDER BY "Id" FOR UPDATE`; `StampPeriodInvoicesAsync` stamps **only** those locked non-void rows. Lock DAG: `shift/advisory → invoices (asc Id) → payment_lines → customer_members → catalog_items` (**TC-V07**, **INV-4**).
+- **FR-009b:** `VoidAsync` follows same invoice/member/catalog lock order after acquiring invoice row lock (no shift lock required when void only touches one invoice).
 - **FR-010**: Role guard remains Manager/Owner on base; note **UX-019B** will remove stored `Owner` — no Owner migration in this PR.
 
 ### API / OpenAPI
@@ -121,7 +122,8 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 - **FR-014**: **LD-04 UI**: `#voidInvoiceBtn` **`disabled`** (not hidden) when `closeRecordId != null`; `aria-describedby` → inline §1.الف (`.cp-warning`). Do not open void form. Operator: button stays hidden; no inline message.
 - **FR-015**: On `409 invoice_in_closed_period` during submit, morph layer to §1.الف-۲ inform-only; then inline §1.الف.
 - **FR-016**: Double-submit / double-click «باطل کن» ≤1 effective void (**TC-V12**).
-- **FR-017**: Checkbox field uses `cpForm` `kind: "checkbox"`, `name: "restockBuffet"`, `value: true`; styles in `index.html` per Ui/Ux §1.ب (RTL row, 44px hit target, tokens).
+- **FR-017**: Checkbox field uses `cpForm` `kind: "checkbox"`, `name: "restockBuffet"`, `value: true`, `wrapClass: "cp-field-void-restock"`; styles target `.cp-field-void-restock` in `index.html` (layer is under `body`, not `#invoicePanel`).
+- **FR-018 (follow-up):** `ListPendingCardToCardAsync` excludes lines whose parent invoice `Status == "void"`.
 
 ---
 
@@ -145,8 +147,8 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 | --- | --- | --- |
 | TC-V01 | 2 and 10 parallel voids, `hasWallet = true` | Wallet credited once; 1 `InvoiceVoidReversal`; 1 loyalty reversal; 1 audit |
 | TC-V02 | Parallel voids, `hasWallet = false`, ≥50 runs | 1 loyalty row; minutes decremented once |
-| TC-V03 | Retry after lost response; in-flight retry | No second mutation; deterministic response |
-| TC-V04 | Audit fault injection (wallet branch) | Full rollback; invoice stays `confirmed` |
+| TC-V03 | Retry after success; conflicting `restockBuffet` on replay | `204`; no second wallet/loyalty/stock/audit mutation; replay with different `restockBuffet` **ignored** (Option A) |
+| TC-V04 | `SaveChangesInterceptor` throws on `invoice.void` audit and/or `CatalogItemEntity` restock save | Fresh `DbContext`: `invoice.Status == "confirmed"`; wallet/loyalty/stock/audit unchanged |
 | TC-V05 | Void `CloseRecordId != null` | `409 invoice_in_closed_period`; nothing changes |
 | TC-V06 | Void ∥ C2C confirm/reject, ≥50 runs | Serialized; no confirmed/rejected C2C on voided invoice |
 | TC-V07 | Void ∥ shift close, ≥50 runs | Void before stamp **or** blocked after close; reports agree; no deadlock |
@@ -159,14 +161,16 @@ Form order: title/body → «دلیل باطل» → checkbox + helper → `.cp-
 | TC-V14 | Same; `restockBuffet: false` | Stock unchanged; audit `restockBuffet: false` |
 | TC-V15 | Parallel voids with restock default | Stock increased exactly once |
 | TC-V16 | Blocked by close + restock default | Stock unchanged |
+| TC-V17 | Wallet void with gift + real draw (incl. debt) | `InvoiceVoidReversal` + member `RealToman`/`GiftToman` exact restore (**M-V20**) |
+| TC-V18 | Mixed-payment invoice in open shift; void | Shift preview + income report totals drop by exact payment splits (**M-V22**) |
 
 ### Four mandatory technical checks (PR-R1 gate)
 
 These MUST appear in **plan**, **tasks**, and **tests**:
 
-1. **Concurrency / double void** — transaction + invoice row lock; idempotent replay (**TC-V01**, **TC-V02**, **TC-V03**, **TC-V10**, **TC-V15**).
+1. **Concurrency / double void** — transaction + invoice row lock; **deterministic external `NpgsqlConnection` `FOR UPDATE` barrier** (no sleep timing); idempotent replay (**TC-V01**, **TC-V02**, **TC-V03**, **TC-V10**, **TC-V15**).
 2. **Buffet restock exactly once; default ON** in API and client — checkbox default checked when shown; explicit `true`/`false` when shown; omit field when hidden (**TC-V13**, **TC-V14**, **TC-V15**, **TC-V16**, **FR-013**).
-3. **Full rollback** when restock or audit write fails (**TC-V04**, **TC-V08**).
+3. **Full rollback** when restock or audit save fails — EF **`SaveChangesInterceptor`** fault injection (**TC-V04**, **M-V26**; not sealed-`AuditService` substitution).
 4. **Deterministic void vs shift close race** — void blocked after close (**TC-V05**, **TC-V07**).
 
 ---
@@ -196,8 +200,12 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 | Option A vs B | **Option A** — single tx + `FOR UPDATE`; **no EF migration** |
 | S8 missing member | **Fail void** (rollback) |
 | Already-void replay | **204**; no new audit (**INV-6**) |
+| Replay payload drift (Option A) | If invoice already `void`, **ignore** new `restockBuffet` / reason; **no** second restock — test: void `false` then replay `true` → stock unchanged |
 | Post-close error | **`409` `invoice_in_closed_period`** + UI §1.الف-۲ |
+| C2C on voided invoice | **`409 invoice_voided`** after invoice `FOR UPDATE` |
 | Client `restockBuffet` | Explicit `true`/`false` when checkbox shown; omit when hidden |
+| Concurrency test harness | External connection holds invoice `FOR UPDATE` until N waiters block; **no** `ManualResetEventSlim`-only overlap |
+| PR-R2 (`UX-021`) | Also edits `OperatorShiftCloseService` — **rebases onto `main` after PR-R1 merges** |
 
 **STOP before implement.** Await **PLAN GO** and `APPROVED: implement specs/060-ux-019a-voidasync`.
 
@@ -211,8 +219,9 @@ Owner policy **LD-04** / **LD-05** closed 2026-12-28. Final Persian UI for PR-R1
 
 ### Stage 3 allow-list (planned — see `plan.md`)
 
-- `OperatorBillService` / `OperatorMemberServices` void + reversal
-- C2C confirm/reject guards as needed
+- `OperatorBillService` (void, C2C confirm/reject, `ListPendingCardToCardAsync` filter)
+- `OperatorMemberServices` void reversal (S8 lock; no `EnsureMemberAsync`)
+- `OperatorShiftCloseService` (invoice `FOR UPDATE` before `BuildExpectedAsync`; stamp locked rows only)
 - `OperatorControllers` + `openapi.json`
 - `wwwroot/operator/app.js`, `cp-layer.js` (minimal checkbox helper), `index.html` (§1.الف markup + void-checkbox CSS)
 - New/updated tests under `tests/GameClub.Server.Tests/`
