@@ -120,16 +120,20 @@ public sealed class OperatorPanelController(
     public IActionResult UpdateCustomer(Guid customerId)
         => StatusCode(StatusCodes.Status403Forbidden, new { code = "forbidden", message = "Customer profile edit is not available." });
 
-    public sealed record ConsoleStartBody(int? GameTitleId);
+    public sealed record ConsoleStartBody(int? GameTitleId, int? PlayerCount, string? Mode, bool? IsOnline);
 
     [HttpPost("stations/{stationId}/start")]
     public async Task<IActionResult> StartStation(string stationId, ConsoleStartBody? body, CancellationToken ct)
     {
         var station = await stations.GetAsync(stationId, ct);
+        var mode = ResolveOperatorStartMode(station, body);
+        var players = station.Group?.Kind == StationKind.Pc
+            ? station.DefaultPlayerCount
+            : body?.PlayerCount ?? station.DefaultPlayerCount;
         var session = await sessions.StartAsync(
             station.Id,
-            station.DefaultPlayerCount,
-            station.DefaultPlayMode,
+            players,
+            mode,
             null,
             body?.GameTitleId,
             ct);
@@ -140,7 +144,29 @@ public sealed class OperatorPanelController(
             session.Status,
             rowVersion = session.RowVersion,
             currentGameTitleId = session.CurrentGameTitleId,
+            playerCount = session.PlayerCount,
+            mode = session.Mode.ToString(),
         });
+    }
+
+    private static PlayMode ResolveOperatorStartMode(StationEntity station, ConsoleStartBody? body)
+    {
+        if (station.Group?.Kind == StationKind.Pc)
+        {
+            return PlayMode.Online;
+        }
+
+        if (body?.IsOnline is bool online)
+        {
+            return online ? PlayMode.Online : PlayMode.Offline;
+        }
+
+        if (!string.IsNullOrWhiteSpace(body?.Mode) && Enum.TryParse<PlayMode>(body.Mode, true, out var parsed))
+        {
+            return parsed;
+        }
+
+        return station.DefaultPlayMode;
     }
 
     public sealed record GameChangeBody(int? GameTitleId, uint ExpectedVersion, Guid CommandId);
@@ -556,12 +582,15 @@ public sealed class OperatorPanelController(
     [HttpGet("users")]
     public async Task<IActionResult> ListUsers(CancellationToken ct)
     {
-        var rows = users.ListWithLockState(await users.ListAsync(ct));
+        var entities = await users.ListAsync(ct);
+        var rows = users.ListWithLockState(entities);
+        var activeById = entities.ToDictionary(u => u.Id, u => u.IsActive);
         return Ok(rows.Select(u => new
         {
             u.Id,
             u.Username,
             role = u.Role.ToString(),
+            isActive = activeById.GetValueOrDefault(u.Id, true),
             isLocked = u.IsLocked,
             lockedUntilUtc = u.LockedUntilUtc,
         }));

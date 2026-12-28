@@ -95,7 +95,7 @@ public sealed class S51_02_BillingExceptionUserMessagesTests
         yield return new object[] { "gift_not_allowed_with_debt", "مشتری بدهی دارد و این شارژ بدهی را کامل صاف نمی‌کند. شارژ را بدون هدیه دوباره ثبت کنید." };
         yield return new object[] { "in_use", "این بازی در جلسه استفاده شده؛ حذف نکنید و غیرفعال کنید." };
         yield return new object[] { "inactive", "این ایستگاه غیرفعال است." };
-        yield return new object[] { "insufficient_stock", "موجودی نمی‌تواند منفی شود." };
+        yield return new object[] { "insufficient_stock", "موجودی کافی نیست." };
         yield return new object[] { "invalid_cap", "سقف درصد درست نیست. عددی بین ۰ و ۱۰۰ وارد کنید." };
         yield return new object[] { "invalid_catalog", "شناسه و نام کالا الزامی است." };
         yield return new object[] { "invalid_client_ip", "کار انجام نشد. دوباره تلاش کنید." };

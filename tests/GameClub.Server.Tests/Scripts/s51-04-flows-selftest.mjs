@@ -110,7 +110,7 @@ async function main() {
     win.document.getElementById("transferFaultChk").checked = true;
     openLayer(win.document.getElementById("transferBtn").onclick());
     await settle(40);
-    assert(win.document.querySelector(".cp-title")?.textContent === "پرش ایستگاه", "F4 title");
+    assert(win.document.querySelector(".cp-title")?.textContent === "انتقال جلسه", "F4 title");
     assert(!!win.document.querySelector(".cp-warning"), "M-F4-WARNING with game");
     const ids = [...win.document.querySelectorAll(".cp-radio-id")].map((n) => n.textContent);
     assert(ids.join(",") === "B,C", "M-F4-FILTER got " + ids);

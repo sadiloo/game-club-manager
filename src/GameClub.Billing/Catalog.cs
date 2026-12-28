@@ -166,6 +166,11 @@ public readonly record struct TariffKey(string GroupId, PlayMode Mode, int? Play
             return new TariffKey(groupId, mode, playerCount);
         }
 
+        if (PilotSeed.IsConsoleOrTableGroup(groupId) && playerCount is >= 1 and <= 4)
+        {
+            return new TariffKey(groupId, mode, playerCount);
+        }
+
         if (playerCount is not null)
         {
             throw new BillingException("invalid_tariff", "Online and VR rates are not priced per player count.");
@@ -184,6 +189,11 @@ public readonly record struct TariffKey(string GroupId, PlayMode Mode, int? Play
         if (mode == PlayMode.Offline && playerCount is < 1 or > 4)
         {
             throw new BillingException("invalid_session", $"Offline play requires 1–4 players, got {playerCount}.");
+        }
+
+        if (mode == PlayMode.Online && PilotSeed.IsConsoleOrTableGroup(groupId))
+        {
+            return Create(groupId, mode, playerCount);
         }
 
         return Create(groupId, mode, mode == PlayMode.Offline ? playerCount : null);

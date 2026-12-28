@@ -183,6 +183,11 @@ public static class ServerApplication
         builder.Services.AddSingleton<OperatorSessionRevocationStore>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
+        builder.Services.AddScoped<OperatorUserAdminService>();
+        builder.Services.AddScoped<OperatorStationAdminService>();
+        builder.Services.AddScoped<ConsoleTableRateAdminService>();
+        builder.Services.AddScoped<SessionTransferPreviewService>();
+        builder.Services.AddScoped<StationStartQuoteService>();
         builder.Services.AddScoped<GameClub.Server.Setup.FirstRunSetupService>();
         builder.Services.AddSingleton<IBackupFilesystemProbe, RealBackupFilesystemProbe>();
         builder.Services.AddScoped<BackupSettingsService>();

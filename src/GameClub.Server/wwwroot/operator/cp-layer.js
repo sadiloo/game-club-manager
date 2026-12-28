@@ -1378,6 +1378,9 @@
                     p.removeAttribute("data-cp-keep-disabled");
                   }
                   clearServerError();
+                  if (typeof options.onValuesChange === "function") {
+                    options.onValuesChange(Object.assign({}, values));
+                  }
                 });
                 lab.appendChild(inp);
                 var nameSpan = el("span", "cp-radio-name");

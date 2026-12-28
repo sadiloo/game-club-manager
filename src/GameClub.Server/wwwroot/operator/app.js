@@ -1399,6 +1399,7 @@ async function refreshPrepaidGlobalAlerts() {
 async function refreshGrid() {
   const tiles = await api("/api/operator/grid", { background: true });
   lastGridTiles = tiles;
+  if (typeof globalThis !== "undefined") globalThis.lastGridTiles = tiles;
   await refreshPrepaidGlobalAlerts();
   const grid = document.getElementById("grid");
   grid.replaceChildren();
@@ -1922,7 +1923,9 @@ async function onTileClick(t) {
       await openBuffetPanel(t);
       return;
     }
-    if (typeof ss14StartConsoleStation === "function") {
+    if (typeof w2OpenStartSession === "function" && !(typeof ss14IsConsoleTile === "function" && ss14IsConsoleTile(t))) {
+      await w2OpenStartSession(t);
+    } else if (typeof ss14StartConsoleStation === "function") {
       await ss14StartConsoleStation(t);
     } else {
       await api(`/api/operator/stations/${encodeURIComponent(t.id)}/start`, { method: "POST" });
@@ -2015,14 +2018,44 @@ document.getElementById("transferBtn").onclick = async () => {
   };
   const fields0 = buildFields();
   const empty = !fields0[0].items || fields0[0].items.length === 0;
+  let transferPreviewGen = 0;
+  let transferPreviewEl = null;
   await cpForm({
-    title: "پرش ایستگاه",
+    title: "انتقال جلسه",
     warning: tile.currentGameTitleId ? "بازی برداشته می‌شود" : undefined,
-    confirmLabel: "جابه‌جا کن",
+    confirmLabel: "انتقال جلسه",
     cancelLabel: "انصراف",
     fields: fields0,
     attachApi: (apiObj) => {
       sheetApi = apiObj;
+      const host = document.querySelector(".cp-fields");
+      if (host && !transferPreviewEl) {
+        transferPreviewEl = document.createElement("div");
+        transferPreviewEl.className = "cp-transfer-preview muted";
+        transferPreviewEl.setAttribute("data-transfer-preview", "");
+        host.appendChild(transferPreviewEl);
+      }
+    },
+    onValuesChange: async (values) => {
+      const tid = values?.targetStationId;
+      if (!tid || !transferPreviewEl || !selectedSessionId) return;
+      const gen = ++transferPreviewGen;
+      try {
+        const prev = await api(
+          `/api/operator/sessions/${selectedSessionId}/transfer-preview?targetStationId=${encodeURIComponent(String(tid))}`
+        );
+        if (gen !== transferPreviewGen) return;
+        const s = prev?.sourceLeg;
+        const t = prev?.targetLeg;
+        transferPreviewEl.textContent =
+          s && t
+            ? `نرخ تا این لحظه (${s.groupDisplayName}): ${s.hourlyToman} · نرخ از این لحظه (${t.groupDisplayName}): ${t.hourlyToman}\n${prev.explanationText || ""}`
+            : "";
+      } catch (e) {
+        if (gen !== transferPreviewGen) return;
+        transferPreviewEl.textContent = "";
+        if (sheetApi?.setServerError) sheetApi.setServerError(e?.message || "");
+      }
     },
     onCloseValues: (values) => {
       if (showFault && faultChk && values && typeof values.markSourceBroken === "boolean") {
@@ -8251,6 +8284,399 @@ async function backupSave() {
   }
 }
 
+// --- wave2 settings CRUD + start overlay (Variant C MVP wave 2) ---
+var W2_MISSING_TARIFF_MSG = "برای این ترکیب نرخ پایه تعریف نشده است.";
+var W2_TABS = [
+  { id: "legacy", label: "نرخ‌ها و تنظیمات" },
+  { id: "stations", label: "مدیریت ایستگاه‌ها" },
+  { id: "consoleRates", label: "نرخ پایهٔ کنسول و میز" },
+  { id: "buffet", label: "بوفه و خدمات" },
+];
+
+function w2EnsureShell() {
+  var shift = document.getElementById("shiftPanel");
+  if (!shift || document.getElementById("w2SettingsShell")) return;
+  var shell = document.createElement("section");
+  shell.id = "w2SettingsShell";
+  shell.className = "panel";
+  shell.innerHTML =
+    '<h2>نرخ‌ها و تنظیمات</h2>' +
+    '<div class="w2-tabs" role="tablist" id="w2TabBar"></div>' +
+    '<section id="w2PanelStations" class="w2-panel"><h3>فهرست ایستگاه‌ها</h3>' +
+    '<p class="w2-muted">در نصب تازه فقط «بوفه» هست؛ ایستگاه‌های PS5، کنسول، میز و PC از همین‌جا اضافه می‌شوند.</p>' +
+    '<button type="button" id="w2StationRefreshBtn">تازه‌سازی</button> ' +
+    '<button type="button" id="w2StationAddBtn">افزودن ایستگاه</button>' +
+    '<p id="w2StationsErr" class="cp-server-error hidden" role="alert"></p>' +
+    '<div id="w2StationsHost"></div></section>' +
+    '<section id="w2PanelConsoleRates" class="w2-panel"><h3>نرخ پایهٔ کنسول و میز</h3>' +
+    '<p class="w2-muted">نرخ هر جلسه هنگام شروع از همین جدول خوانده می‌شود: نوع/گروه ایستگاه + تعداد دسته + آنلاین/آفلاین + روز/شب.</p>' +
+    '<div id="w2RatesHost"></div><p id="w2RatesErr" class="cp-server-error hidden"></p>' +
+    '<button type="button" id="w2RatesSaveBtn">ذخیرهٔ نرخ‌ها</button></section>' +
+    '<section id="w2PanelBuffet" class="w2-panel"><h3>بوفه و خدمات</h3>' +
+    '<p class="w2-muted">۵ مورد در کاتالوگ</p>' +
+    '<div id="w2BuffetHost"></div></section>';
+  shift.insertBefore(shell, shift.firstChild);
+  var bar = document.getElementById("w2TabBar");
+  W2_TABS.forEach(function (tab) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "w2-tab";
+    btn.setAttribute("role", "tab");
+    btn.dataset.w2Tab = tab.id;
+    btn.textContent = tab.label;
+    btn.addEventListener("click", function () {
+      w2SelectTab(tab.id);
+    });
+    bar.appendChild(btn);
+  });
+  document.getElementById("w2StationRefreshBtn").onclick = function () {
+    void w2LoadStations();
+  };
+  document.getElementById("w2StationAddBtn").onclick = function () {
+    void w2StationForm(null);
+  };
+  document.getElementById("w2RatesSaveBtn").onclick = function () {
+    void w2SaveConsoleRates();
+  };
+}
+
+function w2SelectTab(tabId) {
+  var app = document.getElementById("app");
+  if (!app) return;
+  app.setAttribute("data-w2-tab", tabId || "legacy");
+  document.querySelectorAll(".w2-tab").forEach(function (b) {
+    b.setAttribute("aria-selected", b.dataset.w2Tab === tabId ? "true" : "false");
+  });
+  document.querySelectorAll(".w2-panel").forEach(function (p) {
+    p.classList.toggle("w2-active", p.id === "w2Panel" + (tabId === "stations" ? "Stations" : tabId === "consoleRates" ? "ConsoleRates" : tabId === "buffet" ? "Buffet" : ""));
+  });
+  if (tabId === "stations") void w2LoadStations();
+  if (tabId === "consoleRates") void w2LoadConsoleRates();
+  if (tabId === "buffet") void w2LoadBuffet();
+}
+
+function w2OnSettingsNav() {
+  if (!navIsManagerRole(currentRole)) return;
+  w2EnsureShell();
+  w2SelectTab("legacy");
+}
+
+async function w2LoadStations() {
+  var host = document.getElementById("w2StationsHost");
+  var err = document.getElementById("w2StationsErr");
+  if (!host) return;
+  if (err) err.classList.add("hidden");
+  try {
+    var rows = await api("/api/operator/stations/admin");
+    var table = document.createElement("table");
+    table.className = "w2-stations-table";
+    table.innerHTML = "<thead><tr><th>نام</th><th>کد</th><th>گروه</th><th>فعال</th><th></th></tr></thead>";
+    var tb = document.createElement("tbody");
+    (rows || []).forEach(function (s) {
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        "<td>" +
+        String(s.name || "") +
+        "</td><td dir=\"ltr\">" +
+        String(s.id || "") +
+        "</td><td>" +
+        String(s.groupId || "") +
+        "</td><td>" +
+        (s.isActive ? "فعال" : "غیرفعال") +
+        "</td><td><button type=\"button\" data-w2-edit=\"" +
+        String(s.id) +
+        "\">ویرایش</button></td>";
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    host.replaceChildren(table);
+    host.querySelectorAll("[data-w2-edit]").forEach(function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute("data-w2-edit");
+        var row = (rows || []).find(function (r) {
+          return String(r.id) === id;
+        });
+        void w2StationForm(row);
+      };
+    });
+  } catch (e) {
+    if (err) {
+      err.textContent = e?.message || "فهرست ایستگاه‌ها خوانده نشد.";
+      err.classList.remove("hidden");
+    }
+    host.replaceChildren();
+  }
+}
+
+async function w2StationForm(existing) {
+  if (typeof cpForm !== "function") return;
+  var groups = [
+    { id: "ps5", title: "PS5" },
+    { id: "console", title: "کنسول" },
+    { id: "table", title: "میز" },
+    { id: "pc-normal", title: "PC" },
+    { id: "buffet-only", title: "بوفه" },
+  ];
+  await cpForm({
+    title: existing ? "ویرایش ایستگاه" : "افزودن ایستگاه",
+    confirmLabel: existing ? "ذخیرهٔ تغییرات" : "افزودن ایستگاه",
+    cancelLabel: "انصراف",
+    fields: [
+      { kind: "text", name: "name", label: "نام ایستگاه", value: existing?.name || "" },
+      {
+        kind: "text",
+        name: "id",
+        label: "شماره/کد",
+        value: existing?.id || "",
+        disabled: !!existing,
+      },
+      {
+        kind: "radios",
+        name: "groupId",
+        items: groups.map(function (g) {
+          return { id: g.id, title: g.title };
+        }),
+        value: existing?.groupId || "console",
+      },
+    ],
+    onSubmit: async function (values) {
+      if (existing) {
+        await api("/api/operator/stations/admin/" + encodeURIComponent(existing.id), {
+          method: "PATCH",
+          body: JSON.stringify({ name: values.name, groupId: values.groupId }),
+        });
+      } else {
+        await api("/api/operator/stations/admin", {
+          method: "POST",
+          body: JSON.stringify({ id: values.id, name: values.name, groupId: values.groupId }),
+        });
+      }
+      await w2LoadStations();
+      await refreshGrid();
+    },
+  });
+}
+
+var w2RatesDraft = null;
+
+async function w2LoadConsoleRates() {
+  var host = document.getElementById("w2RatesHost");
+  if (!host) return;
+  try {
+    var groups = await api("/api/operator/console-table-rates");
+    w2RatesDraft = groups;
+    host.replaceChildren();
+    (groups || []).forEach(function (g) {
+      var card = document.createElement("div");
+      card.className = "panel";
+      card.innerHTML = "<h4>" + String(g.displayName || g.groupId) + "</h4>";
+      var grid = document.createElement("div");
+      grid.className = "w2-rate-grid";
+      (g.cells || []).forEach(function (cell, idx) {
+        var row = document.createElement("div");
+        row.className = "w2-rate-row";
+        var label =
+          cell.playerCount +
+          " دسته · " +
+          (cell.mode === "Online" ? "آنلاین" : "آفلاین") +
+          " · " +
+          (cell.isSpecialBand ? "شب" : "روز");
+        row.innerHTML =
+          '<span class="w2-muted">' +
+          label +
+          '</span><input type="number" min="1" data-w2-rate="' +
+          g.groupId +
+          ":" +
+          idx +
+          '" value="' +
+          (cell.hourlyToman || "") +
+          '" dir="ltr" />';
+        grid.appendChild(row);
+      });
+      card.appendChild(grid);
+      host.appendChild(card);
+    });
+  } catch (e) {
+    host.textContent = e?.message || "";
+  }
+}
+
+async function w2SaveConsoleRates() {
+  if (!w2RatesDraft) return;
+  var err = document.getElementById("w2RatesErr");
+  for (var gi = 0; gi < w2RatesDraft.length; gi++) {
+    var g = w2RatesDraft[gi];
+    var cells = (g.cells || []).map(function (cell, idx) {
+      var inp = document.querySelector('[data-w2-rate="' + g.groupId + ":" + idx + '"]');
+      return {
+        playerCount: cell.playerCount,
+        mode: cell.mode,
+        isSpecialBand: cell.isSpecialBand,
+        hourlyToman: Number(inp?.value || 0),
+      };
+    });
+    try {
+      await api("/api/operator/console-table-rates/" + encodeURIComponent(g.groupId), {
+        method: "PUT",
+        body: JSON.stringify({ cells: cells }),
+      });
+      if (err) err.classList.add("hidden");
+    } catch (e) {
+      if (err) {
+        err.textContent = e?.message || "نرخ باید عددی بزرگ‌تر از صفر باشد.";
+        err.classList.remove("hidden");
+      }
+      return;
+    }
+  }
+}
+
+async function w2LoadBuffet() {
+  var host = document.getElementById("w2BuffetHost");
+  if (!host) return;
+  try {
+    var items = await api("/api/operator/catalog");
+    host.replaceChildren();
+    (items || []).forEach(function (it) {
+      var row = document.createElement("div");
+      row.className = "sale-line";
+      var stock = it.stockQuantity;
+      var pill =
+        stock === 0
+          ? "ناموجود"
+          : stock != null && it.lowStockWarning
+            ? "کمبود"
+            : "موجود";
+      row.textContent =
+        (it.name || it.id) +
+        " · " +
+        pill +
+        (stock != null ? " · موجودی: " + stock : "");
+      host.appendChild(row);
+    });
+  } catch (e) {
+    host.textContent = e?.message || "";
+  }
+}
+
+async function w2OpenStartSession(tile) {
+  if (!tile || typeof cpForm !== "function") {
+    if (typeof ss14StartConsoleStation === "function") await ss14StartConsoleStation(tile);
+    else await api("/api/operator/stations/" + encodeURIComponent(tile.id) + "/start", { method: "POST" });
+    return;
+  }
+  var isPc = tile.groupKind === "Pc" || String(tile.groupId || "").indexOf("pc-") === 0;
+  var quoteGen = 0;
+  var quoteEl = null;
+  var startDisabled = false;
+  var sheetApi = null;
+  var fields = [];
+  if (!isPc) {
+    fields.push({
+      kind: "radios",
+      name: "playerCount",
+      label: "تعداد دسته",
+      items: [1, 2, 3, 4].map(function (n) {
+        return { id: String(n), title: String(n) + " دسته" };
+      }),
+      value: String(tile.defaultPlayerCount || 1),
+    });
+    fields.push({
+      kind: "radios",
+      name: "mode",
+      label: "حالت اتصال",
+      items: [
+        { id: "Online", title: "آنلاین" },
+        { id: "Offline", title: "آفلاین" },
+      ],
+      value: tile.defaultPlayMode || "Offline",
+    });
+  }
+  await cpForm({
+    title: "شروع جلسه",
+    body:
+      stationDisplayName(tile) +
+      " · " +
+      (tile.groupDisplayName || tile.groupId || "") +
+      "\nایستگاه، تعداد دسته و حالت اتصال را انتخاب کنید.",
+    confirmLabel: "شروع جلسه",
+    cancelLabel: "انصراف",
+    attachApi: function (apiObj) {
+      sheetApi = apiObj;
+      var host = document.querySelector(".cp-fields");
+      if (host && !quoteEl) {
+        quoteEl = document.createElement("p");
+        quoteEl.className = "w2-muted";
+        quoteEl.setAttribute("data-start-quote", "");
+        host.appendChild(quoteEl);
+      }
+    },
+    onValuesChange: async function (values) {
+      if (isPc) return;
+      var gen = ++quoteGen;
+      var pc = values.playerCount || String(tile.defaultPlayerCount || 1);
+      var mode = values.mode || tile.defaultPlayMode || "Offline";
+      var pbtn = document.querySelector("#cpLayerRoot .cp-btn-primary");
+      try {
+        var q = await api(
+          "/api/operator/stations/" +
+            encodeURIComponent(tile.id) +
+            "/start-quote?playerCount=" +
+            encodeURIComponent(pc) +
+            "&mode=" +
+            encodeURIComponent(mode)
+        );
+        if (gen !== quoteGen) return;
+        startDisabled = false;
+        if (quoteEl)
+          quoteEl.textContent =
+            "نرخ ساعتی (" +
+            (q.label || "") +
+            "): " +
+            wrapFsi(String(q.hourlyToman || "")) +
+            " تومان";
+      } catch (e) {
+        if (gen !== quoteGen) return;
+        startDisabled = e?.code === "tariff_not_found";
+        if (quoteEl) quoteEl.textContent = startDisabled ? W2_MISSING_TARIFF_MSG : "";
+      }
+      if (pbtn) {
+        pbtn.disabled = startDisabled;
+        if (startDisabled) pbtn.setAttribute("data-cp-keep-disabled", "1");
+        else pbtn.removeAttribute("data-cp-keep-disabled");
+      }
+    },
+    onSubmit: async function (values) {
+      if (startDisabled) throw new Error(W2_MISSING_TARIFF_MSG);
+      var body = {};
+      if (!isPc) {
+        body.playerCount = Number(values.playerCount || 1);
+        body.mode = values.mode || "Offline";
+      }
+      if (ss14IsConsoleTile(tile)) {
+        await ss14ShowGamePicker({
+          hint: "شروع جلسه",
+          mode: body.mode || tile.defaultPlayMode || "Offline",
+          playerCount: body.playerCount || tile.defaultPlayerCount || 1,
+          onConfirm: async function (gameTitleId) {
+            if (gameTitleId != null) body.gameTitleId = gameTitleId;
+            await api("/api/operator/stations/" + encodeURIComponent(tile.id) + "/start", {
+              method: "POST",
+              body: JSON.stringify(body),
+            });
+          },
+        });
+      } else {
+        await api("/api/operator/stations/" + encodeURIComponent(tile.id) + "/start", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+      }
+    },
+  });
+}
+// --- end wave2 settings ---
+
 // --- Operator panel navigation (redesign) ---
 var NAV_STORAGE_KEY = "checkpoint.nav.page";
 var NAV_PAGE_LABELS = {
@@ -8492,6 +8918,7 @@ function navGo(pageId) {
   });
   navSyncBottomNav(pageId);
   navCloseDrawer();
+  if (pageId === "settings" && typeof w2OnSettingsNav === "function") w2OnSettingsNav();
 }
 
 function navBuildMenu(role) {

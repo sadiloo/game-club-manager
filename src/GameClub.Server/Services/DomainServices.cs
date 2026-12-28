@@ -211,18 +211,39 @@ public sealed class StationService(AppDbContext db, AuditService audit, Operator
 
     public async Task<StationEntity> DeactivateAsync(string stationId, CancellationToken ct)
     {
-        var id = StationIdNormalizer.Normalize(stationId);
-        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
-        if (!station.IsActive)
+        if (string.Equals(
+                StationIdNormalizer.Normalize(stationId),
+                StationIdNormalizer.Normalize(BuffetSaleConstants.VirtualStationId),
+                StringComparison.Ordinal))
         {
-            return station;
+            throw new ApiException(StatusCodes.Status409Conflict, "not_eligible", "Station cannot be deactivated.");
         }
 
-        station.IsActive = false;
-        await audit.AppendAsync("station.deactivate", new { stationId = id }, ct);
-        await db.SaveChangesAsync(ct);
-        return station;
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var id = StationIdNormalizer.Normalize(stationId);
+            await db.Database.ExecuteSqlRawAsync("""SELECT 1 FROM stations WHERE "Id" = {0} FOR UPDATE""", id);
+            var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
+                ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+            if (!station.IsActive)
+            {
+                await tx.CommitAsync(ct);
+                return station;
+            }
+
+            if (await db.Sessions.AnyAsync(s => s.StationId == id && s.Status != SessionStatus.Closed, ct))
+            {
+                throw new ApiException(StatusCodes.Status409Conflict, "station_busy", "Station has an active session.");
+            }
+
+            station.IsActive = false;
+            await audit.AppendAsync("station.deactivate", new { stationId = id }, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return station;
+        });
     }
 
     public async Task<StationEntity> UpdateGroupAsync(string stationId, string groupId, CancellationToken ct)
@@ -1459,6 +1480,26 @@ public sealed class DatabaseSeed
                     DefaultPlayerCount = 1,
                     DefaultPlayMode = PlayMode.Offline,
                     IsActive = true,
+                });
+            }
+
+            if (!await db.StationGroups.AnyAsync(g => g.Id == PilotSeed.ConsoleGroupId, ct))
+            {
+                db.StationGroups.Add(new StationGroupEntity
+                {
+                    Id = PilotSeed.ConsoleGroupId,
+                    Name = "کنسول",
+                    Kind = StationKind.Console,
+                });
+            }
+
+            if (!await db.StationGroups.AnyAsync(g => g.Id == PilotSeed.TableGroupId, ct))
+            {
+                db.StationGroups.Add(new StationGroupEntity
+                {
+                    Id = PilotSeed.TableGroupId,
+                    Name = "میز / بیلیارد",
+                    Kind = StationKind.TimedTable,
                 });
             }
 

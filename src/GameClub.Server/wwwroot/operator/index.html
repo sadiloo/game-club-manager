@@ -508,7 +508,22 @@
     #app[data-nav-mode="single"][data-nav-active="security"] :is(#prepaidGlobalAlert, #lowStockList, #grid, #buffetPanel, #sessionActions, #bill, #customerPanel, #manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #reportsPanel, #invoicePanel) { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="settings"] #managerPanel :is(#usersAdminSection, #kioskPasswordsSection, #pllIpLocksSection, #mgrPairingCatalog) { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="security"] #managerPanel :is(#mgrPcRatesBtn, #pcRatesPanel, #mgrGiftBtn, #mgrOpeningBtn, #mgrFloorBtn, #mgrLadderBtn, #mgrBirthdayBtn, #mgrRoundingBtn, #mgrDiscountCapBtn, #mgrPcWriteOffCapBtn, #mgrCustBirthdayBtn, #mgrGiftCapBtn, #mgrCorrectionsBtn, #backupSecondarySection) { display: none !important; }
-    #app[data-nav-mode="single"][data-nav-active="settings"] #shiftPanel > :not(#ss14GameRatesPanel) { display: none !important; }
+    #app[data-nav-mode="single"][data-nav-active="settings"] #shiftPanel > :not(#ss14GameRatesPanel, #w2SettingsShell) { display: none !important; }
+    #w2SettingsShell { border: none; padding: 0; margin: 0.75rem 0; }
+    .w2-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; }
+    .w2-tab { min-height: 40px; padding: 0.35rem 0.65rem; border-radius: 8px; border: 1px solid var(--cp-border); background: var(--cp-surface2); cursor: pointer; }
+    .w2-tab[aria-selected="true"] { background: var(--cp-accent-soft); color: var(--cp-accent-soft-text); border-color: var(--cp-accent); }
+    .w2-panel { display: none; }
+    .w2-panel.w2-active { display: block; }
+    .w2-stations-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    .w2-stations-table td, .w2-stations-table th { border-bottom: 1px solid var(--cp-border); padding: 0.4rem 0.25rem; text-align: right; }
+    .w2-rate-grid { display: grid; gap: 0.5rem; }
+    .w2-rate-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.35rem; align-items: end; }
+    .w2-muted { color: var(--cp-muted); font-size: 0.85rem; }
+    #app[data-w2-tab="legacy"] #w2PanelStations, #app[data-w2-tab="legacy"] #w2PanelConsoleRates, #app[data-w2-tab="legacy"] #w2PanelBuffet { display: none !important; }
+    #app[data-w2-tab="stations"] #managerPanel, #app[data-w2-tab="stations"] #ss14GameRatesPanel { display: none !important; }
+    #app[data-w2-tab="consoleRates"] #managerPanel, #app[data-w2-tab="consoleRates"] #ss14GameRatesPanel { display: none !important; }
+    #app[data-w2-tab="buffet"] #managerPanel, #app[data-w2-tab="buffet"] #ss14GameRatesPanel { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="security"] #shiftPanel > :not(#cafeSettings) { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="security"] #cafeSettings > :not(#pllIpSettingsSection) { display: none !important; }
     button.tile-awaiting-bill-chip { display: block !important; width: 100%; }
@@ -615,7 +630,7 @@
       <button id="pcInternetToggleBtn" type="button" class="hidden">قطع اینترنت</button>
       <p id="pcInternetHint" class="hidden" role="status"></p>
       <button id="openBillBtn" type="button">باز کردن صورتحساب</button>
-      <button id="transferBtn" type="button" class="hidden">پرش ایستگاه</button>
+      <button id="transferBtn" type="button" class="hidden">انتقال جلسه</button>
       <label id="transferFaultWrap" class="hidden"><input type="checkbox" id="transferFaultChk" /> ایستگاه مبدأ خراب</label>
     </section>
 
