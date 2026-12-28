@@ -504,8 +504,23 @@
     }
 
     panel.classList.add("cp-mode-sheet");
+  }
+
+  function prependSheetHandleIfMobile() {
+    if (global.innerWidth >= 600) {
+      return;
+    }
+
+    if (panel.querySelector(".cp-sheet-handle")) {
+      return;
+    }
+
     var handle = el("div", "cp-sheet-handle");
-    panel.appendChild(handle);
+    if (panel.firstChild) {
+      panel.insertBefore(handle, panel.firstChild);
+    } else {
+      panel.appendChild(handle);
+    }
   }
 
   function toneIconNode(tone) {
@@ -1425,7 +1440,7 @@
       );
     }
     panel.appendChild(foot);
-    appendSheetHandleIfMobile();
+    prependSheetHandleIfMobile();
     return st;
   }
 

@@ -913,14 +913,14 @@ async function walletCorrectTopUp() {
       data: t,
     }));
   const picked = await cpPick({
-    title: "اصلاح شارژ (موقت)",
+    title: "اصلاح شارژ کیف‌پول",
     prompt: "شارژی را که می‌خواهید اصلاح کنید انتخاب کنید.",
     rows,
     cancelLabel: "انصراف",
     formForRow: (row) => {
       const t = row.data;
       return {
-        title: "اصلاح شارژ (موقت)",
+        title: "اصلاح شارژ کیف‌پول",
         body: `${walletMethodLabel(t.method)} · ${t.currentAmountToman} تومان + هدیه ${t.currentGiftToman ?? 0} تومان`,
         confirmLabel: "ثبت اصلاح",
         cancelLabel: "انصراف",
@@ -3209,7 +3209,7 @@ bindClick("mgrLadderBtn", async () => {
 bindClick("mgrGiftCapBtn", async () => {
   const cur = await api("/api/operator/members/settings/operator-gift-cap");
   await cpForm({
-    title: "سقف هدیه اپراتور (موقت)",
+    title: "سقف هدیه اپراتور",
     confirmLabel: "ذخیره",
     cancelLabel: "انصراف",
     fields: [
@@ -3803,7 +3803,7 @@ function closePreviewMutedCaptionLines(meta) {
   const post = meta.postCloseCorrections || {};
   const giftIssued = meta.giftIssuedToman ?? 0;
   const receivedCaption =
-    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ (موقت): نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} کارت‌به‌کارت ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
+    `دریافتی: نقد ${latNum(recv.cashReceived ?? 0)} | کارتخوان ${latNum(recv.cardReaderReceived ?? 0)} | هدیه داده‌شده ${latNum(giftIssued)} | تعدیل اصلاح شارژ: نقد ${latNum(post.cash ?? 0)} کارت ${latNum(post.card ?? 0)} کارت‌به‌کارت ${latNum(post.c2c ?? 0)} هدیه ${latNum(post.gift ?? 0)}`;
   const lines = [
     { id: "closePreviewPreviewLine", text: previewLine },
     { id: "closePreviewPendingCaption", text: `در انتظار تأیید: ${latNum(e.cardToCardPending ?? 0)}` },
@@ -8864,6 +8864,7 @@ async function w2LoadBuffet() {
           unitPriceToman: it.unitPriceToman,
           isActive: it.isActive !== false,
           lowStockWarning: it.lowStockWarning,
+          lowStockWarningThreshold: it.lowStockWarningThreshold,
         });
       });
     });
@@ -9024,14 +9025,21 @@ function w2RenderBuffetUi(host) {
   w2BuffetFiltered().forEach(function (it) {
     var row = document.createElement("div");
     row.className = "w2-buffet-row";
+    row.setAttribute("data-w2-category", it.categoryId || "");
     var title = document.createElement("span");
     title.textContent = it.name || it.id;
     row.appendChild(title);
-    if (it.kind === "Service") {
+    if (it.kind === "ServiceFixed" || it.kind === "ServiceCustom" || it.kind === "Unstocked") {
       var svc = document.createElement("span");
       svc.className = "w2-group-pill";
       svc.textContent = "خدمت";
       row.appendChild(svc);
+    }
+    if (it.unitPriceToman != null && it.unitPriceToman > 0) {
+      var price = document.createElement("span");
+      price.className = "w2-buffet-price";
+      price.textContent = wrapFsi(String(it.unitPriceToman)) + " تومان";
+      row.appendChild(price);
     }
     var pill = document.createElement("span");
     pill.className = "w2-stock-pill";
@@ -9042,7 +9050,7 @@ function w2RenderBuffetUi(host) {
     else if (it.lowStockWarning) pill.textContent = "کمبود";
     else pill.textContent = "موجود";
     row.appendChild(pill);
-    if (it.kind !== "Service" && it.kind !== "ServiceCustom" && it.isActive !== false) {
+    if (it.kind === "Stocked" && it.isActive !== false) {
       var step = document.createElement("span");
       step.className = "w2-stock-stepper";
       var minus = document.createElement("button");

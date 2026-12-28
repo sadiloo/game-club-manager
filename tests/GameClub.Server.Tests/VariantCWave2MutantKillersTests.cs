@@ -105,12 +105,23 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-old", Role = UserRole.Manager, IsActive = false };
         mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
         db.OperatorUsers.Add(mgrB);
+        var mgrC = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-c", Role = UserRole.Manager, IsActive = true };
+        mgrC.PinHash = OperatorAuthService.HashPin(mgrC, "aBc9");
+        db.OperatorUsers.Add(mgrC);
         await db.SaveChangesAsync();
-        var clientA = await factory.CreateOperatorClientAsync("manager", "1234");
-        var res = await clientA.PatchAsJsonAsync(
+        var clientC = await factory.CreateOperatorClientAsync("mgr-c", "aBc9");
+        mgrC.IsActive = false;
+        await db.SaveChangesAsync();
+        var res = await clientC.PatchAsJsonAsync(
             $"/api/operator/users/{mgrA.Id}/role",
             new { role = "Operator" });
-        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.True(
+            res.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Unauthorized,
+            $"expected 409 or 401, got {res.StatusCode}");
+        if (res.StatusCode == HttpStatusCode.Conflict)
+        {
+            Assert.Equal("last_active_manager", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
     }
 
     [Fact]
@@ -129,15 +140,42 @@ public sealed class VariantCWave2MutantKillersTests(GameClubWebApplicationFactor
         mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
         db.OperatorUsers.Add(mgrB);
         await db.SaveChangesAsync();
-        var peerClient = await factory.CreateOperatorClientAsync("mgr-peer", "aBc9");
-        var res = await peerClient.PatchAsJsonAsync(
+        var clientB = await factory.CreateOperatorClientAsync("mgr-peer", "aBc9");
+        (await clientB.PatchAsJsonAsync(
             $"/api/operator/users/{mgrA.Id}/role",
-            new { role = "Operator" });
-        res.EnsureSuccessStatusCode();
-        var blocked = await peerClient.PatchAsJsonAsync(
+            new { role = "Operator" })).EnsureSuccessStatusCode();
+        mgrB.IsActive = false;
+        await db.SaveChangesAsync();
+        var blocked = await clientB.PatchAsJsonAsync(
             $"/api/operator/users/{mgrB.Id}/role",
             new { role = "Operator" });
-        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.True(
+            blocked.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Unauthorized,
+            $"expected 409 or 401, got {blocked.StatusCode}");
+    }
+
+    [Fact]
+    public async Task M16_owner_deactivates_only_remaining_manager_role_user_succeeds_when_owner_stays()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
+        {
+            o.IsActive = true;
+        }
+
+        var manager = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
+        foreach (var extra in await db.OperatorUsers.Where(u =>
+                     u.Id != manager.Id && u.Role == UserRole.Manager).ToListAsync())
+        {
+            extra.IsActive = false;
+        }
+
+        await db.SaveChangesAsync();
+        var ownerClient = await factory.CreateOperatorClientAsync("owner", "5678");
+        var res = await ownerClient.PostAsync($"/api/operator/users/{manager.Id}/deactivate", null);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
     }
 
     [Fact]

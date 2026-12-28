@@ -119,6 +119,7 @@
     .cp-footer { display: flex; flex-direction: row; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     .cp-btn { flex: 1; min-width: 6rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--cp-border); cursor: pointer; }
     .cp-btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
+    .cp-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; color: color-mix(in srgb, var(--cp-on-primary) 75%, transparent); }
     .cp-btn-danger { background: var(--cp-error-fg); color: var(--cp-on-primary); border-color: var(--cp-error-fg); }
     .cp-btn-cancel { background: var(--cp-surface2); }
     .cp-radio-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--cp-border); max-width: 100%; }
@@ -536,8 +537,15 @@
     .w2-group-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); font-size: 0.8rem; }
     .w2-filter-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
     .w2-filter-chip[aria-pressed="true"] { background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); border-color: var(--cp-primary); }
+    .w2-buffet-list { display: flex; flex-direction: column; gap: 0.5rem; }
+    .w2-buffet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.65rem; padding: 0.45rem 0.5rem; border: 1px solid var(--cp-border); border-radius: 8px; }
+    .w2-buffet-row > span:first-child { flex: 1 1 6rem; min-width: 0; }
+    .w2-buffet-price { font-size: 0.88rem; color: var(--cp-muted); white-space: nowrap; }
+    .w2-stock-pill { display: inline-flex; align-items: center; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.8rem; background: var(--cp-surface-elevated, var(--cp-surface)); border: 1px solid var(--cp-border); white-space: nowrap; }
     .w2-stock-stepper { display: inline-flex; gap: 0.25rem; margin-inline-start: 0.35rem; align-items: center; }
     .w2-stock-btn { width: 32px; height: 32px; min-width: 32px; padding: 0; line-height: 1; }
+    #app[data-nav-mode="single"] #w2PanelBuffet,
+    #app[data-nav-mode="single"] #w2BuffetHost { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
     @media (max-width: 599px) {
       .w2-stock-btn { width: 44px; height: 44px; min-width: 44px; }
     }
@@ -633,7 +641,7 @@
         <button type="button" id="walletTopUpCash">شارژ نقدی کیف پول</button>
         <button type="button" id="walletTopUpCard">شارژ کارتخوان</button>
         <button type="button" id="walletTopUpC2c">شارژ کارت‌به‌کارت</button>
-        <button type="button" id="walletCorrectBtn">اصلاح شارژ (موقت)</button>
+        <button type="button" id="walletCorrectBtn">اصلاح شارژ کیف‌پول</button>
       </div>
       <label>جستجو (موبایل، نام، کارت)
         <input id="customerSearch" type="search" autocomplete="off" placeholder="0912… یا نام یا کد عضویت" />
@@ -718,8 +726,8 @@
       <button id="mgrPcWriteOffCapBtn" type="button">بخشش اضافه‌زمان PC</button>
       <button id="mgrDiscountCapBtn" type="button">سقف مجموع تخفیف</button>
       <button id="mgrCustBirthdayBtn" type="button">تاریخ تولد عضو</button>
-      <button id="mgrGiftCapBtn" type="button">سقف هدیه اپراتور (موقت)</button>
-      <button id="mgrCorrectionsBtn" type="button">اصلاح‌های شارژ (موقت)</button>
+      <button id="mgrGiftCapBtn" type="button">سقف هدیه اپراتور</button>
+      <button id="mgrCorrectionsBtn" type="button">اصلاح‌های شارژ</button>
       <button id="mgrPcRatesBtn" type="button">نرخ‌های PC</button>
       <div id="pcRatesPanel" class="panel hidden">
         <h3>نرخ‌های PC</h3>

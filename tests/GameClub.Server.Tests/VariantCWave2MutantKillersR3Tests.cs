@@ -29,7 +29,7 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
     }
 
     [Fact]
-    public async Task M4_transfer_preview_between_two_console_group_stations_returns_ok()
+    public async Task M4_transfer_preview_between_two_console_groups_asserts_both_leg_hourlies()
     {
         await S3TestHelpers.ResetAsync(factory);
         var api = factory.CreateClientWithKey();
@@ -44,41 +44,82 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
                     new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 50_000L },
                 },
             });
+        await mgr.PutAsJsonAsync(
+            "/api/operator/console-table-rates/ps5",
+            new
+            {
+                cells = new[]
+                {
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 82_000L },
+                },
+            });
         (await mgr.PostAsJsonAsync(
             "/api/operator/stations/admin",
             new { id = "CON-X", name = "Console X", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
         (await mgr.PostAsJsonAsync(
             "/api/operator/stations/admin",
-            new { id = "CON-Y", name = "Console Y", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+            new { id = "PS5-Y", name = "Console Y", groupId = "ps5" })).EnsureSuccessStatusCode();
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var s1 = await S3TestHelpers.StartSession(api, "CON-X", 1);
-        var res = await op.GetAsync($"/api/operator/sessions/{s1}/transfer-preview?targetStationId=CON-Y");
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var json = await op.GetFromJsonAsync<JsonElement>(
+            $"/api/operator/sessions/{s1}/transfer-preview?targetStationId=PS5-Y");
+        Assert.Equal(50_000, json.GetProperty("sourceLeg").GetProperty("hourlyToman").GetInt64());
+        Assert.Equal(82_000, json.GetProperty("targetLeg").GetProperty("hourlyToman").GetInt64());
     }
 
     [Fact]
-    public async Task M5_pc_to_pc_transfer_preview_ok()
+    public async Task M5_pc_to_pc_transfer_preview_target_leg_online_one_with_online_rate()
     {
         await S3TestHelpers.ResetAsync(factory);
         var api = factory.CreateClientWithKey();
         var op = await factory.CreateOperatorClientAsync();
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         await S3TestHelpers.RegisterPc(api, "PC-A", PilotSeed.PcNormalGroupId);
         await S3TestHelpers.RegisterPc(api, "PC-B", PilotSeed.PcNormalGroupId);
+        await mgr.PutAsJsonAsync(
+            $"/api/operator/pc-rates/{PilotSeed.PcNormalGroupId}",
+            new { onlineDay = 95_000L, onlineNight = 95_000L, offlineDay = 60_000L, offlineNight = 80_000L });
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var s1 = await S3TestHelpers.StartSession(api, "PC-A", 1);
-        var res = await op.GetAsync($"/api/operator/sessions/{s1}/transfer-preview?targetStationId=PC-B");
-        res.EnsureSuccessStatusCode();
+        var json = await op.GetFromJsonAsync<JsonElement>(
+            $"/api/operator/sessions/{s1}/transfer-preview?targetStationId=PC-B");
+        var target = json.GetProperty("targetLeg");
+        Assert.Equal("Online", target.GetProperty("mode").GetString());
+        Assert.Equal(1, target.GetProperty("playerCount").GetInt32());
+        Assert.Equal(95_000, target.GetProperty("hourlyToman").GetInt64());
     }
 
     [Fact]
-    public async Task M6_start_quote_returns_game_tariff_label()
+    public async Task M6_transfer_preview_uses_game_tariff_on_source_leg()
     {
         await S3TestHelpers.ResetAsync(factory);
+        var api = factory.CreateClientWithKey();
         var op = await factory.CreateOperatorClientAsync();
-        await S3TestHelpers.RegisterConsole(factory.CreateClientWithKey(), op, "PS5-GT", 2);
-        var res = await op.GetAsync("/api/operator/stations/PS5-GT/start-quote?playerCount=2&mode=Online");
-        res.EnsureSuccessStatusCode();
-        var json = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(json.GetProperty("hourlyToman").GetInt64() > 0);
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        await S3TestHelpers.RegisterConsole(api, op, "PS5-GT", 1);
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "PS5-GT2", name = "GT2", groupId = "ps5" })).EnsureSuccessStatusCode();
+        var create = await mgr.PostAsJsonAsync(
+            "/api/operator/game-titles",
+            new
+            {
+                name = "M6Game",
+                enabled = true,
+                rates = new[]
+                {
+                    new { playerCount = (int?)1, mode = "Offline", hourlyToman = 61_000L },
+                },
+            });
+        create.EnsureSuccessStatusCode();
+        var gameId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var start = await op.PostAsJsonAsync("/api/operator/stations/PS5-GT/start", new { gameTitleId = gameId });
+        start.EnsureSuccessStatusCode();
+        var sessionId = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var json = await op.GetFromJsonAsync<JsonElement>(
+            $"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=PS5-GT2");
+        Assert.Equal(61_000, json.GetProperty("sourceLeg").GetProperty("hourlyToman").GetInt64());
     }
 
     [Fact]
@@ -188,41 +229,50 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
     }
 
     [Fact]
-    public async Task M53_manual_settle_user_deactivate_blocked()
-    {
-        await S3TestHelpers.ResetAsync(factory);
-        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        foreach (var o in await db.OperatorUsers.Where(u => u.Role == UserRole.Owner).ToListAsync())
-        {
-            o.IsActive = false;
-        }
-
-        var mgrA = await db.OperatorUsers.SingleAsync(u => u.Username == "manager");
-        var mgrB = new OperatorUserEntity { Id = Guid.NewGuid(), Username = "mgr-ms", Role = UserRole.Manager, IsActive = true };
-        mgrB.PinHash = OperatorAuthService.HashPin(mgrB, "aBc9");
-        db.OperatorUsers.Add(mgrB);
-        await db.SaveChangesAsync();
-        var clientB = await factory.CreateOperatorClientAsync("mgr-ms", "aBc9");
-        (await clientB.PostAsync($"/api/operator/users/{mgrA.Id}/deactivate", null)).EnsureSuccessStatusCode();
-        var res = await clientB.PostAsync($"/api/operator/users/{mgrB.Id}/deactivate", null);
-        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
-    }
-
-    [Fact]
-    public async Task M54_deactivate_station_with_open_session_returns_conflict()
+    public async Task M53_deactivate_station_with_manual_settle_session_returns_conflict()
     {
         await S3TestHelpers.ResetAsync(factory);
         var api = factory.CreateClientWithKey();
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        await S3TestHelpers.RegisterPc(api, "PC-MS53", PilotSeed.PcNormalGroupId);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(api, "PC-MS53", 1);
+        factory.Clock.SetTehran(2026, 6, 3, 15, 0);
+        await S3TestHelpers.CheckpointAsync(api, sessionId, S3TestHelpers.T(2026, 6, 3, 15, 0));
+        await S3TestHelpers.CheckpointAsync(api, sessionId, S3TestHelpers.T(2026, 6, 3, 14, 30));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(SessionStatus.ManualSettle, await db.Sessions.Where(s => s.Id == sessionId).Select(s => s.Status).SingleAsync());
+        }
+
+        var res = await mgr.PostAsync("/api/operator/stations/admin/PC-MS53/deactivate", null);
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        var code = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString();
+        Assert.Equal("station_busy", code);
+    }
+
+    [Fact]
+    public async Task M54_concurrent_start_and_deactivate_station_one_conflict()
+    {
+        await S3TestHelpers.ResetAsync(factory);
         var op = await factory.CreateOperatorClientAsync();
         var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         (await mgr.PostAsJsonAsync(
             "/api/operator/stations/admin",
-            new { id = "CON-RACE", name = "Race", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
-        _ = await S3TestHelpers.StartSession(api, "CON-RACE", 1);
-        var deactivateRes = await mgr.PostAsync("/api/operator/stations/admin/CON-RACE/deactivate", null);
-        Assert.Equal(HttpStatusCode.Conflict, deactivateRes.StatusCode);
+            new { id = "TBL-RACE", name = "Race", groupId = PilotSeed.TableGroupId })).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var startTask = op.PostAsJsonAsync("/api/operator/stations/TBL-RACE/start", new { playerCount = 1 });
+        var deactivateTask = mgr.PostAsync("/api/operator/stations/admin/TBL-RACE/deactivate", null);
+        await Task.WhenAll(startTask, deactivateTask);
+        var startRes = await startTask;
+        var deactivateRes = await deactivateTask;
+        var codes = new List<HttpStatusCode> { startRes.StatusCode, deactivateRes.StatusCode };
+        Assert.Contains(HttpStatusCode.Conflict, codes);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var sessions = await db.Sessions.CountAsync(s => s.StationId == "TBL-RACE" && s.Status != SessionStatus.Closed);
+        Assert.InRange(sessions, 0, 1);
     }
 
     [Fact]
@@ -249,9 +299,11 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
     }
 
     [Fact]
-    public async Task M63_rate_boundary_0200_tehran_uses_night_band()
+    public async Task M63_transfer_preview_at_0200_both_legs_use_night_band()
     {
         await S3TestHelpers.ResetAsync(factory);
+        var api = factory.CreateClientWithKey();
+        var op = await factory.CreateOperatorClientAsync();
         var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
         await mgr.PutAsJsonAsync(
             $"/api/operator/console-table-rates/{PilotSeed.ConsoleGroupId}",
@@ -263,13 +315,29 @@ public sealed class VariantCWave2MutantKillersR3Tests(GameClubWebApplicationFact
                     new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 50_000L },
                 },
             });
+        await mgr.PutAsJsonAsync(
+            "/api/operator/console-table-rates/ps5",
+            new
+            {
+                cells = new[]
+                {
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = true, hourlyToman = 71_000L },
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 51_000L },
+                },
+            });
         (await mgr.PostAsJsonAsync(
             "/api/operator/stations/admin",
             new { id = "CON-BND", name = "Bnd", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "PS5-BND2", name = "Bnd2", groupId = "ps5" })).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sid = await S3TestHelpers.StartSession(api, "CON-BND", 1);
         factory.Clock.SetTehran(2026, 6, 3, 2, 0);
-        var quote = await mgr.GetFromJsonAsync<JsonElement>(
-            "/api/operator/stations/CON-BND/start-quote?playerCount=1&mode=Offline");
-        Assert.Equal(70_000, quote.GetProperty("hourlyToman").GetInt64());
+        var json = await op.GetFromJsonAsync<JsonElement>(
+            $"/api/operator/sessions/{sid}/transfer-preview?targetStationId=PS5-BND2");
+        Assert.Equal(70_000, json.GetProperty("sourceLeg").GetProperty("hourlyToman").GetInt64());
+        Assert.Equal(71_000, json.GetProperty("targetLeg").GetProperty("hourlyToman").GetInt64());
     }
 
     [Fact]

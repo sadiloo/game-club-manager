@@ -736,7 +736,37 @@ async function main() {
     );
   }
 
-console.log("s51-04-flows-selftest: ok");
+  // M58 start overlay double-submit guard (cp-layer busy blocks second POST)
+  {
+    requests.length = 0;
+    const win = boot(
+      mockFetchFactory((req) => {
+        if (req.url.includes("/stations/PC-M58/start") && req.method === "POST") {
+          return new Promise((resolve) => {
+            setTimeout(() => resolve(jsonRes({ id: "s1" })), 120);
+          });
+        }
+        return jsonRes({});
+      })
+    );
+    win.__set(`
+      lastGridTiles = [{ id: "PC-M58", name: "M58", status: "Free", groupKind: "Pc", groupId: "pc-normal" }];
+      void w2OpenStartSession(lastGridTiles[0]);
+    `);
+    await settle(80);
+    const primary = win.document.querySelector('[data-cp="primary"]');
+    assert(primary && !primary.disabled, "M58 primary enabled");
+    primary.click();
+    await settle(5);
+    const busy = primary.disabled || primary.getAttribute("aria-busy") === "true";
+    assert(busy, "M58 primary busy after first click");
+    primary.click();
+    await settle(160);
+    const starts = requests.filter((r) => r.url.includes("/start") && r.method === "POST");
+    assert(starts.length === 1, "M58 single POST got " + starts.length);
+  }
+
+  console.log("s51-04-flows-selftest: ok");
   process.exit(0);
 }
 
