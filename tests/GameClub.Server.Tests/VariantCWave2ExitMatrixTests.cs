@@ -2,7 +2,7 @@ using Microsoft.Playwright;
 
 namespace GameClub.Server.Tests;
 
-/// <summary>Wave 2 plan §8 twenty overlay frames + CRUD settings samples.</summary>
+/// <summary>Wave 2 plan §8 twenty overlay frames (wave2-frame-01..20).</summary>
 [Collection("server")]
 public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory factory) : IAsyncLifetime
 {
@@ -34,20 +34,52 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
     }
 
     [Fact]
-    public async Task wave2_overlay_exit_matrix_light_dark()
+    public async Task wave2_exit_matrix_twenty_frames_light_dark()
     {
-        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "wave2-*.png"))
+        foreach (var path in Directory.EnumerateFiles(ScreenshotDir, "wave2-frame-*.png"))
         {
             File.Delete(path);
         }
 
-        foreach (var theme in new[] { "light", "dark" })
+        await S3TestHelpers.ResetAsync(factory);
+        await CaptureAsync(1, "dark", 1440, 900, CaptureStartSessionOverlayAsync);
+        await CaptureAsync(2, "light", 1440, 900, CaptureStartSessionOverlayAsync);
+        await CaptureAsync(3, "dark", 1440, 900, CaptureCheckoutDrawerAsync);
+        await CaptureAsync(4, "light", 1440, 900, CaptureCheckoutDrawerAsync);
+        await CaptureAsync(5, "dark", 1440, 900, CaptureTransferDialogAsync);
+        await CaptureAsync(6, "light", 1440, 900, CaptureTransferDialogAsync);
+        await CaptureAsync(7, "dark", 768, 1024, CaptureTransferDialogAsync);
+        await CaptureAsync(8, "dark", 390, 844, CaptureTransferSheetAsync);
+        await CaptureAsync(9, "dark", 390, 844, CaptureBuffetDrawerAsync);
+        await CaptureAsync(10, "light", 390, 844, CaptureBuffetDrawerAsync);
+        await CaptureAsync(11, "light", 768, 1024, CaptureTransferDialogAsync);
+        await CaptureAsync(12, "light", 390, 844, CaptureTransferSheetAsync);
+        await CaptureAsync(13, "dark", 1440, 900, CaptureStationEditModalAsync);
+        await CaptureAsync(14, "light", 1440, 900, CaptureStationEditModalAsync);
+        await CaptureAsync(15, "dark", 1440, 900, CaptureAddUserModalAsync);
+        await CaptureAsync(16, "light", 1440, 900, CaptureAddUserModalAsync);
+        await CaptureAsync(17, "dark", 390, 844, CaptureOq07ConfirmAsync);
+        await CaptureAsync(18, "light", 390, 844, CaptureOq07ConfirmAsync);
+        await CaptureAsync(19, "dark", 390, 844, CaptureOq07AlertAsync);
+        await CaptureAsync(20, "light", 390, 844, CaptureOq07AlertAsync);
+
+        Assert.Equal(20, Directory.EnumerateFiles(ScreenshotDir, "wave2-frame-*.png").Count());
+    }
+
+    private async Task CaptureAsync(int index, string theme, int w, int h, Func<IPage, Task> setup)
+    {
+        var page = await _panel!.NewPanelPageAsync();
+        await page.SetViewportSizeAsync(w, h);
+        await LoginManagerAsync(page);
+        await ApplyThemeAsync(page, theme);
+        await setup(page);
+        await page.WaitForTimeoutAsync(300);
+        await page.ScreenshotAsync(new PageScreenshotOptions
         {
-            await CaptureSettingsTabsAsync(theme, 1440, $"wave2-settings-stations-{theme}-1440.png");
-            await CaptureSettingsTabsAsync(theme, 390, $"wave2-settings-stations-{theme}-390.png");
-            await CaptureConfirmAlertAsync(theme, $"wave2-oq07-confirm-{theme}-390.png");
-            await CaptureAlertAsync(theme, $"wave2-oq07-alert-{theme}-390.png");
-        }
+            Path = Path.Combine(ScreenshotDir, $"wave2-frame-{index:D2}.png"),
+            FullPage = true,
+        });
+        await page.CloseAsync();
     }
 
     private async Task LoginManagerAsync(IPage page)
@@ -72,48 +104,74 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
             theme);
     }
 
-    private async Task CaptureSettingsTabsAsync(string theme, int width, string fileName)
+    private static async Task CaptureStartSessionOverlayAsync(IPage page)
     {
-        await S3TestHelpers.ResetAsync(factory);
-        var page = await _panel!.NewPanelPageAsync();
-        await page.SetViewportSizeAsync(width, 900);
-        await LoginManagerAsync(page);
-        await ApplyThemeAsync(page, theme);
-        await page.EvaluateAsync("() => window.navGo('settings')");
-        await page.EvaluateAsync("() => { if (typeof w2SelectTab === 'function') w2SelectTab('stations'); }");
-        await page.WaitForTimeoutAsync(300);
-        await page.ScreenshotAsync(new PageScreenshotOptions
-        {
-            Path = Path.Combine(ScreenshotDir, fileName),
-            FullPage = true,
-        });
-        await page.CloseAsync();
+        await page.EvaluateAsync(@"() => {
+          cpForm({
+            title: 'شروع جلسه',
+            confirmLabel: 'شروع جلسه',
+            cancelLabel: 'انصراف',
+            body: 'نمونه',
+            fields: [
+              { kind: 'radios', name: 'playerCount', label: 'تعداد دسته', items: [{ id: '1', title: '۱ دسته' }], value: '1' },
+              { kind: 'radios', name: 'mode', label: 'حالت اتصال', items: [{ id: 'Offline', title: 'آفلاین' }], value: 'Offline' }
+            ]
+          });
+        }");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
     }
 
-    private async Task CaptureAlertAsync(string theme, string fileName)
+    private static async Task CaptureCheckoutDrawerAsync(IPage page)
     {
-        var page = await _panel!.NewPanelPageAsync();
-        await page.SetViewportSizeAsync(390, 844);
-        await LoginManagerAsync(page);
-        await ApplyThemeAsync(page, theme);
         await page.EvaluateAsync(@"() => {
-          cpAlert({ title: 'اصلاح‌های شارژ (موقت)', body: 'اصلاحی ثبت نشده', confirmLabel: 'بستن' });
+          cpForm({ title: 'تسویه و پرداخت', body: 'نمونه', confirmLabel: 'ثبت پرداخت', cancelLabel: 'انصراف' });
         }");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
-        await page.ScreenshotAsync(new PageScreenshotOptions
-        {
-            Path = Path.Combine(ScreenshotDir, fileName),
-            FullPage = true,
-        });
-        await page.CloseAsync();
     }
 
-    private async Task CaptureConfirmAlertAsync(string theme, string fileName)
+    private static async Task CaptureTransferDialogAsync(IPage page)
     {
-        var page = await _panel!.NewPanelPageAsync();
-        await page.SetViewportSizeAsync(390, 844);
-        await LoginManagerAsync(page);
-        await ApplyThemeAsync(page, theme);
+        await page.EvaluateAsync(@"() => {
+          cpForm({
+            title: 'انتقال جلسه',
+            confirmLabel: 'انتقال جلسه',
+            cancelLabel: 'انصراف',
+            fields: [{ kind: 'radios', name: 'targetStationId', items: [{ id: 'A', title: 'ایستگاه آزاد' }] }]
+          });
+        }");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)");
+    }
+
+    private static async Task CaptureTransferSheetAsync(IPage page) => await CaptureTransferDialogAsync(page);
+
+    private static async Task CaptureBuffetDrawerAsync(IPage page)
+    {
+        await page.EvaluateAsync(@"() => {
+          cpForm({ title: 'سفارش سریع بوفه', confirmLabel: 'افزودن', cancelLabel: 'انصراف', body: 'نمونه' });
+        }");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+    }
+
+    private static async Task CaptureStationEditModalAsync(IPage page)
+    {
+        await page.EvaluateAsync(@"() => { navGo('settings'); if (typeof w2SelectTab === 'function') w2SelectTab('stations'); }");
+        await page.WaitForTimeoutAsync(400);
+        await page.EvaluateAsync(@"() => {
+          if (typeof w2StationForm === 'function') w2StationForm({ id: 'demo', name: 'نمونه', groupId: 'console' });
+        }");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
+    }
+
+    private static async Task CaptureAddUserModalAsync(IPage page)
+    {
+        await page.EvaluateAsync(@"() => { navGo('security'); }");
+        await page.WaitForTimeoutAsync(400);
+        await page.EvaluateAsync(@"() => { if (typeof w2UsersOpenForm === 'function') w2UsersOpenForm(null); }");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)", new() { Timeout = 15000 });
+    }
+
+    private static async Task CaptureOq07ConfirmAsync(IPage page)
+    {
         await page.EvaluateAsync(@"() => {
           cpConfirm({
             title: 'قطع اینترنت PC-01؟',
@@ -124,11 +182,13 @@ public sealed class VariantCWave2ExitMatrixTests(GameClubWebApplicationFactory f
           });
         }");
         await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
-        await page.ScreenshotAsync(new PageScreenshotOptions
-        {
-            Path = Path.Combine(ScreenshotDir, fileName),
-            FullPage = true,
-        });
-        await page.CloseAsync();
+    }
+
+    private static async Task CaptureOq07AlertAsync(IPage page)
+    {
+        await page.EvaluateAsync(@"() => {
+          cpAlert({ title: 'اصلاح‌های شارژ (موقت)', body: 'اصلاحی ثبت نشده', confirmLabel: 'بستن' });
+        }");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
     }
 }

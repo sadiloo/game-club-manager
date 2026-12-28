@@ -52,6 +52,12 @@ public sealed class VariantCWave2IntegrationTests(GameClubWebApplicationFactory 
             Assert.Equal(2, session.PlayerCount);
             Assert.Equal(PlayMode.Online, session.Mode);
         }
+
+        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
+        var bill = await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        bill.EnsureSuccessStatusCode();
+        var money = await bill.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(money.GetProperty("unroundedPayableToman").GetInt64() >= 33_000);
     }
 
     [Fact]
@@ -95,13 +101,74 @@ public sealed class VariantCWave2IntegrationTests(GameClubWebApplicationFactory 
         var targetHourly = json.GetProperty("targetLeg").GetProperty("hourlyToman").GetInt64();
         Assert.Equal(50_000, targetHourly);
 
-        using (var scope = factory.Services.CreateScope())
+        using (var scopeAudit = factory.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            Assert.Equal(auditBefore, await db.AuditLog.CountAsync());
-            var openEnd = await db.Segments.Where(s => s.SessionId == sessionId && s.EndUtc == null).CountAsync();
+            var dbA = scopeAudit.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(auditBefore, await dbA.AuditLog.CountAsync());
+            var openEnd = await dbA.Segments.Where(s => s.SessionId == sessionId && s.EndUtc == null).CountAsync();
             Assert.Equal(1, openEnd);
         }
+
+        await mgr.PutAsJsonAsync(
+            $"/api/operator/console-table-rates/{PilotSeed.ConsoleGroupId}",
+            new
+            {
+                cells = new[]
+                {
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 99_000L },
+                },
+            });
+        var preview2 = await op.GetAsync(
+            $"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=CON-B");
+        preview2.EnsureSuccessStatusCode();
+        var json2 = await preview2.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(50_000, json2.GetProperty("sourceLeg").GetProperty("hourlyToman").GetInt64());
+    }
+
+    [Fact]
+    public async Task W2_M18_patch_role_returns_200_with_user_body()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var target = await db.OperatorUsers.FirstAsync(u => u.Username == "operator");
+        var res = await mgr.PatchAsJsonAsync(
+            $"/api/operator/users/{target.Id}/role",
+            new { role = "Operator" });
+        res.EnsureSuccessStatusCode();
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Operator", body.GetProperty("role").GetString());
+    }
+
+    [Fact]
+    public async Task W2_M18_concurrent_transfer_preview_a_and_b_succeed()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var api = factory.CreateClientWithKey();
+        var op = await factory.CreateOperatorClientAsync();
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        await mgr.PutAsJsonAsync(
+            $"/api/operator/console-table-rates/{PilotSeed.ConsoleGroupId}",
+            new
+            {
+                cells = new[]
+                {
+                    new { playerCount = 1, mode = "Offline", isSpecialBand = false, hourlyToman = 50_000L },
+                },
+            });
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "CON-A", name = "Console A", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+        (await mgr.PostAsJsonAsync(
+            "/api/operator/stations/admin",
+            new { id = "CON-B", name = "Console B", groupId = PilotSeed.ConsoleGroupId })).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(api, "CON-A", 1);
+        var previews = await Task.WhenAll(
+            op.GetAsync($"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=CON-B"),
+            op.GetAsync($"/api/operator/sessions/{sessionId}/transfer-preview?targetStationId=CON-B"));
+        Assert.All(previews, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
     }
 
     [Fact]

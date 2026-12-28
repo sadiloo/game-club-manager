@@ -297,17 +297,24 @@ const html = `<!DOCTYPE html><html dir="rtl"><body>
 }
 
 
-// Scrim close
+// Scrim on confirm is no-op (M-57)
 {
   const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
   const win = dom.window;
   const api = loadLayer(win);
+  let resolved = null;
   const p = api.cpConfirm({ title: "s", confirmLabel: "ok", cancelLabel: "انصراف" });
+  p.then((v) => {
+    resolved = v;
+  });
   await settle(10);
   win.document.querySelector(".cp-scrim").click();
   await settle(20);
-  const ok = await p;
-  assert(ok === false, "M-SCRIM-NOCLOSE-EXTRA");
+  assert(win.document.querySelector(".cp-panel:not(.hidden)"), "M-SCRIM-NOCLOSE stays open");
+  assert(resolved === null, "M-SCRIM-NOCLOSE no resolve");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await settle(20);
+  assert((await p) === false, "M-SCRIM-NOCLOSE cancel");
 }
 
 // Toast replace strong
@@ -680,7 +687,24 @@ async function assertNoCbResolve(closeHow, expectTrue) {
 await assertNoCbResolve("primary", true);
 await assertNoCbResolve("cancel", false);
 await assertNoCbResolve("Escape", false);
-await assertNoCbResolve("scrim", false);
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  let resolved = null;
+  const p = api.cpConfirm({ title: "scrim-noop", confirmLabel: "go", cancelLabel: "انصراف" });
+  p.then((v) => {
+    resolved = v;
+  });
+  await settle(20);
+  win.document.querySelector(".cp-scrim").click();
+  await settle(20);
+  assert(win.document.querySelector(".cp-panel:not(.hidden)"), "confirm scrim noop stays open");
+  assert(resolved === null, "confirm scrim noop does not resolve");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await settle(20);
+  assert((await p) === false, "confirm scrim noop cancel resolves false");
+}
 await assertNoCbResolve("close", false);
 
 // AC-5 (ADJ-3): AbortError → exact TIMEOUT_MSG; plain Error shows distinct Persian raw
@@ -805,8 +829,27 @@ async function assertFocusRestore(closeHow) {
 }
 await assertFocusRestore("success");
 await assertFocusRestore("Escape");
-await assertFocusRestore("scrim");
 await assertFocusRestore("close");
+{
+  const dom = new JSDOM(html, { url: "http://panel.test/operator/", pretendToBeVisual: true });
+  const win = dom.window;
+  const api = loadLayer(win);
+  const opener = win.document.getElementById("opener");
+  opener.focus();
+  const p = api.cpConfirm({
+    title: "scrim-confirm-noop",
+    confirmLabel: "ok",
+    cancelLabel: "انصراف",
+  });
+  await settle(10);
+  win.document.querySelector(".cp-scrim").click();
+  await settle(20);
+  assert(win.document.querySelector(".cp-panel:not(.hidden)"), "M-57 confirm scrim noop");
+  win.document.querySelector('[data-cp="cancel"]').click();
+  await p;
+  await settle(30);
+  assert(win.document.activeElement === opener, "M-FOCUS-RESTORE confirm-scrim+cancel");
+}
 
 // M-TOAST-LIFETIME: info 4s + tap-to-close on Success, Info, Error
 {

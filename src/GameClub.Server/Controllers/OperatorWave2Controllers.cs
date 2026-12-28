@@ -1,6 +1,7 @@
 using GameClub.Billing;
 using GameClub.Server.Operator;
 using GameClub.Server.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GameClub.Server.Controllers;
@@ -63,8 +64,14 @@ public sealed class OperatorConsoleTableRatesController(ConsoleTableRateAdminSer
     public sealed record ConsoleTableRateCellDto(int PlayerCount, string Mode, bool IsSpecialBand, long HourlyToman);
 
     [HttpPut("{groupId}")]
-    public async Task<IActionResult> Put(string groupId, PutConsoleTableRatesBody body, CancellationToken ct)
+    public async Task<IActionResult> Put(string groupId, PutConsoleTableRatesBody? body, CancellationToken ct)
     {
+        rates.RequireManager();
+        if (body?.Cells is null)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", ConsoleTableRateAdminService.InvalidRateMessage);
+        }
+
         var cells = body.Cells.Select(c =>
         {
             if (!Enum.TryParse<PlayMode>(c.Mode, true, out var mode))
@@ -137,7 +144,8 @@ public sealed class OperatorWave2PanelController(
     public async Task<IActionResult> PatchUserRole(Guid id, PatchUserRoleBody body, CancellationToken ct)
     {
         await userAdmin.UpdateRoleAsync(id, body.Role, ct);
-        return NoContent();
+        var user = await userAdmin.GetUserAsync(id, ct);
+        return Ok(user);
     }
 
     public sealed record PatchUserPinBody(string Pin);

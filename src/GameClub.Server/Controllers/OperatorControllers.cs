@@ -463,13 +463,15 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> PutCatalogItem(string id, PutCatalogItemRequest body, CancellationToken ct)
     {
         var item = await catalog.UpsertItemAsync(
-            id,
-            body.CategoryId,
-            body.Name,
-            body.Kind,
-            body.UnitPriceToman,
-            body.StockQuantity,
-            body.LowStockWarningThreshold,
+            new OperatorCatalogService.CatalogItemInput(
+                id,
+                body.CategoryId,
+                body.Name,
+                body.Kind,
+                OperatorStrictMoneyJson.ParseMoney(body.UnitPriceToman),
+                body.StockQuantity,
+                body.LowStockWarningThreshold,
+                body.Reactivate),
             ct);
         return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
     }
@@ -480,7 +482,8 @@ public sealed class OperatorPanelController(
         string Kind,
         System.Text.Json.JsonElement UnitPriceToman,
         int? StockQuantity,
-        int? LowStockWarningThreshold);
+        int? LowStockWarningThreshold,
+        bool? Reactivate = null);
 
     [HttpPost("catalog/items/{id}/stock-adjust")]
     public async Task<IActionResult> AdjustStock(string id, StockAdjustRequest body, CancellationToken ct)

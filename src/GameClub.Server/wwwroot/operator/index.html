@@ -80,8 +80,17 @@
     #cpLayerRoot { position: relative; z-index: 1000; }
     .cp-scrim { position: fixed; inset: 0; background: var(--cp-scrim); z-index: 1000; }
     .cp-scrim.hidden { display: none; }
+    html[data-theme="light"] { --cp-scrim: color-mix(in srgb, var(--cp-text) 42%, transparent); }
+  .cp-sheet-handle {
+      display: none;
+      width: 44px; height: 4px; border-radius: 999px; background: var(--cp-border-strong);
+      margin: 0 auto 10px;
+    }
+    @media (max-width: 599px) {
+      .cp-panel.cp-mode-sheet .cp-sheet-handle { display: block; }
+    }
     .cp-panel {
-      position: fixed; z-index: 1001; background: var(--cp-surface); color: var(--cp-text);
+      position: fixed; z-index: 1001; background: var(--cp-elevated); color: var(--cp-text);
       box-sizing: border-box; max-width: 100%; width: 100%;
       max-height: min(90vh, 100%); overflow: auto;
       bottom: 0; left: 0; right: 0;
@@ -101,13 +110,16 @@
     .cp-title { margin: 0; font-size: 1.1rem; text-align: right; flex: 1; overflow-wrap: anywhere; word-break: break-word; }
     .cp-close { border: none; background: transparent; font-size: 1.4rem; cursor: pointer; line-height: 1; }
     .cp-body, .cp-warning, .cp-empty, .cp-server-error { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .cp-tone-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: 999px; font-size: 0.65rem; margin-inline-end: 0.35rem; vertical-align: middle; }
+    .cp-tone-warning { background: var(--cp-warning-bg); color: var(--cp-warning-fg); }
+    .cp-tone-info { background: var(--cp-info-bg); color: var(--cp-info-fg); }
     .cp-warning { background: var(--cp-warning-bg); border: 1px solid var(--cp-warning-dot); color: var(--cp-warning-fg); padding: 0.5rem 0.75rem; border-radius: 8px; }
     .cp-server-error { color: var(--cp-error-fg); margin: 0.5rem 0; }
     /* dir=rtl: first footer child (primary) sits on the inline-start (right) side */
     .cp-footer { display: flex; flex-direction: row; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     .cp-btn { flex: 1; min-width: 6rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--cp-border); cursor: pointer; }
-    .cp-btn-primary { background: var(--cp-accent); color: var(--cp-surface); border-color: var(--cp-accent); }
-    .cp-btn-danger { background: var(--cp-error-fg); color: var(--cp-surface); border-color: var(--cp-error-fg); }
+    .cp-btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
+    .cp-btn-danger { background: var(--cp-error-fg); color: var(--cp-on-primary); border-color: var(--cp-error-fg); }
     .cp-btn-cancel { background: var(--cp-surface2); }
     .cp-radio-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--cp-border); max-width: 100%; }
     .cp-radio-name { flex: 1; overflow-wrap: anywhere; }
@@ -310,7 +322,7 @@
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 2l16 16M7 7a4 4 0 006 6'/%3E%3Cpath d='M1 10s3-6 9-6a11 11 0 014 2'/%3E%3C/svg%3E");
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 2l16 16M7 7a4 4 0 006 6'/%3E%3Cpath d='M1 10s3-6 9-6a11 11 0 014 2'/%3E%3C/svg%3E");
     }
-    button:not(.hidden):not(.cat-item):not(.customer-hit):not(.nav-item):not(.nav-menu-btn):not(.pin-eye-btn):not(.kioskpw-eye):not(.nav-bottom-tab):not(.cp-btn-primary):not(.cp-btn-danger) { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cp-border-strong); background-color: var(--cp-surface); color: var(--cp-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    button:not(.hidden):not(.cat-item):not(.customer-hit):not(.nav-item):not(.nav-menu-btn):not(.pin-eye-btn):not(.kioskpw-eye):not(.nav-bottom-tab):not(.cp-btn-primary):not(.cp-btn-danger):not(.w2-tab) { font: inherit; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--cp-border-strong); background-color: var(--cp-surface); color: var(--cp-text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
     button.cat-item, button.customer-hit { display: block; width: 100%; text-align: right; justify-content: flex-start; }
     button.hidden { display: none !important; }
     @media (max-width: 767px) { button { min-height: 44px; } }
@@ -512,7 +524,7 @@
     #w2SettingsShell { border: none; padding: 0; margin: 0.75rem 0; }
     .w2-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; }
     .w2-tab { min-height: 40px; padding: 0.35rem 0.65rem; border-radius: 8px; border: 1px solid var(--cp-border); background: var(--cp-surface2); cursor: pointer; }
-    .w2-tab[aria-selected="true"] { background: var(--cp-accent-soft); color: var(--cp-accent-soft-text); border-color: var(--cp-accent); }
+    .w2-tab[aria-selected="true"] { background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); border-color: var(--cp-primary); }
     .w2-panel { display: none; }
     .w2-panel.w2-active { display: block; }
     .w2-stations-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -520,10 +532,30 @@
     .w2-rate-grid { display: grid; gap: 0.5rem; }
     .w2-rate-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.35rem; align-items: end; }
     .w2-muted { color: var(--cp-muted); font-size: 0.85rem; }
+    .w2-inactive-row { background: var(--cp-surface2); color: var(--cp-muted); }
+    .w2-group-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); font-size: 0.8rem; }
+    .w2-filter-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
+    .w2-filter-chip[aria-pressed="true"] { background: var(--cp-primary-soft); color: var(--cp-primary-soft-text); border-color: var(--cp-primary); }
+    .w2-mobile-only { display: none; }
+    .w2-desktop-only { display: table; }
+    @media (max-width: 599px) {
+      .w2-mobile-only { display: block; }
+      .w2-desktop-only { display: none !important; }
+      .w2-station-cards { display: flex; flex-direction: column; gap: 0.5rem; }
+      .w2-station-card { border: 1px solid var(--cp-border); border-radius: 10px; padding: 0.65rem; }
+      .w2-card-actions { display: flex; gap: 0.35rem; margin-top: 0.35rem; }
+      .w2-card-actions button { min-height: 44px; }
+    }
+    .w2-rates-savebar { position: sticky; bottom: 0; display: flex; gap: 0.5rem; padding: 0.75rem 0; background: var(--cp-elevated); }
+    .w2-rate-matrix { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .w2-rate-matrix td, .w2-rate-matrix th { border: 1px solid var(--cp-border); padding: 0.25rem; }
+    @media (min-width: 1024px) {
+      #appHeaderThemeToggle { display: none; }
+    }
     #app[data-w2-tab="legacy"] #w2PanelStations, #app[data-w2-tab="legacy"] #w2PanelConsoleRates, #app[data-w2-tab="legacy"] #w2PanelBuffet { display: none !important; }
-    #app[data-w2-tab="stations"] #managerPanel, #app[data-w2-tab="stations"] #ss14GameRatesPanel { display: none !important; }
-    #app[data-w2-tab="consoleRates"] #managerPanel, #app[data-w2-tab="consoleRates"] #ss14GameRatesPanel { display: none !important; }
-    #app[data-w2-tab="buffet"] #managerPanel, #app[data-w2-tab="buffet"] #ss14GameRatesPanel { display: none !important; }
+    #app[data-nav-active="settings"][data-w2-tab="stations"] #managerPanel, #app[data-nav-active="settings"][data-w2-tab="stations"] #ss14GameRatesPanel { display: none !important; }
+    #app[data-nav-active="settings"][data-w2-tab="consoleRates"] #managerPanel, #app[data-nav-active="settings"][data-w2-tab="consoleRates"] #ss14GameRatesPanel { display: none !important; }
+    #app[data-nav-active="settings"][data-w2-tab="buffet"] #managerPanel, #app[data-nav-active="settings"][data-w2-tab="buffet"] #ss14GameRatesPanel { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="security"] #shiftPanel > :not(#cafeSettings) { display: none !important; }
     #app[data-nav-mode="single"][data-nav-active="security"] #cafeSettings > :not(#pllIpSettingsSection) { display: none !important; }
     button.tile-awaiting-bill-chip { display: block !important; width: 100%; }

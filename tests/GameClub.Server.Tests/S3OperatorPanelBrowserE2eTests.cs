@@ -85,6 +85,8 @@ public sealed class S3OperatorPanelBrowserE2eTests(GameClubWebApplicationFactory
 
         var page = await _panel!.LoginAsync();
         await page.ClickAsync(".tile[data-station-id='PS5-1']");
+        await page.WaitForSelectorAsync("#cpLayerRoot .cp-panel:not(.hidden)");
+        await page.ClickAsync("#cpLayerRoot [data-cp='primary']");
         await OperatorPanelPlaywrightHelper.ConfirmConsoleGamePickerAsync(page);
         await OperatorPanelPlaywrightHelper.WaitForTileStatusAsync(page, "PS5-1", "Playing");
 

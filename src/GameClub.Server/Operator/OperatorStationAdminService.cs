@@ -35,8 +35,13 @@ public sealed class OperatorStationAdminService(
     public async Task<object> GetAdminAsync(string stationId, CancellationToken ct)
     {
         RequireManager();
-        var station = await stations.GetAsync(stationId, ct);
-        return MapAdminRow(station, 0);
+        var id = StationIdNormalizer.Normalize(stationId);
+        var station = await db.Stations.AsNoTracking().Include(s => s.Group)
+            .FirstOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+        var openSessions = await db.Sessions.AsNoTracking()
+            .CountAsync(s => s.StationId == id && s.Status != SessionStatus.Closed, ct);
+        return MapAdminRow(station, openSessions);
     }
 
     public async Task<StationEntity> CreateAsync(string rawId, string? name, string? groupId, CancellationToken ct)
@@ -77,20 +82,9 @@ public sealed class OperatorStationAdminService(
         CancellationToken ct)
     {
         RequireManager();
-        if (groupId is not null)
-        {
-            return await stations.UpdateAsync(stationId, name, groupId, ct);
-        }
-
-        if (name is null)
+        if (name is null && groupId is null)
         {
             return await stations.GetAsync(stationId, ct);
-        }
-
-        var trimmed = name.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 40)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "station_name_required", "Station name is required.");
         }
 
         var strategy = db.Database.CreateExecutionStrategy();
@@ -107,13 +101,52 @@ public sealed class OperatorStationAdminService(
                 throw new ApiException(StatusCodes.Status409Conflict, "inactive", "Station is deactivated.");
             }
 
-            await EnsureUniqueNameAsync(station.Id, trimmed, ct);
-            station.Name = trimmed;
-            await audit.AppendAsync("station.update", new { stationId = id, name = trimmed }, ct);
+            if (groupId is not null)
+            {
+                RejectBuffetOnlyRegroup(station.GroupId, groupId);
+                _ = await db.StationGroups.AsNoTracking().FirstOrDefaultAsync(g => g.Id == groupId, ct)
+                    ?? throw new ApiException(StatusCodes.Status400BadRequest, "unknown_group", "Unknown group.");
+                if (!string.Equals(groupId, station.GroupId, StringComparison.Ordinal)
+                    && await db.Sessions.AnyAsync(s => s.StationId == id && s.Status != SessionStatus.Closed, ct))
+                {
+                    throw new ApiException(StatusCodes.Status409Conflict, "station_busy", "Station has an active session; group cannot change.");
+                }
+            }
+
+            if (name is not null)
+            {
+                var trimmed = name.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 40)
+                {
+                    throw new ApiException(StatusCodes.Status400BadRequest, "station_name_required", "Station name is required.");
+                }
+
+                await EnsureUniqueNameAsync(station.Id, trimmed, ct);
+                station.Name = trimmed;
+            }
+
+            if (groupId is not null && !string.Equals(groupId, station.GroupId, StringComparison.Ordinal))
+            {
+                station.GroupId = groupId;
+            }
+
+            await audit.AppendAsync(
+                "station.update",
+                new { stationId = id, name = station.Name, groupId = station.GroupId },
+                ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return station;
         });
+    }
+
+    private static void RejectBuffetOnlyRegroup(string currentGroupId, string targetGroupId)
+    {
+        if (string.Equals(currentGroupId, BuffetSaleConstants.VirtualGroupId, StringComparison.Ordinal)
+            || string.Equals(targetGroupId, BuffetSaleConstants.VirtualGroupId, StringComparison.Ordinal))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "not_eligible", "Buffet-only station cannot change group.");
+        }
     }
 
     public Task<StationEntity> ActivateAsync(string stationId, CancellationToken ct)

@@ -89,6 +89,8 @@ public sealed class ConsoleTableRateAdminService(
 
     private static void ValidateCells(string groupId, IReadOnlyList<ConsoleTableRateCellInput> cells)
     {
+        var isConsoleTable = PilotSeed.IsConsoleOrTableGroup(groupId);
+        var effectiveKeys = new HashSet<(int? Players, PlayMode Mode, bool Special)>();
         foreach (var cell in cells)
         {
             if (cell.HourlyToman <= 0)
@@ -96,17 +98,31 @@ public sealed class ConsoleTableRateAdminService(
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", InvalidRateMessage);
             }
 
-            if (cell.PlayerCount is < 1 or > 4 && cell.Mode != PlayMode.Online)
+            if (cell.Mode == PlayMode.Offline || isConsoleTable)
+            {
+                if (cell.PlayerCount is < 1 or > 4)
+                {
+                    throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", InvalidRateMessage);
+                }
+            }
+
+            var players = EffectivePlayerCount(groupId, cell);
+            var key = (players, cell.Mode, cell.IsSpecialBand);
+            if (!effectiveKeys.Add(key))
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", InvalidRateMessage);
             }
         }
+    }
 
-        var dup = cells.GroupBy(c => (c.PlayerCount, c.Mode, c.IsSpecialBand)).FirstOrDefault(g => g.Count() > 1);
-        if (dup is not null)
+    private static int? EffectivePlayerCount(string groupId, ConsoleTableRateCellInput cell)
+    {
+        if (cell.Mode == PlayMode.Online && !PilotSeed.IsConsoleOrTableGroup(groupId))
         {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", InvalidRateMessage);
+            return null;
         }
+
+        return cell.PlayerCount;
     }
 
     private async Task UpsertCellAsync(string groupId, ConsoleTableRateCellInput cell, CancellationToken ct)

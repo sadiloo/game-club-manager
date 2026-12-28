@@ -98,6 +98,20 @@ public sealed class OperatorUserAdminService(
         }, ct);
     }
 
+    public async Task<object> GetUserAsync(Guid targetUserId, CancellationToken ct)
+    {
+        RequireManager();
+        var user = await db.OperatorUsers.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "User not found.");
+        return new
+        {
+            user.Id,
+            user.Username,
+            role = user.Role.ToString(),
+            isActive = user.IsActive,
+        };
+    }
+
     public async Task ChangePinAsync(Guid targetUserId, string? pin, CancellationToken ct)
     {
         RequireManager();
@@ -112,6 +126,7 @@ public sealed class OperatorUserAdminService(
             throw pinCode switch
             {
                 "pin_length" => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_weak" => new ApiException(StatusCodes.Status400BadRequest, "pin_weak", OperatorPinPolicy.PinWeakMessage),
                 _ => new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage),
             };
         }
