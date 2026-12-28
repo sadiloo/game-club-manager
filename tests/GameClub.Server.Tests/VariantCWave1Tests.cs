@@ -66,9 +66,16 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.GotoAsync($"{PanelOrigin}/operator/index.html?nav=single");
         await page.FillAsync("#username", "operator");
         await page.FillAsync("#pin", "1111");
+        var shiftBootstrap = page.WaitForResponseAsync(
+            r => r.Request.Method is "GET" && r.Url.Contains("/api/operator/shift/state", StringComparison.Ordinal),
+            new() { Timeout = 60_000 });
         await page.ClickAsync("#loginBtn");
-        await page.WaitForSelectorAsync("#app:not(.hidden)");
-        await page.WaitForFunctionAsync(@"() => !!document.querySelector('#manualSettleList .pending-empty')");
+        await page.WaitForSelectorAsync("#grid .tile");
+        await page.WaitForFunctionAsync(@"() => {
+          const has = id => !!document.querySelector(id + ' .pending-empty')?.textContent?.trim();
+          return has('#manualSettleList') && has('#pendingC2cList') && has('#pendingWalletList');
+        }");
+        await shiftBootstrap;
         await page.RouteAsync("**/api/operator/users", async route =>
         {
             if (route.Request.Method is "GET")
@@ -157,9 +164,23 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         var page = await _panel!.NewPanelPageAsync();
         await page.GotoAsync($"{PanelOrigin}/operator/index.html");
         var fontsOk = await page.EvaluateAsync<bool>(@"async () => {
-          const specs = ['400 16px Vazirmatn', '500 16px Vazirmatn', '700 16px Vazirmatn', '900 16px Vazirmatn'];
-          for (const s of specs) await document.fonts.load(s);
-          return specs.every(s => document.fonts.check(s));
+          const normFamily = f => String(f || '').replace(/['""]/g, '').trim().toLowerCase();
+          const specs = [
+            { spec: '400 16px Vazirmatn', weight: '400' },
+            { spec: '500 16px Vazirmatn', weight: '500' },
+            { spec: '700 16px Vazirmatn', weight: '700' },
+            { spec: '900 16px Vazirmatn', weight: '900' },
+          ];
+          for (const { spec, weight } of specs) {
+            const loaded = await document.fonts.load(spec);
+            if (!loaded || loaded.length === 0) return false;
+            const inSet = [...document.fonts].some(ff =>
+              normFamily(ff.family) === 'vazirmatn'
+              && ff.status === 'loaded'
+              && String(ff.weight) === weight);
+            if (!inSet) return false;
+          }
+          return true;
         }");
         Assert.True(fontsOk);
     }
