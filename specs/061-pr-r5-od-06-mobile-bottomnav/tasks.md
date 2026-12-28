@@ -1,8 +1,8 @@
 # Tasks: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r5**)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r6**)  
 **Branch**: `cursor/batch01-pr-r5-mobile-bottomnav`  
-**Status**: Plan r5 — **STOP before implement**.
+**Status**: Plan r6 — **STOP before implement**.
 
 **Rules**: Red-first Playwright. Behavioural killers only. Zero invented Persian. No `Skip=`. No server C#. **Do not edit PR-R1 test files.** T004/T062 unchanged.
 
@@ -39,7 +39,7 @@
 | T023 | REG (R3-1) | **Ladder «جدول سطح‌ها» cpCustom** (`app.js:3307`): initial `activeElement` matches base behaviour (first ladder input, not first body button) |
 | T033 | M-R5-21 | Footer **[بستن]** only; focus first destination row |
 | T034 | M-R5-22 | **While open**: `#cpMoreSheet` visible, `aria-controls` resolves. **After** confirm: no id. **After Back** close + reopen confirm: no id leak. **After** ≥1024 resize close: no id leak |
-| T024 | M-R5-15, R4-2 | More open @768 → resize **1024** → **Back**: sheet closed; `activeElement` === sidebar item for current page **or** `#navPageTitle` / `#appHeader h1` |
+| T024 | M-R5-15, R5-1 | More @768 → resize **1024** → wait history drop (**no Back**): closed; URL `/operator/…`; `#app` visible; `history.length` === pre-open; `activeElement` === sidebar for **hall** and **reports**; optional **Forward** → sheet does not reopen |
 | T035 | M-R5-14 | Resize 390↔768 content + focus + handles |
 | T036 | M-R5-15, R4-2 | More @768→**1024** (no Back): layer closed; wait history settled; `activeElement` === sidebar item for **hall** and for **reports**. Confirm stays open @1024 |
 | T037 | M3 | Nav under more + confirm/danger |
@@ -53,7 +53,7 @@
 | T045 | M-R5-19 | No primary tabs in sheet |
 | T046 | M-R5-20 | Manager row `rect.top` order; بستن last; no Figma note |
 | T047 | M-R5-23 | No role=tab; haspopup/controls |
-| T048 | M-R5-24 | 44×44; **CDP** `Emulation.setSafeAreaOverride` on Chromium; nav `padding-bottom` matches inset (**no Skip**) |
+| T048 | M-R5-24 | 44×44; probe/log CDP `Emulation.setSafeAreaOverride`; if supported → override + `padding-bottom` match; else CSS safe-area path + minimum `padding-bottom` on `#navBottomNav` (**no Skip**) |
 | T049 | M-R5-25 | 320/360 in viewport + hittable. **375, 390, 420**: label visible, `font-size>0`, `scrollWidth<=clientWidth`. **≤360**: accName fallback only if labels hidden |
 | T050 | M-R5-26 | Badge edge (if not covered by T019) |
 | T051 | M-R5-27 | 1023 vs 1024 chrome |
@@ -77,7 +77,7 @@
 - [ ] T134 `cp-layer.js` `cpCustom` — `cancelOnly`, scoped focus (R3-1), `isNavMoreSheet` on internal layer, `onClose(reason, meta)` / `desktopNavFocus` (R4-1/R4-2)
 - [ ] T135 `cp-layer.js` `setPageInert` + `#navBottomNav`
 - [ ] T136 `cp-layer.js` `closeActive` — inert lift (Q4); no public `skipOpenerFocus` for more dismiss
-- [ ] T137 `cp-layer.js` `syncLayerPresentationForViewport` — `desktopNavFocusAfterClose` + more-only ≥1024 (option a)
+- [ ] T137 `cp-layer.js` `syncLayerPresentationForViewport` — `desktopNavFocusAfterClose` + more-only ≥1024 (option a); clear flag if `closeActive` refused (busy)
 - [ ] T138 `cp-layer.js` handle after `clearPanel`
 - [ ] T139 PrR5 filter **GREEN**
 

@@ -1,10 +1,10 @@
 # Implementation Plan: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r5**) | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r6**) | **Spec**: [spec.md](./spec.md)
 
-**Input**: Stage 2 `stage2/REPORT-r4.md` sha256 `f04386010a390dd83a728cc7fd0b6bdfe9ac05c95cc19b9d1c1205902ecf8410`.
+**Input**: Stage 2 `stage2/REPORT-r5.md` sha256 `dd18d3c47e4ea439030e94bc2f173ea4535d53f9ad02f3cf4d621fc8cede025a`.
 
-**Stage**: plan + tasks (r5). **STOP before implement.**
+**Stage**: plan + tasks (r6). **STOP before implement.**
 
 **Base**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
@@ -45,12 +45,12 @@
 | Event | Behaviour |
 | --- | --- |
 | Cross **600** while `active.isNavMoreSheet` | Same DOM; preserve focus; handle 1 (&lt;600) or 0 (≥600). |
-| **≥1024** while `active.isNavMoreSheet` | Set `layer.desktopNavFocusAfterClose = true`; close that layer only; void/confirm/danger **stay open**. |
+| **≥1024** while `active.isNavMoreSheet` | Set `layer.desktopNavFocusAfterClose = true`; close that layer only; void/confirm/danger **stay open**. If `closeActive` bails on `layer.busy` (~571), **clear** the flag. |
 | `onClose(reason, meta)` | Invoked **inside `layer.onClosed`, after `opener.focus()`**. `meta.desktopNavFocus` true only for the ≥1024 resize close above. |
 | app.js `onClose` | Focus sidebar/title **only** when `meta.desktopNavFocus`. All other closes: no extra focus (T042 → «بیشتر»; T053 → title after `navGo`). |
 | Public API | **Do not** expose `skipOpenerFocus` to app.js for more dismissals. |
 
-**T036**: resize 768→1024 → focus sidebar (hall + reports). **T024**: more @768 → resize 1024 → **Back** → closed, focus sidebar or title. **T042** / **T053** unchanged.
+**T036**: resize 768→1024 → focus sidebar (hall + reports); sheet closed @1024. **T024** (**R5-1**, **no Back**): more @768 → resize 1024 → wait history drop (`closeActive` → `history.back()` consumed sheet entry); assert URL `/operator/…`, `#app` visible, `history.length` === pre-open, focus sidebar (hall + reports); optional **Forward** → sheet stays closed. **T042** / **T053** unchanged.
 
 ---
 
@@ -62,7 +62,7 @@
 
 ---
 
-## Behavioural mutant table (locked — r4)
+## Behavioural mutant table (locked — r6)
 
 Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 
@@ -82,7 +82,7 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 | M12 | aria-current on open more | **T040**: hall stays `page`; more `expanded` only. |
 | M-R5-13 | Not bottom sheet &lt;600 | **T041**: 390+599 `#cpMoreSheet` geometry, `dialog`, `aria-modal`. |
 | M-R5-14 | Resize loses focus | **T035**: 390↔768 theme row focus + handles. |
-| M-R5-15 | Wrong ≥1024 close/focus | **T036** + **T024**: **T036** resize 768→1024 → focus sidebar (hall, reports). **T024** more @768 → resize 1024 → Back → closed, focus sidebar/title. Confirm stays open @1024. |
+| M-R5-15 | Wrong ≥1024 close/focus/history | **T036** + **T024**: **T036** resize 768→1024 → closed, focus sidebar (hall, reports). **T024** same resize path **without Back**: `history.length` restored, URL/`#app` ok, focus sidebar (hall, reports); optional Forward does not reopen sheet. |
 | M-R5-16 | Trap/dismiss | **T042**: on open, focus **inside** sheet (first row or title). **Separate** facts or steps: Esc, scrim, footer «بستن», header × — each closes and `activeElement` === more button; nav not inert after. Tab wrap first↔last. |
 | M-R5-17 | History | **T043**: `goBack` closes sheet, URL `/operator/`, `#app` visible. After **Esc** close: same URL, `#app` visible, `history.length` === pre-open. After **scrim** close: same three asserts. Then Esc + Back: sheet does not reopen; length unchanged. |
 | M-R5-18 | inert before focus | **T044**: focus spy order. |
@@ -91,7 +91,7 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 | M-R5-21 | Footer/focus | **T033**: footer text buttons == [بستن]; open focus first destination row. |
 | M-R5-22 | Id lifecycle | **T034**: while open — visible `#cpMoreSheet`, `role=dialog`, more `aria-controls` resolves to that node. After close → confirm layer: **no** id. Repeat leak check after **Back** close and after **≥1024** resize close. |
 | M-R5-23 | ARIA roles | **T047**. |
-| M-R5-24 | 44×44 + safe-area | **T048**: Chromium **CDP** `Emulation.setSafeAreaOverride`; assert nav `padding-bottom` matches inset. **Required** on CI Chromium — no Skip, no skip note. |
+| M-R5-24 | 44×44 + safe-area | **T048**: probe CDP `Emulation.setSafeAreaOverride` (log result). If present → override + match `padding-bottom`. If absent (CI Chromium 131) → fallback: CSS safe-area rule + minimum `padding-bottom` on `#navBottomNav`. **No Skip.** |
 | M-R5-25 | Clipping | **T049**: 320/360 tabs in viewport, hittable. **375, 390, 420**: label `font-size > 0`, `scrollWidth <= clientWidth` (not truncated). **≤360 only**: if `font-size:0`, `computedName` / `aria-label` === full Persian tab label. |
 | M-R5-26 | Badge | **T019** / **T050**. |
 | M-R5-27 | Desktop chrome | **T051**: 1023 bottom nav visible, sidebar hidden; 1024+ inverse; header theme hidden desktop. |
@@ -129,13 +129,14 @@ tests/GameClub.Server.Tests/OperatorPanel*.cs / VariantC*ExitMatrix*.cs  # PR-R5
 
 ---
 
-## Constitution check (r5)
+## Constitution check (r6)
 
 | Gate | Status |
 | --- | --- |
-| R4-1 `isNavMoreSheet` via cpCustom option | PASS (this revision) |
+| R4-1 `isNavMoreSheet` via cpCustom option | PASS |
 | R4-2 desktop focus scoped (option a) | PASS |
+| R5-1 T024 history (no Back after resize) | PASS (this revision) |
 | T042/T053 preserved | PASS |
-| T048 CDP required | PASS |
+| T048 probe + no-skip fallback | PASS |
 | Phase 2 T130+; PR-R1 tests read-only; T004/T062 | PASS |
 | No implement this push | PASS |
