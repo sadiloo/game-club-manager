@@ -135,13 +135,12 @@ if not exist "%XMLPATH%" (
   exit /b 1
 )
 >>"%STATE%" echo lastXmlPath=%XMLPATH%
-if defined CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL (
-  :waitLoop
-  if exist "%CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL%" goto waitDone
-  ping 127.0.0.1 -n 2 >nul
-  goto waitLoop
-  :waitDone
-)
+if not defined CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL goto afterWait
+:waitLoop
+if exist "%CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL%" goto afterWait
+ping 127.0.0.1 -n 2 >nul
+goto waitLoop
+:afterWait
 set /p PRIOR=<"%CNTF%"
 set /a NEXT=PRIOR+1
 >"%CNTF%" echo !NEXT!
