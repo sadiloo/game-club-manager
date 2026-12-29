@@ -201,8 +201,8 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.ClickAsync("#loginBtn");
         await page.WaitForSelectorAsync("#navBottomNav");
         await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
-        await page.WaitForSelectorAsync(".cp-pick-row[data-action='logout']");
-        await page.ClickAsync("[data-action='logout']");
+        await page.WaitForSelectorAsync(".cp-more-logout-row[data-action='logout']");
+        await page.ClickAsync(".cp-more-logout-row[data-action='logout']");
         await page.WaitForSelectorAsync("#login:not(.hidden)");
         Assert.True(await page.Locator("#app").IsHiddenAsync());
     }
@@ -517,8 +517,8 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.FillAsync("#pin", "1111");
         await page.ClickAsync("#loginBtn");
         await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
-        await page.WaitForSelectorAsync(".cp-pick-row");
-        var body = await page.InnerTextAsync("#cpLayerRoot .cp-panel");
+        await page.WaitForSelectorAsync("#cpMoreSheet .cp-more-dest-row");
+        var body = await page.InnerTextAsync("#cpMoreSheet");
         Assert.Contains("گزارش", body, StringComparison.Ordinal);
         Assert.DoesNotContain("نرخ‌ها و تنظیمات", body, StringComparison.Ordinal);
         Assert.DoesNotContain("کاربران و امنیت", body, StringComparison.Ordinal);
@@ -562,8 +562,8 @@ public sealed class VariantCWave1Tests(GameClubWebApplicationFactory factory) : 
         await page.FillAsync("#pin", "5678");
         await page.ClickAsync("#loginBtn");
         await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
-        await page.WaitForSelectorAsync(".cp-pick-row");
-        var body = await page.InnerTextAsync("#cpLayerRoot .cp-panel");
+        await page.WaitForSelectorAsync("#cpMoreSheet .cp-more-dest-row");
+        var body = await page.InnerTextAsync("#cpMoreSheet");
         Assert.Contains("نرخ‌ها و تنظیمات", body, StringComparison.Ordinal);
         Assert.Contains("کاربران و امنیت", body, StringComparison.Ordinal);
     }
