@@ -3,7 +3,7 @@
 **Feature dir**: `specs/063-shell-autostart-nonfatal`  
 **Resolved**: coordinator بن, ask-hs5emn, 2026-12-29 03:51 (UTC+3:30) — answers verbatim in [spec.md](./spec.md) § Clarifications.
 
-**0 open clarify questions.** Stage 1 r2 addresses PLAN NO-GO (stage2 REPORT). **STOP before implement** until `APPROVED`.
+**0 open clarify questions.** Stage 1 r3 addresses PLAN NO-GO on r2 ([REPORT-r2](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r2.md)). **STOP before implement** until `APPROVED`.
 
 **Q3 verbatim copy file (F-6)**: `/cursor/stores/bot/briefs/shell-autostart-p0/q3-copy.md` (sha256 `87d391d0551d4fdf4a1a59179e9dfcf6df7f1378ed63aaf89ad1326b6556f671`).
 
