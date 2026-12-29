@@ -40,11 +40,11 @@
 
   <Target Name="CopyKioskExeForSmoke" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net48'">
     <Copy
-      SourceFiles="..\..\src\GameClub.Kiosk\bin\$(Configuration)\net48\GameClub.Kiosk.exe"
+      SourceFiles="..\..\src\GameClub.Kiosk\bin\$(Configuration)\net48\win-x86\GameClub.Kiosk.exe"
       DestinationFolder="$(OutputPath)"
       SkipUnchangedFiles="true" />
     <Copy
-      SourceFiles="..\..\src\GameClub.Kiosk.Guard\bin\$(Configuration)\net48\GameClub.Kiosk.Guard.exe"
+      SourceFiles="..\..\src\GameClub.Kiosk.Guard\bin\$(Configuration)\net48\win-x86\GameClub.Kiosk.Guard.exe"
       DestinationFolder="$(OutputPath)"
       SkipUnchangedFiles="true" />
   </Target>
