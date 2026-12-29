@@ -627,6 +627,7 @@ function Invoke-CheckpointRegisterDailyBackup {
         [switch] $InternalTestPreflightThrow
     )
 
+    $global:CheckpointRegisterDailyBackupSucceeded = $false
     $taskName = "CheckpointDailyBackup"
     $registerLog = Join-Path $LogsDir "checkpoint-daily-backup-register.log"
     $upgradeLog = Join-Path $LogsDir "upgrade.log"

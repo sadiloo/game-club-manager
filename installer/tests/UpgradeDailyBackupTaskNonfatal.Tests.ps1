@@ -230,9 +230,8 @@ function New-InstallRoot {
     return $base
 }
 
-function Copy-Tools([string] $Install) {
+function Sync-InstallToolScripts([string] $Install) {
     $tools = Join-Path $Install "tools"
-    [void][System.IO.Directory]::CreateDirectory($tools)
     foreach ($name in @(
             "CheckpointInstall.Common.psm1",
             "Register-CheckpointDailyBackup.ps1",
@@ -241,8 +240,14 @@ function Copy-Tools([string] $Install) {
         )) {
         Copy-StubFile (Join-Path $toolsSrc $name) (Join-Path $tools $name)
     }
-    Write-BackupDailyHarnessStub (Join-Path $tools "backup-daily.ps1")
     Copy-StubFile (Join-Path $ciSrc "checkpoint-setup-exit-codes.ps1") (Join-Path $tools "checkpoint-setup-exit-codes.ps1")
+}
+
+function Copy-Tools([string] $Install) {
+    $tools = Join-Path $Install "tools"
+    [void][System.IO.Directory]::CreateDirectory($tools)
+    Sync-InstallToolScripts $Install
+    Write-BackupDailyHarnessStub (Join-Path $tools "backup-daily.ps1")
     $cfg = Join-Path $Install "config"
     [void][System.IO.Directory]::CreateDirectory($cfg)
     [void][System.IO.Directory]::CreateDirectory((Join-Path $Install "logs"))
@@ -560,6 +565,7 @@ function Invoke-PostinstallOnExisting {
         [string] $FailModeEnv,
         [hashtable] $ExtraEnv = @{}
     )
+    Sync-InstallToolScripts $Work.Install
     $wrapper = Join-Path $Work.Install "postinstall-wrap.ps1"
     Write-PostinstallServiceWrapper $wrapper (Join-Path $Work.Tools "server-postinstall.ps1") $Work.StubDir
     $envDelta = @{
