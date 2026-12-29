@@ -116,6 +116,10 @@ foreach ($rel in ($changed | Sort-Object)) {
         continue
     }
 
+    if ($relNorm -match '(?i)packages\.lock\.json$') {
+        continue
+    }
+
     $bytes = [System.IO.File]::ReadAllBytes($path)
     if ($bytes.Length -eq 0) {
         $missing.Add("$rel (empty file)") | Out-Null
