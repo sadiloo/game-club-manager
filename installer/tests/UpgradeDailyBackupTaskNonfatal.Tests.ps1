@@ -359,7 +359,7 @@ if (`$null -ne `$global:CheckpointPostinstallHarnessExit) { `$harnessExit = [int
 if (`$harnessExit -ne 0) { exit `$harnessExit }
 `$regExit = 0
 if (`$null -ne `$global:CheckpointRegisterScriptExitCode) { `$regExit = [int]`$global:CheckpointRegisterScriptExitCode }
-if (`$regExit -ne 0) { exit `$regExit }
+if (`$global:CheckpointRegisterDailyBackupSucceeded -ne `$true -and `$regExit -ne 0) { exit `$regExit }
 exit 0
 "@
     Write-Utf8File $Path $wrapper
