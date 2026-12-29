@@ -81,13 +81,40 @@
     .cp-scrim { position: fixed; inset: 0; background: var(--cp-scrim); z-index: 1000; }
     .cp-scrim.hidden { display: none; }
     html[data-theme="light"] { --cp-scrim: color-mix(in srgb, var(--cp-text) 42%, transparent); }
-  .cp-sheet-handle {
+  .cp-sheet-handle-wrap {
       display: none;
+      height: 12px;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .cp-sheet-handle {
       width: 44px; height: 4px; border-radius: 999px; background: var(--cp-border-strong);
-      margin: 0 auto 10px;
+      margin: 0;
+      pointer-events: none;
     }
     @media (max-width: 599px) {
-      .cp-panel.cp-mode-sheet .cp-sheet-handle { display: block; }
+      .cp-panel.cp-mode-sheet .cp-sheet-handle-wrap { display: flex; }
+    }
+    #cpMoreSheet.cp-panel-nav-more,
+    .cp-panel.cp-panel-nav-more { background: var(--cp-surface); padding: 16px; box-sizing: border-box; }
+    html[data-theme="dark"] #cpMoreSheet.cp-panel-nav-more,
+    html[data-theme="dark"] .cp-panel.cp-panel-nav-more { background: var(--cp-surface); }
+    .cp-more-sheet-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: 100%; }
+    .cp-more-dest-row {
+      width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px;
+      border: none; border-radius: var(--cp-radius-md, 8px); background: var(--cp-surface2); color: var(--cp-text);
+      font: inherit; font-size: 14px; font-weight: 500; text-align: right; cursor: pointer;
+    }
+    .cp-more-theme-row {
+      width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px;
+      border: 1px solid var(--cp-border); border-radius: var(--cp-radius-md, 8px); background: transparent; color: var(--cp-text);
+      font: inherit; font-size: 14px; font-weight: 500; text-align: right; cursor: pointer;
+    }
+    .cp-more-logout-row {
+      width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px;
+      border: none; border-radius: var(--cp-radius-md, 8px); background: transparent; color: var(--cp-error-fg);
+      font: inherit; font-size: 14px; font-weight: 500; text-align: right; cursor: pointer;
     }
     .cp-panel {
       position: fixed; z-index: 1001; background: var(--cp-elevated); color: var(--cp-text);
@@ -420,7 +447,8 @@
     .nav-item:hover { background: var(--cp-surface-raised); }
     .nav-item[aria-current="page"] { background: var(--cp-primary-soft); color: var(--cp-primary); font-weight: 600; }
     .nav-item[aria-current="page"]::after { content: ""; position: absolute; inset-block: 8px; inset-inline-end: 0; width: 3px; background: var(--cp-primary); border-radius: 4px; }
-    .nav-pending-badge { min-width: 20px; height: 20px; border-radius: 999px; background: var(--cp-danger); color: var(--cp-surface); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; margin-inline-start: auto; }
+    .nav-pending-badge { min-width: 20px; height: 20px; border-radius: var(--cp-radius-pill, 999px); background: var(--cp-error-dot); color: var(--cp-on-primary); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; margin-inline-start: auto; }
+    #navBottomNav .nav-pending-badge { background: var(--cp-error-dot); color: var(--cp-on-primary); }
     .nav-item-icon {
       display: inline-block; width: 20px; height: 20px; flex-shrink: 0;
       background-color: currentColor; mask-repeat: no-repeat; mask-position: center; mask-size: 20px 20px;
@@ -448,32 +476,48 @@
       #firstRunSetup .setup-columns { flex-direction: row; align-items: stretch; }
       #firstRunSetup .setup-columns .setup-card { flex: 1; min-width: 0; }
     }
+    :root { --cp-safe-bottom: env(safe-area-inset-bottom, 0px); }
     #navBottomNav {
       display: none; position: fixed; inset-inline: 0; bottom: 0; z-index: 900;
-      height: 64px; max-height: 64px; box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 0px);
+      box-sizing: border-box; min-height: 64px;
+      height: calc(64px + var(--cp-safe-bottom));
+      padding-bottom: var(--cp-safe-bottom);
       background: var(--cp-elevated); border-top: 1px solid var(--cp-border);
-      box-sizing: border-box; overflow: hidden; max-width: 100vw;
+      max-width: 100vw; align-items: stretch;
     }
-    body.cp-layer-open #navBottomNav { display: none !important; }
-    .nav-bottom-tabs { display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; margin: 0; padding: 2px 4px; list-style: none; gap: 0; box-sizing: border-box; height: 56px; align-items: stretch; }
-    .nav-bottom-tabs > li { flex: 1 1 0; min-width: 0; display: flex; }
+    .nav-bottom-tabs {
+      display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; margin: 0;
+      padding: 8px; list-style: none; gap: 4px; box-sizing: border-box;
+      min-height: 64px; height: 64px; align-items: stretch; flex: 1;
+    }
+    .nav-bottom-tabs > li { flex: 1 1 0; min-width: 0; display: flex; height: 48px; align-self: center; }
     .nav-bottom-tab {
       width: 100%; min-width: 0; padding: 0 2px; box-sizing: border-box;
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-      min-height: 44px; max-height: 56px; border: none; background: transparent; color: var(--cp-muted);
-      font: inherit; font-size: 10px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; border-radius: var(--cp-radius-sm); position: relative;
+      height: 48px; min-height: 44px; border: none; background: transparent; color: var(--cp-muted);
+      font: inherit; font-size: 11px; font-weight: 700; line-height: 16px; cursor: pointer; white-space: nowrap; overflow: hidden;
+      border-radius: var(--cp-radius-md, 8px); position: relative;
     }
-    .nav-bottom-tab[aria-current="page"] { color: var(--cp-primary); background: var(--cp-primary-soft); font-weight: 600; }
+    .nav-bottom-tab[aria-current="page"] {
+      color: var(--cp-primary-soft-text); background: var(--cp-primary-soft); font-weight: 700;
+    }
+    .nav-bottom-tab[aria-current="page"]::before {
+      content: ""; position: absolute; top: 0; inset-inline: 8px; height: 3px;
+      background: var(--cp-primary); border-radius: var(--cp-radius-pill, 999px); pointer-events: none;
+    }
+    @media (forced-colors: active) {
+      .nav-bottom-tab[aria-current="page"]::before { background: Highlight; }
+    }
     .nav-bottom-tab .nav-item-icon { width: 22px; height: 22px; mask-size: 22px 22px; -webkit-mask-size: 22px 22px; }
     #appMainScroll {
-      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-      scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(88px + var(--cp-safe-bottom));
+      scroll-padding-bottom: calc(88px + var(--cp-safe-bottom));
       box-sizing: border-box;
     }
     @media (max-height: 420px) {
       #appMainScroll {
-        padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-        scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+        padding-bottom: calc(120px + var(--cp-safe-bottom));
+        scroll-padding-bottom: calc(120px + var(--cp-safe-bottom));
       }
       #appScrollSpacer { height: 140px; }
     }
@@ -485,7 +529,7 @@
       #pendingWalletPanel, #pendingC2cPanel, #manualSettlePanel { margin-bottom: 12px; }
       #appMainScroll {
         overflow-y: auto;
-        max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px));
+        max-height: calc(100dvh - 64px - var(--cp-safe-bottom));
       }
       #appScrollSpacer { height: 88px; pointer-events: none; flex-shrink: 0; }
       #app:not(.hidden) { grid-template-columns: 1fr; }
@@ -499,7 +543,7 @@
     }
     @media (max-width: 599px) {
       .cp-toast-host {
-        left: 16px; right: 16px; bottom: calc(64px + 16px + env(safe-area-inset-bottom, 0px));
+        left: 16px; right: 16px; bottom: calc(64px + 16px + var(--cp-safe-bottom));
       }
     }
     @media (max-width: 360px) {
@@ -507,8 +551,8 @@
       .nav-bottom-tab .nav-item-icon { width: 24px; height: 24px; mask-size: 24px 24px; -webkit-mask-size: 24px 24px; }
       #appScrollSpacer { height: 160px; }
       #appMainScroll {
-        padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-        scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+        padding-bottom: calc(120px + var(--cp-safe-bottom));
+        scroll-padding-bottom: calc(120px + var(--cp-safe-bottom));
       }
     }
     #app[data-nav-mode="single"][data-nav-active="hall"] :is(#manualSettlePanel, #pendingC2cPanel, #pendingWalletPanel, #shiftPanel, #reportsPanel, #invoicePanel, #managerPanel) { display: none !important; }
@@ -857,8 +901,8 @@
     </section>
     <div id="appScrollSpacer" aria-hidden="true"></div>
     </div>
-    <nav id="navBottomNav" aria-label="ناوبری پایین">
-      <ul class="nav-bottom-tabs" role="tablist"></ul>
+    <nav id="navBottomNav" aria-label="ناوبری اصلی">
+      <ul class="nav-bottom-tabs"></ul>
     </nav>
   </section>
   <div id="cpLayerRoot"></div>
