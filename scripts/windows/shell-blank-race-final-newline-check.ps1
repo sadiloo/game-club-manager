@@ -63,7 +63,34 @@ if ($changed.Count -lt 1) {
     exit 1
 }
 
-$skipSuffixes = @(".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".dll", ".exe", ".trx")
+$skipSuffixes = @(
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".dll", ".exe", ".trx",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot"
+)
+
+function Test-ShellBlankRaceNewlineSkipBinary {
+    param([byte[]] $Bytes)
+
+    if ($Bytes.Length -ge 4) {
+        $sig = [System.Text.Encoding]::ASCII.GetString($Bytes, 0, 4)
+        if ($sig -eq "wOF2" -or $sig -eq "wOFF" -or $sig -eq "OTTO") {
+            return $true
+        }
+
+        if ($Bytes[0] -eq 0 -and $Bytes[1] -eq 1 -and $Bytes[2] -eq 0 -and $Bytes[3] -eq 0) {
+            return $true
+        }
+    }
+
+    foreach ($b in $Bytes) {
+        if ($b -eq 0) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
 $missing = New-Object System.Collections.Generic.List[string]
 
 foreach ($rel in ($changed | Sort-Object)) {
@@ -92,6 +119,10 @@ foreach ($rel in ($changed | Sort-Object)) {
     $bytes = [System.IO.File]::ReadAllBytes($path)
     if ($bytes.Length -eq 0) {
         $missing.Add("$rel (empty file)") | Out-Null
+        continue
+    }
+
+    if (Test-ShellBlankRaceNewlineSkipBinary -Bytes $bytes) {
         continue
     }
 
