@@ -69,22 +69,33 @@ internal static class WindowPlacementStore
         }
     }
 
-    public static void Save(Window window, bool trayHintShown)
+    public static void Save(Window window, bool trayHintShown) => TrySave(window, trayHintShown);
+
+    public static bool TrySave(Window window, bool trayHintShown)
     {
-        var bounds = window.WindowState == WindowState.Normal
-            ? new Rect(window.Left, window.Top, window.Width, window.Height)
-            : window.RestoreBounds;
-        var placement = Normalize(new WindowPlacement
+        try
         {
-            Left = bounds.Left,
-            Top = bounds.Top,
-            Width = bounds.Width,
-            Height = bounds.Height,
-            IsMaximized = window.WindowState == WindowState.Maximized,
-            TrayHintShown = trayHintShown,
-        });
-        Directory.CreateDirectory(ShellPaths.ShellRoot);
-        File.WriteAllText(ShellPaths.WindowJsonPath, JsonSerializer.Serialize(placement));
+            var bounds = window.WindowState == WindowState.Normal
+                ? new Rect(window.Left, window.Top, window.Width, window.Height)
+                : window.RestoreBounds;
+            var placement = Normalize(new WindowPlacement
+            {
+                Left = bounds.Left,
+                Top = bounds.Top,
+                Width = bounds.Width,
+                Height = bounds.Height,
+                IsMaximized = window.WindowState == WindowState.Maximized,
+                TrayHintShown = trayHintShown,
+            });
+            Directory.CreateDirectory(ShellPaths.ShellRoot);
+            File.WriteAllText(ShellPaths.WindowJsonPath, JsonSerializer.Serialize(placement));
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            ShellSeams.WriteShellLog($"window-placement-save-failed exception={ex.GetType().Name}");
+            return false;
+        }
     }
 
     public static bool TrayHintShown => Load().TrayHintShown;
