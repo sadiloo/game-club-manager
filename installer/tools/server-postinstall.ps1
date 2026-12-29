@@ -436,7 +436,9 @@ if (Test-Phase @("backup")) {
         if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
     }
     & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -FailureMode Stop -LogsDir $logsDir -InstallDir $layout.InstallRoot -InstallPhase $InstallPhase
-    if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { Stop-CheckpointPostinstallWithExit -ExitCode ([int]$global:CheckpointRegisterScriptExitCode) }
+    if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) {
+        Exit-CheckpointPostinstallFailure -Phase $InstallPhase -InstallerExitCode ([int]$global:CheckpointRegisterScriptExitCode)
+    }
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 

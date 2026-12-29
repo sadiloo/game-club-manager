@@ -778,7 +778,7 @@ try {
         $ut = [System.IO.File]::ReadAllText($ul)
         if ($ut -notmatch 'downtimeSeconds=') { Add-Fail "C8 missing downtimeSeconds= in upgrade.log" }
     }
-    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off"
+    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "install" -FailModeEnv "off"
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 backup phase exit $($w.Result.ExitCode)" }
     $chg2 = Get-SchtasksChangeCount $w.StubDir
     if ($chg2 -lt 1) { Add-Fail "C8 backup success expected /Change count>=1 got $chg2" }
