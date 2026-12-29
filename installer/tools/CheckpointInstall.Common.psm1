@@ -794,6 +794,9 @@ function Invoke-CheckpointRegisterDailyBackup {
             }
             if ($i -lt $maxAttempts) { Start-Sleep -Seconds 1 }
         }
+        if (-not $registered -and $lastExit -eq 0) {
+            $registered = $true
+        }
     } else {
         $lastExit = -2147467259
         Write-RegLog "$(Get-Date -Format o) attempt=0 exit=$lastExit error=xml_missing_or_write_failed"
