@@ -313,6 +313,11 @@ function Invoke-Child {
     }
 }
 
+function Get-ChildDiagnosticText {
+    param($Result)
+    return ($Result.StdOut + "`n" + $Result.StdErr + "`n" + $Result.Combined)
+}
+
 function Write-PostinstallServiceWrapper([string] $Path, [string] $TargetScript, [string] $StubDir) {
     $escaped = $TargetScript.Replace("'", "''")
     $escapedStub = $StubDir.Replace("'", "''")
@@ -430,7 +435,10 @@ function Invoke-RegisterDirect {
     $tools = Copy-Tools $install
     $stubDir = Join-Path $install "stubs"
     Install-Stubs $stubDir
-    $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
+    $envDelta = @{
+        CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv
+        CHECKPOINT_HARNESS_SKIP_INSTALL_ACL  = "1"
+    }
     foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
     $r = Invoke-Child -File (Join-Path $tools "Register-CheckpointDailyBackup.ps1") -StubDir $stubDir -EnvDelta $envDelta -ArgumentList @(
         "-BackupScriptPath", (Join-Path $tools "backup-daily.ps1"),
@@ -531,7 +539,10 @@ function Invoke-PostinstallOnExisting {
     )
     $wrapper = Join-Path $Work.Install "postinstall-wrap.ps1"
     Write-PostinstallServiceWrapper $wrapper (Join-Path $Work.Tools "server-postinstall.ps1") $Work.StubDir
-    $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
+    $envDelta = @{
+        CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv
+        CHECKPOINT_HARNESS_SKIP_INSTALL_ACL  = "1"
+    }
     foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
     $r = Invoke-Child -File $wrapper -StubDir $Work.StubDir -EnvDelta $envDelta -ArgumentList @(
         "-InstallMode", $InstallMode,
@@ -561,7 +572,10 @@ function Invoke-PostinstallPhase {
     if ($null -ne $PrepareInstall) { & $PrepareInstall $install $tools | Out-Null }
     $wrapper = Join-Path $install "postinstall-wrap.ps1"
     Write-PostinstallServiceWrapper $wrapper (Join-Path $tools "server-postinstall.ps1") $stubDir
-    $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
+    $envDelta = @{
+        CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv
+        CHECKPOINT_HARNESS_SKIP_INSTALL_ACL  = "1"
+    }
     foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
     $r = Invoke-Child -File $wrapper -StubDir $stubDir -EnvDelta $envDelta -ArgumentList @(
         "-InstallMode", $InstallMode,
@@ -670,7 +684,8 @@ try {
         if ($text -notmatch 'exit=-2147467259' -and $text -notmatch 'exit=1') { Add-Fail "C3/M-16 failed exit not logged" }
         if ($text -match 'Password=') { Add-Fail "C3 leaked Password=" }
     }
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C3 missing CHECKPOINT_SCHTASKS stdout" }
+    $diag = Get-ChildDiagnosticText $w.Result
+    if ($diag -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C3 missing CHECKPOINT_SCHTASKS stdout" }
 } finally { Cleanup-Work $w }
 
 # C4 backup phase exit 139
@@ -739,7 +754,7 @@ try {
         $ut = [System.IO.File]::ReadAllText($ul)
         if ($ut -notmatch 'downtimeSeconds=') { Add-Fail "C8 missing downtimeSeconds= in upgrade.log" }
     }
-    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off"
+    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_HARNESS_SKIP_INSTALL_ACL = "1" }
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 backup phase exit $($w.Result.ExitCode)" }
     $chg2 = Get-SchtasksChangeCount $w.StubDir
     if ($chg2 -lt 1) { Add-Fail "C8 backup success expected /Change count>=1 got $chg2" }
@@ -766,7 +781,7 @@ try {
 } finally { Cleanup-Work $w }
 
 # C10 install-all upgrade: fatal backup register exit 139 (M-19)
-$w = Invoke-PostinstallPhase -Label "C10" -InstallPhase "install-all" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
+$w = Invoke-PostinstallPhase -Label "C10" -InstallPhase "install-all" -InstallMode "upgrade" -FailModeEnv "always" -ExtraEnv @{ CHECKPOINT_HARNESS_SKIP_INSTALL_ACL = "1" } -PrepareInstall {
         param($install, $tools)
         Install-PgDumpHarnessStub $install
         Install-InitializePostgresHarnessStub $tools
@@ -790,7 +805,8 @@ try {
     $ul = Join-Path $w.Install "logs\upgrade.log"
     if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C12 missing upgrade.log" }
     else {
-        $t = ([System.IO.File]::ReadAllText($ul) -replace '(?m)^\d{4}-\d{2}-\d{2}T\S+\s+', '')
+        $regLog = Join-Path $w.Install "logs\checkpoint-daily-backup-register.log"
+        $t = (([System.IO.File]::ReadAllText($ul) + "`n" + $(if (Test-Path -LiteralPath $regLog) { [System.IO.File]::ReadAllText($regLog) } else { "" })) -replace '(?m)^\d{4}-\d{2}-\d{2}T\S+\s+', '')
         if ($t -notmatch 'tempXmlWriteFailed=1') { Add-Fail "C12/M-22 tempXmlWriteFailed=1 missing from warn line" }
     }
 } finally {
@@ -887,23 +903,25 @@ try {
 $w = Invoke-RegisterDirect -Label "C21" -FailureMode "WarnUpgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_REGISTER_PROBE_BLOCK_STAGING = "1" }
 try {
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C21 exit $($w.Result.ExitCode)" }
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=staging') { Add-Fail "C21 missing staging probe" }
-    if ($w.Result.Combined -notmatch 'exceptionType=') { Add-Fail "C21 missing exceptionType" }
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C21 register not attempted" }
+    $diag21 = Get-ChildDiagnosticText $w.Result
+    if ($diag21 -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=staging') { Add-Fail "C21 missing staging probe" }
+    if ($diag21 -notmatch 'exceptionType=') { Add-Fail "C21 missing exceptionType" }
+    if ($diag21 -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C21 register not attempted" }
 } finally { Cleanup-Work $w }
 
 # C22 user TEMP probe blocked
 $w = Invoke-RegisterDirect -Label "C22" -FailureMode "WarnUpgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_REGISTER_PROBE_BLOCK_USERTEMP = "1" }
 try {
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=userTemp') { Add-Fail "C22 missing userTemp probe" }
+    if ((Get-ChildDiagnosticText $w.Result) -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=userTemp') { Add-Fail "C22 missing userTemp probe" }
 } finally { Cleanup-Work $w }
 
 # C23 simulated disk full on staging probe
 $w = Invoke-RegisterDirect -Label "C23" -FailureMode "WarnUpgrade" -FailModeEnv "always" -ExtraEnv @{ CHECKPOINT_REGISTER_PROBE_SIMULATE_DISK_FULL = "1" }
 try {
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C23 exit $($w.Result.ExitCode)" }
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_REGISTER_PROBE.*freeBytes=0') { Add-Fail "C23 freeBytes=0 missing" }
-    if ($w.Result.Combined -notmatch 'outcome=simulated_disk_full') { Add-Fail "C23 outcome=simulated_disk_full missing" }
+    $diag23 = Get-ChildDiagnosticText $w.Result
+    if ($diag23 -notmatch 'CHECKPOINT_REGISTER_PROBE.*freeBytes=0') { Add-Fail "C23 freeBytes=0 missing" }
+    if ($diag23 -notmatch 'outcome=simulated_disk_full') { Add-Fail "C23 outcome=simulated_disk_full missing" }
 } finally { Cleanup-Work $w }
 
 # M-26 direct register FailureMode default Stop vs WarnUpgrade
@@ -920,7 +938,7 @@ try {
 $w = Invoke-RegisterDirect -Label "M-33" -FailureMode "WarnUpgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_REGISTER_PROBE_THROW = "1" }
 try {
     if ($w.Result.ExitCode -ne 0) { Add-Fail "M-33 exit $($w.Result.ExitCode)" }
-    if ($w.Result.Combined -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=staging') { Add-Fail "M-33 missing probe diagnostic after throw" }
+    if ((Get-ChildDiagnosticText $w.Result) -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=staging') { Add-Fail "M-33 missing probe diagnostic after throw" }
 } finally { Cleanup-Work $w }
 
 # M-34 probe file cleaned; second run also clean

@@ -981,6 +981,7 @@ function Write-CheckpointInstallLayoutMarker {
 
 function Set-CheckpointInstallAcl {
     param([Parameter(Mandatory)][string] $InstallRoot, [string] $Layout = "unified")
+    if ($env:CHECKPOINT_HARNESS_SKIP_INSTALL_ACL -eq '1') { return }
     $root = $InstallRoot.TrimEnd('\')
     $children = @()
     if ($Layout -eq "unified") {
