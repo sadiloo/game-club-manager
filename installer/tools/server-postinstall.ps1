@@ -258,6 +258,10 @@ if ($InstallMode -eq "upgrade") {
         }
         & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") @regArgs
         if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { Stop-CheckpointPostinstallWithExit -ExitCode ([int]$global:CheckpointRegisterScriptExitCode) }
+        if ([int]$global:CheckpointRegisterScriptExitCode -eq 0) {
+            $warnTaskFlag = Join-Path $logsDir "backup-task-missing.flag"
+            if (Test-Path -LiteralPath $warnTaskFlag) { Remove-Item -LiteralPath $warnTaskFlag -Force -ErrorAction SilentlyContinue }
+        }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             Start-Service CheckpointServer -ErrorAction Stop
