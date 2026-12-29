@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 2 Spec Kit **r4** (PLAN r3 NO-GO → [REPORT-r3.md](/cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r3.md) sha256 `055e1968f93f0b0d0bf2d47db3191a2b92f7e92d9b379295ffc8603c1cd46a79`). **`specify` + `clarify` (resolved) + `plan` + `tasks`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
+**Status**: Stage 2 Spec Kit **r5** (PLAN r4 NO-GO → [REPORT-r4.md](/cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r4.md) sha256 `100bf4d42d7c77b5d30e401dfe88c345a5f990586a9590353fda32b2a9875df0`). **`specify` + `clarify` (resolved) + `plan` + `tasks`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
 
 **Input**: Ui/Ux hall gap **G-10** — binding brief `/cursor/stores/bot/briefs/hall-grid-row-fields/01-hall.md` (sha256 **`cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1`**), line ~239, § D-H4 (~306), D-H5 (~307). Server-only additive JSON on `GET /api/operator/grid`.
 

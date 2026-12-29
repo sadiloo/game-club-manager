@@ -1,8 +1,8 @@
-# Tasks: Hall grid row fields — r4
+# Tasks: Hall grid row fields — r5
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (REPORT-r3 `055e1968`, BL-R3-1/2)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (REPORT-r4 `100bf4d4`, BL-R4-1/2)  
 **Branch**: `cursor/hall-grid-row-fields`  
-**Status**: Stage 2 r4 — **STOP before implement**.
+**Status**: Stage 2 r5 — **STOP before implement**.
 
 **Test DB**: `GAMECLUB_TEST_DATABASE` with **`gameclub_test_`** prefix (**F-3**).
 
@@ -16,7 +16,7 @@
 
 - [ ] T000 `APPROVED: implement specs/066-hall-grid-row-fields`
 - [ ] T001 PR-R1 merged; rebase; diff ∩ PR-R1 methods = ∅
-- [ ] T002 r4: fixture table + M1–M27 in plan
+- [ ] T002 r5: fixture literals FX-07/09/16/12/18 per REPORT-r4
 
 ---
 
@@ -31,6 +31,7 @@
 - [ ] **T1.30** Playing tile: legacy `status`, `groupId`, `linkedCustomer`, `amountToman` unchanged (**M14**)
 - [ ] **T1.31** Buffet `buffet-only`: all **six** new keys present; every value **null** (**M19**, **M20**)
 - [ ] **T1.32** Idle **Free**, **Broken**, **Reserved**: `activeElapsedSeconds` **null** (**M5**)
+- [ ] **T1.33** Idle Free: `startedAtUtc` **null** (**F-4**)
 
 ### Duration prepaid + numerics (M11–M12)
 
@@ -43,31 +44,31 @@
 
 ### Literal elapsed — FX table (M3–M4, M7–M8, M24–M27)
 
-- [ ] **T1.5** FX-01 Playing + pause → **1200** active (**M3**, **M4**, **M7**)
-- [ ] **T1.6** FX-02 Paused + open pause → **900** (**M8**)
+- [ ] **T1.5** FX-01 (PC pause **DB seed**) → **1200** (**M3**, **M4**, **M7**)
+- [ ] **T1.6** FX-02 (PC pause **DB seed**) → **900** (**M8**)
 - [ ] **T1.7** FX-03a **90** s; FX-03b **61** s
 - [ ] **T1.9** FX-04 PC waiting `FrozenAtUtc ≠ OpenedAtUtc` → **1080** (**M24**)
-- [ ] **T1.10** FX-05 Console waiting → **600**
+- [ ] **T1.10** FX-05 Console start **14:50**, freeze **15:00**, rate seeded **110k** → **600**
 - [ ] **T1.11** FX-06 Manual checkpoint anchor → **720** (**M25**)
-- [ ] **T1.12** FX-07 Manual no checkpoint → **480**
+- [ ] **T1.12** FX-07 Manual no checkpoint, reject **14:08** → active **0** (not **480**) (**M25**, **M26**)
 - [ ] **T1.13** FX-08 Resolve manual; bill freeze; waiting elapsed == manual (**M26**)
 - [ ] **T1.14** Advance clock: frozen tiles unchanged (**M16**)
-- [ ] **T1.15** FX-09 Waiting + pause history → **540** (**M27**)
+- [ ] **T1.15** FX-09 (PC pause **DB seed**) waiting → **420** (**M27**)
 
 ### Stored amount max (M17–M18, M23) + DB guard
 
 - [ ] **T1.16** FX-10 Ss14-class: grid max literal **1200** @ 14:19, 14:25, 14:30; DB unchanged (**M17**)
-- [ ] **T1.17** FX-11a/11b: pre-game literal **1020**; post-game-change literal **1200** (not only DB) (**M18**)
-- [ ] **T1.18** FX-12 PC internet toggle: grid max = post-toggle **hand literal** (**M18** pattern)
-- [ ] **T1.19** FX-13 PC `ForAmount`: @ **14:30** assert max literal **1380**, active **1800** (**M23**)
-- [ ] **T1.20** Paused amount-prepaid: clock during pause → max literal unchanged (**BL-1d**)
+- [ ] **T1.17** FX-11a/11b: literals **1020** → **1200** (assert grid, not only DB) (**M18**)
+- [ ] **T1.18** FX-12 PC transfer normal→VIP: grid max literals **1800** then **1560** (**M18**)
+- [ ] **T1.19** FX-13 @ **14:30**: assert max literal **1380**, active **1800** (not **1860**) (**M23**)
+- [ ] **T1.20** FX-18 Paused amount-prepaid: max **1380** at **14:25** and **14:30** (**BL-1d**)
 - [ ] **T1.21** After T1.16–T1.20 GETs: DB `PrepaidBookedActiveSeconds`, `PrepaidEndAlertSent`, `RowVersion` unchanged
 
 ### Boundaries (M11 pattern)
 
 - [ ] **T1.22** FX-14 `cur == max` → **1800** / **1800**
 - [ ] **T1.23** FX-15 `cur == max + 1` → **1801** / **1800**
-- [ ] **T1.24** FX-16 day/night band **00:00–08:30** boundary; max literal **2100**
+- [ ] **T1.24** FX-16 band **00:00–08:30**; max literal **1620**
 
 ### Single `now` per GET (M15)
 
