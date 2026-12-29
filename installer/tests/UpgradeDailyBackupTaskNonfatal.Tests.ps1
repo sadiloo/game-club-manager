@@ -471,8 +471,7 @@ function Get-SchtasksChangeCount([string] $StubDir) {
 function Write-BackupDailyHarnessStub([string] $Path) {
     Write-Utf8File $Path @'
 param([string] $MigrateFromTaskArguments = "", [string] $ServerJsonPath = "", [switch] $ResolveSecondaryOnly)
-if ($ResolveSecondaryOnly) { exit 0 }
-if (-not [string]::IsNullOrWhiteSpace($MigrateFromTaskArguments) -and -not [string]::IsNullOrWhiteSpace($ServerJsonPath)) {
+if ($PSBoundParameters.ContainsKey("MigrateFromTaskArguments") -and -not [string]::IsNullOrWhiteSpace($ServerJsonPath)) {
     $sidecar = Join-Path (Split-Path -Parent $ServerJsonPath) "backup-settings.json"
     if ((Test-Path -LiteralPath $sidecar) -and -not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
         throw "harness backup-settings path blocked"
@@ -481,6 +480,7 @@ if (-not [string]::IsNullOrWhiteSpace($MigrateFromTaskArguments) -and -not [stri
         '{"secondaryBackupDir":""}' | Set-Content -LiteralPath $sidecar -Encoding UTF8
     }
 }
+if ($ResolveSecondaryOnly) { exit 0 }
 exit 0
 '@
 }
