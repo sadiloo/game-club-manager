@@ -1,13 +1,13 @@
 # Tasks: Console per-count default rates (067)
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (plan **r5**)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (plan **r6**)  
 **Branch**: `cursor/ps5-online-per-controller`  
 **Status**: Stage 1 — **STOP before implement**.  
 **Rule**: TDD RED→GREEN; allow-list only; **no `wwwroot/**`**; one migration after **065 AuthEpoch**; `gameclub_test_*` for DB tests.
 
 **Clarify**: **0 open** — Q1–Q5 + amendments in `spec.md`; BL-3 **(ii)** in plan §1.
 
-**Reports**: r4 closed BL-1..P-9; r5 closes REPORT-r4 BL-R4-1 + F-R4-1..4 (`b83a400d…b32a`).
+**Reports**: r5 closed BL-R4-1 + F-R4-1..4; r6 closes REPORT-r5 BL-R5-1 + F-R5-1..5 (`ff8a34d2…88d84`).
 
 ---
 
@@ -17,7 +17,7 @@
 - [ ] T001 **065 `AuthEpoch`** on `main`; 067 timestamp > latest after rebase (F-5)
 - [ ] T002 `APPROVED: implement specs/067-ps5-online-per-controller`
 - [ ] T003 Clarify + BL-3 **(ii)** locked in `spec.md` / `plan.md`
-- [ ] T004 Stage 3 allow-list only (`plan.md` r5)
+- [ ] T004 Stage 3 allow-list only (`plan.md` r6)
 
 ---
 
@@ -51,7 +51,8 @@
 - [ ] T2.8 Bill literals: 37 min day/night; cross 08:00–09:00 **195_000**; 08:10–08:47 **125_000**; 10% then 10_000 fixed **85_000** (wrong order **90_000**); 100% → **0**
 - [ ] T2.9 `xbox` legacy path **(a)** count 2 day 37 min **65_000**
 - [ ] T2.10 Mid-session count 1→3 on post-edit per-count snapshot uses 3-count rate
-- [ ] T2.11 **BL-R4-1 / MK-18** server integration: `xbox` Console, PUT day 100k/night 150k; `LoadAsync` or HTTP bill — night 37 min **95_000**; 08:00–09:00 **125_000** (hand math in `plan.md` §1.1)
+- [ ] T2.11 **BL-R4-1 / MK-18** (`F-R5-2,F-R5-3`): DB insert `xbox` Console group; station via **stations/admin** API; PUT rates; **HTTP bill/quote only** — night 37 min **95_000**; cross 08:00–09:00 **125_000** (`plan.md` §1.1)
+- [ ] T2.12 **BL-R5-1 / MK-19**: `xbox` online **2p** session → bill 37 min **daytime** via **HTTP** through **persisted snapshot** → **65_000** (100_000×37/60→61_667→65_000; `plan.md` §1.2)
 
 ---
 
@@ -87,9 +88,9 @@
 
 ## Phase 6 — GREEN (allow-list)
 
-- [ ] T6.1 `RateCardBuilder`/`RateCard` `OnlinePerCountGroupIds` at construction + `Catalog.cs` legacy-null (**F-R4-1**, **MK-06**, **13**, **14**)
+- [ ] T6.1 `RateCardBuilder`/`RateCard` id set; **`DeserializeSnapshot` + `LoadAsync`** query `station_groups` (**BL-R5-1**); `Catalog.cs` legacy-null (**F-R4-1**, **MK-06**, **13**, **14**, **19**)
 - [ ] T6.2 `ConsoleTableRateAdminService` (F-R4-4 Kind predicate)
-- [ ] T6.3 Seed, cards, `LiveDatabaseReset`; **`BuildCardFromDbLines` §1.1** — generic `{groupId}-special-hours` bands + `AddBandRate` (**MK-18**)
+- [ ] T6.3 Seed, cards, `LiveDatabaseReset`; **`BuildCardFromDbLines` §1.1** — ps5 band unconditional (**F-R5-1**); generic `{groupId}-special-hours` (**MK-18**)
 - [ ] T6.4 `GameTariffService.ConsoleRateKeysAsync` (F-2)
 - [ ] T6.5 Migration `067ConsolePerCountDefaultRates` + Designer + snapshot
 - [ ] T6.6 Update tests that assumed console online null rows
@@ -98,7 +99,7 @@
 
 ## Phase 7 — Mutants + regression
 
-- [ ] T7.1 **MK-01..MK-18** killed by named tests
+- [ ] T7.1 **MK-01..MK-19** killed by named tests
 - [ ] T7.2 `VariantCWave2*` console/table; PC; game online single-row unchanged
 - [ ] T7.3 `scripts/agent/test.sh all` green
 

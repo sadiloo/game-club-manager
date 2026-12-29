@@ -4,7 +4,7 @@
 **Spec**: `spec.md` § Clarifications  
 **Round**: complete — Q1–Q5 locked (بن technical, 2026-12-29 ~04:57; amendments ~05:06; **BL-3 (ii)** owner lock r4).
 
-**0 open clarify questions.** Plan **r5** closes REPORT-r4 BL-R4-1 + F-R4-1..4 (`b83a400d…b32a`).
+**0 open clarify questions.** Plan **r6** closes REPORT-r5 BL-R5-1 + F-R5-1..5 (`ff8a34d2…88d84`).
 
 ---
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 1 Spec Kit — plan **r5** (REPORT-r4 BL-R4-1 + F-R4-1..4). **0 open clarify questions**. **STOP before implement**. **NO PR this push**. **NO product code**.
+**Status**: Stage 1 Spec Kit — plan **r6** (REPORT-r5 BL-R5-1 + F-R5-1..5). **0 open clarify questions**. **STOP before implement**. **NO PR this push**. **NO product code**.
 
 **Scope (owner)**: **Group-default** per-controller matrices (online **and** offline, 1–4 controllers) for **every** `StationKind.Console` station group — the **bottom layer** of the rate model. Station price groups and per-game per-count rates are **spec 068** (documented in `plan.md` § Resolver extensibility only).
 
@@ -23,7 +23,7 @@
 After Stage 3 (post-GO):
 
 1. **Group-default** per-count **online** base rates (and persisted offline matrices) for **all** `StationKind.Console` groups: editable, in `rate_lines`, used at session start (D-R1).
-2. **Admin + billing** share **F-R4-4** Kind scope; **billing** uses **BL-3 (ii)** — `RateCard.OnlinePerCountGroupIds` on the built card; `BuildCardFromDbLines` wires night bands for every in-scope group (**BL-R4-1**).
+2. **Admin + billing** share **F-R4-4** Kind scope; **`LoadAsync` / `DeserializeSnapshot`** rebuild `OnlinePerCountGroupIds` from current `station_groups` (**BL-R5-1**); night bands per §1.1 (**BL-R4-1**).
 3. **Legacy snapshots**: per-slice null-row rule for console **online** (see `plan.md` §3); per-count slices strict (Q5-A). Live DB after Up: strict only.
 4. **Migration**: all console online null rows → counts 1–4; duplicate null per slice fails Up (P-2); Down idempotent (P-1, P-3).
 5. **Seed / reset**: per-count online rows (pilot: 170_000 day / 220_000 night), no null.
@@ -40,7 +40,7 @@ After Stage 3 (post-GO):
 
 ### Stage 3 allow-list
 
-See `plan.md` r4.
+See `plan.md` r6.
 
 ### Strictly forbidden (Stage 3)
 
@@ -147,4 +147,4 @@ After Up with equal copy, new sessions match pre-migration hourly for each count
 | **Q4** | **A** | `rate_lines` base + band. |
 | **Q5** | **A** | Exact match; legacy-null per slice (P-4). |
 
-**Reports**: REPORT-r4 `b83a400d…b32a`; prior rounds closed. Roster: `clarify-questions.md` (**RESOLVED**).
+**Reports**: REPORT-r5 `ff8a34d2…88d84`; prior rounds closed. Roster: `clarify-questions.md` (**RESOLVED**).
