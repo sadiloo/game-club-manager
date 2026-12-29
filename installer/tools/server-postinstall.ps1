@@ -257,7 +257,11 @@ if ($InstallMode -eq "upgrade") {
             InternalTestPreflightThrow   = [bool]$script:CheckpointInternalTestPreflightThrow
         }
         & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") @regArgs
-        if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { Stop-CheckpointPostinstallWithExit -ExitCode ([int]$global:CheckpointRegisterScriptExitCode) }
+        if ($global:CheckpointRegisterDailyBackupSucceeded -eq $true) {
+            Remove-CheckpointFileSafe -Path (Join-Path $logsDir "backup-task-missing.flag")
+        } elseif ([int]$global:CheckpointRegisterScriptExitCode -ne 0) {
+            Stop-CheckpointPostinstallWithExit -ExitCode ([int]$global:CheckpointRegisterScriptExitCode)
+        }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             Start-Service CheckpointServer -ErrorAction Stop
@@ -441,7 +445,7 @@ if (Test-Phase @("backup")) {
         if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
     }
     & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -FailureMode Stop -LogsDir $logsDir -InstallDir $layout.InstallRoot -InstallPhase $InstallPhase
-    if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) {
+    if ($global:CheckpointRegisterDailyBackupSucceeded -ne $true -and [int]$global:CheckpointRegisterScriptExitCode -ne 0) {
         Exit-CheckpointPostinstallFailure -Phase $InstallPhase -InstallerExitCode ([int]$global:CheckpointRegisterScriptExitCode)
     }
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }

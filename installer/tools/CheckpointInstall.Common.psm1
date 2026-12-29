@@ -814,7 +814,7 @@ function Invoke-CheckpointRegisterDailyBackup {
             Write-RegLog "$(Get-Date -Format o) changeTzExit=$tzExit"
         }
         if ((Test-CheckpointFileExists $warnFlag) -or (Test-Path -LiteralPath $warnFlag)) {
-            try { Remove-Item -LiteralPath $warnFlag -Force -ErrorAction Stop } catch { Remove-CheckpointFileSafe -Path $warnFlag }
+            Remove-CheckpointFileSafe -Path $warnFlag
         }
         return @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }

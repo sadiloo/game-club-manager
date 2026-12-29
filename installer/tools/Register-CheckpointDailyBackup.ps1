@@ -22,6 +22,7 @@ function Complete-RegisterCheckpointDailyBackup([int] $ExitCode) {
 }
 
 $global:CheckpointRegisterScriptExitCode = 0
+$global:CheckpointRegisterDailyBackupSucceeded = $false
 
 if ([string]::IsNullOrWhiteSpace($BackupScriptPath)) {
     $BackupScriptPath = Join-Path $PSScriptRoot "backup-daily.ps1"
