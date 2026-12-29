@@ -33,6 +33,11 @@ if ([string]::IsNullOrWhiteSpace($LogsDir)) {
 }
 $installRoot = $layout.InstallRoot
 
+function Test-RegisterInvokeSucceeded([object] $Result) {
+    if ($global:CheckpointRegisterDailyBackupSucceeded -eq $true) { return $true }
+    return ($null -ne $Result) -and ($Result.Success -eq $true)
+}
+
 try {
     $result = Invoke-CheckpointRegisterDailyBackup `
         -BackupScriptPath $BackupScriptPath `
@@ -42,7 +47,7 @@ try {
         -FailureMode $FailureMode `
         -InstallPhase $InstallPhase `
         -InternalTestPreflightThrow:$InternalTestPreflightThrow
-    if ($result.Success) {
+    if (Test-RegisterInvokeSucceeded $result) {
         $global:CheckpointRegisterDailyBackupSucceeded = $true
         Write-Host "Register-CheckpointDailyBackup: task=CheckpointDailyBackup tehran=09:00"
         Complete-RegisterCheckpointDailyBackup 0
@@ -58,6 +63,11 @@ try {
 } catch {
     if ($FailureMode -eq "WarnUpgrade") {
         Write-Host "Register-CheckpointDailyBackup: warn unexpected $($_.Exception.Message)"
+        Complete-RegisterCheckpointDailyBackup 0
+        return
+    }
+    if (Test-RegisterInvokeSucceeded $null) {
+        Write-Host "Register-CheckpointDailyBackup: task=CheckpointDailyBackup tehran=09:00"
         Complete-RegisterCheckpointDailyBackup 0
         return
     }

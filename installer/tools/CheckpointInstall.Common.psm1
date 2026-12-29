@@ -640,6 +640,8 @@ function Invoke-CheckpointRegisterDailyBackup {
     $lastExit = 0
     $attempts = 0
     $taskPresent = "unknown"
+    $regInvokeResult = $null
+    $regInvokeThrow = $null
 
     function Write-RegLog([string] $Line) {
         Write-CheckpointInstallDiagnosticSafe -Path $registerLog -AppendLine -Line $Line | Out-Null
@@ -828,29 +830,30 @@ function Invoke-CheckpointRegisterDailyBackup {
             Remove-CheckpointFileSafe -Path $warnFlag
         }
         $global:CheckpointRegisterDailyBackupSucceeded = $true
-        return @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+        $regInvokeResult = @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }
-
-    if ($FailureMode -eq "WarnUpgrade") {
+    elseif ($FailureMode -eq "WarnUpgrade") {
         $warnLine = "CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED action=re-run_Setup_to_register_daily_backup freeTempMB=$($preflight['freeTempMB']) freeSystemMB=$($preflight['freeSystemMB']) freeDataMB=$($preflight['freeDataMB']) taskPresent=$taskPresent lastExit=$lastExit attempts=$attempts tempXmlWriteFailed=$([int]$tempXmlWriteFailed)"
         Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $warnLine" | Out-Null
         $persian = Get-CheckpointDailyBackupWarnPersianText
         Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $persian" | Out-Null
         Write-CheckpointInstallDiagnosticSafe -Path $warnFlag -Content "1" | Out-Null
-        return @{ Success = $false; Warn = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+        $regInvokeResult = @{ Success = $false; Warn = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }
-
-    if ($lastExit -eq 0 -and $taskPresent -eq "true") {
+    elseif ($lastExit -eq 0 -and $taskPresent -eq "true") {
         $global:CheckpointRegisterDailyBackupSucceeded = $true
-        return @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+        $regInvokeResult = @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }
-
-    throw "schtasks /Create failed for $taskName (exit $lastExit)"
+    else {
+        $regInvokeThrow = "schtasks /Create failed for $taskName (exit $lastExit)"
+    }
   } finally {
     if ($xmlPath) {
         Remove-CheckpointFileSafe -Path $xmlPath
     }
   }
+    if ($null -ne $regInvokeResult) { return $regInvokeResult }
+    if ($regInvokeThrow) { throw $regInvokeThrow }
 }
 
 function Get-CheckpointInstallLayout {
