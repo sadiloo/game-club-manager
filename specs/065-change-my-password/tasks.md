@@ -1,73 +1,62 @@
-# Tasks: 065-change-my-password (r5)
+# Tasks: 065-change-my-password (r6)
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)
 **Branch**: `cursor/panel-change-my-password`
 **Rule**: TDD RED→GREEN. **0** implement until `APPROVED: implement specs/065-change-my-password`.
-**Clarify**: **0 open**. **REPORT-r4** blockers BL-R4-1..3 in plan r5.
+**Clarify**: **0 open**. **REPORT-r5** blockers BL-R5-1..3 in plan r6.
 
 ---
 
 ## Phase 0 — Gate
 
 - [ ] T000 Explicit implement approval before product code
-- [ ] T001 Allow-list: no `#app` grid / `#navMenu` / `#appHeader` (064 r3); no «بیشتر» (061); no kiosk*
-- [ ] T002 Binding hashes: CHANGE `630c776e…`, nav-shell `277d972e…0e`, REPORT-r4 `413a239f…`
-- [ ] T003 Pipeline 064 r3 → 065 with T-UI-8/10/11 + T106 re-baseline
-- [ ] T004 Migration queue: one at a time with ps5-online + R3; **rebase** 065 migration on develop HEAD (F-R4-7)
+- [ ] T001 Allow-list: no `ServerApplication.cs`; no global CSRF middleware; no 064 grid edits; no kiosk*
+- [ ] T002 Binding hashes + REPORT-r5 `88644b1b…0d74`
+- [ ] T003 Pipeline 064 r3 → 065 (T-UI-8/10/11)
+- [ ] T004 Migration queue: rebase `previousMigrationId` per develop (F-R4-7 / F-R5-3)
 - [ ] T005 `GAMECLUB_TEST_DATABASE` = `gameclub_test_*`
 
 ---
 
 ## Phase 1 — RED tests (API)
 
-- [ ] T010 T-API-1..7, T-API-10
-- [ ] T011 T-API-3 forbidden + unchanged hash/sessions
-- [ ] T012 **T-API-11** nested factory restart recipe (BL-R4-1); AuthEpoch==1 assert
-- [ ] T013 T-API-8 (a)–(d) including corrected (d) lock semantics
-- [ ] T014 T-API-9 / T-API-9b
-- [ ] T015 T-API-12 + **T-MIG-065** Up/Down (BL-R4-2)
-- [ ] T016 T-API-13 CSRF **403** `forbidden` (F-R4-5)
-- [ ] T017 **T-API-14** FOR UPDATE gate 409 (BL-R4-3)
-- [ ] T018 **T-API-15** audit + mandatory log capture (F-R4-4)
-- [ ] T019 **T-API-16** mandatory IP lock (F-R4-4)
+- [ ] T010 T-API-1..11, T-API-10
+- [ ] T011 T-API-3 Operator forbidden + unchanged state
+- [ ] T012 T-API-8 (a)–(d); T-API-16 IP lock
+- [ ] T013 T-API-9 / T-API-9b
+- [ ] T014 T-API-12 legacy token
+- [ ] T015 **T-MIG-065**: fresh `gameclub_test_*`, `Migrate(previousMigrationId)`; Up legs; **Down = schema only**; optional re-Up + login (BL-R5-2, F-R5-3)
+- [ ] T016 T-API-13 CSRF endpoint check (BL-R5-1, F-R5-4)
+- [ ] T017 **T-API-14**: FOR UPDATE gate; 10s poll ungranted locks on `operator_users`; gate released before tx (BL-R5-3)
+- [ ] T018 T-API-15 log capture
 - [ ] T020 Record RED on base
 
 ---
 
 ## Phase 2 — RED tests (UI + 064 merge)
 
-- [ ] T040 T-UI-1..7, T-UI-6
-- [ ] T041 T-UI-8 last items + forced overflow
-- [ ] T041b T-UI-10 scroll ≥800px; scroll container ref **064 r3** plan (F-R4-2)
-- [ ] T041c T-UI-11 ≤1023 a11y
-- [ ] T042 T-UI-9 code points
-- [ ] T043 Re-baseline 064 T106
-- [ ] T044 R5-T-* stubs
+- [ ] T040–T044 per plan (T-UI-8/10/11, T106, R5 stubs)
 
 ---
 
 ## Phase 3 — GREEN backend
 
-- [ ] T050 Migration: `AuthEpoch int NOT NULL DEFAULT 0`; snapshot/designer; Down drops column
-- [ ] T051 Rebase migration parent per T004 before merge
-- [ ] T052 `OperatorChangePasswordService` + token parse
-- [ ] T053 `OperatorCrossSitePostMiddleware` in `OperatorMiddleware.cs`
-- [ ] T054 PATCH self guard; OpenAPI 145/142
-- [ ] T055 Concurrency 409 path; test seam if used
+- [ ] T050 Migration AuthEpoch + snapshot/designer
+- [ ] T051 Rebase migration parent (T004)
+- [ ] T052 Service order: gate → lock → verify → **release gate** → FOR UPDATE (BL-R5-3)
+- [ ] T053 CSRF in controller/service only — **no** middleware (BL-R5-1)
+- [ ] T054 PATCH self guard; OpenAPI
 
 ---
 
 ## Phase 4 — GREEN UI
 
-- [ ] T060 Footer/card; note F-R4-6 P-split conventions deferred
-- [ ] T061 cp-layer + dialog
-- [ ] T062 Exports + `#logoutBtn` rewire
-- [ ] T063 No mobile row in 065
+- [ ] T060–T063 footer/card, cp-layer, exports (F-R4-6 note)
 
 ---
 
 ## Phase 5 — Mutants + full run
 
-- [ ] T070 All plan mutants incl. **required M-GEO-3**, M-409 → T-API-14
+- [ ] T070 All plan mutants; M-409 → T-API-14; M-CSRF → T-API-13
 - [ ] T073 `scripts/agent/test.sh all`
 - [ ] T074 Diff fence; UTF-8 LF

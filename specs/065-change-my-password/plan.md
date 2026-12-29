@@ -1,18 +1,18 @@
-# Implementation Plan: 065-change-my-password (r5)
+# Implementation Plan: 065-change-my-password (r6)
 
 **Branch**: `cursor/panel-change-my-password` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
-**Stage 2 only this push (PLAN r5 — addresses REPORT-r4 blockers).** Stage 3 after `APPROVED: implement specs/065-change-my-password`. **NO PR**.
+**Stage 2 only this push (PLAN r6 — addresses REPORT-r5 blockers).** Stage 3 after `APPROVED: implement specs/065-change-my-password`. **NO PR**.
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
-**Review input**: REPORT-r4 `/cursor/stores/bot/briefs/change-my-password/REPORT-r4.md` sha256 `413a239f4af4c4718fd60f758b8c691473d47b8a27b483969b6317aa72063ceb` (BL-2..BL-4 from r4 remain closed; **BL-R4-1..BL-R4-3** fixed here). Prior r4 work included 064 overlap addendum (REPORT-r2).
+**Review input**: REPORT-r5 `/cursor/stores/bot/briefs/change-my-password/REPORT-r5.md` sha256 `88644b1b42e099df6450e42a8dd1da684d8dc9369ff2cef8a68a475dfb1a0d74` — fixes **BL-R5-1..BL-R5-3**. Prior r5 closed REPORT-r4 (**BL-R4-1**..**3**). r4/r3 items remain unless superseded here.
 
 ---
 
 ## Summary
 
-1. **`OperatorChangePasswordService`**: rate limit (shared tracker) → verify current → validate new → transaction (`FOR UPDATE`) → hash, `AuthEpoch++`, audit, re-issue cookie.
+1. **`OperatorChangePasswordService`**: ordered pipeline (**BL-R5-3**): per-username gate → lock check → verify current → **release gate** → DB transaction (`FOR UPDATE`, re-compare hash/epoch) → write → commit. CSRF check scoped to this endpoint only (**BL-R5-1**).
 2. **Session eviction (BL-4)**: **`OperatorUserEntity.AuthEpoch`**; token **`userId.exp.epoch.jti.sig`** (5 parts); HMAC over first four. Parser accepts legacy **4-part** as **epoch 0**. Middleware: reject if `ticket.Epoch < user.AuthEpoch`.
 3. **One migration** `065ChangeMyPassword` — locked schema (**BL-R4-2**, see §Migration).
 4. **Self-PATCH guard**: `targetUserId == context.UserId` → **403** (Manager and Owner).
@@ -71,11 +71,15 @@
 | Artifacts | Migration `.cs`, **`.Designer.cs`**, and **`AppDbContextModelSnapshot.cs`** must match |
 | DB name | Tests use **`gameclub_test_<suffix>`** via `GAMECLUB_TEST_DATABASE` |
 
-**T-MIG-065** (or leg of **T-API-12**):
+**T-MIG-065** (F-R5-3; separate from runtime factory login):
 
-1. Create schema at the **previous** migration with one seeded `operator_users` row; mint legacy 4-part cookie.
-2. Apply **Up** → assert row **`AuthEpoch == 0`**; legacy cookie **200**.
-3. Apply **Down** → column absent; login with PIN still **200**.
+- Database: fresh **`gameclub_test_<unique>`** on this test only.
+- Baseline: **`Migrator.Migrate(previousMigrationId)`** where **`previousMigrationId`** is the EF migration **immediately before** `065ChangeMyPassword` on **develop after queue rebase** (regenerate migration name/id in implement; do not hard-code r5 plan SHA).
+- Steps:
+  1. Migrate to **`previousMigrationId`**; seed one `operator_users` row; mint legacy 4-part cookie.
+  2. Apply **065 Up** → SQL/query **`AuthEpoch == 0`**; legacy cookie **200** on 065 build.
+  3. Apply **065 Down** → **schema assertions only** (**BL-R5-2**): `information_schema.columns` has **no** `AuthEpoch` on `operator_users`; EF **`__EFMigrationsHistory`** has **no** row for `065ChangeMyPassword`. **Do not** call login or any 065 app path against the downgraded schema (065 model still maps `AuthEpoch`).
+  4. **Optional runtime leg:** re-apply **Up**, then assert login **200** with PIN (065 build).
 
 ---
 
@@ -84,13 +88,25 @@
 | Step | Behaviour |
 | --- | --- |
 | Auth | Session required; role ∈ {Manager, Owner} else **403** `forbidden` |
-| CSRF (F-6, F-R4-5) | Stage 3 adds **`OperatorCrossSitePostMiddleware`** in `src/GameClub.Server/Middleware/OperatorMiddleware.cs`, registered in `ServerApplication.cs:96–98` before `OperatorAuthorizationMiddleware`. Cross-site POST (`Origin` not same-origin, or `Sec-Fetch-Site: cross-site`) → **`ApiException(StatusCodes.Status403Forbidden, "forbidden", …)`** (`ApiMiddleware.cs:69–73`, `178–201`). **Both** headers absent → **allow**. **T-API-13** asserts HTTP **403** and JSON **`code` == `"forbidden"`**; PIN hash unchanged. **M-CSRF** killed by T-API-13 |
-| Lock order (M-RL-2) | **`IsAccountLocked` / `IsClientLocked` before** verifying current PIN (same order as `LoginAsync`) |
+| CSRF (**BL-R5-1**, ruling **B**) | **Endpoint only** — in `OperatorAuthController.ChangePassword` and/or `OperatorChangePasswordService` (first step). **No** new middleware; **`ServerApplication.cs` unchanged**. Reject → **`ApiException(403, "forbidden", …)`** (`ApiMiddleware.cs:69–73`, `178–201`). **T-API-13** + **M-CSRF**. See §CSRF rule (F-R5-4). **Follow-up:** product-wide operator CSRF (**BQ-065-2**) — out of 065 scope |
+| Gate + rate (BL-R5-3, M-RL-2) | `EnterLoginDecisionAsync` / username gate (`LoginAttemptTracker.cs:49`) → **`IsAccountLocked` / `IsClientLocked`** → verify current PIN → **dispose gate** (release semaphore) **before** opening EF transaction |
 | Verify current | On fail: register wrong attempt(s); **400** `current_pin_invalid` (not 401) |
-| Validate new | `OperatorPinPolicy` granular codes |
-| Persist | `FOR UPDATE`; hash race → **409** `password_change_conflict` (T-API-14) |
+| Validate new | `OperatorPinPolicy` granular codes (may occur before or after gate release; must not hold gate through `FOR UPDATE`) |
+| Persist | **`BEGIN`** → `SELECT … FOR UPDATE` → re-compare stored hash **and** `AuthEpoch` → write or **409** `password_change_conflict` → **`COMMIT`** (T-API-14) |
 | Audit | `operator.change_password` — no PIN fields (T-API-15) |
 | Response | **204** + `Set-Cookie` when epoch/token refreshed |
+
+### CSRF rule (locked — F-R5-4)
+
+Evaluate request headers for **this POST only**:
+
+| Condition | Action |
+| --- | --- |
+| `Origin` present and **not** same-origin with request URL | **Reject** 403 `forbidden` |
+| `Sec-Fetch-Site: cross-site` | **Reject** 403 `forbidden` |
+| `Sec-Fetch-Site: same-origin` or `none` | **Allow** (subject to session auth) |
+| `Sec-Fetch-Site: same-site` | **Allow** only if `Origin` is present **and** matches request host (scheme + host + port); else **reject** |
+| Both `Origin` and `Sec-Fetch-Site` absent | **Allow** (JSON + `SameSite=Lax` cookie is primary defence) |
 
 ### Rate limit — shared with login (BL-2)
 
@@ -158,10 +174,11 @@ At **390×844**, **768×1024**, **1023×768** (Manager logged in):
 ## DDD layering
 
 ```
-OperatorAuthController.ChangePassword
+OperatorAuthController.ChangePassword  // CSRF headers (endpoint scope)
   → OperatorChangePasswordService.ChangeOwnPinAsync
-       → LoginAttemptTracker, OperatorPinPolicy, OperatorAuthService (hash + ticket mint)
-       → AppDbContext, AuditService, IClock
+       using (EnterLoginDecisionAsync) { lock check; verify current; validate new }
+       // gate disposed here — must not span FOR UPDATE
+       → transaction: FOR UPDATE, re-compare hash/epoch, bump AuthEpoch, audit, cookie
 OperatorUserAdminService.ChangePinAsync: self-id guard
 ```
 
@@ -201,7 +218,7 @@ Per `briefs/release-freeze/FRONTEND-COMPONENT-CONVENTIONS.md` (sha256 `cefdd431�
 | T-API-11 | **BL-R4-1** host restart (**same DB**, not dispose-drop): see §T-API-11 recipe |
 | T-API-12 | **BL-4** + migration leg: legacy 4-part **200** after Up; post-change epoch; **T-MIG-065** Down path |
 | T-API-13 | CSRF cross-site → **403** + `code` **`forbidden`**; PIN unchanged |
-| T-API-14 | **BL-R4-3** deterministic **409**; see §Concurrency |
+| T-API-14 | **BL-R5-3** deterministic **409**; see §Concurrency |
 | T-API-15 | **Mandatory:** audit `operator.change_password`; response + audit JSON **no** PIN; **log capture** (test logger / `ILogger` sink) **must not** contain submitted PIN substrings |
 | T-API-16 | **Mandatory:** from one client IP, **20** wrong current PIN attempts (across trackable usernames) → next change-password **429** (client lock), same as login IP policy |
 
@@ -218,17 +235,23 @@ Per `briefs/release-freeze/FRONTEND-COMPONENT-CONVENTIONS.md` (sha256 `cefdd431�
 
 **M-09** (skip AuthEpoch check) killed by step 5.
 
-### Concurrency T-API-14 (locked — BL-R4-3)
+### Concurrency T-API-14 (locked — BL-R5-3, F-R5-1, F-R5-2)
 
-Plain `Task.WhenAll` two POSTs is **forbidden** (flakes as **400** `current_pin_invalid`).
+Plain `Task.WhenAll` two POSTs is **forbidden** (flakes as **400** `current_pin_invalid`). **No** product test seam — external **`FOR UPDATE`** gate only (F-R5-2).
 
-1. Open a **second Npgsql connection**; `BEGIN`; `SELECT … FROM operator_users WHERE id = @id FOR UPDATE`.
-2. Start **request 1** and **request 2** (same user, same valid `currentPin` / `newPin`) on the app host.
-3. **Poll** `pg_locks` / `pg_stat_activity` until **two** backends wait on the user row lock.
-4. **Commit** (release) the holder transaction.
-5. Assert exactly **one** **204** and **one** **409** `password_change_conflict`; DB **`AuthEpoch`** increased by **exactly 1**.
+**Precondition:** implementation follows gate → lock → verify → **release gate** → transaction (§POST).
 
-Optional **test-only seam** (allow-list) may pause between verify and commit — must not ship in Release without `DEBUG` guard. **M-409** killed by this test.
+1. **Holder connection** (second Npgsql to same `gameclub_test_*` DB): `BEGIN`; `SELECT … FROM operator_users WHERE id = @id FOR UPDATE`.
+2. Start **request 1** and **request 2** (same user, valid pins) on the app host (do not await yet).
+3. **Bounded poll** (max **10 s**, fail with explicit timeout message): count **ungranted** row locks on **`operator_users`** for this database only (F-R5-1):
+
+   `pg_locks` where `granted = false`, joined to `pg_stat_activity` filtered to **this connection's database**, lock on `operator_users` relation (or blocking `transactionid` tied to those backends).
+
+   Assert count **≥ 2** — proves both app requests reached the **row** lock, not serialized on `EnterLoginDecisionAsync` alone.
+4. **Commit** holder transaction (release).
+5. Await both responses: exactly **one** **204**, **one** **409** `password_change_conflict`; **`AuthEpoch`** **+1** exactly.
+
+**M-409** killed by this test.
 
 ### UI — jsdom / Playwright
 
@@ -276,7 +299,7 @@ Optional **test-only seam** (allow-list) may pause between verify and commit —
 ## Stage 3 file fence
 
 **Allow**:
-`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, **`OperatorMiddleware.cs`** (incl. `OperatorCrossSitePostMiddleware`), `Entities.cs`, **`Data/Migrations/*065*`**, **`AppDbContextModelSnapshot.cs`**, `*065*Designer.cs`, test-only concurrency seam if any, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, tests listed above, `specs/065-*/**`, **064 test golden update** for T106 only.
+`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, `Entities.cs`, **`Data/Migrations/*065*`**, **`AppDbContextModelSnapshot.cs`**, `*065*Designer.cs`, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, migration + API tests above, `specs/065-*/**`, **064 test golden update** for T106 only. **Not allowed:** `ServerApplication.cs`, global CSRF middleware.
 
 **Forbid**: Kiosk*, `#app` grid / `#navMenu` layout / `#appHeader` positioning (064), «بیشتر» (061), `PackageRemoval*`, invented Persian.
 

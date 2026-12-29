@@ -2,7 +2,9 @@
 
 **Feature dir**: `specs/065-change-my-password`
 **Spec**: `spec.md` § Clarifications — **Q1 locked** (Ben → develop, 2026-12-29 04:37).
-**0 open clarify questions.** Stage 1 **plan r5** (REPORT-r4). **STOP before implement.**
+**0 open clarify questions.** Stage 1 **plan r6** (REPORT-r5). **STOP before implement.**
+
+**Follow-up (not clarify):** **BQ-065-2** — global operator CSRF hardening in a separate lane (065 uses endpoint-scoped check only).
 
 ---
 

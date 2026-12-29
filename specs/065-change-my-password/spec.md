@@ -3,11 +3,11 @@
 **Feature Branch**: `cursor/panel-change-my-password`
 **SpecKit dir**: `specs/065-change-my-password`
 **Created**: 2026-12-29
-**Status**: Stage 1 — **PLAN ONLY** (**r5**; fixes REPORT-r4 blockers). **STOP before implement**. **NO PR**. **NO** `src/` or `tests/` changes this push.
+**Status**: Stage 1 — **PLAN ONLY** (**r6**; fixes REPORT-r5 blockers). **STOP before implement**. **NO PR**. **NO** `src/` or `tests/` changes this push.
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, v0.1.1).
 
-**Plan review**: REPORT-r4 `413a239f4af4c4718fd60f758b8c691473d47b8a27b483969b6317aa72063ceb` → **PLAN r5**. Prior: REPORT-r3 (NO-GO → r4), 064 overlap REPORT-r2 addendum.
+**Plan review**: REPORT-r5 `88644b1b42e099df6450e42a8dd1da684d8dc9369ff2cef8a68a475dfb1a0d74` → **PLAN r6**. Prior rounds: r4 (REPORT-r3), r5 (REPORT-r4); 064 overlap REPORT-r2.
 
 **Binding UI spec** (change-password form, entry placement, validation):
 `/cursor/stores/bot/briefs/change-my-password/CHANGE-MY-PASSWORD-SPEC.md`
@@ -76,7 +76,7 @@ sha256 `1a2d9781e1957a7e04521026c272f86c941d2ce7f0b934bdf72b6628d0491544`.
 
 - New `OperatorChangePasswordService` + `POST /api/operator/auth/change-password`
 - `OperatorAuthService` session ticket (**5-part** + legacy **4-part** as epoch 0)
-- `AuthEpoch` migration (`int NOT NULL DEFAULT 0`, Down drops column) + snapshot + Designer; **T-MIG-065**
+- `AuthEpoch` migration (`int NOT NULL DEFAULT 0`, Down drops column) + snapshot + Designer; **T-MIG-065** (Down verified via `information_schema` + migration history; optional re-Up then login)
 - `OperatorUserAdminService.ChangePinAsync` self-PATCH guard
 - `OperatorAuthController`, middleware, `openapi.json`
 - `wwwroot/operator/index.html`, `app.js`, `cp-layer.js`
@@ -122,14 +122,14 @@ Kiosk local-menu passwords (`KIOSKPW_*`, min 6) — **out of scope** for 065. Se
 - **FR-002**: Success **204** `Cache-Control: no-store`. Wrong current → **400** `current_pin_invalid` + `field: currentPin`.
 - **FR-003**: New PIN: `OperatorPinPolicy.Normalize` + validate; codes `pin_*` per binding UI spec §۳.
 - **FR-004**: Rate limit: shared `LoginAttemptTracker` / normalized **Username** key; IP limit **20** like login. **429** + **`Retry-After`**. **While actively locked**, `RegisterSuccess` does **not** clear the lock (`LoginAttemptTracker.cs:284–288`); correct login or correct current PIN → **429** until expiry. T-API-8 (a)–(d); T-API-16 proves IP dimension.
-- **FR-005**: On success: update hash, bump `AuthEpoch`, audit (no secrets), revoke other sessions via epoch; **re-issue** current cookie; concurrent change → **409** `password_change_conflict`.
+- **FR-005**: On success: update hash, bump `AuthEpoch`, audit (no secrets), revoke other sessions via epoch; **re-issue** current cookie. **Concurrency:** release `EnterLoginDecisionAsync` gate (`LoginAttemptTracker.cs:49`) **before** `FOR UPDATE`; concurrent change → **409** `password_change_conflict` (T-API-14).
 - **FR-006**: Reject `PATCH .../pin` when `targetUserId == context.UserId` → **403** `self_pin_change_forbidden` (Manager **and** Owner self).
 - **FR-007**: OpenAPI **144→145** live, **141→142** documented.
 - **FR-008**: UI binding §۲–§۷ **Manager**; exports `openChangeMyPasswordDialog()`, `canShowChangeMyPasswordEntry(role)`.
 - **FR-009**: **065 builds** `#navSidebarUser` + footer innards below theme control (footer **grows upward** from `bottom: 48px`; 064 r3 must reserve band from **post-065 footer height**). Theme toggle **behaviour/copy** per binding; **no** edits to `#appHeader`, `#navMenu`, `#app` grid, or sidebar column beyond **`#navSidebarFooter` contents**. Keep **`#logoutBtn` id**; rewire click after DOM move.
-- **FR-010**: CSRF via `OperatorCrossSitePostMiddleware` (`OperatorMiddleware.cs`) → **403** `forbidden` (`ApiMiddleware.cs:178–201`); both headers absent → allow. T-API-13.
+- **FR-010**: CSRF **endpoint-scoped only** (ruling B): check `Origin` / `Sec-Fetch-Site` in controller or `OperatorChangePasswordService` → **403** `forbidden`; exact matrix in `plan.md` §CSRF (F-R5-4). No pipeline middleware. T-API-13. Global operator CSRF → follow-up **BQ-065-2** (not 065).
 - **FR-011**: Audit without PIN; T-API-15 **mandatory** audit + **log capture** (no PIN in logs).
-- **FR-012**: Concurrent self-change → exactly one **204**, one **409** `password_change_conflict`; **T-API-14** uses `FOR UPDATE` gate (BL-R4-3).
+- **FR-012**: T-API-14: external `FOR UPDATE` gate, 10s bounded `pg_locks` poll, both waiters on `operator_users`; one **204**, one **409** (BL-R5-3).
 - **FR-013**: Session restart: **T-API-11** recipe preserves `gameclub_test_*` DB (`PreserveDatabaseOnBootstrap`, nested factory); asserts **`AuthEpoch == 1`** after recycle (BL-R4-1).
 
 ## User scenarios (abbreviated)
