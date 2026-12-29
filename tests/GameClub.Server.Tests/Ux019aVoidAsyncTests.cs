@@ -126,6 +126,27 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         return (number, stock ?? 0);
     }
 
+    private async Task<(long Number, int? TeaStockBefore)> SeedBuffetTeaInvoiceAsync(HttpClient op, string station)
+    {
+        await S3TestHelpers.RegisterConsole(_api, op, station, 1);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        var sessionId = await S3TestHelpers.StartSession(_api, station, 1);
+        await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/sale/lines",
+            new { catalogItemId = CatalogSeed.TeaId });
+        factory.Clock.SetTehran(2026, 6, 3, 14, 20);
+        await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
+        var collect = bill.GetProperty("collectibleToman").GetInt64();
+        var confirm = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm",
+            new { payments = new[] { new { method = "Cash", amountToman = collect } } });
+        confirm.EnsureSuccessStatusCode();
+        var number = (await confirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("number").GetInt64();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var teaStock = await db.CatalogItems.Where(c => c.Id == CatalogSeed.TeaId).Select(c => c.StockQuantity).SingleAsync();
+        return (number, teaStock);
+    }
+
     private async Task AssertInvoiceVoidStateAsync(long number, int expectedVoidAudits, int expectedReversals)
     {
         using var scope = factory.Services.CreateScope();
@@ -453,33 +474,52 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         var op = await OpAsync();
         await S3TestHelpers.EnableShiftsAsync(mgr, true);
         await S3TestHelpers.OpenShiftAsync(op, 0);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var number = await SeedWalkInCashInvoiceAsync(op, "PS5-V07");
-        Guid closeId;
+        long periodCash;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var closedBy = await db.OperatorUsers.Where(u => u.Username == "manager").Select(u => u.Id).SingleAsync();
-            closeId = Guid.NewGuid();
-            db.CloseRecords.Add(new CloseRecordEntity
-            {
-                Id = closeId,
-                ShiftId = await db.Shifts.Where(s => s.Status == ShiftStatus.Open).Select(s => s.Id).SingleAsync(),
-                PeriodOpenedAtUtc = DateTime.UnixEpoch,
-                ClosedAtUtc = factory.Clock.UtcNow.UtcDateTime,
-                WorkingDayYear = 2026,
-                WorkingDayMonth = 6,
-                WorkingDayDay = 3,
-                ClosedByUserId = closedBy,
-            });
-            var inv = await db.Invoices.SingleAsync(i => i.Number == number);
-            inv.CloseRecordId = closeId;
-            await db.SaveChangesAsync();
+            periodCash = await db.Invoices.Where(i => i.Number == number).Select(i => i.CollectibleToman).SingleAsync();
         }
 
-        factory.VoidInvoiceLockPauseGate.Arm();
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-V07S", 1);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-V07S", 1);
+        var customerId = await CreateCustomerAsync(op, "09123770007");
+        await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId });
+        await op.PostAsJsonAsync($"/api/operator/members/customers/{customerId}/wallet/top-up",
+            new { method = "Cash", amountToman = 200_000L, commandId = Guid.NewGuid() });
+        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
+        await _api.PostAsync($"/api/sessions/{sessionId}/pause", null);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 50);
+        await _api.PostAsync($"/api/sessions/{sessionId}/resume", null);
+        factory.Clock.SetTehran(2026, 6, 3, 15, 20);
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
+        var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
+        var collect = bill.GetProperty("collectibleToman").GetInt64();
+
+        await using var memberLock = await ShiftCloseLockBarrier.HoldCustomerMemberAsync(factory.ConnectionString, customerId);
+        var closeTask = op.PostAsJsonAsync("/api/operator/shift/close", new
+        {
+            workingDay = new { year = 2026, month = 6, day = 3 },
+            actualCashToman = periodCash + 200_000L,
+            actualCardReaderToman = 0L,
+            sessionActions = new[] { new { sessionId, action = "settle" } },
+            discrepancyExplanation = "v7",
+        });
+        await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(closeTask, factory.ConnectionString);
+        Assert.False(closeTask.IsCompleted);
+
         var voidTask = mgr.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
         await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(voidTask, factory.ConnectionString);
-        factory.VoidInvoiceLockPauseGate.Release();
+        Assert.False(voidTask.IsCompleted);
+        Assert.True(
+            await Ux019aPgLockWait.HasInvoiceRelationLockWaiterAsync(factory.ConnectionString)
+            || await Ux019aPgLockWait.HasLockWaiterAsync(factory.ConnectionString));
+
+        await memberLock.ReleaseAsync();
+        var closeRes = await closeTask;
+        Assert.Equal(HttpStatusCode.OK, closeRes.StatusCode);
         var voidRes = await voidTask;
         Assert.Equal(HttpStatusCode.Conflict, voidRes.StatusCode);
         Assert.Equal("invoice_in_closed_period", (await voidRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
@@ -488,9 +528,11 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var inv = await db.Invoices.AsNoTracking().SingleAsync(i => i.Number == number);
             Assert.Equal("confirmed", inv.Status);
-            Assert.Equal(closeId, inv.CloseRecordId);
+            Assert.NotNull(inv.CloseRecordId);
             Assert.Equal(0, await db.AuditLog.CountAsync(a => a.Action == "invoice.void"));
         }
+
+        _ = collect;
     }
 
     [Fact]
@@ -532,7 +574,6 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
     {
         await S3TestHelpers.ResetAsync(factory);
         await DisableShiftsViaSqlAsync();
-        var mgr = await MgrAsync();
         var op = await OpAsync();
         await S3TestHelpers.RegisterConsole(_api, op, "PS5-V07C", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
@@ -541,14 +582,20 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId });
         await op.PostAsJsonAsync($"/api/operator/members/customers/{customerId}/wallet/top-up",
             new { method = "Cash", amountToman = 200_000L, commandId = Guid.NewGuid() });
-        factory.Clock.SetTehran(2026, 6, 3, 14, 25);
-        await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 30);
+        await _api.PostAsync($"/api/sessions/{sessionId}/pause", null);
+        factory.Clock.SetTehran(2026, 6, 3, 14, 50);
+        await _api.PostAsync($"/api/sessions/{sessionId}/resume", null);
+        factory.Clock.SetTehran(2026, 6, 3, 15, 20);
+        (await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null)).EnsureSuccessStatusCode();
+        var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
+        var collect = bill.GetProperty("collectibleToman").GetInt64();
 
         await using var memberLock = await ShiftCloseLockBarrier.HoldCustomerMemberAsync(factory.ConnectionString, customerId);
         var closeTask = op.PostAsJsonAsync("/api/operator/shift/close", new
         {
             workingDay = new { year = 2026, month = 6, day = 3 },
-            actualCashToman = 0L,
+            actualCashToman = 200_000L,
             actualCardReaderToman = 0L,
             sessionActions = new[] { new { sessionId, action = "settle" } },
             discrepancyExplanation = "wd",
@@ -556,19 +603,24 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(closeTask, factory.ConnectionString);
         Assert.True(await Ux019aPgLockWait.HasAdvisoryXactLockAsync(factory.ConnectionString, WorkingDayAdvisoryLocks.CloseKey));
 
-        var bill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{sessionId}/bill");
-        var collect = bill.GetProperty("collectibleToman").GetInt64();
         var checkoutTask = op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm",
             new { payments = new[] { new { method = "Wallet", amountToman = collect } } });
-        await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(checkoutTask, factory.ConnectionString);
+        await Ux019aPgLockWait.WaitUntilUngrantedAdvisoryWaiterAsync(factory.ConnectionString, WorkingDayAdvisoryLocks.CloseKey);
+        var advisoryWaiters = await Ux019aPgLockWait.GetUngrantedAdvisoryWaiterPidsAsync(factory.ConnectionString, WorkingDayAdvisoryLocks.CloseKey);
+        Assert.NotEmpty(advisoryWaiters);
+        foreach (var waiterPid in advisoryWaiters)
+        {
+            Assert.False(await Ux019aPgLockWait.PidHoldsGrantedRelationLockAsync(factory.ConnectionString, waiterPid, "sessions"));
+            Assert.False(await Ux019aPgLockWait.PidHoldsGrantedRelationLockAsync(factory.ConnectionString, waiterPid, "customer_members"));
+        }
+
         await memberLock.ReleaseAsync();
         var close = await closeTask;
         var checkout = await checkoutTask;
+        Assert.NotEqual(HttpStatusCode.InternalServerError, close.StatusCode);
+        Assert.NotEqual(HttpStatusCode.InternalServerError, checkout.StatusCode);
         Assert.NotEqual(HttpStatusCode.Conflict, close.StatusCode);
-        Assert.NotEqual("session_busy", close.StatusCode == HttpStatusCode.Conflict
-            ? (await close.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
-            : null);
-        Assert.True(close.IsSuccessStatusCode || checkout.IsSuccessStatusCode);
+        Assert.True(close.IsSuccessStatusCode);
     }
 
     [Fact]
@@ -587,6 +639,13 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         factory.Clock.SetTehran(2026, 6, 3, 14, 20);
         await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
 
+        var bo = await op.PostAsync("/api/operator/buffet-only/start", null);
+        bo.EnsureSuccessStatusCode();
+        var openSaleId = (await bo.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("openSaleId").GetGuid();
+        await op.PutAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/customer", new { customerId });
+        await op.PostAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/lines", new { catalogItemId = CatalogSeed.ChipsId });
+        await op.PostAsync($"/api/operator/buffet-only/{openSaleId}/checkout", null);
+
         await using var memberLock = await ShiftCloseLockBarrier.HoldCustomerMemberAsync(factory.ConnectionString, customerId);
         var closeTask = op.PostAsJsonAsync("/api/operator/shift/close", new
         {
@@ -598,18 +657,24 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         });
         await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(closeTask, factory.ConnectionString);
 
-        var bo = await op.PostAsync("/api/operator/buffet-only/start", null);
-        bo.EnsureSuccessStatusCode();
-        var openSaleId = (await bo.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("openSaleId").GetGuid();
-        await op.PutAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/customer", new { customerId });
-        await op.PostAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/lines", new { catalogItemId = CatalogSeed.ChipsId });
-        await op.PostAsync($"/api/operator/buffet-only/{openSaleId}/checkout", null);
         var confirmTask = op.PostAsJsonAsync($"/api/operator/buffet-only/{openSaleId}/confirm",
             new { payments = new[] { new { method = "Wallet", amountToman = 20_000L } } });
-        await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(confirmTask, factory.ConnectionString);
+        await Ux019aPgLockWait.WaitUntilUngrantedAdvisoryWaiterAsync(factory.ConnectionString, WorkingDayAdvisoryLocks.CloseKey);
+        var advisoryWaiters = await Ux019aPgLockWait.GetUngrantedAdvisoryWaiterPidsAsync(factory.ConnectionString, WorkingDayAdvisoryLocks.CloseKey);
+        Assert.NotEmpty(advisoryWaiters);
+        foreach (var waiterPid in advisoryWaiters)
+        {
+            Assert.False(await Ux019aPgLockWait.PidHoldsGrantedRelationLockAsync(factory.ConnectionString, waiterPid, "open_sales"));
+            Assert.False(await Ux019aPgLockWait.PidHoldsGrantedRelationLockAsync(factory.ConnectionString, waiterPid, "customer_members"));
+        }
+
         await memberLock.ReleaseAsync();
-        await Task.WhenAll(closeTask, confirmTask);
-        Assert.NotEqual(HttpStatusCode.Conflict, (await closeTask).StatusCode);
+        var closeRes = await closeTask;
+        var confirmRes = await confirmTask;
+        Assert.Equal(HttpStatusCode.OK, closeRes.StatusCode);
+        Assert.NotEqual(HttpStatusCode.InternalServerError, closeRes.StatusCode);
+        Assert.NotEqual(HttpStatusCode.InternalServerError, confirmRes.StatusCode);
+        Assert.True(confirmRes.IsSuccessStatusCode);
     }
 
     [Fact]
@@ -713,6 +778,23 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         var ledger = await db.WalletLedger.AsNoTracking().Where(e => e.CustomerId == customerId)
             .SumAsync(e => e.RealDeltaToman + e.GiftDeltaToman);
         Assert.Equal(ledger, member.RealToman + member.GiftToman);
+    }
+
+    [Fact]
+    public async Task TC_V13_unstocked_tea_void_skips_stock_in_audit()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await MgrAsync();
+        var op = await OpAsync();
+        var (number, teaBefore) = await SeedBuffetTeaInvoiceAsync(op, "PS5-V08-TEA");
+        var response = await mgr.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(teaBefore, await db.CatalogItems.Where(c => c.Id == CatalogSeed.TeaId).Select(c => c.StockQuantity).SingleAsync());
+        var audit = await db.AuditLog.SingleAsync(a => a.Action == "invoice.void");
+        Assert.Contains("\"skipped\":true", audit.DetailsJson);
+        Assert.Contains(CatalogSeed.TeaId, audit.DetailsJson);
     }
 
     [Theory]

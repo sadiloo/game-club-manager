@@ -128,7 +128,46 @@ async function openVoidForm(win, invoiceNumber = "1001") {
 }
 
 async function main() {
-  /* UI-α: closed invoice inline warning + disabled void */
+  for (const w of [390, 768]) {
+    const win = boot(() => ({
+      closeRecordId: null,
+      hasStockedBuffetLines: true,
+      collectibleToman: 5000,
+      timeGrossToman: 0,
+      buffetGrossToman: 5000,
+      servicesGrossToman: 0,
+      unroundedPayableToman: 5000,
+      roundingToman: 0,
+    }));
+    win.innerWidth = w;
+    await win.__login("Manager");
+    await openVoidForm(win, "1002");
+    const cb = restockCheckbox(win);
+    assert(!!cb, `void modal ok at width ${w}`);
+  }
+  /* V-1 / LD-04: operator — closed invoice: no warning, button stays hidden */
+  {
+    const win = boot(() => ({
+      closeRecordId: "close-op",
+      hasStockedBuffetLines: false,
+      collectibleToman: 1000,
+      timeGrossToman: 1000,
+      buffetGrossToman: 0,
+      servicesGrossToman: 0,
+      unroundedPayableToman: 1000,
+      roundingToman: 0,
+    }));
+    await win.__login("Operator");
+    win.document.getElementById("invoiceNumber").value = "8001";
+    await Promise.resolve(win.document.getElementById("loadInvoiceBtn").onclick());
+    await settle(20);
+    const btn = win.document.getElementById("voidInvoiceBtn");
+    const warn = win.document.getElementById("voidInvoiceClosedWarning");
+    assert(btn.classList.contains("hidden"), "V-1: operator void button hidden");
+    assert(warn.classList.contains("hidden"), "V-1: operator no closed-shift message");
+  }
+
+  /* UI-α: closed invoice inline warning + disabled void (manager) */
   {
     const win = boot(() => ({
       closeRecordId: "close-1",
@@ -173,8 +212,15 @@ async function main() {
     assert(!!cb, "UI-γ: restock checkbox present");
     assert(cb.checked === true, "UI-γ: default checked");
     const helper = win.document.querySelector(".cp-field-void-restock .cp-field-helper");
+    const label = win.document.querySelector(".cp-field-void-restock label.cp-check");
     assert(!!helper, "UI-γ: helper sibling");
+    assert(!!label, "UI-γ: label present");
+    assert(helper.parentElement === label.parentElement, "M-V18: helper parent is field wrap not label");
+    assert(!label.contains(helper), "M-V18: helper not inside label");
     assert(cb.getAttribute("aria-describedby") === helper.id, "UI-γ: aria-describedby on checkbox");
+    const checkRow = win.document.querySelector(".cp-field-void-restock .cp-check");
+    const minH = parseFloat(win.getComputedStyle(checkRow).minHeight) || 0;
+    assert(minH >= 44, "V-3: checkbox row min-height 44px");
     cb.checked = false;
     cb.dispatchEvent(new win.Event("change", { bubbles: true }));
     const reason = voidReasonField(win);

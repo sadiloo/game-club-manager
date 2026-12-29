@@ -374,7 +374,9 @@
     .pending-empty { list-style: none; text-align: center; color: var(--cp-muted); font-size: 13px; padding: 1rem 0.5rem; pointer-events: none; }
     #confirmBtn, #loginBtn, #setupSubmitBtn, #closeShiftBtn, #saveCafeSettingsBtn, .btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
     .btn-secondary, #logoutBtn { background: var(--cp-surface); }
-    #cancelBillBtn, #voidInvoiceBtn, .btn-danger { color: var(--cp-danger); border-color: var(--cp-danger); }
+    #cancelBillBtn, #voidInvoiceBtn:not(:disabled), .btn-danger { color: var(--cp-danger); border-color: var(--cp-danger); }
+    #voidInvoiceBtn:disabled { background: var(--cp-disabled-bg); color: var(--cp-disabled-text); border-color: var(--cp-disabled-border); opacity: 1; cursor: not-allowed; }
+    .cp-field-void-restock .cp-check { min-height: 44px; align-items: center; }
     .cp-field-void-restock .cp-field-helper { font-size: 13px; color: var(--cp-muted); margin-top: 0.35rem; }
     #voidInvoiceClosedWarning:not(.hidden) { background: var(--cp-warning-bg); border: 1px solid var(--cp-warning-dot); color: var(--cp-warning-fg); padding: 0.5rem 0.75rem; border-radius: 8px; margin: 0.5rem 0; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font: inherit; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--cp-border-input); border-radius: 10px; background: var(--cp-surface); color: var(--cp-text); width: 100%; max-width: 100%; }
