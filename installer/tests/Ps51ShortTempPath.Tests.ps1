@@ -2,6 +2,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $toolsSrc = Join-Path $root "installer/tools"
+$ciSrc = Join-Path $root "installer/ci"
 $script:IsWin = ($env:OS -eq "Windows_NT")
 $script:Failures = New-Object System.Collections.Generic.List[string]
 
@@ -91,6 +92,7 @@ function Copy-Tools([string] $Install) {
             Copy-StubFile $src (Join-Path $tools $name)
         }
     }
+    Copy-StubFile (Join-Path $ciSrc "checkpoint-setup-exit-codes.ps1") (Join-Path $tools "checkpoint-setup-exit-codes.ps1")
     $pgRoot = Join-Path $Install "PostgreSQL"
     $marker = @{
         layout      = "unified"
