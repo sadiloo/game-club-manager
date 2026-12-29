@@ -15,8 +15,9 @@ Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 
 function Complete-RegisterCheckpointDailyBackup([int] $ExitCode) {
     $global:CheckpointRegisterScriptExitCode = $ExitCode
-    # When invoked via "&" from server-postinstall, exit must not terminate the host runspace.
-    if ((Get-PSCallStack).Count -gt 2) { return }
+    foreach ($frame in (Get-PSCallStack)) {
+        if ($frame.ScriptName -match 'server-postinstall\.ps1$') { return }
+    }
     exit $ExitCode
 }
 

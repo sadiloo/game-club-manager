@@ -122,8 +122,10 @@ trap {
 New-Item -ItemType Directory -Force -Path $configDir, $logsDir, $backupsDir | Out-Null
 
 function Complete-CheckpointPostinstallPhase {
-    if ($InstallPhase -ne "install-all") {
-        Add-CheckpointPostinstallTraceLine -Line "phase=$InstallPhase status=ok"
+    if ($InstallPhase -eq "install-all") { return }
+    Add-CheckpointPostinstallTraceLine -Line "phase=$InstallPhase status=ok"
+  foreach ($frame in (Get-PSCallStack)) {
+        if ($frame.ScriptName -match 'postinstall-wrap\.ps1$') { return }
     }
     exit 0
 }
@@ -258,7 +260,7 @@ if ($InstallMode -eq "upgrade") {
             $preDump = (Get-ChildItem -LiteralPath $backupsDir -Filter "pre-upgrade-$oldVer-*.dump" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
         }
         Write-CheckpointInstallDiagnosticSafe -Path (Join-Path $logsDir "upgrade.log") -AppendLine -Line "$(Get-Date -Format o) downtimeSeconds=$([int]$sw.Elapsed.TotalSeconds) preDump=$preDump" | Out-Null
-        Complete-CheckpointPostinstallPhase
+        if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
     }
 }
 

@@ -335,9 +335,10 @@ function Start-Service {
     `$global:CpSvc.Status = 'Running'
 }
 function Stop-Service { param([string] `$Name, `$Force, `$ErrorAction) `$global:CpSvc.Status = 'Stopped' }
-& '$escaped' @args
+. '$escaped' @args
 Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
 if ((`$null -ne `$LASTEXITCODE) -and (`$LASTEXITCODE -ne 0)) { exit `$LASTEXITCODE }
+if ([int]`$global:CheckpointRegisterScriptExitCode -ne 0) { exit [int]`$global:CheckpointRegisterScriptExitCode }
 exit 0
 "@
     Write-Utf8File $Path $wrapper
