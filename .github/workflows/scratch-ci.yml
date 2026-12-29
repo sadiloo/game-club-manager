@@ -25,7 +25,10 @@ concurrency:
 
 jobs:
   fast:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.pr_b_fw_mode == ''
+    if: >-
+      (github.event_name != 'workflow_dispatch' || github.event.inputs.pr_b_fw_mode == '')
+      && github.ref != 'refs/heads/agent/scratch/pr-b-fw-evidence'
+      && github.ref != 'refs/heads/agent/scratch/pr-b-fw-red-demo'
     name: windows-2022 fast
     runs-on: windows-2022
     timeout-minutes: 15
@@ -154,7 +157,7 @@ jobs:
           echo "SCRATCH_BRANCH_DELETED ${branch}" >> "$GITHUB_STEP_SUMMARY"
 
   pr-b-fw-loop:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.pr_b_fw_mode == 'loop'
+    if: (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_b_fw_mode == 'loop') || (github.event_name == 'push' && github.ref == 'refs/heads/agent/scratch/pr-b-fw-evidence')
     name: pr-b firewall loop ${{ matrix.run }}
     strategy:
       fail-fast: false
@@ -178,7 +181,7 @@ jobs:
         run: ./scripts/windows/ci-firewall-restore.ps1 -Restore -Evidence
 
   pr-b-fw-red-demo:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.pr_b_fw_mode == 'red-demo'
+    if: (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_b_fw_mode == 'red-demo') || (github.event_name == 'push' && github.ref == 'refs/heads/agent/scratch/pr-b-fw-red-demo')
     name: pr-b pipe-hold red demo
     runs-on: windows-2022
     timeout-minutes: 10
