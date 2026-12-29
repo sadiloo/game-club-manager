@@ -480,7 +480,7 @@ shift
 goto parse
 :run
 if not defined OUT exit /b 0
-echo stub > "%OUT%"
+>"%OUT%" echo stub
 exit /b 0
 '@
         Write-CmdStub (Join-Path $bin "pg_dump.cmd") $body
