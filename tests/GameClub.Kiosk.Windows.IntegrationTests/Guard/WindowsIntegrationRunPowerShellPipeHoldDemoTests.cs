@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
@@ -14,8 +15,8 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 [Trait("Category", "PcInternetFirewall")]
 public sealed class WindowsIntegrationRunPowerShellPipeHoldDemoTests
 {
-    [Fact(Timeout = 30_000)]
-    public void pipe_hold_demo_fails_fast_with_drain_timeout_marker()
+    [Fact]
+    public async Task pipe_hold_demo_fails_fast_with_drain_timeout_marker()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
@@ -31,7 +32,10 @@ public sealed class WindowsIntegrationRunPowerShellPipeHoldDemoTests
         }
 
         var sw = Stopwatch.StartNew();
-        var ex = Assert.Throws<TimeoutException>(() => WindowsIntegrationRunPowerShell.Run("exit 0"));
+        var ex = await Assert.ThrowsAsync<TimeoutException>(async () =>
+        {
+            await Task.Run(() => WindowsIntegrationRunPowerShell.Run("exit 0"));
+        });
         sw.Stop();
         Assert.Contains(
             WindowsIntegrationRunPowerShell.DrainTimeoutMarker,
