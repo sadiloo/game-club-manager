@@ -1,10 +1,11 @@
-# Implementation Plan: Shell autostart registry failure is non-fatal
+# Implementation Plan: Shell autostart registry failure is non-fatal (r2)
 
-**Branch**: `cursor/shell-autostart-nonfatal` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/shell-autostart-nonfatal` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)  
+**Prior plan**: r1 `abffdfeb` — PLAN **NO-GO** per [stage2 REPORT](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT.md) (BL-1..BL-3).
 
-**Input**: PLAN brief sha256 `f01268056e0d2293a3d2b7ee1617e64b453e347057a650e104e6f926fadb1375`.
+**Clarify locked**: Q1=**C**, Q2=**B+B**, Q3=non-fatal + balloon (verbatim [q3-copy.md](/cursor/stores/bot/briefs/shell-autostart-p0/q3-copy.md), sha256 `87d391d0551d4fdf4a1a59179e9dfcf6df7f1378ed63aaf89ad1326b6556f671`).
 
-**Stage**: Plan + tasks only. **STOP before implement**. **NO PR** this lane until explicit implement approval.
+**Stage**: Plan r2 — specs only. **STOP before implement**. **NO PR** until `APPROVED: implement specs/063-shell-autostart-nonfatal`.
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
@@ -12,174 +13,139 @@
 
 ## Summary
 
-Field crash: `UnauthorizedAccessException` in `RegistryAutostartStore.SetRunValue` (`AutostartRegistry.cs:129-132`) during `MainWindow.OnLoadedAsync` (`MainWindow.xaml.cs:148`) — unhandled, process exit.
+P0: unhandled registry exceptions on autostart I/O crash Shell during `OnLoadedAsync`. **BL-1**: tray constructor reads `IsEnabled` at `ShellTrayHost.cs:46` **before** `EnsureDefaultOn` at `MainWindow.xaml.cs:148`. **BL-2**: RED must include **real** `RegistryAutostartStore` + deny ACE on test-only HKCU key. **BL-3**: mandatory `SecurityException` / `IOException` killers + mutants M7/M8.
 
-**Verified hive**: **HKCU** `Software\Microsoft\Windows\CurrentVersion\Run`, value `CheckpointShell` — not HKLM. Elevation is not required for the write in normal HKCU policy; denial still occurs (group policy, ACL, damaged profile, security software).
-
-**P0 fix (pending clarify Q1 option C or equivalent)**: Application-level `TryEnsureDefaultOn` (name TBD) catching registry failures, logging via `ShellFileLog`, never blocking WebView startup. **TDD**: RED integration/unit test with throwing `IAutostartStore` before production catch exists.
-
-**Strategic options** (installer-owned HKLM vs per-user HKCU vs non-fatal-only) are **clarify Q1** — this plan sequences tasks for the **minimal non-fatal path** first; Q1=A or B would add installer and/or hive tasks in a follow-up implement phase.
+Hotfix (Q1=C): guard **all** autostart Get/Set/Delete/opt-out paths; honest tray checkbox; Q3 Warning balloon; `ShellSeams.ShellLogWrite`; optional key-path seam; **F-3** guard `WindowPlacementStore.Save` on close.
 
 ---
 
-## Technical context
+## Review item mapping (r2)
 
-| Item | Value |
+| Report item | r2 response |
 | --- | --- |
-| Language | C# — `GameClub.Shell` **net48** (WPF + WebView2) |
-| Domain | `IAutostartStore`, `AutostartRegistry` (`src/GameClub.Shell/Shell/AutostartRegistry.cs`) |
-| Application | `MainWindow.OnLoadedAsync` (`MainWindow.xaml.cs:138-149`); tray `ShellTrayHost.ToggleAutostart` (`ShellTrayHost.cs:94-96`) |
-| Infrastructure | `RegistryAutostartStore` (HKCU Run + opt-out DWORD) |
-| Logging | `ShellFileLog.Write` (`ShellFileLog.cs:9-21`) — already swallow log failures |
-| Testing | `GameClub.Shell.Tests` (net10, linked Shell helpers); `GameClub.Shell.Windows.IntegrationTests` net48 STA `[Category=WindowsShell]` |
-| CI | `scripts/windows/ci-shell.ps1` — real registry writes in `shell_first_run_enables_checkpoint_shell_run_value` |
-| Constraints | Behavioural tests only (no source-regex proofs); zero invented Persian UI copy |
+| **BL-1** | FR-001 extended; `ShellTrayHost.cs` on allow-list; `TryQueryIsEnabled` / guarded init; RED tests for `GetRunValue` throw; mutants read-guard removed / rethrow |
+| **BL-2** | **Required** real-registry deny-ACL integration tests; internal `RunSubKeyPath` seam; drop “optional stretch” language |
+| **BL-3** | T1.3 mandatory; throws on Get+Set+Delete; M7/M8 |
+| **F-1** | `finally` + `ResetStoreForTests()` on every new test |
+| **F-2** | Field-evidence follow-up in spec Investigation |
+| **F-3** | `TrySave` in hotfix scope + test + mutant |
+| **F-4** | T003: Q1 BUSINESS (صادق); Q2 TECHNICAL (بن); Q3 BUSINESS+TECHNICAL (صادق/بن) |
+| **F-5** | Injectable log seam + ≥1 real log file assertion |
+| **F-6** | Q3 copy cites `q3-copy.md`; code-point tests |
+| **F-7** | § below — WebView2 profile write failure on base |
+
+---
+
+## F-7 — WebView2 user-data folder not writable (base `8817b74f`)
+
+**Paths**: `ShellPaths.ShellRoot` → `%LOCALAPPDATA%\Checkpoint\Shell` (`ShellPaths.cs:19-21`); WebView2 folder `ShellPaths.WebView2UserData` → `...\WebView2` (`:25`).
+
+**Startup path**: `EnsureWebViewCoreAsync` (`MainWindow.xaml.cs:238-320`):
+
+1. `:242` — `Directory.CreateDirectory(ShellPaths.WebView2UserData)` — throws if ACL/disk denies create.
+2. `:243` — `CoreWebView2Environment.CreateAsync(userDataFolder: …)` — may throw on unusable folder.
+3. `:246+` — `EnsureCoreWebView2Async` — further failures.
+
+**Outcome on base**: entire block wrapped in `catch (Exception ex)` (`:312-319`) — logs `ensure-webview-failed` via `LogOfflineTrace`, shows **native fallback** UI (`NativeTitle` / `NativeBody` Persian strings already in product). **`_webViewReady` stays false** — process **does not** exit via unhandled exception.
+
+**Relation to field**: same broken profile / disk pressure as Run-key denial; operator may see empty/native panel, not CLR20r3 — **different failure mode** than autostart crash.
+
+**This hotfix**: do **not** add WebView2 ACL recovery beyond existing catch.
+
+**Proposed follow-up spec** (separate ID): detect/profile `%LOCALAPPDATA%\Checkpoint` ACL + disk space; operator-visible guidance (Persian via Ui/Ux); optional non-fatal degraded mode metrics. **Out of scope** for `063`.
 
 ---
 
 ## DDD layering (Stage 3)
 
 ```text
-┌─────────────────────────────────────────────────────────┐
-│ Application (MainWindow, ShellTrayHost)                 │
-│   calls AutostartRegistry.TryEnsureDefaultOn()           │
-│   (or IAsync-safe sync wrapper) — never raw Ensure…     │
-└───────────────────────────┬─────────────────────────────┘
-                            │
-┌───────────────────────────▼─────────────────────────────┐
-│ Domain / service (AutostartRegistry static façade)      │
-│   EnsureDefaultOnCore(store) — business rules unchanged   │
-│   TryEnsureDefaultOn — catch registry/policy failures,  │
-│     map to advisory outcome + log message                 │
-└───────────────────────────┬─────────────────────────────┘
-                            │
-┌───────────────────────────▼─────────────────────────────┐
-│ Infrastructure (RegistryAutostartStore : IAutostartStore) │
-│   HKCU Run / CheckpointShell / CheckpointShellDisabled    │
-└─────────────────────────────────────────────────────────┘
+Application
+  MainWindow.OnLoadedAsync     → TryEnsureDefaultOn only (no raw Ensure*)
+  ShellTrayHost                → TryQueryIsEnabled for checkbox; TrySetEnabled + balloon on toggle
+  WindowPlacementStore.Save    → TrySave (F-3)
+
+Domain façade (AutostartRegistry)
+  TryEnsureDefaultOn / TrySetEnabled / TryQueryIsEnabled
+  Shared HandleRegistryFault(op, ex) → ShellSeams.ShellLogWrite (Q2 tokens)
+
+Infrastructure
+  RegistryAutostartStore + RunSubKeyPath seam (default = production Run key)
+  IAutostartStore (tests: ThrowingAutostartStore, real store + ACL)
 ```
 
-**Invariant**: Persistence rules (opt-out, path normalization, quote format) stay in `EnsureDefaultOn` / `SetEnabled`; only the **caller-facing** entry adds fault tolerance.
+**Checkbox honesty (Q3)**: After failed toggle, re-query registry; on read failure → `Checked = false` (unknown); never leave UI matching failed intent.
 
-**Optional refinement**: Return type `AutostartRegistrationResult` (Succeeded / FailedLogged) for testability without parsing log files — still maps to same FR-001 behaviour.
+**Balloon (F-6)**: Extend notification path to support `ToolTipIcon.Warning` for this message only (today `ShellSeams.Notifications.ShowBalloon` uses `Info` — `ShellSeams.cs:183-187`); or call `NotifyIcon.ShowBalloonTip` with Warning via small seam for testability.
 
 ---
 
 ## TDD strategy
 
-### RED (before production catch)
+### Phase 1 — RED (mandatory set)
 
-**Primary (behavioural, Windows integration)** — `GameClub.Shell.Windows.IntegrationTests`:
-
-1. `ThrowingAutostartStore : IAutostartStore` in test project — `SetRunValue` throws `UnauthorizedAccessException`; other members minimal/no-op.
-2. Test `shell_load_survives_autostart_unauthorized_access` (name TBD):
-   - `AutostartRegistry.Store = throwingStore` (existing internal setter `:22`).
-   - `FakeShellSeams.RestoreProduction()` if needed (pattern from `shell_first_run_enables_checkpoint_shell_run_value` `:37-39`).
-   - Show `MainWindow`, wait for `WebViewReadyForTests` or bounded delay + assert poller/tray constructed (mirror `:44-51` timing).
-   - Assert process did not hit `App` unhandled handler for this scenario (no `UNHANDLED_EXCEPTION` substring in today’s log file **if** Q2 selects file assertion — else assert outcome only per Q2).
-
-**Secondary (Linux-fast, optional)** — if Q2 allows log injection:
-
-- Unit test on `TryEnsureDefaultOn` with `MemoryAutostartStore` subclass throwing + `Action<string>` log capture injected via new production seam (see § Seams).
-
-**RED proof on base `8817b74f`**: Integration test must **fail** (crash or Xunit failure) before FR-001 code exists.
-
-### GREEN
-
-- Implement `TryEnsureDefaultOn` (or wrap `EnsureDefaultOn` in try/catch at single application boundary — prefer **one** domain method to avoid duplicate catch blocks).
-- `OnLoadedAsync` calls safe API only (`MainWindow.xaml.cs:148`).
-
-### REFACTOR
-
-- Share catch/log helper between `OnLoadedAsync` and tray toggle if Q3 = A.
-
----
-
-## Seams (minimal)
-
-| Seam | Status on base | Stage 3 change |
+| ID | Test | Notes |
 | --- | --- | --- |
-| `AutostartRegistry.Store` | Exists (`:22`) | Used by RED test |
-| `ShellFileLog.Write` | Static | Prefer **optional** `ShellSeams.ShellLogWrite` delegate defaulting to `ShellFileLog.Write` for log assertions without disk IO (mirror `ShellBlankRaceDiagnostics` pattern) — only if Q2 requires injectable sink |
+| T1.2 | Fake store `SetRunValue` → UAE | Load + `WebViewReadyForTests` |
+| T1.2b | Fake store `GetRunValue` → UAE | **BL-1** — must pass tray ctor |
+| T1.3 | **Mandatory** — UAE, `SecurityException`, `IOException` on **Get**, **Set**, **Delete** (separate cases or matrix) | Kills M7/M8 |
+| T1.4 | Log via seam + **one** real `shell-*.log` file read (F-5) |
+| T1.5 | **Real registry** — create `HKCU\Software\CheckpointTest\{guid}\Run`, deny **Write** for current user SID, point `RunSubKeyPath` seam, production `RegistryAutostartStore`, show `MainWindow` | Survival + register-failed log |
+| T1.6 | Same key, deny **Read** / **QueryValues** | Survival + read-failed log + checkbox unchecked |
+| T1.7 | Toggle failure — assert balloon code points (Q3), checkbox matches registry |
+| T1.8 | `WindowPlacementStore` save deny — close window, no unhandled (F-3) |
 
-If log remains file-only, integration test reads `%ShellRoot%\logs\shell-yyyyMMdd.log` after load.
+**Cleanup**: `finally` remove deny ACE, delete test key, `ResetStoreForTests()`, restore `ShellSeams.ShellLogWrite` (F-1).
 
----
+**Deny ACE note**: Admin runner still honors **deny ACE for current user SID** on keys it owns (stage2 REPORT). Record whether throw is at `OpenSubKey(..., true)` or `SetValue`.
 
-## Mutants (app code — zero survivors)
+### Phase 2 — GREEN
 
-Apply via `scripts/windows/shell-autostart-nonfatal-mutant-suite.ps1` (NEW, temp-copy pattern like `shell-blank-race-mutant-suite.ps1`) or inline `mutant-evidence` script recorded in Stage 3.
+Single catch helper in `AutostartRegistry`; guarded public APIs; `MainWindow` / `ShellTrayHost` use only Try* methods.
 
-| ID | Mutant | Expected killer test |
+### Mutants (zero survivors)
+
+| ID | Mutant | Killer |
 | --- | --- | --- |
-| M1 | Remove try/catch around autostart ensure on load | RED integration test — crash or unhandled |
-| M2 | Catch only `IOException`, not `UnauthorizedAccessException` | RED with `UnauthorizedAccessException` throw |
-| M3 | Catch, log, then `throw;` | RED — load does not complete |
-| M4 | On failure `return` early from `OnLoadedAsync` before `EnsureWebViewAsync` | RED — `WebViewReadyForTests` false |
-| M5 | Empty catch — no `ShellFileLog.Write` | RED — log assertion (per Q2) |
-| M6 | Call raw `EnsureDefaultOn()` from `OnLoadedAsync` (bypass Try*) | RED — same as M1 |
+| M1 | Remove load-path catch | T1.2 |
+| M2 | Catch only `IOException` | T1.2 UAE |
+| M3 | Log then rethrow | T1.2 |
+| M4 | Early `return` before `EnsureWebViewAsync` | T1.2 |
+| M5 | Catch without log | T1.4 |
+| M6 | Bypass Try* — raw `EnsureDefaultOn` | T1.2 |
+| M7 | Omit `SecurityException` | T1.3 |
+| M8 | Omit `IOException` | T1.3 |
+| M9 | Remove read guard on tray ctor path | T1.2b |
+| M10 | Read guard rethrows | T1.2b |
+| M11 | Save without TrySave (F-3) | T1.8 |
 
 ---
 
-## Root cause & prevention (CI gap)
+## Seams (Stage 3 allow-list)
 
-| Factor | Detail |
+| Component | Change |
 | --- | --- |
-| Elevated / permissive runner | `windows-2022` GitHub Actions default session can write HKCU Run — `shell_first_run_enables_checkpoint_shell_run_value` (`ShellPlanAIntegrationTests.cs:37-56`) passes without modeling denial |
-| In-memory unit tests | `AutostartRegistryTests` never uses `RegistryAutostartStore` on Linux |
-| No negative path | No fake store throw on load path |
-
-**Planned closure**: Throwing-store integration test (deterministic on any Windows runner). **Optional stretch**: Document field repro as standard Windows user `gamenet` / `SL King` without admin; true ACL-locking of `HKCU\...\Run` in CI is **fragile** (per-user hive, teardown). If attempted, use dedicated test-only store implementation rather than breaking real registry ACLs on shared runners.
-
----
-
-## Gates (Stage 3 exit)
-
-1. `scripts/agent/build.sh src/GameClub.Shell/GameClub.Shell.csproj` (net48)
-2. `scripts/agent/build.sh tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj`
-3. `scripts/agent/test.sh tests/GameClub.Shell.Tests/GameClub.Shell.Tests.csproj --filter "FullyQualifiedName~Autostart"`
-4. Windows: `scripts/agent/test.sh` / `ci-shell.ps1` filter including new `WindowsShell` test
-5. Mutant suite RED/GREEN log artifact
-6. `scripts/agent/check-branch-final-newlines.sh <base>`
-7. Encoding: any touched `.ps1` with non-ASCII → UTF-8 BOM LF; `.iss` UTF-8 no BOM LF
+| `AutostartRegistry.cs` | Try* APIs; `RegistryAutostartStore.RunSubKeyPath` (internal, test-settable) |
+| `ShellSeams.cs` | `ShellLogWrite` → `ShellFileLog.Write` |
+| `ShellTrayHost.cs` | Guarded read + toggle + balloon |
+| `MainWindow.xaml.cs` | TryEnsure only |
+| `WindowPlacementStore.cs` | TrySave |
+| `ShellFileLog.cs` | Route through `ShellSeams.ShellLogWrite` if all call sites go via seam |
 
 ---
 
-## Project structure (Stage 3 allow-list — preview)
+## Gates (unchanged from brief)
 
-```text
-specs/063-shell-autostart-nonfatal/
-├── spec.md
-├── plan.md
-├── tasks.md
-└── clarify-questions.md
-
-src/GameClub.Shell/
-├── MainWindow.xaml.cs          # EDIT OnLoadedAsync autostart call
-├── Shell/AutostartRegistry.cs  # EDIT TryEnsure + catch/log
-└── Shell/ShellTrayHost.cs      # EDIT if Q3=A
-
-tests/GameClub.Shell.Windows.IntegrationTests/
-├── Wpf/ShellAutostartFailureTests.cs   # NEW — RED/GREEN
-└── Fakes/ThrowingAutostartStore.cs     # NEW
-
-tests/GameClub.Shell.Tests/
-└── AutostartRegistryFailureTests.cs    # NEW optional if domain-level Try* unit tests
-
-scripts/windows/
-└── shell-autostart-nonfatal-mutant-suite.ps1   # NEW — mutant runners
-```
-
-**Forbidden until Q1**: `installer/**` HKLM Run registration (option A).
+net48 Shell build; net10 Shell.Tests; Windows `ci-shell` new tests; mutant suite; `check-branch-final-newlines.sh 8817b74f`; encoding rules.
 
 ---
 
-## Constitution check
+## Constitution check (r2)
 
 | Gate | Status |
 | --- | --- |
-| Stage 1 specs only | PASS (this push) |
-| TDD RED before fix planned | PASS |
-| DDD layers documented | PASS |
-| Clarify unanswered by agent | PASS |
-| No PR / no implement without approval | PASS |
+| BL-1..BL-3 addressed | PASS (plan) |
+| Clarify locked, 0 open | PASS |
+| TDD RED includes real registry | PASS |
+| DDD façade guards | PASS |
+| F-3/F-7 scoped | PASS |
+| Spec-only r2 push | PASS |

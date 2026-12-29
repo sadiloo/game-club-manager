@@ -3,13 +3,47 @@
 **Feature Branch**: `cursor/shell-autostart-nonfatal`  
 **SpecKit dir**: `specs/063-shell-autostart-nonfatal`  
 **Created**: 2026-12-29  
-**Status**: Stage 1 — **`specify` + `clarify` + `plan` + `tasks`**. **STOP before implement**. **NO PR** this lane. **NO `src/**` or `tests/**` edits** on this push.
+**Status**: Stage 1 **r2** — **`specify` + `clarify` + `plan` + `tasks`** (addresses PLAN NO-GO on r1 `abffdfeb`). **STOP before implement**. **NO PR** this lane. **NO `src/**` or `tests/**` edits** on spec-only pushes.
 
-**Input**: PLAN brief `/cursor/stores/bot/briefs/shell-autostart-p0/plan-brief.md` (sha256 `f01268056e0d2293a3d2b7ee1617e64b453e347057a650e104e6f926fadb1375`).
+**Input**: PLAN brief `/cursor/stores/bot/briefs/shell-autostart-p0/plan-brief.md` (sha256 `f01268056e0d2293a3d2b7ee1617e64b453e347057a650e104e6f926fadb1375`). Review: `/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT.md` (sha256 `a81be9990bd8c7c347ff72fedb33dde97bfbf792462dedc37e86960c8d711063`).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, v0.1.1).
 
-**Classification (planned Stage 3)**: Production defect — unhandled registry exception crashes `GameClub.Shell.exe` during `MainWindow` load. TDD RED→GREEN. DDD: keep registry persistence behind `IAutostartStore`; add an application-level “ensure autostart” operation that treats write failures as advisory (log + continue), not fatal.
+**Classification (planned Stage 3)**: Production defect — unhandled registry exception crashes `GameClub.Shell.exe` during `MainWindow` load. TDD RED→GREEN. DDD: registry I/O behind `IAutostartStore` + guarded façade methods; advisory failures (log + continue), never fatal for autostart or window-placement save.
+
+---
+
+## Clarifications
+
+**Source**: coordinator بن, ask-hs5emn, 2026-12-29 03:51 (UTC+3:30)
+
+### Q1 — Long-term autostart ownership
+
+**Answer**: **C** — P0 hotfix only. Current HKCU writes become non-fatal with a log line. The A/B ownership decision is deferred to a **separate spec**; do not block implement on it.
+
+### Q2 — Warning log observation and format
+
+**Answer**: **B + B** — Injectable `ShellSeams.ShellLogWrite` seam (default `ShellFileLog.Write`). Log format for write failures:
+
+`autostart-register-failed hive=HKCU key=Run value=CheckpointShell exception={TypeName}`
+
+Add a **read-failure** variant with a distinct token for `GetRunValue`, e.g. `autostart-read-failed hive=HKCU key=Run value=CheckpointShell exception={TypeName}` (and analogous tokens for delete/opt-out if surfaced separately). Per **F-5**, at least one test must still read the **real** shell log file to prove the production sink.
+
+### Q3 — Tray autostart toggle
+
+**Answer**: Non-fatal **plus a short balloon**. After a failure the toggle checkbox must **revert to the REAL registry state**, never lie, and stay **unknown/unchecked** if the read also fails. Balloon copy is **verbatim** from Ui/Ux via `/cursor/stores/bot/briefs/shell-autostart-p0/q3-copy.md` (sha256 `87d391d0551d4fdf4a1a59179e9dfcf6df7f1378ed63aaf89ad1326b6556f671`):
+
+| Field | Verbatim |
+| --- | --- |
+| Title | `Checkpoint` |
+| Line1 | `تنظیم اجرای خودکار ذخیره نشد.` |
+| Line2 | `ویندوز اجازهٔ تغییر نداد. دوباره امتحان کنید.` |
+| Icon | `Warning` (`ToolTipIcon.Warning`) |
+| Typography | `اجازهٔ` = U+0647 U+0654; **no** U+2068/U+2069 |
+
+Tests assert the exact strings **by code point**. Reference file **F-6** in `plan.md` / tasks.
+
+**0 open clarify questions** (locked 2026-12-29).
 
 ---
 
@@ -19,7 +53,11 @@ On a gaming-cafe server machine, `GameClub.Shell.exe` crashed at startup for adm
 
 `UnauthorizedAccessException` → `RegistryKey.SetValue` → `GameClub.Shell.Shell.AutostartRegistry+RegistryAutostartStore.SetRunValue` → `GameClub.Shell.MainWindow.OnLoadedAsync`.
 
-Hypothesis in the brief (HKLM Run requires elevation) is **not** what the base commit implements — see Investigation.
+`OnLoadedAsync` is `async void` (`MainWindow.xaml.cs:138`). Exceptions before the first `await` are dispatcher-unhandled; `App.OnDispatcherUnhandledException` (`App.xaml.cs:43-46`) logs `UNHANDLED_EXCEPTION` and does **not** set `e.Handled` → process exit.
+
+Brief HKLM hypothesis is **wrong**; hive is **HKCU** (Investigation).
+
+**Related field signal (F-7)**: same machine — WebView2 cannot write `%LOCALAPPDATA%\Checkpoint\Shell\WebView2` (profile ACL or near-full `C:`). Investigated on base; see `plan.md` § F-7 — **handled without crash**; separate follow-up spec if product UX must improve.
 
 ---
 
@@ -28,100 +66,86 @@ Hypothesis in the brief (HKLM Run requires elevation) is **not** what the base c
 | Check | Result |
 | --- | --- |
 | Base SHA | **PASS** — `8817b74fa4b80faac0e60fec2702bef6c01aef2b` |
-| Feature dir | **PASS** — `specs/063-shell-autostart-nonfatal` (063 unused) |
+| Feature dir | **PASS** — `specs/063-shell-autostart-nonfatal` |
 | Git branch | **PASS** — `cursor/shell-autostart-nonfatal` |
-| Stage 1 fence | **PASS** — specs only |
-| Open clarify | **OPEN** — see `clarify-questions.md` (product Q1 + technical Q2–Q3) |
+| Clarify | **PASS** — **0 open**; Q1–Q3 locked above |
+| Stage 1 fence | **PASS** — specs only on r2 push |
 | `docs/CONTEXT.md` | Unfilled — README Domain→Still open has **no** shell autostart rule |
-| Prior specs/docs autostart | **None found** — grep `specs/`, `docs/`, `docs/specs/` (see Investigation) |
+| Prior specs/docs autostart | **None** in `specs/`, `docs/specs/` (see Investigation) |
 
 ---
 
 ## Investigation (base `8817b74f`, file:line)
 
-### Registry target (writes)
+### Registry target
 
 | Item | Value | Code |
 | --- | --- | --- |
-| Hive | **`HKEY_CURRENT_USER`** (not HKLM) | `Registry.CurrentUser` at `AutostartRegistry.cs:125-132`, `137-138`, `143-144`, `151-158` |
-| Subkey | `Software\Microsoft\Windows\CurrentVersion\Run` | `AutostartRegistry.cs:20`, `125-132` |
-| Run value name | `CheckpointShell` | `ShellPaths.AutostartValueName` → `ShellPaths.cs:26` |
-| Opt-out flag value | `CheckpointShellDisabled` (DWORD `1` when opted out) | `AutostartRegistry.cs:121`, `149-158` |
-| Written payload | Quoted absolute path to `GameClub.Shell.exe` | `AutostartRegistry.cs:36-37`, `53`, `61`, `95-97` |
+| Hive | **`HKEY_CURRENT_USER`** (not HKLM) | `Registry.CurrentUser` — `AutostartRegistry.cs:125-132`, `137-138`, `143-144`, `151-158` |
+| Subkey | `Software\Microsoft\Windows\CurrentVersion\Run` | `AutostartRegistry.cs:20` |
+| Run value | `CheckpointShell` | `ShellPaths.cs:26` |
+| Opt-out | `CheckpointShellDisabled` | `AutostartRegistry.cs:121`, `149-158` |
 
-`RegistryAutostartStore.SetRunValue` opens/creates the Run key with write access and calls `SetValue` — the stack frame named in the incident (`:129-132`).
+### Startup order (BL-1)
 
-### When it is written
+`OnLoadedAsync` (`MainWindow.xaml.cs:138-149`):
 
-| Call site | When | Code |
+1. `:140` — `new ShellTrayHost(this)` → constructor sets `_autostartItem.Checked = AutostartRegistry.IsEnabled` (`ShellTrayHost.cs:46`) → **`GetRunValue`** (`AutostartRegistry.cs:125-126`).
+2. `:148` — `AutostartRegistry.EnsureDefaultOn()` → may **`SetRunValue`** (`:129-132`).
+
+An unguarded **read** at `:46` can crash **before** any write guard at `:148`.
+
+### All autostart registry operations (FR-001 scope)
+
+| Operation | API | Store method |
 | --- | --- | --- |
-| First window load | `MainWindow.OnLoadedAsync` calls `AutostartRegistry.EnsureDefaultOn()` **before** `EnsureWebViewAsync()` | `MainWindow.xaml.cs:148-149` |
-| `EnsureDefaultOn` logic | If a Run value exists but path differs → update; if no Run value and user has not opted out → create Run value | `AutostartRegistry.cs:34-54` |
-| Tray menu toggle ON | `ShellTrayHost.ToggleAutostart` → `AutostartRegistry.SetEnabled(true)` → `SetRunValue` | `ShellTrayHost.cs:94-96`, `AutostartRegistry.cs:56-62` |
-| Tray menu toggle OFF | Deletes Run value + sets opt-out | `AutostartRegistry.cs:63-67` |
+| Read enabled | `IsEnabled` / tray checkbox init | `GetRunValue` |
+| Read opt-out | `EnsureDefaultOn` / `SetEnabled` | `IsOptedOut`, `GetRunValue` |
+| Write Run | `EnsureDefaultOn`, `SetEnabled(true)` | `SetRunValue` |
+| Delete Run | `SetEnabled(false)` | `DeleteRunValue` |
+| Write opt-out | `SetEnabled` | `SetOptedOut` |
 
-There is **no** try/catch on the `OnLoadedAsync` path today; any exception from `EnsureDefaultOn` is unhandled and can terminate the process (`MainWindow.xaml.cs:138-149`).
+Tray toggle: `ShellTrayHost.cs:94-96` → `SetEnabled` (all of the above).
 
-### Who reads it
+### Installer (no Run registration)
 
-| Consumer | Behaviour |
-| --- | --- |
-| **Windows** | Standard per-user logon: entries under `HKCU\...\Run` start the quoted executable for that Windows user. |
-| **Shell UI** | `AutostartRegistry.IsEnabled` → non-null `CheckpointShell` Run string; tray checkbox reads this on menu open (`ShellTrayHost.cs:46`). |
-| **Shell logic** | `EnsureDefaultOn` reads existing value and opt-out before writing (`AutostartRegistry.cs:37-51`). |
+Unchanged from r1 — `CheckpointServer.iss:146` is Inno post-install **launch**, not a Run value. No `RegWrite` / Run registration in `installer/`.
 
-### Installer / postinstall (does **not** register Run)
+### CI escape
 
-| Artifact | Shell autostart behaviour |
-| --- | --- |
-| `installer/server/CheckpointServer.iss` | Copies Shell payload to `{app}\Shell`; desktop/start-menu shortcuts; **`[Run]`** launches Shell once after install (`:146`, `runasoriginaluser`, `nowait postinstall`) — **not** a registry Run entry. |
-| `installer/server/ServerPostinstallRun.iss` / `server-postinstall.ps1` | Service/database/firewall phases — **no** `CheckpointShell` registry write found. |
-| `installer/server/ServerWizard.inc.iss` | `StopCheckpointShellForInstall` kills running Shell during install — **no** Run registration. |
+Fake-store-only RED (r1) plus elevated-runner happy path (`shell_first_run_enables_checkpoint_shell_run_value`). **r2 requires** real-registry deny-ACL test on `HKCU\Software\CheckpointTest\<guid>\Run` (BL-2).
 
-**Conclusion**: Autostart at logon is **entirely Shell-managed** via HKCU today; the installer only starts Shell once post-install.
+### Field root-cause evidence (F-2 follow-up, non-blocking)
 
-### Documented product behaviour elsewhere
+Plausible causes for HKCU Run denial (admin **SL King**, non-elevated) — **none confirmed**:
 
-| Location | Autostart content |
-| --- | --- |
-| `README.md` (Domain → Still open) | **None** |
-| `specs/**` | **No** matches for autostart / `CheckpointShell` / `EnsureDefaultOn` |
-| `docs/**` | Only `docs/reports/pr42-sub-round-a-verification.md` lists integration test name `shell_autostart_uncheck_removes_run_value` — not a product requirement |
-| `docs/specs/**` | **No** shell autostart behaviour |
+1. **ACL**: Run key grants write only to **Administrators**; UAC split token has Administrators as **deny-only** when not elevated.
+2. **AV/EDR** Run-key protection — `OpenSubKey` may succeed, `SetValue` fails (matches field stack).
+3. **Mandatory integrity label** on the key.
 
-**Do not invent** autostart policy beyond code behaviour above and clarify answers.
-
-### Existing tests (why green did not catch the crash)
-
-| Test | What it proves | Gap |
-| --- | --- | --- |
-| `AutostartRegistryTests` | Path update + opt-out respect with `MemoryAutostartStore` | Never exercises registry I/O or `MainWindow` load |
-| `shell_first_run_enables_checkpoint_shell_run_value` | Real HKCU write succeeds after `MainWindow.Show` | Assumes runner can write `HKCU\...\Run` (typical **elevated / permissive** `windows-2022` CI admin session) |
-| `shell_autostart_uncheck_removes_run_value` | Toggle off clears Run value | Same registry access assumption |
-
-**Root cause of escape**: CI and acceptance run Shell integration under contexts that **can** write HKCU Run; there is **no** RED test where `IAutostartStore.SetRunValue` throws `UnauthorizedAccessException` during `OnLoadedAsync`, and **no** non-elevated / ACL-denied registry scenario in automation.
+**Follow-up evidence to collect**: `Get-Acl 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'` (owner, ACEs), integrity label, AV/EDR product name.
 
 ---
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 — Shell starts when autostart registration fails (Priority: P0)
+### User Story 1 — Shell starts when autostart registry I/O fails (P0)
 
-As an operator on the server PC, when Windows or policy blocks writing the Run value, Shell must still open the panel tray/WebView flow instead of crashing.
+As an operator, when registry read/write/delete for autostart fails, Shell must still load (tray + WebView path).
 
-**Independent Test**: With `AutostartRegistry.Store` replaced by a fake that throws `UnauthorizedAccessException` on `SetRunValue`, showing `MainWindow` reaches post-load state (e.g. `WebViewReadyForTests` or poller wired) and does **not** log `UNHANDLED_EXCEPTION` from autostart; a warning line is written to the shell log.
+**Acceptance**:
 
-**Acceptance Scenarios**:
+1. Fake store throws `UnauthorizedAccessException`, `SecurityException`, or `IOException` on **Get**, **Set**, and **Delete** — load completes, `WebViewReadyForTests`, warning logged (Q2 format).
+2. **Real** `RegistryAutostartStore` pointed at test subkey with deny ACE — write-deny and read-deny variants — same survival + log + `WebViewReadyForTests`.
+3. Tray constructor read failure → checkbox **unchecked** (unknown), warning `autostart-read-failed`, load continues.
 
-1. **Given** a throwing `IAutostartStore` on first `SetRunValue`, **When** `MainWindow` loads, **Then** the process stays alive, `EnsureWebViewAsync` runs, and no unhandled exception escapes `OnLoadedAsync`.
-2. **Given** the same throw, **When** load completes, **Then** `ShellFileLog` receives a single warning line tagged for autostart failure (exact text per clarify Q2).
-3. **Given** a store that already has a correct Run value, **When** `EnsureDefaultOn` would only call `SetRunValue` because paths differ, **Then** the same non-fatal behaviour applies if the update throws.
+### User Story 2 — Tray toggle failure is non-fatal with honest checkbox (Q3)
 
----
+On toggle failure: log, **Warning** balloon (verbatim Q3 copy), checkbox reverted to **actual** registry state; if re-read fails → unchecked/unknown.
 
-### User Story 2 — Tray autostart toggle failure is non-fatal (Priority: P1, scope per clarify Q3)
+### User Story 3 — Window placement save on close (F-3)
 
-As an operator using the tray menu, a failed enable/disable attempt must not crash Shell.
+`WindowPlacementStore.Save` (`WindowPlacementStore.cs:72-87`, called `MainWindow.xaml.cs:2143` on close) is unguarded today. **In scope for this hotfix**: non-fatal + log (e.g. `window-placement-save-failed exception={TypeName}`); test + mutant. Does not block startup.
 
 ---
 
@@ -129,40 +153,27 @@ As an operator using the tray menu, a failed enable/disable attempt must not cra
 
 ### Functional
 
-- **FR-001**: `MainWindow.OnLoadedAsync` must have **no unhandled exception path** from autostart registration. `AutostartRegistry.EnsureDefaultOn()` (direct or via a thin wrapper) must catch at least `UnauthorizedAccessException`, `SecurityException`, and `IOException`, log a warning, and continue load (including `await EnsureWebViewAsync()`).
-- **FR-002**: Warning logging must use the existing `ShellFileLog.Write` pipeline (same as other shell diagnostics), with a stable searchable token prefix (English; exact string per clarify Q2).
-- **FR-003**: Domain seam `IAutostartStore` / `AutostartRegistry.Store` remains the persistence abstraction; registry specifics stay in `RegistryAutostartStore`.
-- **FR-004**: Mutant suite (Stage 3): **zero survivors** for listed mutants — each killed by a behavioural test (see `plan.md` § Mutants).
-- **FR-005**: Stage 3 gates: `scripts/agent/build.sh` net48 Shell + net10 Shell.Tests; full affected test projects; `scripts/agent/check-branch-final-newlines.sh`; encoding rules (`.ps1` non-ASCII → UTF-8 BOM LF; `.iss` UTF-8 no BOM LF; all files LF).
+- **FR-001**: **Every** autostart registry access during `OnLoadedAsync` and in the tray autostart toggle (`GetRunValue`, `SetRunValue`, `DeleteRunValue`, opt-out read/write) must be non-fatal: catch `UnauthorizedAccessException`, `SecurityException`, `IOException`; log per Q2; never unhandled. Includes **`ShellTrayHost` constructor read** (`ShellTrayHost.cs:46`) **before** `EnsureDefaultOn` (`MainWindow.xaml.cs:148`).
+- **FR-002**: Logging via `ShellSeams.ShellLogWrite` (default `ShellFileLog.Write`). Write token: `autostart-register-failed hive=HKCU key=Run value=CheckpointShell exception={TypeName}`. Read token: `autostart-read-failed …`. **F-5**: ≥1 test reads real log file on disk.
+- **FR-003**: `IAutostartStore` + injectable `AutostartRegistry.Store`; **internal Run subkey path seam** on `RegistryAutostartStore` (default production `RunKey`, tests use `HKCU\Software\CheckpointTest\<guid>\Run`).
+- **FR-004**: Q3 balloon — verbatim copy from `q3-copy.md` (sha256 `87d391…`); `ToolTipIcon.Warning`; tests by Unicode code point.
+- **FR-005**: Mutants M1–M8 + read-guard mutants — **zero survivors** (`plan.md`).
+- **FR-006**: `WindowPlacementStore.TrySave` (or equivalent) — non-fatal on `IOException` / `UnauthorizedAccessException` / `SecurityException`; log; test + mutant (F-3).
+- **FR-007**: Stage 3 gates: net48 + net10 Release build, affected tests, final-newline scan, encoding rules (brief).
 
-### Non-functional / process
+### Non-functional
 
-- **NFR-001**: Long-term autostart ownership (installer HKLM vs Shell HKCU vs non-fatal only) is **not** decided in this spec — **clarify Q1**.
-- **NFR-002**: No new Persian user-visible strings without clarify approval; tray label `اجرای خودکار پنجره با ویندوز` already exists (`ShellTrayHost.cs:42`).
+- **NFR-001**: Q1=C — no installer HKLM change in this spec; A/B → **separate spec**.
+- **NFR-002**: **F-1** — every test restores `AutostartRegistry.Store` / seams in `finally` (`ResetStoreForTests()`).
+- **NFR-003**: **F-7** — WebView2 user-data folder not writable: **do not expand this hotfix**; see `plan.md` for base behaviour and follow-up spec proposal.
 
----
+### Out of scope (this hotfix)
 
-## Out of scope (Stage 1 / unless Q1 selects installer HKLM work)
-
-- Changing installer to write `HKLM\...\Run` (elevated) — option in clarify Q1 only.
-- Switching hive to HKLM inside Shell without elevation — not viable; would remain option A via installer only.
+- Long-term autostart ownership (Q1 A/B) — separate spec.
+- Deep WebView2/profile/disk-full product UX beyond existing `ensure-webview-failed` path (F-7 follow-up spec).
 
 ---
 
 ## Stage 1 fence
 
-### Allowed this push
-
-- `specs/063-shell-autostart-nonfatal/**`
-
-### Forbidden this push
-
-- `src/**`, `tests/**`, `installer/**`, `scripts/**`, `docs/**`
-- Open / close / merge PRs
-- Implementation
-
----
-
-## Open questions
-
-All numbered in `clarify-questions.md`. **Agent did not answer product questions.**
+**Allowed**: `specs/063-shell-autostart-nonfatal/**` only. **Forbidden**: `src/**`, `tests/**`, PR open/close/merge, implement without `APPROVED`.
