@@ -693,7 +693,7 @@ $commentOnlyMut = $ciYamlOrig.Replace(
     $linuxDotnetTestLine,
     @"
 # Category!=ShellBlankRaceCiMetadataProbe (comment only; not on the command)
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "$linuxProbeFilterWithoutShellBlank" 2>&1 | tee /tmp/linux-net10-test.log
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --no-restore --nologo -m:1 --filter "$linuxProbeFilterWithoutShellBlank" 2>&1 | tee /tmp/linux-net10-test.log
 "@)
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_in_comment_only" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $commentOnlyMut -GreenHash $ciYamlOrigHash
