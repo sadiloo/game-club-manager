@@ -10,9 +10,6 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 
 internal static class WindowsIntegrationRunPowerShell
 {
-    /// <summary>Test-only RED hook: prepends a grandchild that keeps stdout open after parent exits.</summary>
-    internal const string PipeHoldDemoEnv = "GCM_INTEGRATION_PWSH_PIPE_HOLD_DEMO";
-
     internal const string DrainTimeoutMarker = "CI_INTEGRATION_PWSH_DRAIN_TIMEOUT";
     internal const string ExitTimeoutMarker = "CI_INTEGRATION_PWSH_TIMEOUT";
 
@@ -21,11 +18,6 @@ internal static class WindowsIntegrationRunPowerShell
 
     internal static string Run(string script, bool tolerateNonZeroExit = false)
     {
-        if (string.Equals(Environment.GetEnvironmentVariable(PipeHoldDemoEnv), "1", StringComparison.Ordinal))
-        {
-            script = BuildPipeHoldDemoPrelude() + script;
-        }
-
         var encoded = Convert.ToBase64String(
             Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + script));
         var psi = new ProcessStartInfo
@@ -69,19 +61,6 @@ internal static class WindowsIntegrationRunPowerShell
         }
 
         return stdoutTask.Result;
-    }
-
-    private static string BuildPipeHoldDemoPrelude()
-    {
-        return @"
-$__gcmHold = New-Object System.Diagnostics.ProcessStartInfo
-$__gcmHold.FileName = 'ping.exe'
-$__gcmHold.Arguments = '-n 999 127.0.0.1'
-$__gcmHold.UseShellExecute = $false
-$__gcmHold.CreateNoWindow = $true
-[void][System.Diagnostics.Process]::Start($__gcmHold)
-Start-Sleep -Milliseconds 200
-";
     }
 
     private static void KillProcessTree(int pid)
