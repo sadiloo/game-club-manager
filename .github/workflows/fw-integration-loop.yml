@@ -1,0 +1,60 @@
+# Temporary PR-B stability / RED-demo workflow (remove before merge).
+name: fw-integration-loop
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop = 20x firewall-only; red-demo = pipe-hold fast-fail test"
+        required: true
+        type: choice
+        options:
+          - loop
+          - red-demo
+
+concurrency:
+  group: fw-integration-loop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  matrix-loop:
+    if: inputs.mode == 'loop'
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: firewall-only integration
+        timeout-minutes: 51
+        shell: pwsh
+        run: ./scripts/windows/ci-integration.ps1 -PcInternetFirewallOnly
+      - name: reset firewall
+        if: always()
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./scripts/windows/ci-firewall-restore.ps1 -Restore -Evidence
+
+  red-demo:
+    if: inputs.mode == 'red-demo'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: build net48 integration tests
+        shell: pwsh
+        run: dotnet build tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net48 --nologo
+      - name: pipe hold drain-timeout demo
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          GCM_INTEGRATION_PWSH_PIPE_HOLD_DEMO: "1"
+        run: |
+          dotnet test tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net48 --no-build --nologo `
+            --filter "FullyQualifiedName~pipe_hold_demo_fails_fast_with_drain_timeout_marker" `
+            --logger "console;verbosity=detailed"

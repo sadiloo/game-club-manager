@@ -493,6 +493,15 @@ function Stop-LeftoverCiProcesses() {
     }
 }
 
+function Stop-LeftoverCiFirewallPhaseProcesses([string]$Reason) {
+    foreach ($name in @("GameClub.Kiosk.Guard", "GameClub.Kiosk", "testhost")) {
+        foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            Write-Host "CI_FW_ORPHAN_KILL reason=$Reason name=$name pid=$($p.Id)"
+            Stop-ProcessTree -rootProcId $p.Id
+        }
+    }
+}
+
 function Write-CiPhaseFirewallProbe([string]$label) {
     Test-CiGitHubRunnerReachable -label $label
     Write-PhaseLog "PHASE boundary $label"
@@ -562,15 +571,22 @@ function Ensure-PcInternetFirewallBuildOutputs {
                 "-c", "Release", "--nologo")
         }
     )
+    $fwBuildIdx = 0
     foreach ($pair in $pairs) {
         if (Test-Path $pair.Path) { continue }
+        $fwBuildIdx++
         $rel = $pair.Path.Substring($repoRoot.Length).TrimStart('\', '/')
         $missing.Add($rel)
         Write-Host "FW_ONLY_BUILD reason=missing_output path=$rel"
         Write-PhaseLog "FW_ONLY_BUILD reason=missing_output path=$rel"
-        & dotnet @($pair.Args)
-        if ($LASTEXITCODE -ne 0) {
-            throw "FW_ONLY_BUILD failed path=$rel"
+        $phaseName = "dotnet-build-fw-only-$fwBuildIdx"
+        $buildCapMs = 4 * 60 * 1000
+        $exit = Invoke-DotNetWithWatchdog -PhaseName $phaseName -ArgumentList $pair.Args -PhaseCapMs $buildCapMs
+        if ($exit -eq 124) {
+            throw "FW_ONLY_BUILD watchdog path=$rel"
+        }
+        if ($exit -ne 0) {
+            throw "FW_ONLY_BUILD failed path=$rel exit=$exit"
         }
     }
 
@@ -591,7 +607,20 @@ function Write-VstestPhaseList(
         "-c", "Release", "-f", $framework, "--no-build", "--nologo",
         "--list-tests", "--filter", $filterExpr
     )
-    $listOut = & dotnet @listArgs 2>&1
+    $listLog = Join-Path $logDir ("vstest-list-{0}.log" -f ($phaseName -replace '[^a-zA-Z0-9_-]', '_'))
+    $listCapMs = 3 * 60 * 1000
+    $listPhase = "vstest-list-$phaseName"
+    $listExit = Invoke-DotNetWithWatchdog -PhaseName $listPhase -ArgumentList $listArgs -PhaseCapMs $listCapMs -StdOutLog $listLog -StdErrLog ($listLog + ".err")
+    if ($listExit -eq 124) {
+        throw "VSTEST_LIST watchdog phase=$phaseName"
+    }
+    if ($listExit -ne 0) {
+        throw "VSTEST_LIST failed phase=$phaseName exit=$listExit"
+    }
+    $listOut = @()
+    if (Test-Path -LiteralPath $listLog) {
+        $listOut = @(Get-Content -LiteralPath $listLog -ErrorAction SilentlyContinue)
+    }
     $namePattern = if ($testProject -match 'Kiosk\.Core\.Tests') {
         '^\s+GameClub\.Kiosk\.Core\.Tests\.'
     } else {
@@ -937,6 +966,7 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         Assert-FirewallPhaseTestsExecuted -TrxPath $fwTrxPath -DiscoveredCount $fwDiscoveredNames.Count
     }
     finally {
+        Stop-LeftoverCiFirewallPhaseProcesses -Reason "pc-internet-firewall-phase"
         Write-FirewallPartialTrxFromConsole -ConsoleLogPath $fwConsoleLog -TrxPath $fwTrxPath
         if ($fwTestExit -eq 124) {
             $watchdogRestoreLog = Join-Path $logDir "ci-firewall-watchdog-restore.log"
