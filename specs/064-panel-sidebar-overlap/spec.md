@@ -3,13 +3,14 @@
 **Feature branch**: `cursor/panel-sidebar-overlap-fix`  
 **Spec dir**: `specs/064-panel-sidebar-overlap/`  
 **Created**: 2026-12-29  
+**Plan revision**: **r2** (GO from develop/Ben; addresses r1 REPORT sha256 `95a84b8759490b047a03a8c780ff992d1c545e734e5e9f709cdeff8f484086a0`)  
 **Status**: Stage 1 — **PLAN ONLY** (no `src/**` or test edits this push)
 
 **Input**: Owner report (صادق, 2026-12-29 via بن): «دکمهٔ سالن» hidden under the sidebar header; on Rates («نرخ‌ها و تنظیمات») «مشتریان» is covered too.
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
-**Classification (planned Stage 3)**: **Light panel bugfix** — behavioural geometry tests; TDD RED on base; **zero** EF migrations; **zero** BottomNav changes; **zero** Persian copy changes.
+**Classification (planned Stage 3)**: **Light panel bugfix** — behavioural geometry tests; TDD RED on base; **zero** EF migrations; **zero** BottomNav changes; **zero** Persian copy changes; **zero** test selector changes (`#app > #appHeader` preserved).
 
 ---
 
@@ -23,61 +24,72 @@ This fix is **MINIMAL**:
 - **Do not** match Figma or the Wave 1 component sidebar spec in this lane.
 - Mismatch between live sidebar chrome and Figma / `01-CORE-AND-DOMAIN-COMPONENTS-SPEC.md` §4.1 is **out of scope** and **deferred** to the upcoming navigation-shell rebuild (new Ui/Ux spec).
 
-Geometry no-overlap tests (1280×960, two-line title, all sidebar routes) and app-code mutants remain **in scope**.
+Full per-item geometry tests (multiple viewports, footer position guard, accessibility tree) and behavioural mutants **M-1′..M-7** remain **in scope**.
 
 ---
 
 ## Goal
 
-At viewport **≥1024px**, every `#navMenu .nav-item` is fully visible and hittable at its center (`elementFromPoint`), with **no** intersection between `#appHeader` and any nav item — including when `#appHeader h1` wraps to two lines and when the active page title is long (e.g. «نرخ‌ها و تنظیمات»).
+At viewport **≥1024px**, after `scrollIntoView` per item, every `#navMenu .nav-item` is **fully** inside the viewport and the visible menu clip, does **not** intersect `#appHeader` or `#navSidebarFooter`, and is **topmost** at centre and near top/bottom edge hit points. Mobile/tablet header and logo remain visible; desktop sidebar nav, theme, logout and titles stay in the accessibility tree.
 
 ---
 
-## Root cause (verified on base `8817b74f`)
+## Root cause (verified on base `8817b74f`; r2 measurements)
 
 | Layer | Location | Finding |
 | --- | --- | --- |
-| CSS desktop shell | `index.html:358–383` (`@media (min-width: 1024px)`) | `#app > #appHeader` and `#app > #navMenu` are **separate** `position: fixed` layers in the 240px right column. `#navMenu` uses hard-coded `top: 96px` (`:371`). |
-| CSS header block | `index.html:356–357`, `612–621` | `#appHeader` is a flex row: 36×36 `#appHeaderMark` + `.app-header-titles` containing `<h1>` (no dedicated `font-size`; UA default ≈32px) + `#navRoleLabel` (13px, `index.html:351`). Padding `14px 12px 8px` on desktop (`:366`). Real header height **often exceeds 96px**. |
-| CSS nav items | `index.html:419` | `.nav-item` `min-height: 44px`; first item («سالن») starts at fixed `top: 96px`, so it sits **under** the header when the header is taller. |
-| Regression | `git show 07c3cc7d` | PR #156 round 3 set desktop `#navMenu { top: 96px }` (was intended for drawer spacing; does not track dynamic header height). |
-| Markup | `index.html:604–621` | Sidebar chrome is **not** one flex column: empty `#navSidebar` (`:605`), `#navMenu` before `#appHeader` in DOM; layout relies on fixed offsets. |
-| JS title sync | `app.js:9642–9646` | `navGo(pageId)` copies `NAV_PAGE_LABELS[pageId]` into `#appHeader h1` and `#navPageTitle` — longer titles (e.g. `settings` → «نرخ‌ها و تنظیمات», `app.js:9415`) increase header height and worsen overlap. |
-| JS menu build | `app.js:9537–9545`, `9655–9681` | `NAV_ITEMS` / `navBuildMenu` — no geometry logic. |
-| Mobile | `index.html:493–497` | Below 1024px sidebar is `display: none`; overlap bug is **desktop-only**. |
+| CSS desktop shell | `index.html:358–383` (`@media (min-width: 1024px)`) | `#app > #appHeader` and `#app > #navMenu` are **separate** `position: fixed` layers in the 240px right column. `#navMenu` uses `top: 96px; bottom: 72px` (`:371–372`). |
+| History | `6e707091` | Introduced the fixed-layer sidebar column layout. |
+| History | `07c3cc7d` | Changed `#navMenu` `top` from **84px → 96px** only; did **not** introduce fixed stacking. |
+| Header height (Chrome + Vazirmatn) | Measured on base | Header bottom edge: **132.9px** (hall/customers), **134.9px** (pending) — one-line `h1`. **184.9px** on **shift, reports, settings, security** — `h1` wraps to two lines on all four. Overlap vs `top: 96px` affects **«سالن» on every route**; **«مشتریان»** additionally on the four two-line routes (matches owner report). |
+| Contributors | UA + width | Default `<h1>` margins **21.44px** top/bottom (line box ~50px). Titles column width ≈ **171px** (240 − 24 padding − 36 mark − 9 gap) — drives wrap on longer labels. |
+| CSS header block | `index.html:356–357`, `612–621` | 36×36 `#appHeaderMark`, `.app-header-titles` + `#navRoleLabel` (`:351`). Desktop padding `14px 12px 8px` (`:366`). |
+| Footer / menu stack | `index.html:369–397` | `#navMenu` extends to `bottom: 72px`; `#navSidebarFooter` at `bottom: 48px` (~104px tall). Menu list can extend **under** the footer (pre-existing). |
+| Markup | `index.html:604–621` | `#appHeader`, `#navMenu`, `#navSidebarFooter` are **direct children** of `#app`. `#navSidebar` is empty, `aria-hidden="true"` (`:605`), `display: none !important` at ≤1023px (`:493`). **Must not reparent** chrome into `#navSidebar`. |
+| JS | `app.js:9642–9646`, `9415` | `navGo` sets `#appHeader h1` from `NAV_PAGE_LABELS` — longer titles increase header height. |
+| Desktop theme | `index.html:568–569` | `#appHeaderThemeToggle { display: none }` at ≥1024 — **unchanged** by this fix (F-4). |
 
-**Not a cause**: `app.js` does not set nav `top` offsets. `#serverStatusChip` is nested under `#appMainScroll` (`index.html:622–624`); dead selector `#app > #serverStatusChip` (`:399–409`) does not affect nav overlap.
+**Not a cause**: `app.js` does not set nav `top` offsets.
+
+### Pre-existing (out of scope — F-2)
+
+At **1024×500**, after scrolling the menu to the end, **settings** / **security** can hit-test to `#navSidebarFooter` on base. Record for **nav-shell rebuild**; not introduced or required to be fixed in this lane.
 
 ---
 
 ## Reference UX (informational only — not implementation target this lane)
 
-Wave 1 foundations describe a **future** desktop sidebar (`/cursor/stores/bot/briefs/variant-c-mvp-wave1/specs/01-CORE-AND-DOMAIN-COMPONENTS-SPEC.md` §4.1):
-
-- RTL **240px** column; header block (mark + titles) **above** a vertical nav list; items **44px** tall; theme/logout at bottom.
-- **Intended relationship**: nav begins **below** the header block (no stacked fixed layers with a magic `top`).
-
-Live panel intentionally diverges (36px mark in-row, `#navRoleLabel`, `#navSidebarFooter` theme/logout). **Reconciling with Figma is explicitly deferred** to the nav-shell rebuild.
-
-Implemented nav **labels and order** (not chrome pixels) match `NAV_ITEMS` (`app.js:9537–9545`) and Pr-R5 AC-NV12 (≥1024px: sidebar, no bottom nav).
+Wave 1 §4.1 (`01-CORE-AND-DOMAIN-COMPONENTS-SPEC.md`): header block above vertical nav; items 44px. **Figma parity deferred** to nav-shell rebuild.
 
 ---
 
 ## Acceptance criteria
 
+### Desktop geometry (per item, after `scrollIntoView({ block: 'nearest' })`)
+
+For **each** visible `#navMenu .nav-item`:
+
+1. Item rect fully inside the **viewport**.
+2. Item rect fully inside `#navMenu`’s visible client box (not clipped by menu `overflow`).
+3. No intersection with `#appHeader` or `#navSidebarFooter`.
+4. `elementFromPoint` at **centre**, and at points **inset 2px** from top and bottom edges, hits the item or a descendant.
+
+### Viewports and roles
+
 | ID | Criterion |
 | --- | --- |
-| **AC-1** | At **1280×960**, logged-in **Manager**, for each sidebar target below: after `navGo(id)`, `#appHeader` bounding box does **not** intersect any visible `#navMenu .nav-item`; each item’s center hits itself via `elementFromPoint`. |
-| **AC-2** | Same as AC-1 for logged-in **Operator** on operator-visible targets (no `settings` / `security` in menu). |
-| **AC-3** | **Two-line header**: at 1280×960 Manager, force a wrapped `#appHeader h1` (e.g. narrow `.app-header-titles` in test **or** longest label + extra test-only suffix **without** shipping copy changes); then assert «سالن» (`data-nav-target="hall"`) remains non-intersecting and hittable. |
-| **AC-4** | **Regression routes**: overlap failure is observable on base when navigating to `settings` («نرخ‌ها و تنظیمات») — first nav item must not sit under header after fix. |
-| **AC-5** | **Mobile sanity** (e.g. **390×844**): `#navMenu` / `#app > #appHeader` desktop fixed rules do not apply; `#navBottomNav` hall tab remains hittable (existing behaviour; **no** BottomNav edits). |
-| **AC-6** | **No** new Persian strings; **no** `NAV_ITEMS` / `NAV_PAGE_LABELS` copy changes. |
-| **AC-7** | Stage 3 diff limited to allow-list files; `PackageRemoval*` tests unchanged and green. |
+| **AC-1** | **1280×960**, **Manager**: all **7** routes (`hall` … `security`); assert per item on each route after navigation. **RED on base** (fails on `hall` on every route). |
+| **AC-2** | **1280×960**, **Operator**: all **5** operator-visible routes. **RED on base**. |
+| **AC-3** | **1280×960**, **Manager**: force `#appHeader h1` to **actually wrap** (`getClientRects().length >= 2` or `clientHeight` ≥ one-line baseline + threshold); assert **every** nav item (not only `hall`) passes the per-item checks. **RED on base**. |
+| **AC-4** | **1280×720** and **1024×768**, **Manager** on `settings`: all items pass after scroll. |
+| **AC-5** | **Forced overflow**: short height (e.g. append test-only items in `evaluate`, **or** height where menu scrolls) — after scroll to **last** item (`security`), that item is fully visible, hittable, and **not** under `#navSidebarFooter`. |
+| **AC-6** | **1280×960**: `#navSidebarFooter` and `#logoutBtn` bounding boxes match **base** recorded positions within **1px**; logout hittable at centre. (Base reference: footer top ≈ **808**, bottom ≈ **912** at 1280×960 per review.) |
+| **AC-7** | **390×844** and **1023×768**: `#appHeader` and `#appHeaderMark` non-zero box, hittable at centre; `#navBottomNav` hall tab hittable. (Guards **M-6**; no BottomNav edits.) |
+| **AC-8** | **1280×960**: `#navMenu` (`navigation`, name «بخش‌های پنل»), its items, sidebar theme toggle, `#logoutBtn`, and header `h1` are **not** inside `aria-hidden` ancestors (`closest('[aria-hidden=true]') === null` or Playwright role/snapshot). |
+| **AC-9** | **No** copy changes; **no** `NAV_ITEMS` / `NAV_PAGE_LABELS` edits. |
+| **AC-10** | Stage 3 fence; `PackageRemoval*` untouched and green. **No** changes to existing test selectors (F-3). |
 
-### Sidebar routes to exercise (AC-1 / AC-2)
-
-From `NAV_ITEMS` + `navBuildMenu` visibility (`app.js:9660–9661`):
+### Sidebar routes (AC-1 / AC-2)
 
 | `data-nav-target` | Label | Manager | Operator |
 | --- | --- | --- | --- |
@@ -89,27 +101,28 @@ From `NAV_ITEMS` + `navBuildMenu` visibility (`app.js:9660–9661`):
 | `settings` | نرخ‌ها و تنظیمات | ✓ | — |
 | `security` | کاربران و امنیت | ✓ | — |
 
-Use `?nav=single` (normal product mode) unless a test needs `all` panels visible; geometry assertions use **sidebar only**.
+URL: `/operator/index.html?nav=single`.
 
 ---
 
 ## Functional requirements (Stage 3)
 
-- **FR-1**: Replace magic `top: 96px` nav placement with layout where `#navMenu` starts **after** `#appHeader`’s laid-out height (preferred: single desktop sidebar flex column; `navMenu` `flex: 1; overflow-y: auto`; static/`sticky` flow — **not** a second fixed stack).
-- **FR-2**: Preserve ≥1024 / ≤1023 breakpoints, `#navBottomNav` behaviour, `#navSidebarFooter`, theme controls, and `navGo` title sync.
-- **FR-3**: Add Playwright tests (RED on `8817b74f`) in the existing operator panel harness (`OperatorPanelPlaywrightHelper`, `[Collection("server")]`).
-- **FR-4**: Kill mutants **M-1..M-3** (see `plan.md`) with behavioural tests.
+- **FR-1 (locked — BL-1)**: **Do not** move `#appHeader`, `#navMenu`, or `#navSidebarFooter` under `#navSidebar`. At `@media (min-width: 1024px)` only, use **CSS grid** on `#app` to place sidebar-column rows: header **auto**, menu **minmax(0, 1fr)** scrollable, footer placement preserving **48px** gap above viewport bottom (keep `bottom: 48px` fixed footer **or** equivalent static reservation). Drop magic `top: 96px` / fixed header+menu stack. **CSS-only** in the desktop media block; **no** `app.js` unless impossible (expect **index.html only**).
+- **FR-2 (locked — BL-2)**: Footer vertical position unchanged within 1px at 1280×960.
+- **FR-3**: New `PanelSidebarOverlapE2eTests.cs` — full assertions per BL-3 / AC above; TDD RED first.
+- **FR-4**: Kill mutants **M-1′..M-7** behaviourally (see `plan.md`).
+- **FR-5**: Keep `#appHeaderThemeToggle` hidden at ≥1024 (`index.html:568–569`).
 
 ---
 
 ## Out of scope
 
-- Figma / Wave 1 §4.1 pixel parity (mark box 44×44, «پنل مدیریت» subtitle, 232px width, `aria-label="ناوبری اصلی"`, etc.).
-- BottomNav, drawer, `cp-layer`, hall grid, brand assets, server APIs.
-- Moving `#serverStatusChip` into sidebar (separate issue; not required for overlap fix).
+- Figma / nav-shell rebuild (including **1024×500** footer/menu clash — F-2).
+- Reparenting into `#navSidebar`.
+- BottomNav, `cp-layer`, server APIs, selector edits in existing tests.
 
 ---
 
 ## Clarifications
 
-See `clarify-questions.md`. **0 open** product questions after owner scope lock (2026-12-29).
+See `clarify-questions.md`. **0 open** after r2 GO criteria lock.

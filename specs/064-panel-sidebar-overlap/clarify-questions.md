@@ -2,7 +2,7 @@
 
 **Feature dir**: `specs/064-panel-sidebar-overlap`  
 **Base inspected**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`  
-**Round**: PLAN only — **2026-12-29**
+**Round**: PLAN **r2** — **2026-12-29** (GO from develop/Ben; r1 REPORT sha256 `95a84b8759490b047a03a8c780ff992d1c545e734e5e9f709cdeff8f484086a0`)
 
 **0 open clarify questions.** Proceed to Stage 3 implement when approved.
 
@@ -38,13 +38,27 @@ Owner rulings are locked in `spec.md` § Owner scope (minimal overlap fix; Figma
 
 ## TECHNICAL (implementation — decided in plan, not blocking)
 
-### Q4. Flex reparent vs measured `top` offset? — **PLAN: Flex column**
+### Q4. Reparent vs grid on `#app`? — **RESOLVED: Grid, no reparent (BL-1)**
+
+**Tag**: TECHNICAL (r1 review blocker)
+
+**Answer**: **CSS grid** on `#app` at ≥1024px; `#appHeader`, `#navMenu`, `#navSidebarFooter` stay **direct children** of `#app`. **Do not** move chrome into `#navSidebar`. **No** selector changes (F-3).
+
+---
+
+### Q6. Footer position when fixing flow layout? — **RESOLVED: Keep bottom 48px (BL-2)**
+
+**Tag**: TECHNICAL (r1 review)
+
+**Answer**: Preserve footer box within **1px** of base at 1280×960 (top ≈808, bottom ≈912). Keep `bottom: 48px` fixed or equivalent reservation.
+
+---
+
+### Q7. Pre-existing short viewport footer overlap? — **RESOLVED: Out of scope (F-2)**
 
 **Tag**: TECHNICAL
 
-**Answer for implement**: Prefer **flex column** in `#navSidebar` with **no** magic `top`. If reparenting breaks `#app > #appHeader` tests, adjust selectors — **do not** expand scope to redesign chrome.
-
-*(Not an open question — recorded so implement does not re-litigate.)*
+**Answer**: **1024×500** last items under footer on base — deferred to nav-shell rebuild; not a failure criterion for this lane.
 
 ---
 
