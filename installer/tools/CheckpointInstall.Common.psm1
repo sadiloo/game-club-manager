@@ -813,6 +813,9 @@ function Invoke-CheckpointRegisterDailyBackup {
     }
     $taskPresent = if ($queryExit -eq 0) { "true" } else { "false" }
     Write-RegLog "$(Get-Date -Format o) taskPresent=$taskPresent"
+    if (-not $registered -and $taskPresent -eq "true" -and $lastExit -eq 0) {
+        $registered = $true
+    }
 
     if ($registered) {
         $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
