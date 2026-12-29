@@ -112,7 +112,7 @@ foreach ($pair in @(@("installer/README.md", $readme), @("docs/install/server-in
 
 # R10j item 2 (rr8 D6/D8): the BackupRestoreConfig stub self-check lines are the CI proof that the cmd stubs return
 # the configured exit codes. Each line must stay, unconditional, right after its failure gate (ci-installer.ps1 also
-# requires both lines in the test's real output).
+# requires both lines in Invoke-CiInstallerStaticTests.ps1 and the test's real output).
 $brc = (Get-Content -LiteralPath (Join-Path $root "installer/tests/BackupRestoreConfig.Tests.ps1") -Raw) -replace "`r`n", "`n"
 $brcPins = @(
     @{ Name = "stub self-check ok"; Gate = 'if ($stubProblems.Count -gt 0) { Write-Error ("BackupRestoreConfig: stub self-check FAILED ($stubKind stubs): " + ($stubProblems -join '' || '')) }'
@@ -125,10 +125,10 @@ foreach ($pin in $brcPins) {
     if (-not $pair.Success) { $errors += "BackupRestoreConfig: '$($pin.Name)' line must be printed unconditionally right after its failure gate: $($pin.Line)" }
     if ([regex]::Matches($brc, [regex]::Escape($pin.Line)).Count -ne 1) { $errors += "BackupRestoreConfig: '$($pin.Name)' line must appear exactly once" }
 }
-$ciInstaller = Get-Content -LiteralPath (Join-Path $root "scripts/windows/ci-installer.ps1") -Raw
+$staticDriver = Get-Content -LiteralPath (Join-Path $root "scripts/windows/Invoke-CiInstallerStaticTests.ps1") -Raw
 foreach ($needle in @("'^BackupRestoreConfig: stub self-check ok \(cmd stubs, got/want\): pg_restore --list safety=6/6 '",
         "'^BackupRestoreConfig: stub self-check negative control ok \(cmd stubs\): a safety --list stub forced to 0 is reported \([2-9]\d* problems\)$'")) {
-    if ($ciInstaller.IndexOf($needle, [StringComparison]::Ordinal) -lt 0) { $errors += "ci-installer: must require the BackupRestoreConfig output line $needle" }
+    if ($staticDriver.IndexOf($needle, [StringComparison]::Ordinal) -lt 0) { $errors += "Invoke-CiInstallerStaticTests: must require the BackupRestoreConfig output line $needle" }
 }
 
 if ($errors.Count -gt 0) {

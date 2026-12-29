@@ -99,8 +99,8 @@ setlocal EnableDelayedExpansion
 set "SDIR=%~dp0"
 set "STATE=%SDIR%schtasks-state.txt"
 set "CNTF=%SDIR%schtasks-create.count"
-if not exist "%STATE%" >"%STATE%" echo taskPresent=0
-if not exist "%CNTF%" >"%CNTF%" echo 0
+if not exist "%STATE%" (>"%STATE%" echo taskPresent=0)
+if not exist "%CNTF%" (>"%CNTF%" echo 0)
 if /I "%~1"=="/Query" (
   findstr /B "taskPresent=1" "%STATE%" >nul
   if errorlevel 1 exit /b 1
@@ -109,7 +109,7 @@ if /I "%~1"=="/Query" (
 )
 if /I "%~1"=="/Change" (
   set "CHGF=%SDIR%schtasks-change.count"
-  if not exist "%CHGF%" >"%CHGF%" echo 0
+  if not exist "%CHGF%" (>"%CHGF%" echo 0)
   set /p CP=<"%CHGF%"
   set /a CN=CP+1
   >"%CHGF%" echo !CN!
