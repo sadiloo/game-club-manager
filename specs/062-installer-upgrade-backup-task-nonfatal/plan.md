@@ -146,7 +146,7 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 | **C20** | failure-record write fails on real **C7** path | `Start-Service` throws; blocked failure INI write; exit still **144** |
 | **C21** | Probe: `{app}\tools\tmp` write+delete blocked (ACL) | Exit **0** on upgrade warn path; `CHECKPOINT_REGISTER_PROBE` + `hresult=`/`exceptionType=` for staging dir; register still attempted |
 | **C22** | Probe: `%TEMP%` write+delete blocked (ACL) | Same for TEMP path; distinguishes profile ACL failure (**Ben** hypothesis class) |
-| **C23** | Probe: disk-full on probe volume | `freeBytes=` low in probe line; `tempXmlWriteFailed` or failed `/Create` per harness; upgrade warn exit **0** |
+| **C23** | Probe: disk-full on probe volume | Harness sets **`CHECKPOINT_REGISTER_PROBE_SIMULATE_DISK_FULL=1`** (not a real full disk). **Assert:** stdout contains `CHECKPOINT_REGISTER_PROBE` with **`freeBytes=0`** and **`outcome=simulated_disk_full`**; exit **0** on **WarnUpgrade** (register still attempted via stub `always` fail path) |
 
 **M-26** (no separate C#): invoke `Register-CheckpointDailyBackup.ps1` directly with stub `always` fail — default `-FailureMode` → non-zero exit; `-FailureMode WarnUpgrade` → **0**.
 
@@ -187,8 +187,12 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 | **M-30** | XML not deleted from `{app}\tools\tmp` after register | **C17** / **C8**: file absent after **success** and after **failed** registration |
 | **M-31** | `{app}\tools\tmp` ACL allows non-admin write | **windows-2022** behavioural probe: local standard user via `Start-Process -Credential` (pattern `Invoke-SP-CustomDirAcl.ps1`); from that user assert **every** attempt fails: (a) create file in `{app}\tools\tmp`, (b) overwrite/delete XML while present, (c) replace `{app}\tools\tmp` or `{app}\tools` with another dir/junction; registered task action still `backup-daily.ps1` under `{app}\tools` |
 | **M-32** | Schtasks stderr/exit not written to stdout (Inno log) | **C19** missing `CHECKPOINT_SCHTASKS` lines |
+| **M-33** | Probe throw aborts upgrade warn path | **M-33** harness: `CHECKPOINT_REGISTER_PROBE_THROW=1`, exit **0**, `CHECKPOINT_REGISTER_PROBE` on stdout |
+| **M-34** | Leftover `.checkpoint-register-probe.tmp` | **M-34** harness: absent after each of two runs |
 
 **C8:** GREEN on base (stub `off`); RED via **M-14** on implemented code.
+
+**Persian (FR-007):** `Invoke-CheckpointRegisterDailyBackup` in `CheckpointInstall.Common.psm1` appends the locked operator line to **`{dataRoot}\logs\upgrade.log`** via **`Write-CheckpointInstallDiagnosticSafe`** immediately after the structured `CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED` line (warn path only). **C2** asserts byte-exact UTF-8 in that file; not in Inno UI.
 
 ---
 

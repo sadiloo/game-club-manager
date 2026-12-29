@@ -1,6 +1,6 @@
 # Tasks: 062 installer upgrade backup-task nonfatal
 
-**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r6** | **STOP before implement** | **No `APPROVED: implement`**
+**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r6** | **APPROVED: implement** (develop 2026-12-29)
 
 **T1** / **T2** / Persian copy / third lane: pending owner.
 

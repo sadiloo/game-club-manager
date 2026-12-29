@@ -1,61 +1,49 @@
 ﻿# Register CheckpointDailyBackup at 09:00 Asia/Tehran (B-3).
 param(
     [string] $BackupScriptPath,
-    [string] $SecondaryBackupDir = ""
+    [string] $SecondaryBackupDir = "",
+    [ValidateSet("Stop", "WarnUpgrade")][string] $FailureMode = "Stop",
+    [string] $LogsDir = "",
+    [string] $InstallDir = "",
+    [string] $InstallPhase = "",
+    [switch] $InternalTestPreflightThrow
 )
 
 $ErrorActionPreference = "Stop"
-$taskName = "CheckpointDailyBackup"
-function ConvertTo-CheckpointTaskXmlText([string] $Value) {
-    return ($Value -replace '&', '&amp;' -replace '<', '&lt;' -replace '>', '&gt;')
-}
-$argList = "-NoProfile -ExecutionPolicy Bypass -File `"$BackupScriptPath`""
-if (-not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
-    $argList += " -SecondaryBackupDir `"$SecondaryBackupDir`""
-}
-$argList = ConvertTo-CheckpointTaskXmlText $argList
 Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
-$startBoundary = Get-CheckpointDailyBackupStartBoundaryUtc
+. (Join-Path $PSScriptRoot "checkpoint-setup-exit-codes.ps1")
 
-$xml = @"
-<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><URI>\$taskName</URI></RegistrationInfo>
-  <Triggers>
-    <CalendarTrigger>
-      <StartBoundary>$startBoundary</StartBoundary>
-      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
-    </CalendarTrigger>
-  </Triggers>
-  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <StartWhenAvailable>true</StartWhenAvailable>
-    <Enabled>true</Enabled>
-  </Settings>
-  <Actions>
-    <Exec>
-      <Command>powershell.exe</Command>
-      <Arguments>$argList</Arguments>
-    </Exec>
-  </Actions>
-</Task>
-"@
-$xmlPath = Join-Path $env:TEMP "checkpoint-daily-backup-task.xml"
+if ([string]::IsNullOrWhiteSpace($BackupScriptPath)) {
+    $BackupScriptPath = Join-Path $PSScriptRoot "backup-daily.ps1"
+}
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir
+if ([string]::IsNullOrWhiteSpace($LogsDir)) {
+    $LogsDir = Join-Path $layout.DataRoot "logs"
+}
+$installRoot = $layout.InstallRoot
+
 try {
-    Set-Content -LiteralPath $xmlPath -Value $xml -Encoding Unicode
-    $oldEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $null = & schtasks.exe /Create /TN $taskName /XML $xmlPath /F 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "schtasks /Create failed for $taskName (exit $LASTEXITCODE)"
-        }
-        $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
-    } finally {
-        $ErrorActionPreference = $oldEap
+    $result = Invoke-CheckpointRegisterDailyBackup `
+        -BackupScriptPath $BackupScriptPath `
+        -SecondaryBackupDir $SecondaryBackupDir `
+        -LogsDir $LogsDir `
+        -InstallRoot $installRoot `
+        -FailureMode $FailureMode `
+        -InstallPhase $InstallPhase `
+        -InternalTestPreflightThrow:$InternalTestPreflightThrow
+    if ($result.Success) {
+        Write-Host "Register-CheckpointDailyBackup: task=CheckpointDailyBackup tehran=09:00"
+        exit 0
     }
-    Write-Host "Register-CheckpointDailyBackup: task=$taskName startUtc=$startBoundary tehran=09:00"
-} finally {
-    Remove-CheckpointFileSafe -Path $xmlPath
+    if ($FailureMode -eq "WarnUpgrade") {
+        Write-Host "Register-CheckpointDailyBackup: warn task=CheckpointDailyBackup failure suppressed"
+        exit 0
+    }
+    exit [int]$script:CheckpointSetupExitFailBackup
+} catch {
+    if ($FailureMode -eq "WarnUpgrade") {
+        Write-Host "Register-CheckpointDailyBackup: warn unexpected $($_.Exception.Message)"
+        exit 0
+    }
+    throw
 }
