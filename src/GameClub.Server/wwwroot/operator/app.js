@@ -9697,13 +9697,18 @@ function navPaintBadge() {
     if (n <= 0) {
       el.classList.add("hidden");
       el.textContent = "";
-      el.removeAttribute("aria-label");
+      if (bid !== "navPendingBadgeBottom") el.removeAttribute("aria-label");
       return;
     }
     el.classList.remove("hidden");
     el.textContent = text;
+    if (bid !== "navPendingBadgeBottom") {
+      el.setAttribute("aria-label", navFaCount(n) + " مورد در انتظار");
+    }
   });
-  navSyncBottomNav(document.getElementById("app")?.getAttribute("data-nav-active") || "hall");
+  if (typeof navSyncBottomNav === "function") {
+    navSyncBottomNav(document.getElementById("app")?.getAttribute("data-nav-active") || "hall");
+  }
 }
 
 function navCloseDrawer() {
