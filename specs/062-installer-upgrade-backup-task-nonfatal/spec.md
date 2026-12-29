@@ -2,7 +2,7 @@
 
 **Feature Branch**: `cursor/installer-upgrade-backup-task-nonfatal` (git); SpecKit dir `specs/062-installer-upgrade-backup-task-nonfatal`
 
-**Created**: 2026-12-28 | **Plan r5**: 2026-12-29 (`REPORT-r4.md` PLAN GO; UAC / split-`%TEMP%` finding)
+**Created**: 2026-12-28 | **Plan r6**: 2026-12-29 (`REPORT-r5.md` NO-GO closed; develop/Ben `fix-brief.md`)
 
 **Status**: Spec Kit **`specify` + `clarify` + `plan` + `tasks`**. **0 open clarify questions**; **T1** / **T2** pending owner confirmation. **STOP before implement**. **NO PR**. **NO `APPROVED: implement`**. **NO product code this push**.
 
@@ -24,7 +24,8 @@
 | Task state | `CheckpointDailyBackup` remained **Ready**; last run **2026-12-28**, result **0**; daily `backup.log` OK **2026-12-28** — task was working before the failed re-register |
 | Registration method | Task built from **XML** as **SYSTEM**; `/Create /XML … /F`; no `/TR`; prior schtasks output discarded on base (line 50) |
 | **Confirmed (owner, 2026-12-28)** | System drive **C:** had **~1.96 GB free (~2%)**. `%TEMP%` and the Windows Task Scheduler store are on **C:**. **Disk-full on C: is a confirmed cause class** |
-| **Hypothesis (owner, 2026-12-29)** | Installer launched as standard user **gamenet**, UAC-elevated with admin **SL King**; Inno log under `C:\Users\SLKING~1\AppData\Local\Temp`. Postinstall `%TEMP%` may differ from the path used when writing task XML, so `schtasks /Create /XML` cannot open the file. Admin-direct upgrades succeeded. **FR-017** removes XML from user `%TEMP%` |
+| **Field note (owner, 2026-12-29)** | Installer launched as **gamenet**, UAC to admin **SL King**; Inno log under `C:\Users\SLKING~1\AppData\Local\Temp`. **Split-TEMP / OTS as cause of 0x80004005: UNPROVEN** (review: same token/env; XML write succeeded; failure at `schtasks /Create`). **FR-017** = hardening only |
+| **Hypothesis (Ben, 2026-12-29)** | Same **SL King** profile: HKCU Run (Shell) and WebView2 write to `%LOCALAPPDATA%\Checkpoint\Shell\WebView2` also fail → suspect **broken profile ACL/ownership** and/or near-full **C:** (1.96 GB). **FR-012** probes + **FR-018** diagnostics distinguish ACL vs disk vs schtasks |
 | Legacy risk | Logs under `C:\ProgramData\Checkpoint\logs` share the same full-disk failure mode as TEMP — motivates **BL-R2-1** (non-throwing warn writes, upgrade exit **0**) and **BL-R2-2** (non-throwing preflight) |
 
 ---
@@ -37,7 +38,7 @@ After Stage 3:
 
 1. **Upgrade** `upgrade-start`: `/Create /XML /F` retries (no `/Delete`); schtasks + free-space logging on **PS 5.1**; register failure → exit **0**; all **W1**–**W9** writes non-throwing (**FR-016**, **BL-R3-2**); preflight safe (**BL-R2-2** closed) (**T2** pending owner).
 2. **Fresh** `backup`: fatal **exactly 139** by **phase** (**T1** pending owner).
-3. Tests **C1**–**C20**, mutants **M-1**–**M-32**; gate **`windows-2022 installer`** on implementation SHA.
+3. Tests **C1**–**C23**, mutants **M-1**–**M-32**; gate **`windows-2022 installer`** on implementation SHA.
 
 ---
 
@@ -80,18 +81,18 @@ See `clarify-questions.md`. **T4** locked by بن. **T1** / **T2** / Persian pen
 | **FR-004** | On success: `/Change /TZ "Iran Standard Time"`; **log** non-zero `/Change` exit (**follow-up**); remove temp XML; host line unchanged. |
 | **FR-005** | **Fatal vs warn** chosen only from **`InstallPhase`** passed into registration (`upgrade-start` → warn; `backup` → fatal). **Never** from `$isUpgrade` alone (**M-12**). |
 | **FR-006** | `upgrade-start` warn path: no throw; `Start-Service`; exit **0**; no `Exit-CheckpointPostinstallFailure` / no `upgrade_restore=` for register failure (**M-11**). |
-| **FR-007** | Warn path: (a) preflight line, (b) `CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED` line in `upgrade.log`, (c) `backup-task-missing.flag`, (d) optional warning INI — each via **FR-014** on upgrade (`Stop` unchanged on exit). Clear flag/INI on success (**M-18**, **M-20**). |
+| **FR-007** | Warn path: (a) preflight + probe lines, (b) structured `CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED` in `upgrade.log`, (c) operator line with **locked Persian** `بکاپ روزانه ثبت نشد؛ نصاب را دوباره اجرا کنید` (no other new Persian), (d) `backup-task-missing.flag`, (e) optional warning INI — each via **FR-014** on upgrade. Clear flag/INI on success (**M-18**, **M-20**). **T2** behaviour pending owner. |
 | **FR-014** | (**BL-R2-1**) Diagnostic writes (register log, preflight/warning `upgrade.log`, flag, optional INI) via **`Write-CheckpointInstallDiagnosticSafe`**. Failure → stdout `CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED file=<leaf> error=<msg>`. Upgrade warn: exit **0** unchanged. Fresh `backup`: **exactly 139** when register fails (**M-24**). |
 | **FR-015** | `server-postinstall.ps1` ~218 downtime line: on upgrade use **FR-016** (non-fatal). |
 | **FR-016** | (**BL-R3-2**) On upgrade **`upgrade-start`**, **every** data-root write in `plan.md` table **W1**–**W9** uses **FR-014** safe writer (including phase-trace begin/ok and migration sidecar). Exit **0** on register-warn unaffected by I/O failures. Real failures (`Start-Service` throw) still **144** even if failure INI/trace writes fail. |
 | **FR-008** | `backup` phase: fatal **139** unchanged on register failure after retries. |
 | **FR-009** | `Register-CheckpointDailyBackup.ps1`: `-LogsDir` from postinstall (`Join-Path $layout.DataRoot logs`); when run manually, resolve via `-InstallDir` and/or `Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot` (**follow-up** BL-5 companion). |
 | **FR-010** | Add `UpgradeDailyBackupTaskNonfatal.Tests.ps1` to `ci-installer.ps1` `$staticTests` + proof line (**BL-3**). |
-| **FR-011** | Encoding: BOM+LF on touched Persian-capable `.ps1`/`.psm1`; new logs/flags UTF-8 no BOM; LF end all files. No invented Persian. |
-| **FR-012** | (**BL-R2-2** closed) Preflight: per-measurement try/catch; `free*MB=unknown` on error; always register. **C13** hook only in stripped `server-postinstall.ps1` test-hooks region (**plan.md** §3). |
+| **FR-011** | Encoding: `.iss` UTF-8 **no BOM**, LF; touched Persian-capable `.ps1`/`.psm1` UTF-8 **with BOM**, LF; new logs/flags UTF-8 no BOM; LF on every file. **No invented Persian** (only **FR-007** string). |
+| **FR-012** | (**BL-R2-2** closed) Preflight: per-drive try/catch; `free*MB=unknown` on error; **write+delete probe** in `{app}\tools\tmp` and `%TEMP%`; log `CHECKPOINT_REGISTER_PROBE` with `exceptionType=`, `hresult=`, `targetPath=`, `freeBytes=` on failure — **non-fatal**, always register. **C21**–**C23**. **C13** hook only in stripped `server-postinstall` test-hooks region. |
 | **FR-013** | Task XML write in try/catch; failure = failed attempt, `tempXmlWriteFailed=1` via **FR-014**. Path per **FR-017** (not user `%TEMP%`). **C12** harness may target read-only TEMP or `{app}\tools\tmp`. |
-| **FR-017** | (**N1**) Write task XML only under `{app}\tools\tmp`; ACL SYSTEM + Administrators full; delete in `finally` (non-fatal). Inventory in `plan.md` §1b. |
-| **FR-018** | (**N3**) Echo each schtasks op exit code + combined output to **stdout** (`CHECKPOINT_SCHTASKS_*`) for Inno `ExecAndLogOutput` / Setup log. **C19**, **M-32**. |
+| **FR-017** | Write task XML only under `{app}\tools\tmp`; reject reparse/junction; create dir or `tempXmlWriteFailed`; `icacls /setowner Administrators` + `/inheritance:r` + SYSTEM/Administrators **(F)**; reset ACL if dir pre-exists; delete XML in `finally` (non-fatal). §1b inventory. |
+| **FR-018** | Echo schtasks exit + combined output (`CHECKPOINT_SCHTASKS_*`) and probe/exception diagnostics (`exceptionType`, `hresult`, `targetPath`, `freeBytes`) to **stdout** → Inno `/LOG=` via `ExecAndLogOutput`. **C19** (stdout + **grep real `/LOG=`** in **C18**), **M-32**. |
 
 ---
 
@@ -99,8 +100,8 @@ See `clarify-questions.md`. **T4** locked by بن. **T1** / **T2** / Persian pen
 
 | ID | Criterion |
 | --- | --- |
-| **SC-001** | **C1**–**C20** GREEN on Windows PS 5.1 CI + **C18** acceptance. |
-| **SC-002** | RED on base in `tasks.md`. **C17**/**C18** RED-before-fix on base. |
+| **SC-001** | **C1**–**C23** GREEN on Windows PS 5.1 CI + **C18** acceptance (`/LOG=` grep). |
+| **SC-002** | RED on base in `tasks.md`. **C17**/**C18** RED-before-fix on base; **C21**–**C23** RED until probes exist. |
 | **SC-003** | **M-1**–**M-32** in `plan.md`; **C1**–**C16** rows unchanged from GO. |
 | **SC-004** | `check-branch-final-newlines.sh 8817b74f` → OK before push. |
 

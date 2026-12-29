@@ -1,8 +1,8 @@
-# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r5)
+# /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r6)
 
 **Feature dir**: `specs/062-installer-upgrade-backup-task-nonfatal`  
 **Spec**: `spec.md` § Clarifications — **T4** locked by بن (2026-12-28); **T1** / **T2** pending owner confirmation (not blocking plan).  
-**Round**: plan r5 (`REPORT-r4.md` PLAN GO). Disk-full **confirmed**; UAC / split-`%TEMP%` **hypothesis** in `spec.md`.
+**Round**: plan r6 (`REPORT-r5.md` NO-GO → **BL-R5-1** fixed). Split-TEMP/OTS **UNPROVEN**; disk-full **confirmed**; profile-ACL diagnostic in `spec.md`.
 
 **0 open clarify questions**. **Third implementation lane** (if any): pending owner with **T1**, **T2**, Persian copy, and **APPROVED: implement**. **STOP before implement**.
 
@@ -27,7 +27,7 @@
 
 | ID | Ruling |
 | --- | --- |
-| **T3** | No new Inno dialogs. `backup-task-missing.flag` + `upgrade.log` (English until Persian approved). INI not relied on for persistence. |
+| **T3** | No new Inno dialogs. `backup-task-missing.flag` + `upgrade.log`. INI not relied on for persistence. |
 
 ---
 
@@ -36,17 +36,17 @@
 | Item | Status |
 | --- | --- |
 | `backup-task-missing.flag` body | **Pending owner approval** |
-| `upgrade.log` operator warning line | **Pending owner approval** |
+| `upgrade.log` operator warning (upgrade register fail) | **Locked** — `بکاپ روزانه ثبت نشد؛ نصاب را دوباره اجرا کنید` (**FR-007**); no other new Persian |
 | `PackageRemoval*` / existing flags | Untouched |
 
 ---
 
 ## TECHNICAL
 
-**Plan r5** adds **FR-017** / **FR-018**, **C17**–**C20**, **M-29**–**M-32**; GO tables **C1**–**C16** / **M-1**–**M-28** unchanged.
+**Plan r6** closes **BL-R5-1**, re-grounds OTS hypothesis, expands **FR-012** / **FR-017** / **FR-018**, adds **C21**–**C23**; **C1**–**C20** / **M-1**–**M-32** rows unchanged except listed r5→r6 edits.
 
 ---
 
 ## Stop condition
 
-**0 open clarify questions.** Plan r5 updates `spec.md` / `plan.md` / `tasks.md`. **STOP before implement.**
+**0 open clarify questions.** Plan r6 updates `spec.md` / `plan.md` / `tasks.md`. **STOP before implement.**

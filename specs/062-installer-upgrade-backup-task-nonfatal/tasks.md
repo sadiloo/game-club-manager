@@ -1,6 +1,6 @@
 # Tasks: 062 installer upgrade backup-task nonfatal
 
-**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r5** | **STOP before implement** | **No `APPROVED: implement`**
+**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r6** | **STOP before implement** | **No `APPROVED: implement`**
 
 **T1** / **T2** / Persian copy / third lane: pending owner.
 
@@ -21,8 +21,8 @@
 ## Phase 1 — RED
 
 - [ ] T010 Harness + `ci-installer.ps1` `$staticTests` + `UpgradeDailyBackupTaskNonfatal: ok`
-- [ ] T011 **C1**–**C20** per `plan.md` (**C16**: `backup-settings.json` absent at start)
-- [ ] T012 **M-26** direct `Register-CheckpointDailyBackup.ps1`; **C18** acceptance leg + ledger
+- [ ] T011 **C1**–**C23** per `plan.md` (**C16**: `backup-settings.json` absent at start)
+- [ ] T012 **M-26** direct register; **C18** real Setup + ledger (skip = fail) + **M-31** probe + `/LOG=` grep
 - [ ] T015 RED log filled below
 
 **Checkpoint:** r4 RED cases; **C17**/**C18** RED on base before **FR-017**.
@@ -31,11 +31,11 @@
 
 ## Phase 2 — GREEN
 
-- [ ] T030 Helper + **FR-012**–**FR-018** + **FR-017** `{app}\tools\tmp` + **W1**–**W9**
+- [ ] T030 Helper + **FR-012** probes + **FR-017** ACL/reparse + **FR-018** diagnostics + **W1**–**W9**
 - [ ] T031 Warning + flag; ignore failed flag delete on success
 - [ ] T032 Register wrapper + C13 hook in stripped region only
 - [ ] T033 `server-postinstall.ps1` + **C20** failure-record best-effort **144**
-- [ ] T034 **C1**–**C20** GREEN; **C18** on acceptance job
+- [ ] T034 **C1**–**C23** GREEN; **C18** acceptance + **C19** `/LOG=` grep
 
 ---
 
@@ -68,21 +68,23 @@
 | **C14** | **144** | Log write throw → trap |
 | **C15** | **139** or generic | Must be **139** after GREEN |
 | **C16** | **144** | Trace/sidecar write throw before register completes |
-| **C17** | **144** | XML in user `$env:TEMP` / unreadable elevated TEMP |
-| **C18** | **144** | Same at acceptance depth |
-| **C19** | **144** | No `CHECKPOINT_SCHTASKS_*` on stdout |
+| **C17** | **144** | XML in user `$env:TEMP`; stub must fail missing `/XML` |
+| **C18** | **144** | Real Setup leg RED on base |
+| **C19** | **144** | No `CHECKPOINT_SCHTASKS_*` in stdout or `/LOG=` |
 | **C20** | varies | **144** when INI write blocked after start throw |
+| **C21** | **144** | No `CHECKPOINT_REGISTER_PROBE` for blocked `{app}\tools\tmp` |
+| **C22** | **144** | No probe for blocked `%TEMP%` |
+| **C23** | **144** | No `freeBytes=` on disk-full probe branch |
 
 **Mutant RED:** **M-2**+C5; **M-14**+C8.
 
 ---
 
-## r5 mapping
+## r6 mapping
 
 | Item | Tasks |
 | --- | --- |
-| **N1** | T030 **FR-017**, TEMP inventory |
-| **N2** | **C17**, **C18** |
-| **N3** | **FR-018**, **C19** |
-| r4 follow-ups 1–5 | C16 sidecar absent; flag delete; **C20**; clarify T1/T2; **M-26** killer text |
-| **F-6** / **F-7** | open in `plan.md` |
+| **BL-R5-1** | **M-31** `Start-Process -Credential` in **C17**/**C18** |
+| r5 follow-ups 1–7 | Stub missing XML; **C18** real Setup; **C19** `/LOG=`; **FR-017** ACL/reparse; UNPROVEN OTS; **M-30** fail path; **F-*** open |
+| Ben diagnostic | **FR-012**/**FR-018**; **C21**–**C23** |
+| Persian copy | **FR-007** locked string only |
