@@ -197,13 +197,7 @@ $env:GCM_SHELL_STD_USER = $stdUser
 $env:GCM_SHELL_STD_PASSWORD = $stdPass
 
 dotnet build src/GameClub.Shell/GameClub.Shell.csproj -c Release -f net48 --nologo
-$shellExeRid = Join-Path $repoRoot "src/GameClub.Shell/bin/Release/net48/win-x64/GameClub.Shell.exe"
-$shellExeFlat = Join-Path $repoRoot "src/GameClub.Shell/bin/Release/net48/GameClub.Shell.exe"
-if (Test-Path -LiteralPath $shellExeRid) {
-    $env:GAMECLUB_SHELL_EXE = (Resolve-Path -LiteralPath $shellExeRid).Path
-} else {
-    $env:GAMECLUB_SHELL_EXE = Resolve-Path -LiteralPath $shellExeFlat
-}
+$env:GAMECLUB_SHELL_EXE = Resolve-Path "src/GameClub.Shell/bin/Release/net48/GameClub.Shell.exe"
 
 $wv2 = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
 if (-not $wv2) {
