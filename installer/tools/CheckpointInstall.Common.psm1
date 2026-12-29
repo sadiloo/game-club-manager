@@ -820,17 +820,23 @@ function Invoke-CheckpointRegisterDailyBackup {
     }
 
     if ($registered) {
-        $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
-        # F-1: /Change /TZ failure is log-only; upgrade exit is unchanged.
-        $tzExit = $LASTEXITCODE
-        if ($tzExit -ne 0) {
-            Write-RegLog "$(Get-Date -Format o) changeTzExit=$tzExit"
-        }
-        if ((Test-CheckpointFileExists $warnFlag) -or (Test-Path -LiteralPath $warnFlag)) {
-            Remove-CheckpointFileSafe -Path $warnFlag
-        }
         $global:CheckpointRegisterDailyBackupSucceeded = $true
         $regInvokeResult = @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+        $oldEapChange = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
+            # F-1: /Change /TZ failure is log-only; upgrade exit is unchanged.
+            $tzExit = $LASTEXITCODE
+            if ($tzExit -ne 0) {
+                Write-RegLog "$(Get-Date -Format o) changeTzExit=$tzExit"
+            }
+            if ((Test-CheckpointFileExists $warnFlag) -or (Test-Path -LiteralPath $warnFlag)) {
+                Remove-CheckpointFileSafe -Path $warnFlag
+            }
+        } finally {
+            $ErrorActionPreference = $oldEapChange
+        }
     }
     elseif ($FailureMode -eq "WarnUpgrade") {
         $warnLine = "CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED action=re-run_Setup_to_register_daily_backup freeTempMB=$($preflight['freeTempMB']) freeSystemMB=$($preflight['freeSystemMB']) freeDataMB=$($preflight['freeDataMB']) taskPresent=$taskPresent lastExit=$lastExit attempts=$attempts tempXmlWriteFailed=$([int]$tempXmlWriteFailed)"
