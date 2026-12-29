@@ -3,22 +3,24 @@
 **Feature Branch**: `cursor/panel-change-my-password`
 **SpecKit dir**: `specs/065-change-my-password`
 **Created**: 2026-12-29
-**Status**: Stage 1 — **PLAN ONLY** (`spec` / `clarify` / `plan` / `tasks`). **STOP before implement**. **NO PR**. **NO** `src/` or `tests/` changes this push.
+**Status**: Stage 1 — **PLAN ONLY** (r4; fixes REPORT-r3 blockers). **STOP before implement**. **NO PR**. **NO** `src/` or `tests/` changes this push.
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, v0.1.1).
+
+**Plan review**: `/cursor/stores/bot/briefs/change-my-password/REPORT-r3.md` sha256 `d600740ab0c15ea9c276e6002746567acf296c7515c73c8fd7c7fb097e648b8a` → **PLAN r4** addresses BL-1..BL-4 and F-1..F-13.
 
 **Binding UI spec** (change-password form, entry placement, validation):
 `/cursor/stores/bot/briefs/change-my-password/CHANGE-MY-PASSWORD-SPEC.md`
 sha256 `630c776e5a2422067560d71d90aa4bc7e1b7dcf9585b0c2d24efc0e5e5c97bd0`
 
-**Binding nav / sidebar user card** (geometry shared with change-password §۱):
+**Binding nav / sidebar user card** (geometry shared with change-password §۱; §۳.۴.۱ unchanged at repin):
 `/cursor/stores/bot/briefs/nav-shell/00-navigation-shell.md`
-sha256 `e5db8a64f3595b1920600152e552e8e309f8a5bb3086a172e11ab5d9ced58901`
+sha256 `277d972e6eea80ba761ce741aa8435e3ece0e282e1282e1b20bad01344ffae0e`
 
 **Plan brief**: `/cursor/stores/bot/briefs/change-my-password/plan-brief.md`
 sha256 `1a2d9781e1957a7e04521026c272f86c941d2ce7f0b934bdf72b6628d0491544`.
 
-**Classification (Stage 3)**: Operator session security + Manager self-PIN change UI. TDD RED→GREEN. DDD (domain services, thin controllers). **One** EF migration **only if** durable revocation of other sessions requires it (see `plan.md`). `PackageRemoval*` untouched.
+**Classification (Stage 3)**: Operator session security + Manager self-PIN change UI. TDD RED→GREEN. DDD (domain services, thin controllers). **One** EF migration `065ChangeMyPassword` adding `AuthEpoch` (see `plan.md` coordination). `PackageRemoval*` untouched.
 
 ---
 
@@ -49,16 +51,18 @@ sha256 `1a2d9781e1957a7e04521026c272f86c941d2ce7f0b934bdf72b6628d0491544`.
 
 **0 open clarify questions** (`clarify-questions.md`).
 
-### Pipeline & file overlap (develop, Ben 04:37)
+### Pipeline & file overlap (develop, Ben 04:37; **r4** BL-3)
 
 | Phase | Feature | Notes |
 | --- | --- | --- |
 | 1 | **064** (overlap fix) | Owns `#navSidebar` header + `#navMenu` layout — **065 does not touch**. |
-| 2 | **065** (this) | Builds **self-contained** `#navSidebarUser` card module + change-password API/form; **restyles nothing else** in sidebar. |
+| 2 | **065** (this) | Builds **self-contained** `#navSidebarUser` card module + change-password API/form; **footer hosting only** — must **re-assert** 064 overlap geometry (see `plan.md` T-UI-8). |
 | 3 | **PR-R5** / `specs/061` | «بیشتر» sheet; calls `openChangeMyPasswordDialog` + `canShowChangeMyPasswordEntry`. |
 | 4 | Nav-shell rebuild | Reuses 065 card module. |
 
-**Known temporary gap**: On mobile widths **before PR-R5**, no «بیشتر» row — desktop card N/A below 1024px; mobile entry **absent** until R5.
+**Order 064 → 065 holds only if** 065 ships BL-3 geometry tests (footer 48±1 px, card 216×48±1, per-route reachability including `#navSidebarUser`) and **re-baselines** 064 **T106** after `#logoutBtn` moves into the card.
+
+**Known temporary gap (F-13)**: On mobile widths **before PR-R5**, no «بیشتر» row — desktop card N/A below 1024px; mobile entry **absent** until R5. Self-PATCH API path closed for Manager/Owner (BQ-1 in REPORT-r3).
 
 ---
 
@@ -70,118 +74,96 @@ sha256 `1a2d9781e1957a7e04521026c272f86c941d2ce7f0b934bdf72b6628d0491544`.
 
 ### Stage 3 allow-list (summary — full list in `plan.md`)
 
-- New `OperatorChangePasswordService` (or equivalent) + `POST /api/operator/auth/change-password`
-- `OperatorAuthService` / session ticket + optional `AuthEpoch` migration
+- New `OperatorChangePasswordService` + `POST /api/operator/auth/change-password`
+- `OperatorAuthService` session ticket (**5-part** + legacy **4-part** as epoch 0)
+- `AuthEpoch` migration: `Data/Migrations/*065*`, **`Data/Migrations/AppDbContextModelSnapshot.cs`**, Designer
 - `OperatorUserAdminService.ChangePinAsync` self-PATCH guard
-- `OperatorAuthController`, middleware exemptions, `openapi.json`
-- `wwwroot/operator/index.html`, `app.js`, `cp-layer.js` (Manager-only entry + bound form)
-- Tests: `ChangeMyPasswordApiTests.cs`, jsdom/Playwright per `tasks.md`
+- `OperatorAuthController`, middleware, `openapi.json`
+- `wwwroot/operator/index.html`, `app.js`, `cp-layer.js`
+- Tests per `tasks.md` / `plan.md`
 
 ### Forbidden
 
-- `PackageRemoval*`, **Kiosk password format changes** (`KioskCredentialService`, `KIOSKPW_COPY`, `kioskpwValidateNew`) — separate follow-up issue
+- `PackageRemoval*`, **Kiosk password format changes** — separate follow-up
 - Guard, Shell, installer
 - Invented Persian UI copy
 - Operator-facing «تغییر رمز من» flow or copy
 
 ---
 
-## Finding: «ساختن رمز» on «کاربران و امنیت» (NOT operator self-PIN)
+## Finding: «ساختن رمز» (NOT operator self-PIN)
 
-| Question | Answer (base `8817b74f`) |
-| --- | --- |
-| **What is it?** | **Kiosk** manager/operator **local menu passwords**, not the panel operator login PIN. Section title «رمزهای کیوسک» (`KIOSKPW_COPY.title`, `app.js:6108–6142`). Button «ساختن رمز» is `KIOSKPW_COPY.btnCreate` when credential unset (`app.js:6121`, `6463`). |
-| **DOM** | Injected `#kioskPasswordsSection` (`app.js:6314–6357`, `6306–6358`). Mounted into `#managerPanel` via `kioskpwInsertSection` (`6291–6303`). **Above** `#usersAdminSection` because `usersInsertSection` inserts after kiosk (`7129–7136`). Not in `index.html` static markup. |
-| **Endpoint** | `GET /api/operator/kiosk-credentials` (`KioskInstallerControllers.cs:75–96`). `PUT /api/operator/kiosk-credentials/{role}` with `{ newPassword }` (`:100–115`). `app.js:6186–6189`, `6886–6890`. |
-| **Roles** | **Manager / Owner only**. Operator → **403** (`KioskCredentialsController.cs:78–81`, `103–106`; `kioskpwIsMgrRole` `app.js:6144–6146`). |
-| **Server validation** | `KioskCredentialService.ValidatePasswordFormat` (`KioskCredentialService.cs:100–116`): `length < 6` → **400** `invalid_password` «رمز باید دست‌کم ۶ نویسه باشد.»; non-ASCII letter/digit → «رمز فقط حرف لاتین و رقم می‌پذیرد.» **No** `OperatorPinPolicy`, **no** 32-char max, **no** Persian/Arabic digit normalization. |
-| **Client validation** | `kioskpwValidateNew` (`app.js:6361–6366`): `length < 6`, charset `^[A-Za-z0-9]+$`. Helper `KIOSKPW_COPY.fieldHint` (`6119`) «دست‌کم ۶ نویسه؛ فقط حرف لاتین و رقم.» |
-| **Kiosk client/server** | **Consistent with each other**: helper `KIOSKPW_COPY.fieldHint` (`app.js:6119`) and `kioskpwValidateNew` (`:6361–6363`) both require **min 6**; server `ValidatePasswordFormat` (`KioskCredentialService.cs:100–104`) rejects `length < 6` with matching Persian «رمز باید دست‌کم ۶ نویسه باشد.» |
-| **Vs panel login PIN** | Different surface: `#loginPinHelper` (`index.html:597`) and `OperatorPinPolicy` (`OperatorPinPolicy.cs:4–86`) are **4–32** for **panel** login/manager user PIN — **not** kiosk menu passwords. |
-| **065 scope** | **Out of scope.** No kiosk format or validation edits in 065. |
-| **Follow-up** | If product wants kiosk copy/rules aligned with panel PIN policy, file a **separate issue** (not 065); cite this finding and `specs/016-s51-17-panel-kiosk-passwords/`. |
+Kiosk local-menu passwords (`KIOSKPW_*`, min 6) — **out of scope** for 065. See prior r3 text in git history; no kiosk edits.
 
 ---
 
 ## Goal
 
-1. **Manager-only** «تغییر رمز من»: change **own** panel PIN with current PIN, rate-limited like login, revoke **other** sessions, keep current session.
-2. Close **self-PATCH** hole for Manager own PIN.
-3. Build desktop **`#navSidebarUser`** card (binding specs) and change-password API/form; export dialog hooks for **PR-R5** mobile row.
+1. **Manager-only** «تغییر رمز من»: change **own** panel PIN with current PIN, rate-limited **shared with login**, revoke **other** sessions **across restart**, keep current session.
+2. Close **self-PATCH** hole for Manager/Owner own PIN.
+3. Build desktop **`#navSidebarUser`** card and change-password API/form; export dialog hooks for **PR-R5**.
 
 ---
 
-## Preflight (read-only on `8817b74f`)
+## Session token (locked — BL-4)
 
-| Area | File:line |
+| Rule | Detail |
 | --- | --- |
-| No change-password route | `OperatorAuthController` only `login` / `logout` (`OperatorControllers.cs:14–45`) |
-| PATCH pin | `OperatorWave2Controllers.cs:153–157` → `ChangePinAsync` |
-| PATCH authz | `RequireManager()` → Operator **403** (`OperatorUserAdminService.cs:174–179`); tests `VariantCWave2MutantKillersTests.cs:215` |
-| Manager self-PATCH allowed | `ChangePinAsync` no `targetUserId == context.UserId` check (`:115–139`) |
-| PIN policy | `OperatorPinPolicy.Normalize` / `TryValidateNormalized` (`OperatorPinPolicy.cs:17–85`) |
-| Hash PIN | `OperatorAuthService.HashPin` (`OperatorAuthService.cs:233`) |
-| Login rate limit | `LoginAttemptTracker` in `LoginAsync` (`OperatorAuthService.cs:43–116`) |
-| Session token | 4-part `{userId}.{exp}.{jti}.{sig}` (`OperatorAuthService.cs:256–310`) |
-| Revocation store | In-memory `jti` only (`OperatorSessionRevocationStore.cs:5–29`) |
-| Wrong login → 401 | `ThrowInvalidLogin` (`OperatorAuthService.cs:214–216`) — change-password **must not** use 401 for wrong **current** PIN |
-| UI 401 logout | `api()` (`app.js:445–449`) |
-| Audit manager pin | `operator.user_pin` (`OperatorUserAdminService.cs:137`) |
-| OpenAPI counts | Live **144**, documented **141** + 3 tombstones (`OpenApiOperatorRoutesDriftTests.cs:91–121`) |
-| Nav security page | `navIsManagerRole` gates settings/security (`app.js:9635`) |
-
----
-
-## Conflicts (resolved)
-
-| Topic | Resolution |
-| --- | --- |
-| Manager vs Operator entry | Owner 04:34 + binding specs — Manager only |
-| Placement | Q1 locked Ben 04:37 — user card + PR-R5 mobile row |
-| Kiosk «ساختن رمز» | **Not 065** — KIOSKPW credential; finding only |
+| New format | **5 parts**: `{userId:N}.{exp}.{epoch}.{jti:N}.{sig}`; HMAC over the first four segments |
+| Legacy | **4-part** cookies (`userId.exp.jti.sig`) authenticate as **epoch 0** while `OperatorUser.AuthEpoch == 0` |
+| After change | Bump `AuthEpoch`; re-issue **current** cookie at new epoch; that user's legacy and stale-epoch cookies → **401** |
+| Upgrade | Deploy with migration must **not** mass-logout: legacy 4-part still works until that user changes PIN |
 
 ---
 
 ## Functional requirements (change-password)
 
-- **FR-001**: `POST /api/operator/auth/change-password` JSON `{ currentPin, newPin }`. User from session only. Manager/Owner **only**; Operator → **403**.
-- **FR-002**: Success **204** `Cache-Control: no-store`. Wrong current → **400** `current_pin_invalid` + `field: currentPin` (extras pattern `FirstRunSetupService.FieldError` `:191–199`).
-- **FR-003**: New PIN: `OperatorPinPolicy.Normalize` + validate; codes `pin_*` per binding UI spec §۳; map to locked Persian client strings.
-- **FR-004**: Rate limit: wrong current PIN uses `LoginAttemptTracker` same as login (**بن** to develop per binding spec). **429** `password_change_locked` + `retryAfterSeconds`.
-- **FR-005**: On success: update hash, audit (no secrets), revoke **other** sessions, **re-issue** current cookie if epoch/token extended; concurrent change → **409** `password_change_conflict`.
-- **FR-006**: Reject Manager `PATCH .../pin` when `targetUserId == context.UserId` (**403** recommended — see `plan.md`).
-- **FR-007**: OpenAPI documents new route; drift counts **144→145** live, **141→142** documented.
-- **FR-008**: UI: binding spec §۲–§۷ for **Manager**. Desktop card per §۱; mobile row **deferred** to PR-R5. Export `openChangeMyPasswordDialog()` + `canShowChangeMyPasswordEntry(role)`.
-- **FR-009**: **065 builds** `#navSidebarUser` only (theme row in footer unchanged except hosting card below it per spec); **no** edits to sidebar header, `#navMenu`, active states, or 240px shell beyond card+footer hosting.
+- **FR-001**: `POST /api/operator/auth/change-password` JSON `{ currentPin, newPin }`. Session user only. **Manager/Owner** success; **Operator** → **403** `forbidden` with **unchanged** PIN hash and **valid** existing sessions (AC-18 / T-API-3).
+- **FR-002**: Success **204** `Cache-Control: no-store`. Wrong current → **400** `current_pin_invalid` + `field: currentPin`.
+- **FR-003**: New PIN: `OperatorPinPolicy.Normalize` + validate; codes `pin_*` per binding UI spec §۳.
+- **FR-004**: Rate limit: **same singleton** `LoginAttemptTracker` as login, keyed by session user's **normalized `Username`**. Wrong **current** PIN registers **AccountWrong** like wrong login PIN; **ClientWrong** from same **remote IP** uses `PanelLoginLockPolicy` (**20** / 5 min) as login. **429** `password_change_locked` + `retryAfterSeconds` + **`Retry-After`** header. Counter **reset** on successful login **or** successful verify of **current** PIN on change-password (existing tracker semantics). T-API-8 proves cross-endpoint sharing.
+- **FR-005**: On success: update hash, bump `AuthEpoch`, audit (no secrets), revoke other sessions via epoch; **re-issue** current cookie; concurrent change → **409** `password_change_conflict`.
+- **FR-006**: Reject `PATCH .../pin` when `targetUserId == context.UserId` → **403** `self_pin_change_forbidden` (Manager **and** Owner self).
+- **FR-007**: OpenAPI **144→145** live, **141→142** documented.
+- **FR-008**: UI binding §۲–§۷ **Manager**; exports `openChangeMyPasswordDialog()`, `canShowChangeMyPasswordEntry(role)`.
+- **FR-009**: **065 builds** `#navSidebarUser` + footer layout hosting card below theme control. Theme toggle **behaviour and copy unchanged** from binding/nav-shell (labels «تم تیره»/«تم روشن» only if already required by binding — hosting may resize row to **216×44** per card width); **no** edits to sidebar header, `#navMenu`, or 240px shell beyond footer innards. Keep **`#logoutBtn` id**; rewire click after DOM move (do not break one-click logout).
+- **FR-010**: CSRF: reject cross-site `Origin` / `Sec-Fetch-Site` on POST; document behaviour when headers absent (see `plan.md`).
+- **FR-011**: Audit `operator.change_password` with **no** PIN in body or response; tests assert no PIN in logs/audit (F-5).
 
 ## User scenarios (abbreviated)
 
 ### US1 — Manager changes own PIN (P1)
 
-Manager logged in, opens «تغییر رمز من», submits current + new + confirm; **204**; toast per binding spec; other session cookie invalid; current works.
+**204**; toast per binding; other session **401** even **after server restart** (AC-14 / T-API-11); current session **200**.
 
 ### US2 — Operator forbidden (P1)
 
-Operator never sees entry; `POST` change-password → **403**.
+No entry; `POST` → **403** `forbidden`; PIN and sessions **unchanged**.
 
 ### US3 — Wrong current PIN (P1)
 
-**400** `current_pin_invalid`; panel stays logged in; only current field cleared.
+**400** `current_pin_invalid`; panel stays logged in.
 
 ### US4 — Self PATCH closed (P1)
 
-Manager `PATCH` own pin → **403**; PATCH other user still **204**.
+Manager/Owner `PATCH` own pin → **403**; PATCH other → **204**.
+
+### US5 — Owner self-change via POST (P1)
+
+Owner role may **POST** change-password with current PIN (**204**); Owner self-PATCH → **403**.
 
 ## Acceptance criteria
 
-- **AC-01**: Desktop Manager: `#changeMyPasswordBtn` `aria-label="تغییر رمز من"` in card; Operator: no `#changeMyPasswordBtn`, no placeholder. Mobile Manager row: AC-03 via PR-R5 stub until R5 lands.
-- **AC-02**–**AC-18**: Binding UI spec §۷ where applicable to **Manager** form/API (Operator AC for absent DOM per binding AC-17/18).
+- **AC-01**: Desktop Manager: `#changeMyPasswordBtn` `aria-label="تغییر رمز من"`; Operator: no key control.
+- **AC-02** (binding §۷, desktop heights): Footer does not cover nav items; **065** re-verifies on **064-merged** tree at listed viewports (T-UI-8).
+- **AC-14**: Other sessions revoked **after restart** (T-API-11).
+- **AC-05**: Dialog copy and success toast match binding spec **verbatim code points** (T-UI-9).
+- Remaining **AC-03**–**AC-18** per binding UI spec §۷ for **Manager** form/API; Operator absent DOM per binding.
 
 ---
 
 ## Out of scope
 
 - Operator self-service PIN change
-- Merging kiosk UI into «تغییر رمز من» dialog
-- **Any** change to kiosk local-menu password rules, copy, or `KIOSKPW_*` validation
-- Full nav-shell rebuild (065 delivers card module only); mobile «بیشتر» row in **PR-R5**
+- Kiosk «ساختن رمز» / `KIOSKPW_*`
+- Full nav-shell rebuild; mobile «بیشتر» row in **PR-R5**

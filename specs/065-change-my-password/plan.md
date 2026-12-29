@@ -1,63 +1,60 @@
-# Implementation Plan: 065-change-my-password
+# Implementation Plan: 065-change-my-password (r4)
 
 **Branch**: `cursor/panel-change-my-password` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
-**Stage 2 only this push.** Stage 3 after explicit `APPROVED: implement specs/065-change-my-password`. **NO PR**.
+**Stage 2 only this push (PLAN r4 — REPORT-r3 GO).** Stage 3 after `APPROVED: implement specs/065-change-my-password`. **NO PR**.
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
+
+**Review input**: REPORT-r3 (`d600740a…`) — BL-1..BL-4 closed in this revision.
 
 ---
 
 ## Summary
 
-1. **`OperatorChangePasswordService`** (new, `src/GameClub.Server/Operator/`): `ChangeOwnPinAsync(currentPin, newPin, remoteIp, ct)` — rate limit → verify current hash → validate new → transaction: update hash, bump session epoch, audit, re-issue cookie. Thin `OperatorAuthController` action.
-2. **Session eviction**: Add `OperatorUserEntity.AuthEpoch` (uint, default 0) + include epoch in HMAC payload (`userId.exp.epoch.jti.sig` **or** embed epoch in existing payload with migration note). Middleware rejects tokens where `ticket.Epoch < user.AuthEpoch`. On success increment epoch and **refresh** current session cookie to new epoch (keeps current `jti` or mints new — prefer new token with same session continuity). **Justification**: binding spec AC-14 + spec §۵ require other sessions dead **after server restart**; jti-only memory store is insufficient.
-3. **One migration**: `065ChangeMyPassword` adding `AuthEpoch` to `operator_users` only.
-4. **Self-PATCH guard**: `ChangePinAsync` start: if `targetUserId == context.UserId` → `403` `self_pin_change_forbidden` (English message in thrown `ApiException` message per operator API convention; UI for manager path unchanged).
-5. **Desktop UI**: Self-contained **`renderNavSidebarUserCard(role)`** (or `navSidebarUserCard.js` pattern) building `#navSidebarUser` per binding specs §۱ / nav-shell §۳.۴.۱ — **216×48**, theme row + 8px gap above card in `#navSidebarFooter`. **065 does not** restyle `#appHeader`, `#navMenu`, `.nav-item`, or sidebar width.
-6. **Mobile UI**: Export **`canShowChangeMyPasswordEntry(role)`** (Manager/Owner only) and **`openChangeMyPasswordDialog()`** (opens `cpForm`). **Do not** implement «بیشتر» sheet (arrives **PR-R5**, `specs/061`). **Known gap**: `<1024px` has no mobile entry until R5.
-7. **KIOSKPW out of scope**: «ساختن رمز» is kiosk local-menu password (`KIOSKPW_COPY`, `#kioskPasswordsSection`) — **no** edits in 065; see `spec.md` finding for follow-up issue.
+1. **`OperatorChangePasswordService`**: rate limit (shared tracker) → verify current → validate new → transaction (`FOR UPDATE`) → hash, `AuthEpoch++`, audit, re-issue cookie.
+2. **Session eviction (BL-4)**: **`OperatorUserEntity.AuthEpoch`**; token **`userId.exp.epoch.jti.sig`** (5 parts); HMAC over first four. Parser accepts legacy **4-part** as **epoch 0**. Middleware: reject if `ticket.Epoch < user.AuthEpoch`.
+3. **One migration** `065ChangeMyPassword`: `AuthEpoch` on `operator_users` only + snapshot/designer.
+4. **Self-PATCH guard**: `targetUserId == context.UserId` → **403** (Manager and Owner).
+5. **Desktop UI**: `renderNavSidebarUserCard(role)` — **216×48** `#navSidebarUser`, footer bottom **48 px** from viewport bottom.
+6. **064 → 065 safety (BL-3)**: Playwright geometry suite on **064-merged** branch; re-baseline **064 T106** `#logoutBtn` rect.
+7. **Test DB (F-10)**: All integration tests and local mutant runs use `GAMECLUB_TEST_DATABASE` naming **`gameclub_test_<suffix>`** (factory guard); **unique username per rate-limit case**.
+
+### Pending migrations coordination (develop)
+
+**065 `AuthEpoch` is one of three pending migration PRs** (065 change-password, **ps5-online data**, **R3**). **Only one migration PR may be in flight at a time** — implement order is coordinated on **develop** (not parallel merges). Stage 3 must not assume zero-migration baseline (F-8).
 
 ---
 
-## Pipeline (develop, Ben 04:37)
+## Pipeline (064 → 065 conditional)
 
 ```
-064 (nav overlap fix: #navSidebar header + #navMenu only)
-  → 065 (this: user card module + change-password API/form; touch footer hosting only)
-    → PR-R5 / specs/061 (BottomNav + «بیشتر» sheet; wire #changeMyPasswordMobileBtn row)
-      → Nav-shell rebuild (reuses 065 card render function)
+064 (header + #navMenu overlap)
+  → 065 (footer/card + change-password)   ← safe ONLY with T-UI-8 + T106 re-baseline
+    → PR-R5 (mobile row)
+      → nav-shell rebuild
 ```
 
-| Owner | Must not edit in 065 |
+| Owner | 065 must not edit |
 | --- | --- |
-| **064** | `#navSidebar` brand/header, `#navMenu` layout/scroll/ResizeObserver fixes |
-| **PR-R5** | `navOpenMoreSheet`, cpPick «بیشتر» container, bottom-nav tabs |
+| **064** | `#navSidebar` brand/header, `#navMenu` layout fixes |
+| **PR-R5** | «بیشتر» sheet markup |
 
 ---
 
-## Sidebar user card (065 builds)
+## Session token (locked)
 
-| Rule | Detail |
+| Topic | Rule |
 | --- | --- |
-| Scope | Markup + CSS scoped under `#navSidebarFooter` / `#navSidebarUser` selectors only |
-| Geometry | Binding spec table: Manager row text ← `#changeMyPasswordBtn` 44×44 key SVG ← `#logoutBtn` 56×44; Operator: text ← logout only (no gap placeholder) |
-| Copy | Only strings from binding specs (e.g. `aria-label="تغییر رمز من"`, `aria-label="حساب کاربری"`, «خروج», role «مدیر»/«اپراتور») |
-| Key button | `#changeMyPasswordBtn`, `aria-label="تغییر رمز من"`, hover/focus tooltip per spec |
-| Logout | Move/adapt existing `logoutUser` onto card inner span layout per spec; one-click behaviour unchanged |
-| Self-contained | Single render/update function exported for nav-shell reuse: `window.renderNavSidebarUserCard` / `navSidebarUserCardRefresh` |
+| Parse | `parts.Length == 5` → epoch = part[2]; `parts.Length == 4` → epoch **0**; else reject |
+| Sign | HMAC-SHA256 secret over `userId.exp.epoch.jti` (same secret as today) |
+| Legacy after deploy | 4-part cookie **200** while user `AuthEpoch == 0` |
+| After `change-password` | User's 4-part and old-epoch 5-part → **401**; new `Set-Cookie` 5-part → **200** |
+| Current session | Never revoke current `jti` on success; refresh cookie to new epoch |
 
-**Footnote**: Footer today is `#navSidebarFooter` with full-width «تم» + `#logoutBtn` (`index.html:608–611`). 065 replaces footer innards with theme toggle (216×44 labels «تم تیره»/«تم روشن» per spec) + card — without changing sidebar items above.
+**Tests**: T-API-12 (legacy survive upgrade), T-API-7 + T-API-11 (other tab dies), token subtests in T-API-12 post-change.
 
----
-
-## PATCH pin today (`8817b74f`)
-
-| Caller | Route | Result |
-| --- | --- | --- |
-| Operator | `PATCH /api/operator/users/{id}/pin` | **403** `forbidden` (`RequireManager` `:174–179`) |
-| Manager | PATCH **other** user | **204**, no current PIN, audit `operator.user_pin` |
-| Manager | PATCH **self** | **204** today — **bug**; Stage 3 **403** |
+**Mutant M-LEGACY**: Parser rejects `parts.Length == 4` → killed by T-API-12 legacy leg.
 
 ---
 
@@ -65,80 +62,72 @@
 
 | Step | Behaviour |
 | --- | --- |
-| Auth | `OperatorContext` from session; role ∈ {Manager, Owner} else **403** |
-| CSRF | Reject cross-site: validate `Origin` / `Sec-Fetch-Site` (same pattern as Stage 3 adds for state-changing operator auth — no existing helper on `8817b74f`) |
-| Lock | `LoginAttemptTracker` username key = session user's `Username`; same thresholds as login (`LoginAttemptTracker.cs`) |
-| Verify current | `PasswordHasher.VerifyHashedPassword`; on fail register failure → **400** `current_pin_invalid` with `field: "currentPin"` |
-| Validate new | `OperatorPinPolicy.Normalize` + granular codes: `pin_too_short`, `pin_too_long`, `pin_invalid_chars`, `pin_weak`, `pin_same_as_current` |
-| Persist | `FOR UPDATE` on user row; compare hash again for **409** `password_change_conflict`; save |
-| Audit | e.g. `operator.change_password` `{ userId, username }` — **no** PIN values |
-| Response | **204** + optional `Set-Cookie` refresh |
+| Auth | Session required; role ∈ {Manager, Owner} else **403** `forbidden` |
+| CSRF (F-6) | Reject when `Origin` present and not same-origin **or** `Sec-Fetch-Site: cross-site`. When **both** absent (non-browser clients, some proxies): **allow** (cookie is `SameSite=Lax`, `HttpOnly`). Mutant M-CSRF: skip check → killed by T-API-13 |
+| Lock order (M-RL-2) | **`IsAccountLocked` / `IsClientLocked` before** verifying current PIN (same order as `LoginAsync`) |
+| Verify current | On fail: register wrong attempt(s); **400** `current_pin_invalid` (not 401) |
+| Validate new | `OperatorPinPolicy` granular codes |
+| Persist | `FOR UPDATE`; hash race → **409** `password_change_conflict` (T-API-14) |
+| Audit | `operator.change_password` — no PIN fields (T-API-15) |
+| Response | **204** + `Set-Cookie` when epoch/token refreshed |
 
-Wrong current PIN: **never 401**.
+### Rate limit — shared with login (BL-2)
+
+Constants from `PanelLoginLockPolicy` / `LoginAttemptTracker`: account **5** wrong / 5 min → **15** min lock; client IP **20** wrong / 5 min.
+
+**T-API-8** (use **distinct usernames** per subcase):
+
+| Step | Action | Expect |
+| --- | --- | --- |
+| (a) | User **A**: 5× POST change-password wrong `currentPin`, 6th attempt | **429** `password_change_locked`, `retryAfterSeconds`, **`Retry-After`** header |
+| (b) | After (a), same user POST `/login` correct PIN | **429** `login_locked` |
+| (c) | Fresh user **B**: 5× wrong login, then change-password with **correct** current | **429** `password_change_locked` (proves lock before verify — M-RL-2) |
+| (d) | Document reset: successful login clears account lock; **correct** current PIN on change-password clears account lock per existing `RegisterSuccess` semantics |
+
+**Mutants**: **M-RL-1** private tracker or alternate key for change-password → killed by (b) or (c). **M-RL-2** verify current before lock check → killed by (c).
+
+Wrong current PIN also increments **client IP** counter like login (F-4).
+
+---
+
+## Sidebar footer / card (065)
+
+| Assert (T-UI-8) | Tolerance |
+| --- | --- |
+| `#navSidebarFooter` bottom edge | viewport height − **48** px **±1** |
+| `#navSidebarUser` | **216×48** **±1**, fully inside footer box |
+| `#logoutBtn` | `elementFromPoint` hittable; one click → logged out |
+| Nav items | 064 **per-item reachability helper**: scrollIntoView `nearest`, menu clip, intersection with `#appHeader` + `#navSidebarFooter` (including `#navSidebarUser`), `elementFromPoint` centre + top/bottom insets |
+
+**Matrix**: roles **Manager** and **Operator**; viewports **1280×960**, **1280×720**, **1024×768**, **1024×480**; **every** desktop sidebar route.
+
+**064 T106 (F-2)**: Golden `#logoutBtn` bounding rect (base ±1 px) **invalid** after logout moves into card — **065 updates** assertion/golden in the same test class 064 introduced (`VariantCWave1Tests` or successor).
+
+**Theme row (F-11)**: Footer innards = theme control (216×44, binding copy) + 8px gap + card; do not change theme **semantics**; keep `#logoutBtn` id on moved node.
+
+**Mutants (BL-3)**: **M-GEO-1** extra footer/card height or margin encroaching menu → killed by reachability/intersection. **M-GEO-2** footer `bottom` ≠ 48 → killed by bottom-edge assert.
 
 ---
 
 ## DDD layering
 
 ```
-OperatorAuthController.ChangePassword(body)  // thin
-  → OperatorChangePasswordService.ChangeOwnPinAsync(...)
-       → LoginAttemptTracker, OperatorPinPolicy, OperatorAuthService.HashPin
-       → AppDbContext, AuditService, IClock, OperatorSessionRevocationStore (optional jti blacklist for same-epoch tabs)
+OperatorAuthController.ChangePassword
+  → OperatorChangePasswordService.ChangeOwnPinAsync
+       → LoginAttemptTracker, OperatorPinPolicy, OperatorAuthService (hash + ticket mint)
+       → AppDbContext, AuditService, IClock
+OperatorUserAdminService.ChangePinAsync: self-id guard
 ```
 
-`OperatorUserAdminService.ChangePinAsync`: add self-id guard only.
-
 ---
 
-## UI (`cp-layer.js` deltas)
+## UI exports
 
-Per binding spec §۷.8 — feature flag / `formKind: "changeMyPassword"`:
+`canShowChangeMyPasswordEntry(role)`, `openChangeMyPasswordDialog()`, `renderNavSidebarUserCard(role)`.
 
-1. `current-password` autocomplete for current field.
-2. No `trim()` on password values; blur validation.
-3. `aria-describedby` keeps help + error ids.
-4. Eye buttons: Enter does not submit.
-5. Unsaved-close + `onPopState` on all close paths.
-6. `suppressError: true` on submit fetch.
-7. Clear input values on every close.
+**T-UI-9 (F-12)**: Assert dialog title, labels, helper, success toast **Unicode code points** match binding CHANGE-MY-PASSWORD-SPEC §۲–§۵ (not paraphrase).
 
-**Dialog opener**: `openChangeMyPasswordDialog()` — used by `#changeMyPasswordBtn` click and (later) PR-R5 mobile row.
-
-Focus return: desktop `#changeMyPasswordBtn`; after R5 mobile `#changeMyPasswordMobileBtn` or «بیشتر» trigger per binding spec.
-
----
-
-## PR-R5 dependency (mobile «بیشتر» row)
-
-065 delivers:
-
-```javascript
-// app.js exports (names fixed for R5)
-function canShowChangeMyPasswordEntry(role) { return navIsManagerRole(role); }
-async function openChangeMyPasswordDialog() { /* cpForm per binding §۲ */ }
-```
-
-**PR-R5** (`specs/061`) will:
-
-- Insert `button#changeMyPasswordMobileBtn` before theme row when `canShowChangeMyPasswordEntry(role)`
-- Call `openChangeMyPasswordDialog()`; close sheet first
-
-**Test stub list (065 docs only; implement in R5)**:
-
-| Stub ID | Assertion (when R5 lands) |
-| --- | --- |
-| R5-T-1 | Manager `<1024`: `#changeMyPasswordMobileBtn` visible text «تغییر رمز من» before theme row |
-| R5-T-2 | Operator: `#changeMyPasswordMobileBtn` **null** |
-| R5-T-3 | Tap row closes «بیشتر» then opens dialog |
-
-Until R5: jsdom at 390px width asserts **no** `#changeMyPasswordMobileBtn` and **no** `getByRole('button', { name: 'تغییر رمز من' })` on mobile viewport (expected gap).
-
----
-
-## OpenAPI
-
-Add `POST /api/operator/auth/change-password` with `OperatorSession` security, 204, error schemas with optional `field`, 429 extras. Update drift: **145** live, **142** documented.
+**Mobile**: T-UI-6 unchanged (390px, no row until R5).
 
 ---
 
@@ -148,57 +137,79 @@ Add `POST /api/operator/auth/change-password` with `OperatorSession` security, 2
 
 | ID | Test |
 | --- | --- |
-| T-API-1 | Manager 204; login with new PIN works |
-| T-API-2 | Wrong current → 400 `current_pin_invalid`, session still valid |
-| T-API-3 | Operator → 403 |
-| T-API-4 | No cookie → 401 |
-| T-API-5 | Weak / invalid new → 400 + `field: newPin` |
-| T-API-6 | Persian digit current PIN verifies after normalize |
-| T-API-7 | Second browser session → 401 after change; first stays 200 |
-| T-API-8 | Lock after repeated wrong current → 429 `password_change_locked` shares login tracker |
-| T-API-9 | Manager PATCH self → 403; PATCH other → 204 |
+| T-API-1 | Manager **204**; login with new PIN |
+| T-API-2 | Wrong current → **400** `current_pin_invalid`, session valid |
+| T-API-3 | Operator → **403** `code == "forbidden"`; **PIN hash unchanged**; Operator cookie still **200** on GET (AC-18) |
+| T-API-4 | No cookie → **401** |
+| T-API-5 | Weak / invalid new → **400** + `field: newPin` |
+| T-API-6 | Persian digit current verifies |
+| T-API-7 | Sessions **A** and **B**; **A** changes PIN → **B** **401**, **A** **200** (in-process) |
+| T-API-8 | Rate limit BL-2 (a)–(d); unique usernames |
+| T-API-9 | Manager PATCH self → **403**; PATCH other → **204** |
+| T-API-9b | Owner POST change-password → **204**; Owner PATCH self → **403** |
 | T-API-10 | Extra JSON `userId` ignored |
+| T-API-11 | **BL-1**: After T-API-7 setup, **dispose host**, new `WebApplicationFactory` **same `gameclub_test_*` DB** → **B** cookie **401**, **A** **200** |
+| T-API-12 | **BL-4**: Mint legacy **4-part** cookie pre-migration path/simulate epoch 0 → **200** after upgrade; after change, legacy + old epoch **401**, new cookie **200** |
+| T-API-13 | CSRF: cross-site `Origin` or `Sec-Fetch-Site: cross-site` → **403**/**400** (project convention); PIN unchanged |
+| T-API-14 | Two parallel POST same current PIN → exactly one **204**, one **409** `password_change_conflict` |
+| T-API-15 | Audit row `operator.change_password`; response/audit contain **no** PIN substring; log capture optional grep |
+| T-API-16 | Client IP lock: 20 wrong currents from same IP across users → locked (F-4), or document shared IP dimension in same class |
 
 ### UI — jsdom / Playwright
 
 | ID | Test |
 | --- | --- |
-| T-UI-1 | Manager ≥1024: `#navSidebarUser` present; `#changeMyPasswordBtn` `aria-label` «تغییر رمز من» |
-| T-UI-2 | Operator ≥1024: `#navSidebarUser` present; `document.getElementById('changeMyPasswordBtn') === null` |
-| T-UI-3 | Operator: no `getByRole('button', { name: 'تغییر رمز من' })` |
-| T-UI-4 | Mutant: render key button for Operator → T-UI-2 / T-UI-3 fail |
-| T-UI-5 | Form toast + wrong-current field behaviour (binding spec) |
-| T-UI-6 | Mobile 390px before R5: no mobile entry (known gap) |
-| T-UI-7 | Card renders for Manager only with key control; Operator card has logout only |
+| T-UI-1 | Manager ≥1024: card + `#changeMyPasswordBtn` `aria-label` |
+| T-UI-2 | Operator: no `#changeMyPasswordBtn` |
+| T-UI-3 | Operator: no role name «تغییر رمز من» |
+| T-UI-5 | Form wrong-current + toast |
+| T-UI-6 | Mobile 390px: no entry (R5 gap) |
+| T-UI-7 | Operator card: logout only |
+| T-UI-8 | **BL-3** geometry matrix (064 merged) |
+| T-UI-9 | Dialog/toast code points (F-12) |
 
-Desktop tests may use viewport ≥1024. Do not assert `#navMenu` or header styles changed.
-
----
-
-## Mutants (application code — behavioural killers)
+### Mutants — behavioural killers
 
 | ID | Intent | Killer |
 | --- | --- | --- |
-| M-01 | Omit Manager role check on POST | T-API-3 |
+| M-01 | Omit Manager/Owner check | T-API-3 |
 | M-02 | Wrong current → 401 | T-API-2 |
-| M-03 | Skip other-session revoke | T-API-7 |
+| M-03 | Skip other-session revoke (epoch) | T-API-7 |
 | M-04 | Allow self PATCH | T-API-9 |
-| M-05 | Operator `#changeMyPasswordBtn` or mobile row in DOM | T-UI-2 / T-UI-3 |
-| M-10 | Card shows key button for Operator | T-UI-4 |
-| M-08 | Rate limit not wired | T-API-8 |
-| M-09 | Remove `AuthEpoch` check | T-API-7 after restart test |
+| M-05 | Operator key button in DOM | T-UI-2 / T-UI-3 |
+| M-06 | Revoke **current** session too | T-API-7 (**A** stays **200**) |
+| M-07 | Re-issue cookie keeps **old** epoch | T-API-12 post-change |
+| M-08 | Private rate limit | T-API-8 (b)/(c) |
+| M-09 | Skip `AuthEpoch` check | **T-API-11** |
+| M-10 | Operator key in card render | T-UI-2 |
+| M-RL-1 | Separate tracker/key | T-API-8 (b) or (c) |
+| M-RL-2 | Verify before lock | T-API-8 (c) |
+| M-CSRF | Accept cross-site | T-API-13 |
+| M-409 | No concurrency 409 | T-API-14 |
+| M-AUDIT | PIN in audit | T-API-15 |
+| M-LEGACY | Reject 4-part tokens | T-API-12 legacy leg |
+| M-GEO-1 | Taller footer/card | T-UI-8 |
+| M-GEO-2 | Wrong footer bottom | T-UI-8 |
+
+*(Former plan row "T-UI-4" was a mutant description — use **M-10** only; F-12.)*
 
 ---
 
 ## Stage 3 file fence
 
 **Allow**:
-`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, `OperatorMiddleware.cs`, `ApiMiddleware.cs` (CSRF helper only if needed), `Entities.cs`, `Data/Migrations/*065*`, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, change-password + card tests only, `specs/065-*/**` (if updated).
+`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, `OperatorMiddleware.cs`, CSRF helper if new, `Entities.cs`, **`Data/Migrations/*065*`**, **`Data/Migrations/AppDbContextModelSnapshot.cs`**, `**/Migrations/*065*Designer.cs`, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, tests listed above, `specs/065-*/**`, **064 test golden update** for T106 only.
 
-**Forbid**: `KioskCredentialService.cs`, `KIOSKPW_COPY` / `kioskpw*` edits, `#navMenu` / `#navSidebar` header (064), «بیشتر» sheet (061), `DomainServices.cs` session stop paths, `PackageRemoval*`, invented Persian.
+**Forbid**: Kiosk*, `#navMenu` header (064 ownership), «بیشتر» (061), `PackageRemoval*`, invented Persian.
+
+---
+
+## Local / CI test database
+
+Set **`GAMECLUB_TEST_DATABASE=gameclub_test_<unique>`** (must match `gameclub_test_` prefix enforced by `GameClubWebApplicationFactory`). T-API-11 **reuses** the same database name across host recycle within one test.
 
 ---
 
 ## Complexity
 
-`AuthEpoch` + token format extension is the smallest durable multi-session story compatible with AC-14. Alternatives (DB jti table) rejected as wider scope.
+`AuthEpoch` + 5-part token with 4-part legacy is the smallest durable AC-14 story. jti-only memory store insufficient (BL-1).
