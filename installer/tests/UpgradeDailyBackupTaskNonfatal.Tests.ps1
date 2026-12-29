@@ -355,7 +355,7 @@ function Get-NetFirewallRule { param([string] `$DisplayName, `$ErrorAction) retu
 . '$escaped' @args
 Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
 `$regExit = 0
-if ($null -ne `$global:CheckpointRegisterScriptExitCode) { `$regExit = [int]`$global:CheckpointRegisterScriptExitCode }
+if (`$null -ne `$global:CheckpointRegisterScriptExitCode) { `$regExit = [int]`$global:CheckpointRegisterScriptExitCode }
 if (`$regExit -ne 0) { exit `$regExit }
 exit 0
 "@
