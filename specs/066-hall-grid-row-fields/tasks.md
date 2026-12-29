@@ -1,68 +1,85 @@
-# Tasks: Hall grid row fields (G-10) — r2
+# Tasks: Hall grid row fields — r3
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (BL-1..BL-4, REPORT-r2 `413ce7aa`)  
 **Branch**: `cursor/hall-grid-row-fields`  
-**Status**: Stage 2 r2 — **0 open clarify**; **STOP before implement**.  
-**Locked**: **Q1=A Q2=B Q3=A Q4=A Q5=A Q6=A**. Mutants **M1..M22**.
+**Status**: Stage 2 r3 — **STOP before implement**.
+
+**Test DB**: `GAMECLUB_TEST_DATABASE` with **`gameclub_test_`** prefix (**F-3**).
+
+**Oracle**: hand-computed literals only in assertions — **no** `BuildCharge` / `PrepaidPlanner` in the expectation path (**BL-4**).
 
 ---
 
 ## Phase 0 — Gate
 
 - [ ] T000 `APPROVED: implement specs/066-hall-grid-row-fields`
-- [ ] T001 PR-R1 merged; rebase onto `main`
-- [ ] T002 Confirm Q1–Q6 in `spec.md` § Clarifications
-- [ ] T003 Allow-list only: `OperatorGridTileRowFields.cs`, tile blocks in `OperatorGridService`, `HallGridRowFieldsGridTests.cs`
+- [ ] T001 PR-R1 merged; rebase; diff ∩ PR-R1 methods = ∅
+- [ ] T002 r3 BL fixes in spec/plan
 
 ---
 
-## Phase 1 — RED tests (`HallGridRowFieldsGridTests.cs` NEW)
+## Phase 1 — RED (`HallGridRowFieldsGridTests.cs`)
 
-### US1 — Core fields
+### Core + F-4 / F-5
 
-- [ ] T1.1 Playing: `groupName`, `startedAtUtc` (**M1**, **M2**, **M9**) — **RED on base**
-- [ ] T1.2 Legacy fields unchanged (**M14**)
+- [ ] T1.1 Playing: `groupName`, `startedAtUtc` (**M1**, **M9**)
+- [ ] T1.2 Waiting + manual: `startedAtUtc` = session start (**F-5**)
+- [ ] T1.3 Idle/buffet null JSON members (**F-5**, **M19**)
+- [ ] T1.4 Exact `prepaidKind` strings (**F-4**)
 
-### US2 — Elapsed (Playing / Paused / FreeUse)
+### BL-4 elapsed literals
 
-- [ ] T1.3 Playing: `activeElapsedSeconds` = charge at `now` (**M7**, **M4**)
-- [ ] T1.4 Paused + open pause (**M8**)
-- [ ] T1.5 FreeUse wall seconds (**M6**, **M22**)
-- [ ] T1.6 Free / Broken / Reserved: null (**M5**)
-- [ ] T1.7 FreeUse top-level `startedAtUtc` (**M10**)
+- [ ] T1.5 Playing + pause (wall > active) (**M4**)
+- [ ] T1.6 Paused + open pause (**M8**)
+- [ ] T1.7 **90s** and **61s** whole seconds
+- [ ] T1.8 FreeUse wall literal (**M6**, **M22**)
 
-### US2 — Frozen elapsed (Q2=B)
+### BL-2 frozen anchors
 
-- [ ] T1.8 `AwaitingPayment` + `PendingBill`: frozen `activeElapsedSeconds`; advance `IClock`; value unchanged (**M16**)
-- [ ] T1.9 `Manual settle` without bill (rejected-checkpoint seed): frozen; advance clock; unchanged (**M16**)
+- [ ] T1.9 PC waiting, `FrozenAtUtc ≠ OpenedAtUtc`, hand literal (**M24**)
+- [ ] T1.10 Console waiting bill
+- [ ] T1.11 Manual, checkpoint > start (**M25**)
+- [ ] T1.12 Manual, no checkpoint → start anchor
+- [ ] T1.13 Resolve manual no `endAt`; bill `FrozenAtUtc`; waiting elapsed == manual (**M26**)
+- [ ] T1.14 Clock advance: frozen unchanged (**M16**)
 
-### US3 — Prepaid (Q1=A, Q6=A)
+### BL-3
 
-- [ ] T1.10 Duration prepaid: entity booked on tile (**M12**)
-- [ ] T1.11 Amount prepaid: **`prepaidBookedActiveSeconds`** rate unchanged — stable across two GETs at same `now`
-- [ ] T1.12 Amount prepaid: **mid-session game rate change** — grid max updates (**M17**, **M18**); not stale stored-only
-- [ ] T1.13 Amount prepaid: partially used — `activeElapsedSeconds` < `prepaidBookedActiveSeconds`
-- [ ] T1.14 Idle Free: `prepaidKind=="None"`, numerics null (**M13**, **M21**)
+- [ ] T1.15 Waiting + pause history, hand literal (**M27**)
 
-### US3 — Buffet (Q3=A)
+### BL-1 stored max + DB guard (e)
 
-- [ ] T1.15 `buffet-only` tile: six new keys present; all null (**M19**, **M20**)
+- [ ] T1.16 **(a)** Ss14-class: **1200** at 14:19; 14:25/14:30 still **1200**; DB unchanged (**M17**)
+- [ ] T1.17 **(b)** Game rate change → grid = new stored, ≠ old (**M18**)
+- [ ] T1.18 **(b)** PC internet toggle (separate)
+- [ ] T1.19 **(c)** PC amount no event = `ForAmount` stored grant (**M23**)
+- [ ] T1.20 **(d)** Paused amount, clock in pause → max stable
+- [ ] T1.21 **(e)** After GETs T1.16–20: `PrepaidBookedActiveSeconds`, `PrepaidEndAlertSent`, `RowVersion` unchanged
 
-**Checkpoint**: RED on base for T1.1, T1.3, T1.8, T1.11–T1.12.
+### BL-4 boundaries
+
+- [ ] T1.22 `cur == max`
+- [ ] T1.23 `cur == max + 1`
+- [ ] T1.24 Amount prepaid day/night band (active max literal)
+
+### F-2
+
+- [ ] T1.25 Two Playing tiles; clock advances per `UtcNow` read (**M15**)
 
 ---
 
-## Phase 2 — GREEN backend
+## Phase 2 — GREEN
 
-- [ ] P2.1 `OperatorGridTileRowFields.cs` — read-only amount grant; frozen/wall/live elapsed branches
-- [ ] P2.2 Wire six fields on idle, occupied, buffet tiles only
-- [ ] P2.3 No VoidAsync/C2C/money-path edits
-- [ ] P2.4 Green filter `FullyQualifiedName~HallGridRowFields`
+- [ ] P2.1 `OperatorGridTileRowFields.cs` — stored booked; frozen anchors; no GET recalc
+- [ ] P2.2 Batch `Segments`/`Pauses` all occupied sessions (**BL-3**; **F-1** note)
+- [ ] P2.3 Six fields wired; no open-segment on frozen tiles
+- [ ] P2.4 No PR-R1 methods; no grid persistence
+- [ ] P2.5 Green `HallGridRowFields` filter
 
 ---
 
 ## Phase 3 — Release
 
-- [ ] P3.1 `build.sh` Server project
+- [ ] P3.1 `build.sh` Server
 - [ ] P3.2 `test.sh all`
-- [ ] P3.3 `git diff --name-only` ⊆ allow-list
+- [ ] P3.3 Diff ⊆ allow-list

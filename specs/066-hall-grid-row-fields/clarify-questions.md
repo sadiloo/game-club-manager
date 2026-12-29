@@ -2,10 +2,10 @@
 
 **Feature dir**: `specs/066-hall-grid-row-fields`  
 **Spec**: `spec.md` § Clarifications — **answers locked**.  
-**Round**: r2 — **2026-12-29 04:47 Tehran** + develop.  
+**Round**: r3 — plan r2 NO-GO per REPORT-r2.md (`413ce7aa`). **2026-12-29 04:47 Tehran** + develop.  
 **Brief**: `01-hall.md` sha256 `cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1`.
 
-**0 open clarify questions.** Proceed through implement only after `APPROVED` + PR-R1 merge. **STOP before implement** (spec/plan stage).
+**0 open clarify questions.** **STOP before implement** (spec/plan only).
 
 ---
 
@@ -16,6 +16,8 @@
 **Tag**: BUSINESS (Ui/Ux via Ben)
 
 **Answer (2026-12-29 04:47, recorded in `01-hall.md` cdffb13a, § D-H4)**: **A** — `max` is the active time equivalent to the prepaid amount at that station's rate. If the rate changes mid-session, the server recomputes it. Display is hh:mm with U+200E (front-end); server sends seconds.
+
+**Plan r3 (BL-1)**: Grid tile `prepaidBookedActiveSeconds` = **persisted** entity value (recomputed on rate-relevant **events** only). **No** GET-time planner/recalculator. Matches Ui/Ux intent and kiosk enforcement (`KioskServices.cs:228`).
 
 **Options** (historical)
 
