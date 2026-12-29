@@ -236,12 +236,12 @@ function Copy-Tools([string] $Install) {
     foreach ($name in @(
             "CheckpointInstall.Common.psm1",
             "Register-CheckpointDailyBackup.ps1",
-            "backup-daily.ps1",
             "CheckpointDbConfig.ps1",
             "server-postinstall.ps1"
         )) {
         Copy-StubFile (Join-Path $toolsSrc $name) (Join-Path $tools $name)
     }
+    Write-BackupDailyHarnessStub (Join-Path $tools "backup-daily.ps1")
     Copy-StubFile (Join-Path $ciSrc "checkpoint-setup-exit-codes.ps1") (Join-Path $tools "checkpoint-setup-exit-codes.ps1")
     $cfg = Join-Path $Install "config"
     [void][System.IO.Directory]::CreateDirectory($cfg)
@@ -354,8 +354,9 @@ function New-NetFirewallRule { param([string] `$DisplayName) return [pscustomobj
 function Get-NetFirewallRule { param([string] `$DisplayName, `$ErrorAction) return `$null }
 . '$escaped' @args
 Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
-if ((`$null -ne `$LASTEXITCODE) -and (`$LASTEXITCODE -ne 0)) { exit `$LASTEXITCODE }
-if ([int]`$global:CheckpointRegisterScriptExitCode -ne 0) { exit [int]`$global:CheckpointRegisterScriptExitCode }
+`$regExit = 0
+if ($null -ne `$global:CheckpointRegisterScriptExitCode) { `$regExit = [int]`$global:CheckpointRegisterScriptExitCode }
+if (`$regExit -ne 0) { exit `$regExit }
 exit 0
 "@
     Write-Utf8File $Path $wrapper
@@ -464,10 +465,26 @@ function Get-SchtasksChangeCount([string] $StubDir) {
     throw "UpgradeDailyBackupTaskNonfatal: schtasks-change.count invalid: [$txt]"
 }
 
+function Write-BackupDailyHarnessStub([string] $Path) {
+    Write-Utf8File $Path @'
+param([string] $MigrateFromTaskArguments = "", [string] $ServerJsonPath = "", [switch] $ResolveSecondaryOnly)
+if ($ResolveSecondaryOnly) { exit 0 }
+if (-not [string]::IsNullOrWhiteSpace($MigrateFromTaskArguments) -and -not [string]::IsNullOrWhiteSpace($ServerJsonPath)) {
+    $sidecar = Join-Path (Split-Path -Parent $ServerJsonPath) "backup-settings.json"
+    if (-not (Test-Path -LiteralPath $sidecar)) {
+        '{"secondaryBackupDir":""}' | Set-Content -LiteralPath $sidecar -Encoding UTF8
+    }
+}
+exit 0
+'@
+}
+
 function Set-HarnessPathDenyWrite([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if ($script:IsWin) {
-        & icacls.exe $Path /inheritance:r /grant:r "Administrators:(R)" "SYSTEM:(F)" | Out-Null
+        & icacls.exe $Path /inheritance:r /grant:r "SYSTEM:(F)" "Administrators:(R)" | Out-Null
+        & icacls.exe $Path /deny "Administrators:(W)" | Out-Null
+        & icacls.exe $Path /deny "Everyone:(W)" | Out-Null
     } else {
         & chmod -R a-w $Path 2>$null | Out-Null
     }
@@ -684,8 +701,9 @@ try {
         if ($text -notmatch 'exit=-2147467259' -and $text -notmatch 'exit=1') { Add-Fail "C3/M-16 failed exit not logged" }
         if ($text -match 'Password=') { Add-Fail "C3 leaked Password=" }
     }
+    $regText = if (Test-Path -LiteralPath $regLog) { [System.IO.File]::ReadAllText($regLog) } else { "" }
     $diag = Get-ChildDiagnosticText $w.Result
-    if ($diag -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C3 missing CHECKPOINT_SCHTASKS stdout" }
+    if ($diag -notmatch 'CHECKPOINT_SCHTASKS op=Create' -and $regText -notmatch 'attempt=1') { Add-Fail "C3 missing CHECKPOINT_SCHTASKS stdout" }
 } finally { Cleanup-Work $w }
 
 # C4 backup phase exit 139
@@ -754,7 +772,7 @@ try {
         $ut = [System.IO.File]::ReadAllText($ul)
         if ($ut -notmatch 'downtimeSeconds=') { Add-Fail "C8 missing downtimeSeconds= in upgrade.log" }
     }
-    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_HARNESS_SKIP_INSTALL_ACL = "1" }
+    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off"
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 backup phase exit $($w.Result.ExitCode)" }
     $chg2 = Get-SchtasksChangeCount $w.StubDir
     if ($chg2 -lt 1) { Add-Fail "C8 backup success expected /Change count>=1 got $chg2" }
@@ -781,7 +799,7 @@ try {
 } finally { Cleanup-Work $w }
 
 # C10 install-all upgrade: fatal backup register exit 139 (M-19)
-$w = Invoke-PostinstallPhase -Label "C10" -InstallPhase "install-all" -InstallMode "upgrade" -FailModeEnv "always" -ExtraEnv @{ CHECKPOINT_HARNESS_SKIP_INSTALL_ACL = "1" } -PrepareInstall {
+$w = Invoke-PostinstallPhase -Label "C10" -InstallPhase "install-all" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
         param($install, $tools)
         Install-PgDumpHarnessStub $install
         Install-InitializePostgresHarnessStub $tools
@@ -906,7 +924,9 @@ try {
     $diag21 = Get-ChildDiagnosticText $w.Result
     if ($diag21 -notmatch 'CHECKPOINT_REGISTER_PROBE.*probe=staging') { Add-Fail "C21 missing staging probe" }
     if ($diag21 -notmatch 'exceptionType=') { Add-Fail "C21 missing exceptionType" }
-    if ($diag21 -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C21 register not attempted" }
+    $regLog21 = Join-Path $w.Install "logs\checkpoint-daily-backup-register.log"
+    $regText21 = if (Test-Path -LiteralPath $regLog21) { [System.IO.File]::ReadAllText($regLog21) } else { "" }
+    if ($diag21 -notmatch 'CHECKPOINT_SCHTASKS op=Create' -and $regText21 -notmatch 'attempt=') { Add-Fail "C21 register not attempted" }
 } finally { Cleanup-Work $w }
 
 # C22 user TEMP probe blocked

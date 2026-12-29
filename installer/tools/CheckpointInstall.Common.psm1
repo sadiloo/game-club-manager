@@ -504,6 +504,7 @@ function Test-CheckpointReparsePoint {
 
 function Set-CheckpointTaskXmlStagingAcl {
     param([Parameter(Mandatory)][string] $DirectoryPath)
+    if ($env:CHECKPOINT_HARNESS_SKIP_INSTALL_ACL -eq '1') { return }
     if (-not (Test-CheckpointDirectoryExists $DirectoryPath)) {
         New-Item -ItemType Directory -Force -Path $DirectoryPath | Out-Null
     }
@@ -530,6 +531,7 @@ function Write-CheckpointRegisterHostDiagnostic {
     $line = "$Prefix $($parts -join ' ')"
     # Stderr is captured by harness Start-Process redirects on PS 5.1 (Write-Host/Write-Output are not).
     [Console]::Error.WriteLine($line)
+    try { [Console]::Error.Flush() } catch { }
 }
 
 function Remove-CheckpointRegisterProbeFile {
