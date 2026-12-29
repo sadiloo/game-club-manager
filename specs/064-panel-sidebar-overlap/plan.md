@@ -2,9 +2,9 @@
 
 **Branch**: `cursor/panel-sidebar-overlap-fix` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
-**Plan revision**: **r2** — addresses r1 **PLAN NO-GO** (`/cursor/stores/bot/briefs/panel-sidebar-overlap/r1/REPORT.md`, sha256 `95a84b8759490b047a03a8c780ff992d1c545e734e5e9f709cdeff8f484086a0`). **GO** from develop/Ben on criteria below.
+**Plan revision**: **r3 implemented** — addresses REPORT-r2 **BL-R2-1** (`/cursor/stores/bot/briefs/panel-sidebar-overlap/r1/REPORT.md`, sha256 `95a84b8759490b047a03a8c780ff992d1c545e734e5e9f709cdeff8f484086a0`). **GO** from develop/Ben on criteria below.
 
-**Stage this push**: **PLAN ONLY** — `specs/064-panel-sidebar-overlap/**` only. **No PR.**
+**Stage**: **implemented** (light route). Desktop scroll container: **`#appMainScroll`** (documented change vs base window).
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 

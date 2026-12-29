@@ -3,8 +3,8 @@
 **Feature branch**: `cursor/panel-sidebar-overlap-fix`  
 **Spec dir**: `specs/064-panel-sidebar-overlap/`  
 **Created**: 2026-12-29  
-**Plan revision**: **r2** (GO from develop/Ben; addresses r1 REPORT sha256 `95a84b8759490b047a03a8c780ff992d1c545e734e5e9f709cdeff8f484086a0`)  
-**Status**: Stage 1 — **PLAN ONLY** (no `src/**` or test edits this push)
+**Plan revision**: **r3 implemented** (light route — REPORT-r2 BL-R2-1; sha256 `a3c712528ce2129887d3bb5d8c60272d294c4d6285e64c896e0ad7eb382f5c52`)  
+**Status**: Stage 3 — **implemented** (`index.html` + `PanelSidebarOverlapE2eTests.cs`)
 
 **Input**: Owner report (صادق, 2026-12-29 via بن): «دکمهٔ سالن» hidden under the sidebar header; on Rates («نرخ‌ها و تنظیمات») «مشتریان» is covered too.
 
@@ -107,7 +107,7 @@ URL: `/operator/index.html?nav=single`.
 
 ## Functional requirements (Stage 3)
 
-- **FR-1 (locked — BL-1)**: **Do not** move `#appHeader`, `#navMenu`, or `#navSidebarFooter` under `#navSidebar`. At `@media (min-width: 1024px)` only, use **CSS grid** on `#app` to place sidebar-column rows: header **auto**, menu **minmax(0, 1fr)** scrollable, footer placement preserving **48px** gap above viewport bottom (keep `bottom: 48px` fixed footer **or** equivalent static reservation). Drop magic `top: 96px` / fixed header+menu stack. **CSS-only** in the desktop media block; **no** `app.js` unless impossible (expect **index.html only**).
+- **FR-1 (implemented)**: `#app` at ≥1024px: `height/max-height: 100dvh; overflow: hidden; grid-template-rows: auto minmax(0,1fr) auto; align-items: stretch`. Sidebar direct children: `#appHeader` row 1 static, `#navMenu` row 2 `align-self: stretch; min-height: 0; overflow-y: auto`, `#navSidebarFooter` row 3 static with **`margin-bottom: 48px`** (footer band height = footer’s laid-out height + 48px, not a fixed px reserve). Main content scroll: **`#appMainScroll`** `grid-row: 1 / -1; overflow-y: auto` (**change** from base window scroll on desktop). No reparenting; no `app.js`.
 - **FR-2 (locked — BL-2)**: Footer vertical position unchanged within 1px at 1280×960.
 - **FR-3**: New `PanelSidebarOverlapE2eTests.cs` — full assertions per BL-3 / AC above; TDD RED first.
 - **FR-4**: Kill mutants **M-1′..M-7** behaviourally (see `plan.md`).

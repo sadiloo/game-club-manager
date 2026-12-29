@@ -2,7 +2,7 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/panel-sidebar-overlap-fix`  
-**Status**: Plan **r2** after GO — **STOP** until Stage 3 implement approval
+**Status**: **implemented** (r3 / light route)
 
 **Rule**: **TDD** — RED tests on `8817b74f` before `index.html` green. **No** reparenting. **No** footer move. **No** selector edits in existing tests.
 
@@ -10,7 +10,7 @@
 
 ## Phase 0 — Gate
 
-- [ ] T000 Explicit implement approval for `064-panel-sidebar-overlap`
+- [x] T000 Light-route implement approved (2026-12-29)
 - [ ] T001 [P] Re-read r2 locks: grid on `#app`, direct children, footer `bottom: 48px` ±1px, F-2 1024×500 out of scope
 - [ ] T002 [P] Base SHA `8817b74f`; capture golden footer/logout rects at **1280×960** for AC-6
 - [ ] T003 [P] Allow-list: `index.html`, `PanelSidebarOverlapE2eTests.cs`, this spec dir — **no** `app.js`
