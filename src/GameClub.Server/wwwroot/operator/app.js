@@ -2824,6 +2824,18 @@ bindClick("mgrOpeningBtn", async () => {
 });
 
 bindClick("mgrFloorBtn", async () => {
+  const cur = await api("/api/operator/members/settings/debt-floor");
+  const stored = cur?.floorToman;
+  let prefill;
+  if (stored == null) {
+    prefill = undefined;
+  } else if (stored === 0) {
+    prefill = 0;
+  } else if (stored < 0) {
+    prefill = -stored;
+  } else {
+    prefill = stored;
+  }
   await cpPrompt({
     title: "سقف نسیه",
     label: "سقف نسیه (تومان)",
@@ -2831,6 +2843,7 @@ bindClick("mgrFloorBtn", async () => {
     kind: "money",
     negative: true,
     required: false,
+    value: prefill,
     confirmLabel: "ذخیره",
     cancelLabel: "انصراف",
     onSubmit: async (val) => {

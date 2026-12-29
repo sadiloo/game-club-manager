@@ -101,6 +101,13 @@ public sealed class OperatorMemberController(
 
     public sealed record DebtFloorRequest(JsonElement? FloorToman);
 
+    [HttpGet("settings/debt-floor")]
+    public async Task<IActionResult> GetDebtFloor(CancellationToken ct)
+    {
+        var settings = await members.LoadSettingsAsync(ct);
+        return Ok(new { floorToman = settings.WalletDebtFloorToman });
+    }
+
     [HttpPut("settings/debt-floor")]
     public async Task<IActionResult> DebtFloor(DebtFloorRequest body, CancellationToken ct)
     {

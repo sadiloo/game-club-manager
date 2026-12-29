@@ -4251,6 +4251,49 @@
       }
     },
     "/api/operator/members/settings/debt-floor": {
+      "get": {
+        "tags": [
+          "OperatorMembers"
+        ],
+        "summary": "GET /api/operator/members/settings/debt-floor",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error codes: `internal_error`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OperatorSession": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "OperatorMembers"

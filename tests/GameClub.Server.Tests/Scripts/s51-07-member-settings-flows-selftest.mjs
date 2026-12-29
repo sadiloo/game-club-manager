@@ -162,6 +162,9 @@ function baseHandler(extra) {
     if (req.method === "GET" && /\/settings\/level-ladder$/.test(req.url)) {
       return jsonRes([{ name: "برنز", minimumLifetimeHours: 10, discountPercent: 5 }]);
     }
+    if (req.method === "GET" && /\/settings\/debt-floor$/.test(req.url)) {
+      return jsonRes({ floorToman: null });
+    }
     if (req.method === "GET" && /\/shift\/state$/.test(req.url)) {
       return jsonRes({ shiftsEnabled: true, openShift: { openingFloatToman: 0 } });
     }
@@ -272,10 +275,28 @@ function baseHandler(extra) {
 
 /* ===== F11 ===== */
 {
+  const win = boot((req) => {
+    if (req.method === "GET" && /\/settings\/debt-floor$/.test(req.url)) {
+      return jsonRes({ floorToman: -50000 });
+    }
+    return baseHandler()(req);
+  });
+  clickBtn(win, "mgrFloorBtn");
+  await until(() => layerOpen(win), "F11 prefill open");
+  await until(
+    () => $(win, ".cp-panel input")?.value === "50000",
+    "F11 debt-floor prefill from GET"
+  );
+  assert($(win, ".cp-panel input")?.value === "50000", "M-17 prefill magnitude");
+  const beforePut = mutating().length;
+  await closeByCancel(win);
+  assert(mutating().length === beforePut, "M-17 prefill cancel 0 PUT");
+}
+{
   const win = boot(baseHandler());
   clickBtn(win, "mgrFloorBtn");
   await until(() => layerOpen(win), "F11 open");
-  assert($(win, ".cp-panel input")?.value === "", "M-17 empty start");
+  assert($(win, ".cp-panel input")?.value === "", "M-17 empty start when floor null");
   assert($(win, ".cp-neg-prefix")?.textContent === "\u2212", "M-17 prefix");
   click(win, '[data-cp="primary"]');
   await until(() => !layerOpen(win), "closed");
