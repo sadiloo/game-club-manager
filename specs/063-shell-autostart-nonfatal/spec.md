@@ -3,9 +3,9 @@
 **Feature Branch**: `cursor/shell-autostart-nonfatal`  
 **SpecKit dir**: `specs/063-shell-autostart-nonfatal`  
 **Created**: 2026-12-29  
-**Status**: Stage 1 **r3** — **`specify` + `clarify` + `plan` + `tasks`** (addresses PLAN NO-GO on r2 `5e8e02e0`). **STOP before implement**. **NO PR** this lane. **NO `src/**` or `tests/**` edits** on spec-only pushes.
+**Status**: Stage 1 **r4** — **`specify` + `clarify` + `plan` + `tasks`** (addresses PLAN NO-GO on r3 `ad8b00be`). **STOP before implement**. **NO PR** this lane. **NO `src/**` or `tests/**` edits** on spec-only pushes.
 
-**Input**: PLAN brief `/cursor/stores/bot/briefs/shell-autostart-p0/plan-brief.md` (sha256 `f01268056e0d2293a3d2b7ee1617e64b453e347057a650e104e6f926fadb1375`). Reviews: [REPORT r1](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT.md), [REPORT-r2](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r2.md) (sha256 `a8ff8d9e052a4f48274e4621d6f3e79b0c4982d0c0888843e1a5fbefaeb09835`).
+**Input**: PLAN brief `/cursor/stores/bot/briefs/shell-autostart-p0/plan-brief.md` (sha256 `f01268056e0d2293a3d2b7ee1617e64b453e347057a650e104e6f926fadb1375`). Reviews: [REPORT-r2](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r2.md), [REPORT-r3](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r3.md) (sha256 `a4ac570923e4aad7abd6eb8a02d26e2f82fd2a2c632622b61f5b87283c7cb7d1`).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, v0.1.1).
 
@@ -69,7 +69,7 @@ Brief HKLM hypothesis is **wrong**; hive is **HKCU** (Investigation).
 | Feature dir | **PASS** — `specs/063-shell-autostart-nonfatal` |
 | Git branch | **PASS** — `cursor/shell-autostart-nonfatal` |
 | Clarify | **PASS** — **0 open**; Q1–Q3 locked above |
-| Stage 1 fence | **PASS** — specs only on r2 push |
+| Stage 1 fence | **PASS** — specs only on r4 push |
 | `docs/CONTEXT.md` | Unfilled — README Domain→Still open has **no** shell autostart rule |
 | Prior specs/docs autostart | **None** in `specs/`, `docs/specs/` (see Investigation) |
 
@@ -135,7 +135,7 @@ As an operator, when registry read/write/delete for autostart fails, Shell must 
 
 **Acceptance**:
 
-1. Fake store throws `UnauthorizedAccessException`, `SecurityException`, or `IOException` on **Get**, **Set**, **Delete**, **`IsOptedOut`**, and **`SetOptedOut`** (T1.3) — load completes, `WebViewReadyForTests`, warning logged (Q2 format).
+1. Fake store throws `UnauthorizedAccessException`, `SecurityException`, or `IOException` on **Get**, **Set**, **Delete**, **`IsOptedOut`**, and **`SetOptedOut`** (**T1.3**) — `IsOptedOut` on load path; **Delete** / **SetOptedOut** via **`PerformClick()`** on the real autostart menu item (same as T1.8). Load completes, `WebViewReadyForTests`, warning logged (Q2 format).
 2. **Real** `RegistryAutostartStore` (not a fake store; T1.5/T1.6) on test subkey with deny ACE — write-deny (T1.5) and read-deny (T1.6) — survival, matching log token, **`WebViewReadyForTests`**, no dispatcher-unhandled exception (T1.6 also kills read-path mutants M9/M10/M4).
 3. Tray constructor read failure → checkbox **unchecked** (unknown), warning `autostart-read-failed`, load continues.
 
@@ -147,10 +147,11 @@ Trigger via **`PerformClick()`** on the real tray autostart `ToolStripMenuItem` 
 | --- | --- | --- | --- |
 | **(a)** | Unchecked | Enable fails (`SetRunValue`) | Checkbox **unchecked**; Warning balloon (verbatim Q3); log |
 | **(b)** | Checked | Disable fails (`DeleteRunValue` / `SetOptedOut`, `:63-67`) | Checkbox **checked** (revert); balloon |
-| **(c)** | Any | Write fails and re-read fails | Checkbox **unchecked** (unknown) |
+| **(c)** | **Unchecked** | Enable: write fails and re-read fails | Checkbox **unchecked** (unknown — not clicked-checked) |
+| **(c2)** | Checked *(optional)* | Disable: write fails and re-read fails | Checkbox **unchecked** (unknown) |
 | **(d)** | Either | Success toggle | State flips; **no** balloon |
 
-Balloon captured through a **recording wrapper around `ProductionNotificationSeam`** (production `\u200f` prefix and `ToolTipIcon.Warning` logic must run). Assert title, line1, line2 **by code point** as passed to `ShowBalloonTip` (include leading U+200F if production prepends it). Mutants M12–M16.
+Balloon: internal production sink **`BalloonShownForTests`** (`Action<string, string, ToolTipIcon>?`, null in production) invoked with the **exact** `title`, `text`, and `icon` passed to `ShowBalloonTip` **after** prefix and icon are chosen (BL-R3-1). Tests assert `ToolTipIcon.Warning`; title = U+200F + `Checkpoint`; text = U+200F + Line1 + **`"\n"`** (U+000A) + Line2 — by code point. Restore sink in `finally`. Mutants **M12–M18**; capture for **T1.8** / **T1.9**.
 
 ### User Story 3 — Window placement save on close (F-3)
 
@@ -165,9 +166,9 @@ Balloon captured through a **recording wrapper around `ProductionNotificationSea
 - **FR-001**: **Every** autostart registry access during `OnLoadedAsync` and in the tray autostart toggle (`GetRunValue`, `SetRunValue`, `DeleteRunValue`, opt-out read/write) must be non-fatal: catch `UnauthorizedAccessException`, `SecurityException`, `IOException`; log per Q2; never unhandled. Includes **`ShellTrayHost` constructor read** (`ShellTrayHost.cs:46`) **before** `EnsureDefaultOn` (`MainWindow.xaml.cs:148`).
 - **FR-002**: Logging via `ShellSeams.ShellLogWrite` (default `ShellFileLog.Write`). Write token: `autostart-register-failed hive=HKCU key=Run value=CheckpointShell exception={TypeName}`. Read token: `autostart-read-failed …`. **F-5**: ≥1 test reads real log file on disk.
 - **FR-003**: `IAutostartStore` + injectable `AutostartRegistry.Store`; **required** internal **`RunSubKeyPath`** seam on `RegistryAutostartStore` (default production `RunKey`; T1.5/T1.6 set seam + **`AutostartRegistry.Store =` real `RegistryAutostartStore`**, not `MemoryAutostartStore` / fake). Cleanup (**T1.7**): remove deny ACE, then delete entire `HKCU\Software\CheckpointTest\<guid>` tree in `finally`.
-- **FR-004**: Q3 balloon — verbatim copy from `q3-copy.md` (sha256 `87d391…`); `ToolTipIcon.Warning`; **T1.8** four cases via `PerformClick`; capture at `ShowBalloonTip` boundary via recording wrapper on **`ProductionNotificationSeam`** (never bypass production icon/prefix logic; production swallows balloon exceptions — tests must not depend on throws). Code-point asserts include `\u200f` prefix when production adds it (`ShellSeams.cs:187` pattern).
-- **FR-005**: Mutants **M1–M17** — **zero survivors**; ID cross-reference in `plan.md`.
-- **FR-006**: `WindowPlacementStore.TrySave` — non-fatal; log `window-placement-save-failed exception={TypeName}`; **T1.10** positive log assertion + no `UNHANDLED_EXCEPTION`; **M11**.
+- **FR-004**: Q3 balloon — verbatim `q3-copy.md`; **T1.8** cases (a–d, optional c2); **`BalloonShownForTests`** sink on allow-list; asserts Warning icon + exactly one U+200F prefix per title/text + **`"\n"`** (U+000A) between Line1 and Line2 inside `text`. Tests must not depend on balloon `catch` swallowing errors.
+- **FR-005**: Mutants **M1–M18** — **zero survivors**; ID table in `plan.md`.
+- **FR-006**: `WindowPlacementStore.TrySave` — non-fatal; log `window-placement-save-failed exception={TypeName}`; **T1.10** asserts via **`ShellLogWrite` seam** and/or deny write on **`window.json` only** (not all of `ShellRoot`, which would block shell logs); no `UNHANDLED_EXCEPTION`; **M11**.
 - **FR-007**: Stage 3 gates: net48 + net10 Release build, affected tests, final-newline scan, encoding rules (brief).
 
 ### Non-functional

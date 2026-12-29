@@ -1,11 +1,11 @@
-# Implementation Plan: Shell autostart registry failure is non-fatal (r3)
+# Implementation Plan: Shell autostart registry failure is non-fatal (r4)
 
 **Branch**: `cursor/shell-autostart-nonfatal` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)  
-**Prior**: r2 `5e8e02e0` — PLAN **NO-GO** per [REPORT-r2](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r2.md) (sha256 `a8ff8d9e052a4f48274e4621d6f3e79b0c4982d0c0888843e1a5fbefaeb09835`). r1 BL-1/2/3 remain closed.
+**Prior**: r3 `ad8b00be` — PLAN **NO-GO** per [REPORT-r3](/cursor/stores/bot/briefs/shell-autostart-p0/plan/stage2/REPORT-r3.md) (sha256 `a4ac570923e4aad7abd6eb8a02d26e2f82fd2a2c632622b61f5b87283c7cb7d1`). r1/r2 closed items unchanged.
 
 **Clarify locked** (unchanged): Q1=C, Q2=B+B, Q3 balloon — [q3-copy.md](/cursor/stores/bot/briefs/shell-autostart-p0/q3-copy.md) sha256 `87d391d0551d4fdf4a1a59179e9dfcf6df7f1378ed63aaf89ad1326b6556f671`.
 
-**Stage**: Plan r3 — **specs only**. **STOP before implement**. **NO PR** until `APPROVED: implement specs/063-shell-autostart-nonfatal`.
+**Stage**: Plan r4 — **specs only**. **STOP before implement**. **NO PR** until `APPROVED: implement specs/063-shell-autostart-nonfatal`.
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
@@ -13,7 +13,7 @@
 
 ## Summary
 
-P0 non-fatal autostart I/O (**BL-1** tray read at `ShellTrayHost.cs:46` before `EnsureDefaultOn` at `MainWindow.xaml.cs:148`). **BL-2**: required **`RunSubKeyPath`** seam + real **`RegistryAutostartStore`** deny-ACL tests **T1.5/T1.6**. **BL-3**: tri-catch on Get/Set/Delete **and opt-out** (**BL-R2-2**). **BL-R2-1**: four **T1.8** toggle cases + **M12–M16**. **BL-R2-3**: **T1.6** asserts `WebViewReadyForTests`. **BL-R2-4**: **T1.10** placement RED via log line; **M11**.
+P0 non-fatal autostart I/O (**BL-1** tray read at `ShellTrayHost.cs:46` before `EnsureDefaultOn` at `MainWindow.xaml.cs:148`). **BL-2**: required **`RunSubKeyPath`** + real **`RegistryAutostartStore`** **T1.5/T1.6**. **BL-3** + **BL-R2-2** opt-out **T1.3/M17**. **BL-R2-3** **T1.6** `WebViewReadyForTests`. **BL-R2-4** **T1.10/M11**. **BL-R3-1**: **`BalloonShownForTests`** sink at `ShowBalloonTip` (fixes **M13**). **BL-R3-2**: case **(c)** starts unchecked + optional **(c2)**; **M18**.
 
 Also: **F-3** `WindowPlacementStore.TrySave`; **F-7** out of scope (handled `MainWindow.xaml.cs:240-242` / `:312-319`).
 
@@ -28,14 +28,14 @@ Also: **F-3** `WindowPlacementStore.TrySave`; **F-7** out of scope (handled `Mai
 | **T1.1** | `ThrowingAutostartStore` — throw on Get / Set / Delete / `IsOptedOut` / `SetOptedOut` | (harness) |
 | **T1.2** | Load; fake store `SetRunValue` throws | Crash or no `WebViewReadyForTests` |
 | **T1.2b** | Load; fake store `GetRunValue` throws (tray ctor, BL-1) | Same |
-| **T1.3** | Matrix: UAE / `SecurityException` / `IOException` on **Set**, **Get**, **Delete**, **`IsOptedOut`** (Get=null, hits `:48`), **`SetOptedOut`** (enable + disable paths) | Same per case |
+| **T1.3** | Matrix: UAE / `SecurityException` / `IOException` on **Set**, **Get**, **Delete**, **`IsOptedOut`** (Get=null, hits `:48`), **`SetOptedOut`** / **Delete** via **`PerformClick()`** on autostart item (enable + disable, same as T1.8) | Same per case |
 | **T1.4** | Log: seam capture + one real `shell-*.log` read (F-5) | Missing expected log tokens |
 | **T1.5** | Real store + deny-**write** on `HKCU\Software\CheckpointTest\{guid}\Run` | Missing register-failed / no `WebViewReadyForTests` |
 | **T1.6** | Real store + deny-**read** on same pattern | Missing read-failed / unchecked / no `WebViewReadyForTests` / dispatcher fault |
 | **T1.7** | **Cleanup** (not a product test): in `finally` of T1.5/T1.6 — remove deny ACE, delete entire **`HKCU\Software\CheckpointTest\{guid}`** tree; reset `RunSubKeyPath`; `ResetStoreForTests()` |
-| **T1.8** | Q3 toggle — four cases **(a–d)** via `PerformClick` on real autostart menu item | Balloon/checkbox wrong |
-| **T1.9** | Test infra: **recording wrapper** delegating to `ProductionNotificationSeam` (capture title/text/icon at `ShowBalloonTip`) | (support for T1.8) |
-| **T1.10** | Placement: deny write to `window.json` / `ShellRoot`; `Close()` window | **Missing** `window-placement-save-failed` in log (primary RED); no `UNHANDLED_EXCEPTION` |
+| **T1.8** | Q3 toggle **(a–d)** + optional **(c2)** via `PerformClick`; **(c)** starts **unchecked**, enable, write+re-read fail → unchecked | Balloon/checkbox/sink wrong |
+| **T1.9** | Wire **`BalloonShownForTests`** in tests; restore `null` in `finally` (capture for T1.8) | (infra) |
+| **T1.10** | Placement: deny write on **`ShellPaths.WindowJsonPath` only** (or ACL on that file); assert `window-placement-save-failed` via **`ShellLogWrite` seam** (do **not** deny all of `ShellRoot` — blocks `ShellLogsDir`) | Missing log line; optional no `UNHANDLED_EXCEPTION` |
 
 **T1.5/T1.6 store rule**: `AutostartRegistry.Store` **must be** a new **`RegistryAutostartStore`** instance (production type), with **`RunSubKeyPath`** pointed at the test subkey — **not** `MemoryAutostartStore`, not `ThrowingAutostartStore`.
 
@@ -55,11 +55,12 @@ Also: **F-3** `WindowPlacementStore.TrySave`; **F-7** out of scope (handled `Mai
 | **M10** | Read guard rethrows | T1.2b, **T1.6** |
 | **M11** | `Save` without TrySave | **T1.10** |
 | **M12** | No balloon on toggle failure | T1.8 (a,b,c) |
-| **M13** | Balloon uses `Info` not `Warning` | T1.8 (a,b,c) |
-| **M14** | Balloon text altered (e.g. hamza fallback) | T1.8 (a,b,c) |
+| **M13** | Balloon uses `Info` not `Warning` | T1.8 (a,b,c) — **sink icon** |
+| **M14** | Balloon text altered (e.g. hamza fallback) | T1.8 (a,b,c) — **sink text** |
 | **M15** | On failure, keep clicked checkbox state | T1.8 **(b)** |
 | **M16** | On failure, always uncheck | T1.8 **(b)** |
 | **M17** | Opt-out calls unguarded (`IsOptedOut` / `SetOptedOut`) | T1.3 opt-out cases |
+| **M18** | On re-read failure, keep clicked checkbox state | T1.8 **(c)** |
 
 ---
 
@@ -76,6 +77,11 @@ Also: **F-3** `WindowPlacementStore.TrySave`; **F-7** out of scope (handled `Mai
 | **F-R2-3** | Throw frames below |
 | **F-R2-4** | T1.7 deletes `CheckpointTest\{guid}` tree |
 | **F-R2-5** | FR-005 M1–M17 |
+| **BL-R3-1** | `BalloonShownForTests` sink; T1.9; M13 killer |
+| **BL-R3-2** | Case (c) unchecked; optional (c2); M18 |
+| **F-R3-1** | T1.10: `window.json` only + `ShellLogWrite` |
+| **F-R3-2** | T1.3 Delete/SetOptedOut via `PerformClick` |
+| **F-R3-4** | Text body: `U+200F + Line1 + U+000A + Line2` |
 
 ---
 
@@ -90,13 +96,14 @@ Stage 3 evidence must record **actual** frame if ACL shape differs on runner.
 
 ---
 
-## T1.8 — Q3 toggle (BL-R2-1)
+## T1.8 / T1.9 — Q3 toggle + balloon capture (BL-R2-1, BL-R3-1)
 
-- Access menu item: `InternalsVisibleTo`, test-only accessor, or reflection on `ShellTrayHost`’s `_autostartItem` — **`ToggleAutostart` stays private**.
-- **`PerformClick()`** so `CheckOnClick` flips `Checked` before handler runs (same as user click).
-- **Balloon text**: production passes `title` = `Checkpoint`; `text` = Line1 + newline + Line2 (implement in Stage 3; tests assert **exact** strings at `ShowBalloonTip`, including **`\u200f` prefix on title and text** if `ProductionNotificationSeam` / dedicated autostart warning method applies the same rule as `ShellSeams.cs:187`).
-- **Recording wrapper**: `ShellSeams.Notifications` = wrapper that forwards to real `ProductionNotificationSeam`, records `(title, text, icon)` from arguments **to `ShowBalloonTip`**. Do **not** use `FakeShellSeams` discard stub for balloon proofs.
-- Tests must **not** depend on balloon `catch` swallowing errors.
+- Access `_autostartItem` for **`PerformClick()`** only — **`ToggleAutostart` stays private** (`ShellTrayHost.cs:94`).
+- **Case (c)**: start **unchecked** → click enable → write fails → re-read fails → checkbox **unchecked** (proves unknown≠clicked). Optional **(c2)**: start checked → disable → both fail → unchecked.
+- **Capture (BL-R3-1)**: add `internal static Action<string, string, ToolTipIcon>? BalloonShownForTests` (e.g. on `ShellSeams` or adjacent to `ProductionNotificationSeam`), **null by default**, invoked with **exact** arguments to **`ShowBalloonTip`** after `\u200f` prefix and `ToolTipIcon` are chosen — at **every** `ShowBalloonTip` call site on the autostart failure path (and optionally all sites in that class if simpler). `ProductionNotificationSeam` is **sealed**; `IShellNotificationSeam.ShowBalloon(title,text)` has **no icon** — wrapper cannot observe icon/prefix (`ShellSeams.cs:33`, `:132`, `:187`).
+- **Assertions** (code point): `icon == Warning`; `title == "\u200f" + "Checkpoint"`; `text == "\u200f" + Line1 + "\n" + Line2` where **`"\n"`** is U+000A only (**F-R3-4**).
+- **T1.9**: assign sink in test setup; **`finally`** set sink to `null` (**F-1**). **M12–M16** use sink; **M18** killed by **(c)** checkbox assert.
+- Do not depend on balloon `catch` swallowing errors.
 
 ---
 
@@ -106,7 +113,7 @@ On base `8817b74f`, `SavePlacement()` → `WindowPlacementStore.Save` → `File.
 
 **RED demonstration (required before GREEN)**:
 
-1. Deny write to `ShellPaths.WindowJsonPath` (or parent `ShellRoot`).
+1. Deny write to **`ShellPaths.WindowJsonPath` only** (**F-R3-1** — not entire `ShellRoot`).
 2. `window.Close()` (or first hide-close path).
 3. **Assert fails on base** because log lacks substring `window-placement-save-failed` (and TrySave not implemented).
 4. Assert log lacks `UNHANDLED_EXCEPTION` (documents swallow vs crash).
@@ -131,7 +138,7 @@ Unchanged from r2: `AutostartRegistry` Try* façade; `ShellTrayHost` honest chec
 | Component | Change |
 | --- | --- |
 | `AutostartRegistry.cs` | Try*; **`RunSubKeyPath` required** |
-| `ShellSeams.cs` | `ShellLogWrite`; recording `Notifications` wrapper (tests) |
+| `ShellSeams.cs` | `ShellLogWrite`; **`BalloonShownForTests`** sink |
 | `ShellTrayHost.cs` | Guarded read/toggle; Warning balloon |
 | `MainWindow.xaml.cs` | TryEnsure; `SavePlacement` → TrySave |
 | `WindowPlacementStore.cs` | TrySave |
@@ -140,15 +147,16 @@ Unchanged from r2: `AutostartRegistry` Try* façade; `ShellTrayHost` honest chec
 
 ## Gates
 
-net48 Shell; net10 Shell.Tests; Windows integration; mutant suite M1–M17; `check-branch-final-newlines.sh 8817b74f`; encoding rules.
+net48 Shell; net10 Shell.Tests; Windows integration; mutant suite **M1–M18**; `check-branch-final-newlines.sh 8817b74f`; encoding rules.
 
 ---
 
-## Constitution check (r3)
+## Constitution check (r4)
 
 | Gate | Status |
 | --- | --- |
-| BL-R2-1..4 + r1 closed items | Addressed in ID table |
-| T/M IDs aligned across files | PASS (this table canonical) |
+| BL-R3-1..2 | Balloon sink + case (c) + M18 |
+| BL-R2-* / r1 closed | Unchanged |
+| T/M IDs aligned | PASS (this table canonical) |
 | Clarify locked | PASS |
 | Spec-only push | PASS |
