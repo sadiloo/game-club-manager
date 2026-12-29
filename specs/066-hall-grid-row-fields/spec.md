@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 2 Spec Kit **r3** (addresses PLAN review [REPORT-r2.md](file:///cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r2.md) sha256 `413ce7aaec21b902298fcc844cdf58eafdd6ac4fea20a0a55366f0781c2d2843`). **`specify` + `clarify` (resolved) + `plan` + `tasks`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
+**Status**: Stage 2 Spec Kit **r4** (PLAN r3 NO-GO → [REPORT-r3.md](/cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r3.md) sha256 `055e1968f93f0b0d0bf2d47db3191a2b92f7e92d9b379295ffc8603c1cd46a79`). **`specify` + `clarify` (resolved) + `plan` + `tasks`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
 
 **Input**: Ui/Ux hall gap **G-10** — binding brief `/cursor/stores/bot/briefs/hall-grid-row-fields/01-hall.md` (sha256 **`cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1`**), line ~239, § D-H4 (~306), D-H5 (~307). Server-only additive JSON on `GET /api/operator/grid`.
 
@@ -113,6 +113,6 @@ Unchanged from r2 (buffet all keys null; FreeUse wall seconds; whole seconds; `"
 
 ## Success Criteria
 
-- Hand-computed RED tests per `tasks.md` (BL-4); no expectation mirrored from `BuildCharge`/`PrepaidPlanner` in test assertions.
-- BL-1..BL-4 mutants killed.
-- PR-R1 merged; diff excludes PR-R1 methods.
+- Fixture table in `plan.md` §Literal fixtures — every literal test asserts **hand-computed** numbers (BL-R3-2); T1.17/T1.19 assert literals, not only DB equality.
+- Full mutant table **M1–M27** in `plan.md` with runtime killer tasks (BL-R3-1).
+- PR-R1 merged; diff excludes PR-R1 methods. **F-1** batch directory is best-effort (outside allow-list).
