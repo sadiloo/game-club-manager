@@ -1,10 +1,10 @@
 # /speckit.clarify — 062-installer-upgrade-backup-task-nonfatal (plan r6)
 
 **Feature dir**: `specs/062-installer-upgrade-backup-task-nonfatal`  
-**Spec**: `spec.md` § Clarifications — **T4** locked by بن (2026-12-28); **T1** / **T2** pending owner confirmation (not blocking plan).  
-**Round**: plan r6 (`REPORT-r5.md` NO-GO → **BL-R5-1** fixed). Split-TEMP/OTS **UNPROVEN**; disk-full **confirmed**; profile-ACL diagnostic in `spec.md`.
+**Spec**: `spec.md` § Clarifications — **T4** locked by بن (2026-12-28); **T1** locked; **T2** locked **decided 2026-12-29 develop**.  
+**Round**: plan r6. Split-TEMP/OTS **UNPROVEN**; disk-full **confirmed**; profile-ACL diagnostic in `spec.md`.
 
-**0 open clarify questions**. **Third implementation lane** (if any): pending owner with **T1**, **T2**, Persian copy, and **APPROVED: implement**. **STOP before implement**.
+**0 open clarify questions**. Implementation lane: **APPROVED: implement** (T2 locked on develop branch).
 
 ---
 
@@ -16,9 +16,9 @@
 | --- | --- |
 | **T4** | Re-registration **only** on the next **installer** run (or manual elevated `Register-CheckpointDailyBackup.ps1`). **No** server-start hook. When upgrade registration fails after retries, `upgrade.log` MUST include an explicit operator-facing warning that the daily backup task was not registered and Setup must be run again. |
 
-### Pending owner confirmation (plan r5 uses as recorded; implement gate may wait)
+### Locked (develop 2026-12-29)
 
-| ID | Provisional ruling |
+| ID | Ruling |
 | --- | --- |
 | **T1** | Fresh `backup` phase: registration failure remains **fatal** (exit **exactly 139**), including when `server.json` already exists during that phase (**C5** / **M-12**). |
 | **T2** | Upgrade `upgrade-start`: registration failure after retries is **non-fatal** (exit **0**); `Start-Service CheckpointServer` still runs; must not `/Delete` a working task (**FR-001** / **M-3′**). |
@@ -49,4 +49,4 @@
 
 ## Stop condition
 
-**0 open clarify questions.** Plan r6 updates `spec.md` / `plan.md` / `tasks.md`. **STOP before implement.**
+**0 open clarify questions.** Plan r6 / REPORT-r6 follow-ups documented in `plan.md`.

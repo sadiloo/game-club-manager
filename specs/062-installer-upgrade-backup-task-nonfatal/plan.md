@@ -217,17 +217,17 @@ specs/062-installer-upgrade-backup-task-nonfatal/**
 
 ---
 
-## Follow-ups (non-blocking)
+## Follow-ups (non-blocking; REPORT-r6 answers)
 
-| # | Item |
-| --- | --- |
-| **F-1** | `/Change /TZ` non-zero → log only (**open**) |
-| **F-2** | Align schtasks per-call timeout with FR-002; `Start-Process` + quoted `-ArgumentList` (**open**) |
-| **F-3** | Wine `restore with dump` leg expectation (**open**) |
-| **F-4** | Policy: block upgrade when free space below threshold |
-| **F-5** | Windows acceptance: after forced `/Create` fail, `/Query` shows prior task still exists (**open**) |
-| **F-6** | `install-all` + upgrade writes after `upgrade-start` (backup flag, layout marker) not guarded — Inno does not use path (**open**) |
-| **F-7** | Tracker for **F-1**, **F-2**, **F-3**, **F-5** above (**open**) |
+| # | Item | Resolution (r6) |
+| --- | --- | --- |
+| **F-1** | `/Change /TZ` non-zero → log only | **Done in code:** `changeTzExit=` append to register log only; no throw; comment at `CheckpointInstall.Common.psm1` **F-1**. |
+| **F-2** | Align schtasks per-call timeout with FR-002 | **Documented only:** comment before retry loop notes no per-call timeout yet; retries stay **1 s** × **3** until a future `Start-Process` + deadline change. |
+| **F-3** | Wine `restore with dump` leg expectation | **Unchanged:** wine box legs keep current “restore runs when dump present” expectation; no installer code change in **062**. |
+| **F-4** | Policy: block upgrade when free space below threshold | **Deferred:** preflight remains diagnostic-only on upgrade warn path; product policy TBD. |
+| **F-5** | Acceptance: after forced `/Create` fail, prior task still exists | **Deferred:** harness **M-3′** / stub covers behaviour; dedicated acceptance leg still **open** when a hooks build can force schtasks fail on CI. |
+| **F-6** | `install-all` post-`upgrade-start` writes not all FR-016-guarded | **Documented:** `install-all` path still used only where Inno sequences phases; **W1**–**W9** guarded paths are `upgrade-start` / register warn. |
+| **F-7** | Tracker for **F-1**, **F-2**, **F-3**, **F-5** | **F-1** closed in code; **F-2** comment-only; **F-3** / **F-5** remain tracked here (not blocking **062**). |
 
 ---
 

@@ -38,6 +38,7 @@ $markers = [ordered]@{
     "Invoke-SP-CustomDirUninstallPurgeData.ps1" = "SP-CustomDir-UninstallPurgeData: ok"
     "Invoke-SP-RejectInvalidDir.ps1" = "SP-RejectInvalidDir: ok"
     "Invoke-SP-SilentCustomDirUpgrade.ps1" = "SP-SilentCustomDir-Upgrade: ok"
+    "Invoke-SP-UacElevatedTempSplitUpgrade.ps1" = "SP-UacElevatedTempSplitUpgrade: ok"
     "Invoke-SP-InteractiveDirPage.ps1" = "SP-InteractiveDirPage: ok"
     "Invoke-SP-InteractiveUninstallKeepsData.ps1" = "SP-InteractiveUninstallKeepsData: ok"
     "Invoke-SP-LegacyUpgradeKeepsProgramData.ps1" = "SP-LegacyUpgradeKeepsProgramData: ok"

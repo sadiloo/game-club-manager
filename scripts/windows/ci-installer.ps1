@@ -174,7 +174,8 @@ $staticTests = @(
     "CheckpointServerDiskSpaceStatic.Tests.ps1",
     "BrandLogoWindows.Tests.ps1",
     "CheckpointCounterAppNameStatic.Tests.ps1",
-    "Ps51ShortTempPath.Tests.ps1"
+    "Ps51ShortTempPath.Tests.ps1",
+    "UpgradeDailyBackupTaskNonfatal.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
@@ -189,6 +190,9 @@ $staticTestRequiredLines = @{
     )
     "Ps51ShortTempPath.Tests.ps1" = @(
         '^Ps51ShortTempPath: ok$'
+    )
+    "UpgradeDailyBackupTaskNonfatal.Tests.ps1" = @(
+        '^UpgradeDailyBackupTaskNonfatal: ok$'
     )
     "ShellIsolationStatic.Tests.ps1" = @(
         '^ShellIsolationStatic: ok$'
