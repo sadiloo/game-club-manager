@@ -781,8 +781,14 @@ try {
     $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "install" -FailModeEnv "off"
     if ($w.Result.ExitCode -ne 0) {
         $snippet = $w.Result.Combined
-        if ($snippet.Length -gt 400) { $snippet = $snippet.Substring(0, 400) }
-        Add-Fail "C8 backup phase exit $($w.Result.ExitCode) creates=$(Get-SchtasksCreateCount $w.StubDir) snippet=[$snippet]"
+        if ($snippet.Length -gt 1200) { $snippet = $snippet.Substring(0, 1200) }
+        $regTail = ""
+        $regLog = Join-Path $w.Install "logs\checkpoint-daily-backup-register.log"
+        if (Test-Path -LiteralPath $regLog) {
+            $regTail = [System.IO.File]::ReadAllText($regLog)
+            if ($regTail.Length -gt 800) { $regTail = $regTail.Substring($regTail.Length - 800) }
+        }
+        Add-Fail "C8 backup phase exit $($w.Result.ExitCode) creates=$(Get-SchtasksCreateCount $w.StubDir) snippet=[$snippet] regTail=[$regTail]"
     }
     $chg2 = Get-SchtasksChangeCount $w.StubDir
     if ($chg2 -lt 1) { Add-Fail "C8 backup success expected /Change count>=1 got $chg2" }

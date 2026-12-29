@@ -42,6 +42,7 @@ try {
         -InstallPhase $InstallPhase `
         -InternalTestPreflightThrow:$InternalTestPreflightThrow
     if ($result.Success) {
+        $global:CheckpointRegisterDailyBackupSucceeded = $true
         Write-Host "Register-CheckpointDailyBackup: task=CheckpointDailyBackup tehran=09:00"
         Complete-RegisterCheckpointDailyBackup 0
         return
