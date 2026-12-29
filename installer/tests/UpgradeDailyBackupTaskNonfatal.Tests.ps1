@@ -107,7 +107,14 @@ if /I "%~1"=="/Query" (
   echo TaskName: CheckpointDailyBackup
   exit /b 0
 )
-if /I "%~1"=="/Change" exit /b 0
+if /I "%~1"=="/Change" (
+  set "CHGF=%SDIR%schtasks-change.count"
+  if not exist "%CHGF%" echo 0> "%CHGF%"
+  set /p CP=<"%CHGF%"
+  set /a CN=CP+1
+  echo !CN!> "%CHGF%"
+  exit /b 0
+)
 if /I "%~1" NEQ "/Create" exit /b 0
 set "XMLPATH="
 :parse
@@ -163,7 +170,14 @@ case "$1" in
     echo "TaskName: CheckpointDailyBackup"
     exit 0
     ;;
-  /Change) exit 0 ;;
+  /Change)
+    CHGF="$SDIR/schtasks-change.count"
+    if [ ! -f "$CHGF" ]; then echo 0 > "$CHGF"; fi
+    CP=$(cat "$CHGF")
+    CN=$((CP + 1))
+    echo "$CN" > "$CHGF"
+    exit 0
+    ;;
 esac
 if [ "$1" != "/Create" ]; then exit 0; fi
 XMLPATH=""
@@ -311,7 +325,12 @@ function Get-Service {
 }
 function Start-Service {
     param([string] `$Name, `$ErrorAction)
-    if (`$Name -eq 'CheckpointServer') { `$script:CheckpointServiceStartCount++ }
+    if (`$Name -eq 'CheckpointServer') {
+        if (`$env:CHECKPOINT_TEST_THROW_START_SERVICE -eq '1') {
+            throw 'C7 harness Start-Service CheckpointServer throw'
+        }
+        `$script:CheckpointServiceStartCount++
+    }
     `$global:CpSvc.Status = 'Running'
 }
 function Stop-Service { param([string] `$Name, `$Force, `$ErrorAction) `$global:CpSvc.Status = 'Stopped' }
@@ -373,6 +392,100 @@ function Invoke-RegisterDirect {
   }
 }
 
+function Get-SchtasksChangeCount([string] $StubDir) {
+    $cntf = Join-Path $StubDir "schtasks-change.count"
+    if (-not (Test-Path -LiteralPath $cntf)) { return 0 }
+    $txt = ([string](Get-Content -LiteralPath $cntf -Raw)).Trim()
+    if ($txt -match '^\d+$') { return [int]$txt }
+    return 0
+}
+
+function Set-HarnessPathDenyWrite([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ($script:IsWin) {
+        & icacls.exe $Path /inheritance:r /grant:r "Administrators:(R)" "SYSTEM:(F)" | Out-Null
+    } else {
+        & chmod -R a-w $Path 2>$null | Out-Null
+    }
+}
+
+function Clear-HarnessPathDenyWrite([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ($script:IsWin) {
+        & icacls.exe $Path /reset | Out-Null
+        & icacls.exe $Path /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
+    } else {
+        & chmod -R u+rwX $Path 2>$null | Out-Null
+    }
+}
+
+function Install-PgDumpHarnessStub([string] $Install) {
+    $bin = Join-Path $Install "PostgreSQL\bin"
+    [void][System.IO.Directory]::CreateDirectory($bin)
+    if ($script:IsWin) {
+        $launcher = Build-WindowsStubLauncher $bin
+        $body = @'
+set OUT=
+:parse
+if "%~1"=="" goto run
+if /I "%~1"=="-f" (
+  set "OUT=%~2"
+  shift
+)
+shift
+goto parse
+:run
+if not defined OUT exit /b 0
+echo stub > "%OUT%"
+exit /b 0
+'@
+        Write-CmdStub (Join-Path $bin "pg_dump.cmd") $body
+        Copy-StubFile $launcher (Join-Path $bin "pg_dump.exe")
+    } else {
+        Write-LinuxStub (Join-Path $bin "pg_dump.exe") @'
+OUT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f) OUT="$2"; shift 2;;
+    *) shift;;
+  esac
+done
+if [ -n "$OUT" ]; then echo stub > "$OUT"; fi
+exit 0
+'@
+    }
+}
+
+function Install-InitializePostgresHarnessStub([string] $Tools) {
+    $stub = @'
+param([string] $InstallDir = "")
+exit 0
+'@
+    Write-Utf8File (Join-Path $Tools "Initialize-CheckpointPostgres.ps1") $stub
+}
+
+function Invoke-PostinstallOnExisting {
+    param(
+        [string] $Label,
+        [pscustomobject] $Work,
+        [string] $InstallPhase,
+        [string] $InstallMode,
+        [string] $FailModeEnv,
+        [hashtable] $ExtraEnv = @{}
+    )
+    $wrapper = Join-Path $Work.Install "postinstall-wrap.ps1"
+    Write-PostinstallServiceWrapper $wrapper (Join-Path $Work.Tools "server-postinstall.ps1")
+    $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
+    foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
+    $r = Invoke-Child -File $wrapper -StubDir $Work.StubDir -EnvDelta $envDelta -ArgumentList @(
+        "-InstallMode", $InstallMode,
+        "-InstallPhase", $InstallPhase,
+        "-InstallDir", $Work.Install
+    )
+    $Work | Add-Member -NotePropertyName Result -NotePropertyValue $r -Force
+    return $Work
+}
+
 function Invoke-PostinstallPhase {
     param(
         [string] $Label,
@@ -380,7 +493,8 @@ function Invoke-PostinstallPhase {
         [string] $InstallMode,
         [string] $FailModeEnv,
         [hashtable] $ExtraEnv = @{},
-        [switch] $SeedStubTask
+        [switch] $SeedStubTask,
+        [scriptblock] $PrepareInstall = $null
     )
     $install = New-InstallRoot
   try {
@@ -388,6 +502,7 @@ function Invoke-PostinstallPhase {
     $stubDir = Join-Path $install "stubs"
     Install-Stubs $stubDir
     if ($SeedStubTask) { Set-StubTaskPresent $stubDir }
+    if ($null -ne $PrepareInstall) { & $PrepareInstall $install $tools | Out-Null }
     $wrapper = Join-Path $install "postinstall-wrap.ps1"
     Write-PostinstallServiceWrapper $wrapper (Join-Path $tools "server-postinstall.ps1")
     $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
@@ -502,6 +617,171 @@ try {
         $t = [System.IO.File]::ReadAllText($ul)
         if ($t -notmatch 'freeTempMB=1') { Add-Fail "C11/M-21 freeTempMB=1 missing" }
     }
+} finally { Cleanup-Work $w }
+
+# C7 register ok, Start-Service throws: exit 144 + restore trace (M-13 inverse: fail must stay 144)
+$w = Invoke-PostinstallPhase -Label "C7" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "off" -ExtraEnv @{ CHECKPOINT_TEST_THROW_START_SERVICE = "1" } -PrepareInstall {
+        param($install, $tools)
+        $dump = Join-Path $install "backups\pre-upgrade-harness.dump"
+        [void][System.IO.Directory]::CreateDirectory((Split-Path $dump -Parent))
+        Write-Utf8File $dump "stub"
+        Write-Utf8File (Join-Path $install "logs\preupgrade-dump.current") $dump
+    }
+try {
+    if ($w.Result.ExitCode -ne 144) { Add-Fail "C7/M-13 expected exit 144 got $($w.Result.ExitCode)" }
+    if ($w.Result.Combined -notmatch 'CHECKPOINT_POSTINSTALL_UPGRADE_RESTORE start') { Add-Fail "C7 missing upgrade restore trace on stdout" }
+    $trace = Join-Path $w.Install "logs\postinstall-phase-trace.log"
+    if (-not (Test-Path -LiteralPath $trace)) { Add-Fail "C7 missing postinstall-phase-trace.log" }
+    else {
+        $tt = [System.IO.File]::ReadAllText($trace)
+        if ($tt -notmatch 'upgrade_restore=start') { Add-Fail "C7 missing upgrade_restore=start in phase trace" }
+    }
+} finally { Cleanup-Work $w }
+
+# C8 success upgrade-start then backup: /Change, XML gone, downtimeSeconds= (M-14)
+$w = Invoke-PostinstallPhase -Label "C8-start" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "off"
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 upgrade-start exit $($w.Result.ExitCode)" }
+    $chg = Get-SchtasksChangeCount $w.StubDir
+    if ($chg -lt 1) { Add-Fail "C8/M-14 expected schtasks /Change got count=$chg" }
+    $xmlOnDisk = Join-Path $w.Install "tools\tmp\checkpoint-daily-backup-task.xml"
+    if (Test-Path -LiteralPath $xmlOnDisk) { Add-Fail "C8/M-14 left task XML on disk after success" }
+    $ul = Join-Path $w.Install "logs\upgrade.log"
+    if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C8 missing upgrade.log" }
+    else {
+        $ut = [System.IO.File]::ReadAllText($ul)
+        if ($ut -notmatch 'downtimeSeconds=') { Add-Fail "C8 missing downtimeSeconds= in upgrade.log" }
+    }
+    $w = Invoke-PostinstallOnExisting -Label "C8-backup" -Work $w -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "off"
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 backup phase exit $($w.Result.ExitCode)" }
+    $chg2 = Get-SchtasksChangeCount $w.StubDir
+    if ($chg2 -lt 1) { Add-Fail "C8 backup success expected /Change count>=1 got $chg2" }
+    if (Test-Path -LiteralPath $xmlOnDisk) { Add-Fail "C8 backup left temp XML on disk" }
+} finally { Cleanup-Work $w }
+
+# C9 after warn fail: INI delete leaves flag+log; success clears flag (M-18, M-20)
+$w = Invoke-PostinstallPhase -Label "C9-warn" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "always" -SeedStubTask
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C9 warn leg exit $($w.Result.ExitCode)" }
+    $flag = Join-Path $w.Install "logs\backup-task-missing.flag"
+    $ul = Join-Path $w.Install "logs\upgrade.log"
+    if (-not (Test-Path -LiteralPath $flag)) { Add-Fail "C9 missing backup-task-missing.flag before INI delete" }
+    if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C9 missing upgrade.log before INI delete" }
+    $warnIni = Join-Path $w.Install "logs\checkpoint-setup-failure.ini"
+    Write-Utf8File $warnIni "severity=warning`nbackupTask=missing`n"
+    Remove-Item -LiteralPath $warnIni -Force
+    if (-not (Test-Path -LiteralPath $flag)) { Add-Fail "C9/M-18 flag removed when only INI deleted" }
+    $ut = [System.IO.File]::ReadAllText($ul)
+    if ($ut -notmatch 'CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED') { Add-Fail "C9/M-18 upgrade.log lost structured warn when INI deleted" }
+    $w = Invoke-PostinstallOnExisting -Label "C9-success" -Work $w -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "off"
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C9 success leg exit $($w.Result.ExitCode)" }
+    if (Test-Path -LiteralPath $flag) { Add-Fail "C9/M-20 success left stale backup-task-missing.flag" }
+} finally { Cleanup-Work $w }
+
+# C10 install-all upgrade: fatal backup register exit 139 (M-19)
+$w = Invoke-PostinstallPhase -Label "C10" -InstallPhase "install-all" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
+        param($install, $tools)
+        Install-PgDumpHarnessStub $install
+        Install-InitializePostgresHarnessStub $tools
+        Remove-Item -LiteralPath (Join-Path $install "config\backup-settings.json") -ErrorAction SilentlyContinue
+    }
+try {
+    if ($w.Result.ExitCode -ne 139) { Add-Fail "C10/M-19 expected install-all exit 139 got $($w.Result.ExitCode)" }
+    $cnt = Get-SchtasksCreateCount $w.StubDir
+    if ($cnt -lt 2) { Add-Fail "C10/M-19 expected upgrade-start and backup register attempts got /Create count=$cnt" }
+} finally { Cleanup-Work $w }
+
+# C12 FR-017 staging read-only: tempXmlWriteFailed + warn exit 0 (M-22)
+$w = Invoke-PostinstallPhase -Label "C12" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
+        param($install, $tools)
+        $tmp = Join-Path $install "tools\tmp"
+        [void][System.IO.Directory]::CreateDirectory($tmp)
+        Set-HarnessPathDenyWrite $tmp
+    }
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C12/M-15 expected exit 0 got $($w.Result.ExitCode)" }
+    $ul = Join-Path $w.Install "logs\upgrade.log"
+    if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C12 missing upgrade.log" }
+    else {
+        $t = [System.IO.File]::ReadAllText($ul)
+        if ($t -notmatch 'tempXmlWriteFailed=1') { Add-Fail "C12/M-22 tempXmlWriteFailed=1 missing from warn line" }
+    }
+} finally {
+    Clear-HarnessPathDenyWrite (Join-Path $w.Install "tools\tmp")
+    Cleanup-Work $w
+}
+
+# C13 preflight hook: exit 0, freeTempMB=unknown, >=1 /Create (M-25)
+$w = Invoke-PostinstallPhase -Label "C13" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "always" -ExtraEnv @{ CHECKPOINT_INTERNAL_TEST_HOOKS = "1" } -PrepareInstall {
+        param($install, $tools)
+        Write-Utf8File (Join-Path $install "config\.internal-test-preflight-fail") "1"
+    }
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C13/M-25 expected exit 0 got $($w.Result.ExitCode)" }
+    $ul = Join-Path $w.Install "logs\upgrade.log"
+    if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C13 missing upgrade.log" }
+    else {
+        $t = [System.IO.File]::ReadAllText($ul)
+        if ($t -notmatch 'freeTempMB=unknown') { Add-Fail "C13/M-25 freeTempMB=unknown missing" }
+    }
+    $cnt = Get-SchtasksCreateCount $w.StubDir
+    if ($cnt -lt 1) { Add-Fail "C13/M-25 expected >=1 /Create got $cnt" }
+} finally { Cleanup-Work $w }
+
+# C14 logs block new diagnostics: exit 0, one START, WARN_WRITE_FAILED, no upgrade_restore (M-23)
+$w = Invoke-PostinstallPhase -Label "C14" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
+        param($install, $tools)
+        $logs = Join-Path $install "logs"
+        [void][System.IO.Directory]::CreateDirectory($logs)
+        foreach ($name in @("upgrade.log", "checkpoint-daily-backup-register.log", "backup-task-missing.flag", "postinstall-phase-trace.log")) {
+            $p = Join-Path $logs $name
+            if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p -Force | Out-Null }
+            if ($script:IsWin) { & attrib.exe +R $p | Out-Null } else { & chmod a-w $p 2>$null | Out-Null }
+        }
+    }
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C14/M-23 expected exit 0 got $($w.Result.ExitCode)" }
+    if ($w.Result.Combined -notmatch 'CHECKPOINT_TEST_SERVICE_START count=1') { Add-Fail "C14 expected one CheckpointServer start" }
+    if ($w.Result.Combined -match 'upgrade_restore=') { Add-Fail "C14/M-23 must not upgrade_restore on warn path" }
+    if ($w.Result.Combined -notmatch 'CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED') { Add-Fail "C14/M-23 missing CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED on stdout" }
+} finally { Cleanup-Work $w }
+
+# C15 backup register log blocked: exit 139 + INI installerExitCode=139 (M-24)
+$w = Invoke-PostinstallPhase -Label "C15" -InstallPhase "backup" -InstallMode "install" -FailModeEnv "always" -PrepareInstall {
+        param($install, $tools)
+        $regLog = Join-Path $install "logs\checkpoint-daily-backup-register.log"
+        Write-Utf8File $regLog "# blocked"
+        if ($script:IsWin) { & attrib.exe +R $regLog | Out-Null } else { & chmod a-w $regLog 2>$null | Out-Null }
+    }
+try {
+    if ($w.Result.ExitCode -ne 139) { Add-Fail "C15/M-24 expected exit 139 got $($w.Result.ExitCode)" }
+    $ini = Join-Path $w.Install "logs\checkpoint-setup-failure.ini"
+    if (-not (Test-Path -LiteralPath $ini)) { Add-Fail "C15 missing checkpoint-setup-failure.ini" }
+    else {
+        $iniText = [System.IO.File]::ReadAllText($ini)
+        if ($iniText -notmatch '(?m)^installerExitCode=139') { Add-Fail "C15/M-24 installerExitCode=139 missing in failure INI" }
+    }
+} finally { Cleanup-Work $w }
+
+# C16 legacy upgrade write denials: trace + sidecar WARN_WRITE_FAILED, exit 0 (M-27, M-28)
+$w = Invoke-PostinstallPhase -Label "C16" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "always" -PrepareInstall {
+        param($install, $tools)
+        $trace = Join-Path $install "logs\postinstall-phase-trace.log"
+        Write-Utf8File $trace "phase=prior status=ok"
+        if ($script:IsWin) { & attrib.exe +R $trace | Out-Null } else { & chmod a-w $trace 2>$null | Out-Null }
+        $cfg = Join-Path $install "config"
+        $block = Join-Path $cfg "backup-settings.json"
+        if (Test-Path -LiteralPath $block) { Remove-Item -LiteralPath $block -Force }
+        New-Item -ItemType Directory -Force -Path $block | Out-Null
+    }
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C16 expected exit 0 got $($w.Result.ExitCode)" }
+    if ($w.Result.Combined -notmatch 'CHECKPOINT_TEST_SERVICE_START count=1') { Add-Fail "C16 expected one CheckpointServer start" }
+    if ($w.Result.Combined -match 'upgrade_restore=') { Add-Fail "C16/M-27 must not upgrade_restore on warn path" }
+    $warnMatches = [regex]::Matches($w.Result.Combined, 'CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED')
+    if ($warnMatches.Count -lt 2) { Add-Fail "C16/M-27/M-28 expected >=2 WARN_WRITE_FAILED lines got $($warnMatches.Count)" }
+    if ($w.Result.Combined -notmatch 'WARN_WRITE_FAILED file=postinstall-phase-trace\.log') { Add-Fail "C16/M-27 missing WARN_WRITE_FAILED for postinstall-phase-trace.log" }
+    if ($w.Result.Combined -notmatch 'WARN_WRITE_FAILED file=backup-settings\.json') { Add-Fail "C16/M-28 missing WARN_WRITE_FAILED for backup-settings.json" }
 } finally { Cleanup-Work $w }
 
 # C17 XML under tools\tmp; stub records path; xml removed after run
