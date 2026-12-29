@@ -108,7 +108,7 @@ function Exit-CheckpointPostinstallFailure {
     } catch {
         Write-Host "CHECKPOINT_SETUP_FAILURE write_failed error=$($_.Exception.Message)"
     }
-    exit $InstallerExitCode
+    Stop-CheckpointPostinstallWithExit -ExitCode $InstallerExitCode
 }
 
 trap {
@@ -128,6 +128,17 @@ function Complete-CheckpointPostinstallPhase {
         if ($frame.ScriptName -match 'postinstall-wrap\.ps1$') { return }
     }
     exit 0
+}
+
+function Stop-CheckpointPostinstallWithExit {
+    param([Parameter(Mandatory)][int] $ExitCode)
+    foreach ($frame in (Get-PSCallStack)) {
+        if ($frame.ScriptName -match 'postinstall-wrap\.ps1$') {
+            $global:CheckpointPostinstallHarnessExit = $ExitCode
+            return
+        }
+    }
+    exit $ExitCode
 }
 
 if ($InstallPhase -ne "install-all") {
@@ -246,7 +257,7 @@ if ($InstallMode -eq "upgrade") {
             InternalTestPreflightThrow   = [bool]$script:CheckpointInternalTestPreflightThrow
         }
         & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") @regArgs
-        if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { exit [int]$global:CheckpointRegisterScriptExitCode }
+        if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { Stop-CheckpointPostinstallWithExit -ExitCode [int]$global:CheckpointRegisterScriptExitCode }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             Start-Service CheckpointServer -ErrorAction Stop
@@ -425,7 +436,7 @@ if (Test-Phase @("backup")) {
         if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
     }
     & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -FailureMode Stop -LogsDir $logsDir -InstallDir $layout.InstallRoot -InstallPhase $InstallPhase
-    if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { exit [int]$global:CheckpointRegisterScriptExitCode }
+    if ([int]$global:CheckpointRegisterScriptExitCode -ne 0) { Stop-CheckpointPostinstallWithExit -ExitCode [int]$global:CheckpointRegisterScriptExitCode }
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 

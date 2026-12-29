@@ -354,6 +354,9 @@ function New-NetFirewallRule { param([string] `$DisplayName) return [pscustomobj
 function Get-NetFirewallRule { param([string] `$DisplayName, `$ErrorAction) return `$null }
 . '$escaped' @args
 Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
+`$harnessExit = 0
+if (`$null -ne `$global:CheckpointPostinstallHarnessExit) { `$harnessExit = [int]`$global:CheckpointPostinstallHarnessExit }
+if (`$harnessExit -ne 0) { exit `$harnessExit }
 `$regExit = 0
 if (`$null -ne `$global:CheckpointRegisterScriptExitCode) { `$regExit = [int]`$global:CheckpointRegisterScriptExitCode }
 if (`$regExit -ne 0) { exit `$regExit }
@@ -471,6 +474,9 @@ param([string] $MigrateFromTaskArguments = "", [string] $ServerJsonPath = "", [s
 if ($ResolveSecondaryOnly) { exit 0 }
 if (-not [string]::IsNullOrWhiteSpace($MigrateFromTaskArguments) -and -not [string]::IsNullOrWhiteSpace($ServerJsonPath)) {
     $sidecar = Join-Path (Split-Path -Parent $ServerJsonPath) "backup-settings.json"
+    if ((Test-Path -LiteralPath $sidecar) -and -not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+        throw "harness backup-settings path blocked"
+    }
     if (-not (Test-Path -LiteralPath $sidecar)) {
         '{"secondaryBackupDir":""}' | Set-Content -LiteralPath $sidecar -Encoding UTF8
     }
