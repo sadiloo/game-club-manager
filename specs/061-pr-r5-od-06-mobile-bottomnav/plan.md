@@ -1,12 +1,14 @@
 # Implementation Plan: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r7**) | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/batch01-pr-r5-mobile-bottomnav` | **Date**: 2026-12-29 (**r8**) | **Spec**: [spec.md](./spec.md)
 
-**Input**: Stage 2 `stage2/REPORT-r6.md` sha256 `11288de160a835ca31cd27cd3e1c2a42c893c22962cc98fc28a1498500b7eb5a`.
+**Input**: `REPORT-r7.md` sha256 `d0581127bb0c780bf752cf975d61b27896a979f1e36f9ac8a7d24e55345afc5f`; Ui/Ux `00-navigation-shell.md` `761cf884…81f1`; `PR-R5-r8-vs-figma-diff.md` `1feb1557…a5f2`; `r8/fix-brief.md` `34bd6368…e55`.
 
-**Stage**: plan + tasks (r7). **STOP before implement.**
+**Stage**: plan + tasks (r8). **STOP before implement.**
 
 **Base**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
+
+**Scope**: mobile BottomNav + «بیشتر» only — **no** desktop sidebar rebuild (later lane per diff D-18).
 
 ---
 
@@ -54,21 +56,39 @@
 
 ---
 
-## R6-1 — Safe-area custom property (T048 / M-R5-24)
+## R7-1 / R7-2 — Safe-area token + T048 baseline (R6-1)
 
-- **`index.html`** (nav block): `--cp-safe-bottom: env(safe-area-inset-bottom, 0px)`; `#navBottomNav { padding-bottom: var(--cp-safe-bottom); }`; content bottom padding uses same token where inset applies.
+- **`:root` only**: `--cp-safe-bottom: env(safe-area-inset-bottom, 0px)`.
+- **`#navBottomNav`**: `padding-bottom: var(--cp-safe-bottom)` only — **no** local `--cp-safe-bottom` definition.
+- **T048** sets override with `document.documentElement.style.setProperty('--cp-safe-bottom', '34px')` — no `setProperty` on `#navBottomNav`.
+- **Before override**: `padding-bottom === 0px`, content height **64px**; **after**: (a)–(d) incl. **98px** total bar; **`removeProperty`** → `0px` again.
+- **`#appMainScroll`**: `calc(88px + var(--cp-safe-bottom))` — **mandatory** (T048 **d**).
+
+## R8 — BottomNav geometry + sheet chrome (Ui/Ux diff)
+
+| Diff | Product | Killer |
+| --- | --- | --- |
+| D-3 | Drop `max-height: 64px`; `64 + inset`; tabs **48px** | **T048** step 0/3 + **T065** |
+| D-4 | `#appMainScroll` token | **T048** (d) + **M-R5-35** |
+| D-6 | Nav pad **8**, gap **4** | **T065** + **M-R5-36** |
+| D-7 | Tab height **48** | **T065** + **M-R5-37** |
+| D-9 | Sheet pad **16**, gap **8**, handle row **12** | **T068** + **M-R5-38** |
+| D-10 | More panel `--cp-surface` dark | **T069** + **M-R5-39** |
+| D-14–17 | Order, sheet rows, 3px bar, badge, theme, logout | **T011–T018**, **T033**, **T039**, **T046**, **T056** (unchanged) |
+| env fallback | Wrong `env(..., 20px)` on `:root` | **T048** step 0 + **M-R5-24** row |
 
 ---
 
 ## Code touch regions (summary)
 
-- `index.html`: nav CSS including **`--cp-safe-bottom`**; title `tabindex="-1"`.
+- `index.html`: **`:root --cp-safe-bottom`**, nav layout (8/4/48, no max-height crush), **`#appMainScroll`** padding; title `tabindex="-1"`.
+- `app.js` / `cp-layer.js`: more panel **`--cp-surface`** in dark (scoped to `#cpMoreSheet` / more `cpCustom` panel only).
 - `app.js`: `navOpenMoreSheet` — `cpCustom({ cancelOnly, isNavMoreSheet: true, onClose(reason, meta) { … } })`.
 - `cp-layer.js`: `setPageInert`, handles, `syncLayerPresentationForViewport`, `closeActive` (inert lift); **`cpCustom`** — `cancelOnly`, scoped focus, **`isNavMoreSheet`**, **`onClose(reason, meta)`** with `desktopNavFocus` meta; ~1371–1382 unchanged.
 
 ---
 
-## Behavioural mutant table (locked — r7)
+## Behavioural mutant table (locked — r8)
 
 Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 
@@ -97,7 +117,12 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 | M-R5-21 | Footer/focus | **T033**: footer text buttons == [بستن]; open focus first destination row. |
 | M-R5-22 | Id lifecycle | **T034**: while open — visible `#cpMoreSheet`, `role=dialog`, more `aria-controls` resolves to that node. After close → confirm layer: **no** id. Repeat leak check after **Back** close and after **≥1024** resize close. |
 | M-R5-23 | ARIA roles | **T047**. |
-| M-R5-24 | 44×44 + safe-area | **T048** @390×844: 44×44 boxes; set `--cp-safe-bottom: 34px` → **(a)** `padding-bottom === 34px`, **(b)** nav flush bottom, **(c)** tabs above inset, **(d)** content padding +34px if wired. Removing `padding-bottom` / `var(--cp-safe-bottom)` dies on **(a)** or **(c)**. Optional CDP probe (`wasn't found` = unsupported, log). **No Skip.** |
+| M-R5-24 | 44×44 + safe-area | **T048**: step **0** `0px` + 64px band; `:root` setProperty `34px` → **(a)–(d)** + 98px total; removeProperty → `0px`; 44×44; `env(...,20px)` dies step 0. Remove `var(--cp-safe-bottom)` usage dies **(a)**/**(c)**. CDP optional (log; `wasn't found`). **No Skip.** |
+| M-R5-35 | Drop `#appMainScroll` token | **T048 (d)** |
+| M-R5-36 | Nav pad/gap ≠ 8/4 | **T065** @390 |
+| M-R5-37 | Tab height ≠ 48 | **T065** |
+| M-R5-38 | Sheet pad/gap/handle row | **T068** @390 open more |
+| M-R5-39 | More panel `--cp-elevated` dark | **T069** dark @390 sheet open |
 | M-R5-25 | Clipping | **T049**: 320/360 tabs in viewport, hittable. **375, 390, 420**: label `font-size > 0`, `scrollWidth <= clientWidth` (not truncated). **≤360 only**: if `font-size:0`, `computedName` / `aria-label` === full Persian tab label. |
 | M-R5-26 | Badge | **T019** / **T050**. |
 | M-R5-27 | Desktop chrome | **T051**: 1023 bottom nav visible, sidebar hidden; 1024+ inverse; header theme hidden desktop. |
@@ -113,7 +138,7 @@ Phase 1 task IDs in **tasks.md**. Inject mutants locally; revert before commit.
 
 ## Phase numbering
 
-- **Phase 1** tests: **T010–T059** (unique).
+- **Phase 1** tests: **T010–T069** (unique).
 - **Phase 2** product: **T130–T139** (no collision with Phase 1).
 
 ---
@@ -135,14 +160,32 @@ tests/GameClub.Server.Tests/OperatorPanel*.cs / VariantC*ExitMatrix*.cs  # PR-R5
 
 ---
 
-## Constitution check (r7)
+## Constitution check (r8)
 
 | Gate | Status |
 | --- | --- |
-| R4-1 `isNavMoreSheet` via cpCustom option | PASS |
-| R4-2 desktop focus scoped (option a) | PASS |
-| R5-1 T024 history (no Back after resize) | PASS |
-| R6-1 T048 `--cp-safe-bottom` behavioural killer | PASS (this revision) |
-| T042/T053 preserved | PASS |
+| R7-1 `:root`-only token + `documentElement` override | PASS (this revision) |
+| R7-2 T048 baseline + teardown | PASS (this revision) |
+| R8 Ui/Ux geometry + mandatory `#appMainScroll` | PASS (this revision) |
+| R4-1/R4-2, T024, T042/T053, M-R5-24 core | PASS |
+| Desktop sidebar untouched | PASS |
 | Phase 2 T130+; PR-R1 tests read-only; T004/T062 | PASS |
 | No implement this push | PASS |
+
+## r8 mapping table (review report items)
+
+| ID | Item | Closed in |
+| --- | --- | --- |
+| R7-1 | `--cp-safe-bottom` on `:root` only; test `documentElement.setProperty` | `spec.md` R7-1; **T048**; **T130** |
+| R7-2 | Pre-override `0px` + 64px; post (a)–(d); `removeProperty` | **T048**; **M-R5-24** |
+| D-3 | No `max-height: 64px`; 64+inset; tabs 48px | **T130**; **T048**; **T065**; **M-R5-37** |
+| D-4 | `#appMainScroll` mandatory | **T130**; **T048 (d)**; **M-R5-35** |
+| D-5 | `viewport-fit=cover` | Flag only in `spec.md` — out of scope |
+| D-6 | Pad 8, gap 4 | **T065**; **M-R5-36** |
+| D-7 | Tab 48px | **T065**; **M-R5-37** |
+| D-9 | Sheet geometry | **T068**; **M-R5-38** |
+| D-10 | Dark sheet `--cp-surface` | **T069**; **T130**/panel hook; **M-R5-39** |
+| D-11 | Bar `--cp-elevated` | **T055** (unchanged) |
+| D-14–D-17 | Copy/order/ARIA/active/badge | Existing **T011–T056** |
+| D-18 | Desktop sidebar | **Out of scope** |
+| D-20 | Screenshot set | **T070** aligned with 00 §8 nav subset |

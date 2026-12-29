@@ -2,10 +2,12 @@
 
 **Feature branch (implementation)**: `cursor/batch01-pr-r5-mobile-bottomnav`  
 **SpecKit dir**: `specs/061-pr-r5-od-06-mobile-bottomnav`  
-**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r7 (2026-12-29)  
-**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r7). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
+**Created**: 2026-12-28 · **Clarified**: 2026-12-29 · **Plan**: r8 (2026-12-29)  
+**Status**: Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (r8). **0 open clarify**. **STOP before implement**. **NO product or test code** until explicit approval.
 
-**Stage 2 reviews**: `REPORT-r6.md` sha256 `11288de160a835ca31cd27cd3e1c2a42c893c22962cc98fc28a1498500b7eb5a` (r7 fixes below); prior reports under `stage2/`.
+**Stage 2 reviews**: `REPORT-r7.md` sha256 `d0581127bb0c780bf752cf975d61b27896a979f1e36f9ac8a7d24e55345afc5f` (r8 fixes below); prior reports under `stage2/`.
+
+**Scope (r8)**: **BottomNav** (&lt;1024px) + «بیشتر» sheet/dialog only. **Desktop sidebar rebuild** is a later lane — **do not** change `#navMenu` layout, footer, or brand chrome in this PR (visibility toggle **T051** only).
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, Merge PR #163).
 
@@ -16,6 +18,8 @@
 | `/cursor/stores/bot/briefs/batch-01/pr-r5/PR-R5-OD-06-MOBILE-BOTTOMNAV-AND-MORE-SHEET-SPEC.md` | `4bb1e084f8e2ad08c0be7aa3436f040ffee2aef02dcd36c450a56a6c6eeb5ca0` |
 | `/cursor/stores/bot/briefs/batch-01/locked/05-UX-003-AND-OD-06-LOCKED-SPEC.md` | `4dbedaf010d5f8d02a953e55a982c7972d8edc352615aa8af77d64ab75ecd4a1` |
 | `/cursor/stores/bot/briefs/batch-01/locked/01-LOCKED-DECISIONS-REGISTER.md` | `b674f4fc3c525e41eba4288e4c17821169d81b7d41ce9ec8722d68ee8b4c1a5e` |
+| `/cursor/stores/bot/briefs/nav-shell/00-navigation-shell.md` (Ui/Ux, Figma v5) | `761cf884f3c4a5926756659b2da4ba4b554c5be8068981b084c5f44531be81f1` |
+| `/cursor/stores/bot/briefs/nav-shell/PR-R5-r8-vs-figma-diff.md` | `1feb1557833f2c78886593bd4781959181bdc7cf25b1e0db3bb7185f7b65a5f2` |
 
 **Clarifications source**: `/cursor/stores/bot/briefs/batch-01/batch-01-pr-r1-copy-and-pr-r5-clarifications.md` sha256 `f6e4cfac151c9b70571cff5c4fe6b5abfbeede90f394a9d7597a7b3135bac010`.
 
@@ -137,7 +141,29 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 ---
 
-## Implementation requirements (plan r5)
+## Binding Ui/Ux — mobile BottomNav geometry (00-navigation-shell §4)
+
+Where this section and **PR-R5-r8-vs-figma-diff.md** conflict with older plan text, **these win**.
+
+| Item | Requirement | Source |
+| --- | --- | --- |
+| Bar width | Full width; **horizontal padding 8px**; **gap between homes 4px** | 00 §4.1 |
+| Bar height | **64px content** + safe-area; **not** `max-height: 64px` with inset crushing tabs | 00 §4.1 B-12; diff D-3 |
+| Home (tab) | **Height 48px**; equal width (`flex-grow`); radius **8px**; vertical gap 2px inside home | 00 §4.1 |
+| Bar surface | **`--cp-elevated`** (PR-R5 §4.6 / diff D-11) | Locked UX |
+| Safe-area token | **`:root { --cp-safe-bottom: env(safe-area-inset-bottom, 0px); }`** only; `#navBottomNav { padding-bottom: var(--cp-safe-bottom); }` — **no** duplicate definition on the nav | R7-1 |
+| Content scroll | **`#appMainScroll`** bottom padding **`calc(88px + var(--cp-safe-bottom))`** — **mandatory** (diff D-4) | PR-R5 §4.2 |
+| Order / labels | سالن · در انتظارها · مشتریان · **شیفت و صندوق** · بیشتر | Q2 |
+| Active | `--cp-primary-soft` + 3px top bar (Q5); buttons not `role="tab"` | Q5/Q7 |
+| Layers | Nav stays under scrim, **inert** when layer open (Q4) | Q4 |
+| «بیشتر» sheet &lt;600 | Padding **16**, vertical **gap 8**, top corners **16**, handle row **12px** with **44×4** handle; row height **44**, row padding **10**, radius **8** | 00 §5 |
+| «بیشتر» panel background | **`--cp-surface`** on the more panel in **dark** theme (not `--cp-elevated` for this panel only) | diff D-10 |
+
+**Follow-up (out of scope PR-R5)**: base `<meta viewport>` lacks **`viewport-fit=cover`** — on iOS, `env(safe-area-inset-bottom)` may stay 0 until a page-spec change (00 §7.2 B-13). **Flag only**; do not change viewport meta in this PR unless explicitly approved.
+
+---
+
+## Implementation requirements (plan r8)
 
 ### R3-1 / BL-1 — `cpCustom.cancelOnly` + scoped initial focus
 
@@ -166,21 +192,27 @@ Use **only** strings from: UX spec §6 locked table, sidebar `NAV_ITEMS` labels,
 
 **Tests**: **T036** (resize 768→1024, focus sidebar — hall + reports; sheet stays closed @1024). **T024** (resize history — **no Back**): open more @768 → resize **1024** → wait until history drop finishes (sheet closed, no stale cpLayer state); assert URL still `/operator/…`, `#app` visible, `history.length` === value **before** open; `activeElement` === sidebar item for **hall** and **reports**; optionally **Forward** → sheet does **not** reopen. **Do not** press Back after resize — `closeActive` already consumed the sheet history entry via `history.back()`. **T042** / **T053** unchanged.
 
-### R6-1 / T048 — Safe-area via `--cp-safe-bottom` (AC-NV6, M-R5-24)
+### R7-1 / R7-2 / R6-1 — Safe-area + T048 (AC-NV6, M-R5-24)
 
-**Product** (`index.html` nav block): define **`--cp-safe-bottom: env(safe-area-inset-bottom, 0px)`** and **`#navBottomNav { padding-bottom: var(--cp-safe-bottom); }`** (replace direct `env()` on padding if present). If main content bottom padding must follow the inset, wire the same token into that calc (e.g. `calc(88px + var(--cp-safe-bottom))` or equivalent in the nav block).
+**Product** (`index.html` nav block):
 
-**T048** viewport **390×844** on Chromium (CI Playwright). **Never** `Skip=` or a skip note. **No** reading CSS rule text or stylesheet source.
+- **`:root { --cp-safe-bottom: env(safe-area-inset-bottom, 0px); }`** — token defined **only** on `:root`.
+- **`#navBottomNav { padding-bottom: var(--cp-safe-bottom); }`** — consumes the token; **does not** redefine `--cp-safe-bottom`.
+- Remove **`max-height: 64px`** / inset-crushing layout; bar total height = **64px + `var(--cp-safe-bottom)`** (e.g. `min-height: 64px`, `height: auto`, or `height: calc(64px + var(--cp-safe-bottom))`).
+- **`#appMainScroll`**: **`padding-bottom: calc(88px + var(--cp-safe-bottom));`** (mandatory).
 
-**Mandatory** (always runs):
+**T048** @ **390×844** Chromium. **No** `Skip=`; **no** reading CSS rule text / stylesheet source.
 
-1. Record baseline: `padding-bottom` on `#navBottomNav`, nav `getBoundingClientRect()`, each tab rect, and content bottom padding if it uses the inset.
-2. At runtime set **`--cp-safe-bottom: 34px`** via `style.setProperty` on `:root` or `#navBottomNav`.
-3. Assert **(a)** computed `padding-bottom` on `#navBottomNav` is exactly **`34px`**; **(b)** nav **`rect.bottom`** equals viewport height (flush to bottom); **(c)** every bottom-tab **`rect.bottom <= nav.rect.bottom - 34`** (tabs above inset); **(d)** if content padding uses the inset, its computed bottom padding grows by **34px** vs baseline.
+**Mandatory sequence**:
 
-**44×44**: tab hit targets meet minimum width/height at the same viewport (bounding-box asserts).
+0. **Baseline (no override):** computed `padding-bottom` on `#navBottomNav` is exactly **`0px`**; nav **content** band height **64px** (±2px); each tab **height 48px** (±2px). Kills wrong `env(..., 20px)` fallback on `:root`.
+1. Record baseline content `padding-bottom` on `#appMainScroll`.
+2. **`document.documentElement.style.setProperty('--cp-safe-bottom', '34px')`** (override **only** via `:root` inline).
+3. Assert **(a)** `#navBottomNav` computed `padding-bottom` === **`34px`**; **(b)** nav `rect.bottom` === viewport height; **(c)** every bottom-tab `rect.bottom <= nav.rect.bottom - 34`; nav total height **98px** (64+34, ±2px); tab heights remain **48px**; **(d)** `#appMainScroll` computed bottom padding grows by **34px** vs step 1.
+4. **`document.documentElement.style.removeProperty('--cp-safe-bottom')`** → `padding-bottom` on nav returns to **`0px`**.
+5. **44×44** minimum on tab hit targets (bounding boxes).
 
-**Optional CDP** (does not replace mandatory steps): send **`Emulation.setSafeAreaOverride`**; treat protocol **“wasn't found”** as unsupported; **log** probe outcome. If supported, set a non-zero bottom inset and assert `padding-bottom` equals that inset **exactly** in addition to or instead of step 2’s `34px` override (custom-property test still **required**).
+**Optional CDP**: invoke `Emulation.setSafeAreaOverride`; protocol **`wasn't found`** ⇒ unsupported; **log** result. If supported, non-zero inset + exact `padding-bottom` match — **in addition** to steps 0–4 (custom-property test remains mandatory).
 
 ### Visual / typography (follow-ups in this PR)
 
@@ -209,8 +241,8 @@ Strengthen **T034**, **T036**, **T042**, **T043**, **T049**, **T053** with full 
 | --- | --- |
 | `/speckit.specify` | Done |
 | `/speckit.clarify` | **Done — 0 open** |
-| `/speckit.plan` | Done — `plan.md` (r5) |
-| `/speckit.tasks` | Done — `tasks.md` (r5; Phase 2 = T130+) |
+| `/speckit.plan` | Done — `plan.md` (r8) |
+| `/speckit.tasks` | Done — `tasks.md` (r8; Phase 2 = T130+) |
 | `/speckit.implement` | **NOT AUTHORIZED** |
 
 **Gate**: `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav` after PLAN GO.

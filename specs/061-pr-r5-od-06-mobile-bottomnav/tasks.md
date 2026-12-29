@@ -1,8 +1,8 @@
 # Tasks: PR-R5 OD-06 mobile BottomNav + «بیشتر» sheet
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r7**)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (**r8**)  
 **Branch**: `cursor/batch01-pr-r5-mobile-bottomnav`  
-**Status**: Plan r7 — **STOP before implement**.
+**Status**: Plan r8 — **STOP before implement**.
 
 **Rules**: Red-first Playwright. Behavioural killers only. Zero invented Persian. No `Skip=`. No server C#. **Do not edit PR-R1 test files.** T004/T062 unchanged.
 
@@ -53,7 +53,10 @@
 | T045 | M-R5-19 | No primary tabs in sheet |
 | T046 | M-R5-20 | Manager row `rect.top` order; بستن last; no Figma note |
 | T047 | M-R5-23 | No role=tab; haspopup/controls |
-| T048 | M-R5-24, R6-1 | @390×844: 44×44; set `--cp-safe-bottom: 34px` → (a) `padding-bottom` **34px**, (b) nav flush bottom, (c) tabs above inset, (d) content +34px if wired; optional CDP probe (log; `wasn't found` = unsupported) — **no CSS text reads; no Skip** |
+| T048 | M-R5-24, R7-1/2 | @390×844: **pre** `padding-bottom` **0px**, nav band **64px**, tabs **48px**; `documentElement.setProperty('--cp-safe-bottom','34px')` → (a)–(d), bar **98px**, tabs still 48px; `removeProperty` → **0px**; 44×44; optional CDP (`wasn't found` log) — **no CSS text reads; no Skip** |
+| T065 | M-R5-36, M-R5-37, D-6/7 | @390: nav horizontal padding **8px** (±2); gap between tabs **4px** (±2); each tab height **48px** (±2) |
+| T068 | M-R5-38, D-9 | @390 more open: panel padding **16px** (±2); vertical gap between block children **8px** (±2); handle row **12px** (±2) |
+| T069 | M-R5-39, D-10 | @390 **dark** more sheet: `#cpMoreSheet` (panel) computed `background-color` === token **`--cp-surface`** |
 | T049 | M-R5-25 | 320/360 in viewport + hittable. **375, 390, 420**: label visible, `font-size>0`, `scrollWidth<=clientWidth`. **≤360**: accName fallback only if labels hidden |
 | T050 | M-R5-26 | Badge edge (if not covered by T019) |
 | T051 | M-R5-27 | 1023 vs 1024 chrome |
@@ -70,7 +73,7 @@
 
 ## Phase 2 — GREEN product (**T130–T139**)
 
-- [ ] T130 `index.html` (nav CSS incl. `--cp-safe-bottom` + `padding-bottom: var(--cp-safe-bottom)`; content padding token if needed; tabindex on title fallbacks; forced-colors)
+- [ ] T130 `index.html` — **`:root --cp-safe-bottom` only**; `#navBottomNav` `padding-bottom: var(--cp-safe-bottom)`; drop `max-height: 64px` crush; pad **8** gap **4** tabs **48**; **`#appMainScroll` `calc(88px + var(--cp-safe-bottom))`**; tabindex; forced-colors; more-panel surface hook if CSS-side
 - [ ] T131 `app.js` `navBuildBottomNav` / `navSyncBottomNav`
 - [ ] T132 `app.js` `navOpenMoreSheet` — `cpCustom({ cancelOnly: true, isNavMoreSheet: true, … })`; `onClose(reason, meta)` sidebar/title focus **only** if `meta.desktopNavFocus`; id on `#cpLayerRoot .cp-panel`
 - [ ] T133 `app.js` `navPaintBadge`
@@ -95,13 +98,13 @@
 
 ## Phase 4 — Screenshots
 
-- [ ] T070 F1–F14 + 599 → `Path.GetTempPath()` default when env unset
+- [ ] T070 Nav visual QA per 00 §8 subset (390/768 bottom nav + more sheet, light+dark) + 599; `Path.GetTempPath()` when env unset
 
 ---
 
 ## Phase 5 — Mutants
 
-- [ ] T080 M1–M12, M-R5-13..33, REG — local inject, RED, revert
+- [ ] T080 M1–M12, M-R5-13..39, REG — local inject, RED, revert
 - [ ] T081 diff ⊆ allow-list
 
 **STOP**: No implementation until `APPROVED: implement specs/061-pr-r5-od-06-mobile-bottomnav`.
