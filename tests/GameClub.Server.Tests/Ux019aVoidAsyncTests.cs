@@ -572,11 +572,11 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
     {
         await S3TestHelpers.ResetAsync(factory);
         await DisableShiftsViaSqlAsync();
-        var mgr = await MgrAsync();
         var op = await OpAsync();
         var customerId = await CreateCustomerAsync(op, "09123880002");
         await op.PostAsJsonAsync($"/api/operator/members/customers/{customerId}/wallet/top-up",
             new { method = "Cash", amountToman = 100_000L, commandId = Guid.NewGuid() });
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-V07CB", 1);
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-V07CB", 1);
         await op.PutAsJsonAsync($"/api/operator/sessions/{sessionId}/customer", new { customerId });
