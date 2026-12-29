@@ -188,8 +188,9 @@ public sealed class ShiftReportsAcceptanceTests(GameClubWebApplicationFactory fa
         Assert.Equal(110_000, incomeAfter.GetProperty("receivedCardToCardToman").GetInt64());
     }
 
+    // D-362 (2026-12-28): void after shift close is completely forbidden — UX-019A LD-04.
     [Fact]
-    public async Task sr_scenario_08_manager_void_after_close_keeps_entered_actual()
+    public async Task sr_scenario_08_manager_void_after_close_is_blocked_keeps_entered_actual()
     {
         await S3TestHelpers.ResetAsync(factory);
         var manager = await ManagerAsync();
@@ -200,24 +201,35 @@ public sealed class ShiftReportsAcceptanceTests(GameClubWebApplicationFactory fa
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-S8", 1);
         await BillConsole110kAsync(factory, _api, op, sessionId);
-        await op.PostAsJsonAsync("/api/operator/shift/close", new
+        var closeRes = await op.PostAsJsonAsync("/api/operator/shift/close", new
         {
             workingDay = new { year = 2026, month = 6, day = 3 },
             actualCashToman = 108_000L,
             actualCardReaderToman = 0L,
             discrepancyExplanation = "diff",
         });
+        closeRes.EnsureSuccessStatusCode();
         long number;
         using (var scope = factory.Services.CreateScope())
         {
             number = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Invoices.Select(i => i.Number).SingleAsync();
         }
 
-        await manager.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
+        var voidRes = await manager.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
+        Assert.Equal(HttpStatusCode.Conflict, voidRes.StatusCode);
+        var voidBody = await voidRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invoice_in_closed_period", voidBody.GetProperty("code").GetString());
+
         var income = await manager.GetFromJsonAsync<JsonElement>("/api/operator/reports/income/daily?year=2026&month=6&day=3");
-        Assert.Equal(0, income.GetProperty("receivedCashToman").GetInt64());
-        using var scope2 = factory.Services.CreateScope();
-        Assert.Equal(108_000, (await scope2.ServiceProvider.GetRequiredService<AppDbContext>().CloseRecords.SingleAsync()).ActualCashToman);
+        Assert.Equal(110_000, income.GetProperty("receivedCashToman").GetInt64());
+        using (var scope2 = factory.Services.CreateScope())
+        {
+            var db = scope2.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(108_000, (await db.CloseRecords.SingleAsync()).ActualCashToman);
+            var inv = await db.Invoices.AsNoTracking().SingleAsync(i => i.Number == number);
+            Assert.Equal("confirmed", inv.Status);
+            Assert.NotNull(inv.CloseRecordId);
+        }
     }
 
     [Fact]

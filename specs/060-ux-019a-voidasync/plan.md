@@ -298,7 +298,7 @@ Stage 3 **T200** must kill every row. No source-regex proofs. **`M-V17` removed*
 | --- | --- | --- | --- | --- | --- |
 | M-V01 | VoidAsync | Omit `FOR UPDATE` on invoice | TC-V01, TC-V02 | External conn holds `FOR UPDATE` until N void tasks block | Exactly 1 reversal row; 1 audit; wallet/loyalty counts |
 | M-V02 | VoidAsync | Check `CloseRecordId` before lock (TOCTOU) | TC-V07 | External **shift/advisory** lock blocks close; void **paused before** invoice `FOR UPDATE` (interceptor); release shift → close 200 → resume void | `409 invoice_in_closed_period`; `Status==confirmed`; `CloseRecordId==closeId`; 0 void audits |
-| M-V03 | VoidAsync | Skip `CloseRecordId` check | TC-V05 | Pre-stamped invoice | `409`; no `Status`/`VoidReason`/stock/wallet change |
+| M-V03 | VoidAsync | Skip `CloseRecordId` check | TC-V05, `sr_scenario_08_manager_void_after_close_is_blocked_keeps_entered_actual` | Pre-stamped invoice; or real shift close then void | `409 invoice_in_closed_period`; `confirmed`; income unchanged; no void audit |
 | M-V04 | VoidAsync | Commit wallet reversal in inner tx | TC-V04 | Interceptor on audit save after reversal staged | Fresh ctx: `confirmed`; 0 `InvoiceVoidReversal` |
 | M-V05 | VoidAsync | Restock on replay / ignore replay policy | TC-V03 | Void `restockBuffet:false` then replay `true` | `204`; `StockQuantity==before`; still 1 audit |
 | M-V06 | VoidAsync | Restock twice under parallel voids | TC-V15 | Barrier + 2+ voids; qty 3 stock 10 | `StockQuantity==13` (not 16); 1 audit |
