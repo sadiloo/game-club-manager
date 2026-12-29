@@ -1,20 +1,20 @@
-# /speckit.clarify — 067 PS5 online per-controller base rates (**RESOLVED**)
+# /speckit.clarify — 067 Console per-count default rates (**RESOLVED**)
 
 **Feature dir**: `specs/067-ps5-online-per-controller`  
 **Spec**: `spec.md` § Clarifications  
-**Round**: complete — answers locked by **بن (technical)**, 2026-12-29 ~04:57; **amendments** ~05:06. **None of Q1–Q5 is a business question** (Q3 = `04-rates.md` §3.9).
+**Round**: complete — Q1–Q5 locked (بن technical, 2026-12-29 ~04:57; amendments ~05:06; **BL-3 (ii)** owner lock r4).
 
-**0 open clarify questions.** Plan **r3** closes REPORT-r2 (`cf362d429…6899`).
+**0 open clarify questions.** Plan **r4** closes REPORT-r2, re-verifies under BL-3 **(ii)**, and closes REPORT-r3-partial P-1..P-9 (`24beae4f…c840`).
 
 ---
 
-## Q1. After migration copies PS5 online `PlayerCount = null` rows to counts 1–4, what happens to the original null row?
+## Q1. After migration copies console online `PlayerCount = null` rows to counts 1–4, what happens to the original null row?
 
 **Tag**: TECHNICAL
 
-**Answer (locked ~04:57):** **A** — Delete the null row after the copy. Down restores it. Round-trip test (Up then Down identical rows/amounts).
+**Answer (locked ~04:57):** **A** — Delete the null row after the copy. Down restores it. Round-trip test when amounts still equal after Up (P-3 amends wording when counts differ).
 
-**Amendment (~05:06 — Down / Up safety):** Up uses `WHERE NOT EXISTS`, keeps existing count rows, deletes null only when all 4 counts exist; idempotent. **Down:** always restore **exactly one** null row per band; use **count-1** amount when counts differ; skip if null already exists; idempotent; `rate_lines.Id` not preserved.
+**Amendment (~05:06 + r4 P-1/P-2/P-3):** Up uses `WHERE NOT EXISTS`; **fails** if duplicate null rows per slice; keeps existing count rows; deletes null only when all 4 counts exist. **Down:** one null per slice; count-1 amount when counts differ; **if count-1 missing**, use **lowest existing count** (P-1); skip if null exists; idempotent.
 
 ---
 
@@ -24,7 +24,7 @@
 
 **Answer (locked ~04:57):** **A** — Decide by `StationKind.Console`. `table` keeps id path.
 
-**Amendment (~05:06 — BL-3 option i):** **Billing** recognizes `ps5` **by group id** like `console`/`table` (`TariffKey`, `ForSegment`, resolver). **Admin** PUT/GET decides by `StationKind.Console`.
+**Amendment (r4 owner lock — BL-3 option ii):** **Billing** uses **`OnlinePerCountConsoleGroupIds` on the built `RateCard`** (all Console group ids at build time). **Admin** PUT/GET uses `StationKind.Console`. No hard-coded `ps5` id gate in Billing.
 
 ---
 
@@ -40,7 +40,7 @@
 
 **Tag**: TECHNICAL
 
-**Answer (locked):** **A** — `rate_lines` only (base + band).
+**Answer (locked):** **A** — `rate_lines` only (base + band), all **Console** groups' **online** null rows.
 
 ---
 
@@ -48,6 +48,6 @@
 
 **Tag**: TECHNICAL
 
-**Answer (locked ~04:57):** **A** — Fail-closed, exact `PlayerCount` match only (live / per-count cards).
+**Answer (locked ~04:57):** **A** — Fail-closed, exact `PlayerCount` match (live / per-count slices).
 
-**Amendment (~05:06 — legacy snapshots):** On cards with **no** PS5 online per-count rows **and** a **null** row, counts 1–4 use the **null** row (pre-067 price for every count). Per-count cards: strict Q5 — missing count → `tariff_not_found`, never 0 or another price.
+**Amendment (~05:06 + r4 P-4):** Per **slice** `(Online, IsSpecialBand)`: legacy-null when slice has no per-count rows and has null row; counts 1–4 use null for that slice; band lookup before base fall-through. Per-count slice: strict Q5.
