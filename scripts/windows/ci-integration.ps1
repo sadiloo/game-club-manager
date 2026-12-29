@@ -750,7 +750,7 @@ function Invoke-DotNetWithWatchdog {
     $waitDeadline = (Get-Date).AddMilliseconds([double]$timeoutMs)
     $exited = $false
     while (-not $proc.HasExited -and (Get-Date) -lt $waitDeadline) {
-        $sliceMs = [Math]::Min(30_000, [int](($waitDeadline - (Get-Date)).TotalMilliseconds))
+        $sliceMs = [Math]::Min(30000, [int](($waitDeadline - (Get-Date)).TotalMilliseconds))
         if ($sliceMs -le 0) { break }
         $exited = $proc.WaitForExit($sliceMs)
         if ($exited) { break }
