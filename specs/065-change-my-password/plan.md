@@ -1,12 +1,12 @@
-# Implementation Plan: 065-change-my-password (r4 + 064-r2 addendum)
+# Implementation Plan: 065-change-my-password (r5)
 
 **Branch**: `cursor/panel-change-my-password` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
-**Stage 2 only this push (PLAN r4 — REPORT-r3 GO).** Stage 3 after `APPROVED: implement specs/065-change-my-password`. **NO PR**.
+**Stage 2 only this push (PLAN r5 — addresses REPORT-r4 blockers).** Stage 3 after `APPROVED: implement specs/065-change-my-password`. **NO PR**.
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
-**Review input**: REPORT-r3 (`d600740a…`) — BL-1..BL-4 closed in this revision.
+**Review input**: REPORT-r4 `/cursor/stores/bot/briefs/change-my-password/REPORT-r4.md` sha256 `413a239f4af4c4718fd60f758b8c691473d47b8a27b483969b6317aa72063ceb` (BL-2..BL-4 from r4 remain closed; **BL-R4-1..BL-R4-3** fixed here). Prior r4 work included 064 overlap addendum (REPORT-r2).
 
 ---
 
@@ -14,15 +14,15 @@
 
 1. **`OperatorChangePasswordService`**: rate limit (shared tracker) → verify current → validate new → transaction (`FOR UPDATE`) → hash, `AuthEpoch++`, audit, re-issue cookie.
 2. **Session eviction (BL-4)**: **`OperatorUserEntity.AuthEpoch`**; token **`userId.exp.epoch.jti.sig`** (5 parts); HMAC over first four. Parser accepts legacy **4-part** as **epoch 0**. Middleware: reject if `ticket.Epoch < user.AuthEpoch`.
-3. **One migration** `065ChangeMyPassword`: `AuthEpoch` on `operator_users` only + snapshot/designer.
+3. **One migration** `065ChangeMyPassword` — locked schema (**BL-R4-2**, see §Migration).
 4. **Self-PATCH guard**: `targetUserId == context.UserId` → **403** (Manager and Owner).
 5. **Desktop UI**: `renderNavSidebarUserCard(role)` — **216×48** `#navSidebarUser`, footer bottom **48 px** from viewport bottom.
 6. **064 → 065 safety (BL-3)**: Playwright on **064 r3-merged** tree (064 reserves footer band from **measured** footer height after 065's taller `#navSidebarFooter`); re-baseline **064 T106**; inherit 064 scroll-container rules.
 7. **Test DB (F-10)**: All integration tests and local mutant runs use `GAMECLUB_TEST_DATABASE` naming **`gameclub_test_<suffix>`** (factory guard); **unique username per rate-limit case**.
 
-### Pending migrations coordination (develop)
+### Pending migrations coordination (develop, F-R4-7)
 
-**065 `AuthEpoch` is one of three pending migration PRs** (065 change-password, **ps5-online data**, **R3**). **Only one migration PR may be in flight at a time** — implement order is coordinated on **develop** (not parallel merges). Stage 3 must not assume zero-migration baseline (F-8).
+**065 `AuthEpoch` is one of three pending migration PRs** (065 change-password, **ps5-online data**, **R3**). **Only one migration PR may be in flight at a time** — coordinate on **develop**. Before implement, **rebase** the `065ChangeMyPassword` migration + **`AppDbContextModelSnapshot.cs`** onto whichever peer migration lands first (parent migration id follows develop HEAD, not a fixed snapshot from plan-only work).
 
 ---
 
@@ -60,12 +60,31 @@
 
 ---
 
+## Migration `065ChangeMyPassword` (locked — BL-R4-2)
+
+| Rule | Value |
+| --- | --- |
+| Column | `operator_users.AuthEpoch` **`integer` `NOT NULL` `DEFAULT 0`** (PostgreSQL: `int NOT NULL DEFAULT 0`) |
+| Existing rows | Default **0** at apply time (no mass logout; legacy 4-part cookies stay valid) |
+| **Up** | Add column with default |
+| **Down** | Drop column |
+| Artifacts | Migration `.cs`, **`.Designer.cs`**, and **`AppDbContextModelSnapshot.cs`** must match |
+| DB name | Tests use **`gameclub_test_<suffix>`** via `GAMECLUB_TEST_DATABASE` |
+
+**T-MIG-065** (or leg of **T-API-12**):
+
+1. Create schema at the **previous** migration with one seeded `operator_users` row; mint legacy 4-part cookie.
+2. Apply **Up** → assert row **`AuthEpoch == 0`**; legacy cookie **200**.
+3. Apply **Down** → column absent; login with PIN still **200**.
+
+---
+
 ## `POST /api/operator/auth/change-password`
 
 | Step | Behaviour |
 | --- | --- |
 | Auth | Session required; role ∈ {Manager, Owner} else **403** `forbidden` |
-| CSRF (F-6) | Reject when `Origin` present and not same-origin **or** `Sec-Fetch-Site: cross-site`. When **both** absent (non-browser clients, some proxies): **allow** (cookie is `SameSite=Lax`, `HttpOnly`). Mutant M-CSRF: skip check → killed by T-API-13 |
+| CSRF (F-6, F-R4-5) | Stage 3 adds **`OperatorCrossSitePostMiddleware`** in `src/GameClub.Server/Middleware/OperatorMiddleware.cs`, registered in `ServerApplication.cs:96–98` before `OperatorAuthorizationMiddleware`. Cross-site POST (`Origin` not same-origin, or `Sec-Fetch-Site: cross-site`) → **`ApiException(StatusCodes.Status403Forbidden, "forbidden", …)`** (`ApiMiddleware.cs:69–73`, `178–201`). **Both** headers absent → **allow**. **T-API-13** asserts HTTP **403** and JSON **`code` == `"forbidden"`**; PIN hash unchanged. **M-CSRF** killed by T-API-13 |
 | Lock order (M-RL-2) | **`IsAccountLocked` / `IsClientLocked` before** verifying current PIN (same order as `LoginAsync`) |
 | Verify current | On fail: register wrong attempt(s); **400** `current_pin_invalid` (not 401) |
 | Validate new | `OperatorPinPolicy` granular codes |
@@ -84,7 +103,7 @@ Constants from `PanelLoginLockPolicy` / `LoginAttemptTracker`: account **5** wro
 | (a) | User **A**: 5× POST change-password wrong `currentPin`, 6th attempt | **429** `password_change_locked`, `retryAfterSeconds`, **`Retry-After`** header |
 | (b) | After (a), same user POST `/login` correct PIN | **429** `login_locked` |
 | (c) | Fresh user **B**: 5× wrong login, then change-password with **correct** current | **429** `password_change_locked` (proves lock before verify — M-RL-2) |
-| (d) | Document reset: successful login clears account lock; **correct** current PIN on change-password clears account lock per existing `RegisterSuccess` semantics |
+| (d) | **Documented + asserted where noted:** `RegisterSuccess` clears failure count **only while not actively locked** (`LoginAttemptTracker.cs:284–288` — if `IsActivelyLocked`, return without clearing). **While locked**, correct login → **429** `login_locked` (already (b)); correct current on change-password → **429** `password_change_locked`. After lock **expires** (`ExpireLockIfNeeded`), counts reset. Success paths clear counter when unlocked |
 
 **Mutants**: **M-RL-1** private tracker or alternate key for change-password → killed by (b) or (c). **M-RL-2** verify current before lock check → killed by (c).
 
@@ -111,7 +130,7 @@ Wrong current PIN also increments **client IP** counter like login (F-4).
 
 ### T-UI-10 — scroll regression (064 r3 test, re-run after 065)
 
-**1280×960**, Manager, main content taller than viewport (≥3000px stub or test hook). Scroll the **same desktop scroll container 064 documents** (window or `#appMainScroll` — must match 064 plan, not change silently) by **≥800px**. Assert unchanged (±1px):
+**1280×960**, Manager, main content taller than viewport (≥3000px stub or test hook). Scroll the **desktop scroll container named in `specs/panel-sidebar-overlap` plan r3** (**placeholder** until 064 r3 lands: assert the element 064 names, e.g. `#appMainScroll` or `window` — **T-UI-10 must reference that spec section by id**, not an open choice) by **≥800px**. Assert unchanged (±1px):
 
 - `#appHeader` top
 - `#navSidebarFooter` and `#navSidebarUser` bounding boxes
@@ -132,7 +151,7 @@ At **390×844**, **768×1024**, **1023×768** (Manager logged in):
 
 **Theme row (F-11)**: Unchanged semantics; keep `#logoutBtn` id.
 
-**Mutants (BL-3)**: **M-GEO-1** taller footer/card → killed by last-item / overflow checks. **M-GEO-2** footer `bottom` ≠ 48. **M-GEO-3** (optional) static header scrolls with page → **T-UI-10**.
+**Mutants (BL-3)**: **M-GEO-1** taller footer/card → **T-UI-8**. **M-GEO-2** footer `bottom` ≠ 48 → **T-UI-8**. **M-GEO-3** (required) static header scrolls with page → **T-UI-10**.
 
 ---
 
@@ -150,7 +169,11 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 
 ## UI exports
 
-`canShowChangeMyPasswordEntry(role)`, `openChangeMyPasswordDialog()`, `renderNavSidebarUserCard(role)`.
+`canShowChangeMyPasswordEntry(role)`, `openChangeMyPasswordDialog()`, `renderNavSidebarUserCard(role)` in `app.js` / `cp-layer.js` for Stage 3.
+
+### P-split follow-up (F-R4-6 — not Stage 3 scope)
+
+Per `briefs/release-freeze/FRONTEND-COMPONENT-CONVENTIONS.md` (sha256 `cefdd431…`): at component split, **`#navSidebarUser`** becomes `components/<FigmaComponentName>.js` with **props-only** data (`role`, username, callbacks); change-password **POST** moves to **`api/`**; styles use **scoped classes** + `--cp-*` tokens, **no inline styles**. Stage 3 monolith in `wwwroot/operator` is allowed until P-split.
 
 **T-UI-9 (F-12)**: Assert dialog title, labels, helper, success toast **Unicode code points** match binding CHANGE-MY-PASSWORD-SPEC §۲–§۵ (not paraphrase).
 
@@ -175,12 +198,37 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 | T-API-9 | Manager PATCH self → **403**; PATCH other → **204** |
 | T-API-9b | Owner POST change-password → **204**; Owner PATCH self → **403** |
 | T-API-10 | Extra JSON `userId` ignored |
-| T-API-11 | **BL-1**: After T-API-7 setup, **dispose host**, new `WebApplicationFactory` **same `gameclub_test_*` DB** → **B** cookie **401**, **A** **200** |
-| T-API-12 | **BL-4**: Mint legacy **4-part** cookie pre-migration path/simulate epoch 0 → **200** after upgrade; after change, legacy + old epoch **401**, new cookie **200** |
-| T-API-13 | CSRF: cross-site `Origin` or `Sec-Fetch-Site: cross-site` → **403**/**400** (project convention); PIN unchanged |
-| T-API-14 | Two parallel POST same current PIN → exactly one **204**, one **409** `password_change_conflict` |
-| T-API-15 | Audit row `operator.change_password`; response/audit contain **no** PIN substring; log capture optional grep |
-| T-API-16 | Client IP lock: 20 wrong currents from same IP across users → locked (F-4), or document shared IP dimension in same class |
+| T-API-11 | **BL-R4-1** host restart (**same DB**, not dispose-drop): see §T-API-11 recipe |
+| T-API-12 | **BL-4** + migration leg: legacy 4-part **200** after Up; post-change epoch; **T-MIG-065** Down path |
+| T-API-13 | CSRF cross-site → **403** + `code` **`forbidden`**; PIN unchanged |
+| T-API-14 | **BL-R4-3** deterministic **409**; see §Concurrency |
+| T-API-15 | **Mandatory:** audit `operator.change_password`; response + audit JSON **no** PIN; **log capture** (test logger / `ILogger` sink) **must not** contain submitted PIN substrings |
+| T-API-16 | **Mandatory:** from one client IP, **20** wrong current PIN attempts (across trackable usernames) → next change-password **429** (client lock), same as login IP policy |
+
+### T-API-11 recipe (locked — BL-R4-1)
+
+`GameClubWebApplicationFactory` **drops** the DB on dispose (`GameClubWebApplicationFactory.cs:223–244`) and **`EnsureDeleted()`** on bootstrap unless `PreserveDatabaseOnBootstrap` (`:202–208`). **Do not** dispose factory1 before factory2 is done.
+
+1. **factory1** on fresh `gameclub_test_<unique>`; record **`factory1.ConnectionString`**.
+2. Login sessions **A** and **B**; **A** changes PIN → **B** **401**, **A** **200** (same as T-API-7).
+3. **Keep database alive:** nest factory2 **inside factory1's lifetime** (pattern `ServerRestartBillingParityTests.cs:75–78`) — stop/replace only the **host** as needed, **do not** dispose factory1 until step 5 completes.
+4. **factory2**: `PreserveDatabaseOnBootstrap = true`, `ConnectionStringOverride =` recorded string.
+5. **factory2** requests: **B** old cookie → **401**; **A** cookie → **200**. Query DB: user row **exists**, **`AuthEpoch == 1`** (wipe cannot pass).
+6. Dispose factory2, then factory1 (DB drop only at end).
+
+**M-09** (skip AuthEpoch check) killed by step 5.
+
+### Concurrency T-API-14 (locked — BL-R4-3)
+
+Plain `Task.WhenAll` two POSTs is **forbidden** (flakes as **400** `current_pin_invalid`).
+
+1. Open a **second Npgsql connection**; `BEGIN`; `SELECT … FROM operator_users WHERE id = @id FOR UPDATE`.
+2. Start **request 1** and **request 2** (same user, same valid `currentPin` / `newPin`) on the app host.
+3. **Poll** `pg_locks` / `pg_stat_activity` until **two** backends wait on the user row lock.
+4. **Commit** (release) the holder transaction.
+5. Assert exactly **one** **204** and **one** **409** `password_change_conflict`; DB **`AuthEpoch`** increased by **exactly 1**.
+
+Optional **test-only seam** (allow-list) may pause between verify and commit — must not ship in Release without `DEBUG` guard. **M-409** killed by this test.
 
 ### UI — jsdom / Playwright
 
@@ -228,7 +276,7 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 ## Stage 3 file fence
 
 **Allow**:
-`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, `OperatorMiddleware.cs`, CSRF helper if new, `Entities.cs`, **`Data/Migrations/*065*`**, **`Data/Migrations/AppDbContextModelSnapshot.cs`**, `**/Migrations/*065*Designer.cs`, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, tests listed above, `specs/065-*/**`, **064 test golden update** for T106 only.
+`OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, **`OperatorMiddleware.cs`** (incl. `OperatorCrossSitePostMiddleware`), `Entities.cs`, **`Data/Migrations/*065*`**, **`AppDbContextModelSnapshot.cs`**, `*065*Designer.cs`, test-only concurrency seam if any, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, tests listed above, `specs/065-*/**`, **064 test golden update** for T106 only.
 
 **Forbid**: Kiosk*, `#app` grid / `#navMenu` layout / `#appHeader` positioning (064), «بیشتر» (061), `PackageRemoval*`, invented Persian.
 
@@ -236,7 +284,7 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 
 ## Local / CI test database
 
-Set **`GAMECLUB_TEST_DATABASE=gameclub_test_<unique>`** (must match `gameclub_test_` prefix enforced by `GameClubWebApplicationFactory`). T-API-11 **reuses** the same database name across host recycle within one test.
+Set **`GAMECLUB_TEST_DATABASE=gameclub_test_<unique>`** (prefix enforced by factory). T-API-11 **reuses** the **same connection string** via `ConnectionStringOverride` + `PreserveDatabaseOnBootstrap`, not a second minted DB.
 
 ---
 

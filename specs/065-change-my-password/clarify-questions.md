@@ -2,7 +2,7 @@
 
 **Feature dir**: `specs/065-change-my-password`
 **Spec**: `spec.md` § Clarifications — **Q1 locked** (Ben → develop, 2026-12-29 04:37).
-**0 open clarify questions.** Stage 1 **plan r4** (REPORT-r3 GO). **STOP before implement.**
+**0 open clarify questions.** Stage 1 **plan r5** (REPORT-r4). **STOP before implement.**
 
 ---
 
