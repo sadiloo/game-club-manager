@@ -152,6 +152,11 @@ if "%FAIL%"=="1" (
   exit /b 1
 )
 >>"%STATE%" echo taskPresent=1
+set "CHGF=%SDIR%schtasks-change.count"
+if not exist "%CHGF%" (>"%CHGF%" echo 0)
+set /p CPZ=<"%CHGF%"
+set /a CNZ=CPZ+1
+>"%CHGF%" echo !CNZ!
 exit /b 0
 '@
 }
@@ -292,11 +297,9 @@ function Invoke-Child {
     $errFile = Join-Path $StubDir ("child-err-" + [guid]::NewGuid().ToString("N") + ".txt")
     try {
         $hostExe = Get-HostExe
-        $argString = ConvertTo-ProcessArgumentString $ArgumentList
-        $escapedFile = $File.Replace("'", "''")
-        $psCommand = "& { `$ErrorActionPreference = 'Stop'; & '$escapedFile' $argString } *>&1"
-        $allArgs = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", $psCommand)
-        $p = Start-Process -FilePath $hostExe -ArgumentList (ConvertTo-ProcessArgumentString $allArgs) -Wait -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        $allArgs = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $File) + $ArgumentList
+        $argString = ConvertTo-ProcessArgumentString $allArgs
+        $p = Start-Process -FilePath $hostExe -ArgumentList $argString -Wait -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
         $stdout = ""
         $stderr = ""
         if ([System.IO.File]::Exists($outFile)) { $stdout = [System.IO.File]::ReadAllText($outFile) }
@@ -787,7 +790,7 @@ try {
     $ul = Join-Path $w.Install "logs\upgrade.log"
     if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C12 missing upgrade.log" }
     else {
-        $t = [System.IO.File]::ReadAllText($ul)
+        $t = ([System.IO.File]::ReadAllText($ul) -replace '(?m)^\d{4}-\d{2}-\d{2}T\S+\s+', '')
         if ($t -notmatch 'tempXmlWriteFailed=1') { Add-Fail "C12/M-22 tempXmlWriteFailed=1 missing from warn line" }
     }
 } finally {
