@@ -292,9 +292,11 @@ function Invoke-Child {
     $errFile = Join-Path $StubDir ("child-err-" + [guid]::NewGuid().ToString("N") + ".txt")
     try {
         $hostExe = Get-HostExe
-        $allArgs = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $File) + $ArgumentList
-        $argString = ConvertTo-ProcessArgumentString $allArgs
-        $p = Start-Process -FilePath $hostExe -ArgumentList $argString -Wait -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        $argString = ConvertTo-ProcessArgumentString $ArgumentList
+        $escapedFile = $File.Replace("'", "''")
+        $psCommand = "& { `$ErrorActionPreference = 'Stop'; & '$escapedFile' $argString } *>&1"
+        $allArgs = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", $psCommand)
+        $p = Start-Process -FilePath $hostExe -ArgumentList (ConvertTo-ProcessArgumentString $allArgs) -Wait -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
         $stdout = ""
         $stderr = ""
         if ([System.IO.File]::Exists($outFile)) { $stdout = [System.IO.File]::ReadAllText($outFile) }
@@ -628,10 +630,7 @@ try {
     $upgradeLog = Join-Path $w.Install "logs\upgrade.log"
     if (-not (Test-Path -LiteralPath $upgradeLog)) { Add-Fail "C2 missing upgrade.log" }
     else {
-        $rawLines = [System.IO.File]::ReadAllLines($upgradeLog)
-        $lines = @($rawLines | ForEach-Object {
-                if ($_ -match 'CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED') { $_ -replace '^\d{4}-\d{2}-\d{2}T\S+\s+', '' } else { $_ }
-            })
+        $lines = @([System.IO.File]::ReadAllLines($upgradeLog) | ForEach-Object { $_ -replace '^\d{4}-\d{2}-\d{2}T\S+\s+', '' })
         $warnIdx = -1
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -match '^CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED ') { $warnIdx = $i; break }
@@ -725,8 +724,10 @@ try {
 $w = Invoke-PostinstallPhase -Label "C8-start" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "off"
 try {
     if ($w.Result.ExitCode -ne 0) { Add-Fail "C8 upgrade-start exit $($w.Result.ExitCode)" }
+    $createCnt = Get-SchtasksCreateCount $w.StubDir
+    if ($createCnt -lt 1) { Add-Fail "C8/M-14 upgrade-start expected >=1 /Create got $createCnt" }
     $chg = Get-SchtasksChangeCount $w.StubDir
-    if ($chg -lt 1) { Add-Fail "C8/M-14 expected schtasks /Change got count=$chg" }
+    if ($chg -lt 1) { Add-Fail "C8/M-14 expected schtasks /Change got count=$chg (create=$createCnt)" }
     $xmlOnDisk = Join-Path $w.Install "tools\tmp\checkpoint-daily-backup-task.xml"
     if (Test-Path -LiteralPath $xmlOnDisk) { Add-Fail "C8/M-14 left task XML on disk after success" }
     $ul = Join-Path $w.Install "logs\upgrade.log"
