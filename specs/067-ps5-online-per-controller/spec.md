@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (plan **r2**, 2026-12-29). **0 open clarify questions** (locked by بن technical, 2026-12-29 ~04:57). **STOP before implement**. **NO PR this push**. **NO product / test / migration code this push**. Only `develop` implements after approval.
+**Status**: Stage 1 Spec Kit — plan **r3** (closes REPORT-r2 NO-GO). **0 open clarify questions** (بن technical ~04:57 + amendments ~05:06). **STOP before implement**. **NO PR this push**. **NO product code**.
 
 **Input**: Owner decision (صادق, 2026-12-29 04:48 Tehran, `t2640u`, relayed by Ben): in this release, every per-controller console **base** rate — online **and** offline — for PS5 must be complete, editable, saved, and used by billing. Binding UX spec: `/cursor/stores/bot/briefs/ps5-online-per-controller/04-rates.md` (sha256 `b60235e6736048f039ff7e389020ef506997c268df57443731f6b87609759279`) — D-R1: all **16** console base-rate cells (1–4 controllers × online/offline × day/night) editable, saved, and used at session start. **Server only**; front-end rates page (`wwwroot/**`) is out of this PR.
 
@@ -18,12 +18,13 @@
 
 After Stage 3 (post-GO):
 
-1. **Console-kind groups** (not only fixed ids `console` / `table`) store and resolve **online** base rates per controller count 1–4, same as offline and same as existing `console` / `table` behaviour today.
-2. **PS5** (`groupId` `ps5`, `StationKind.Console`) accepts PUT with four distinct online cells (day + night × player counts) without duplicate-key 400s; GET returns per-count online values.
-3. **Billing** uses the session’s player count for PS5 online segments when resolving tariffs (live card and in-flight segments), while **existing `RateCardSnapshotEntity` JSON** and **pre-migration live DB rows** keep pricing **bit-identical** until a manager edits rates.
-4. **Data migration** expands each legacy PS5 online `rate_lines` row (`PlayerCount` null) into rows for counts 1–4 with the **same** `HourlyToman`, for both base (`IsSpecialBand = false`) and special-hours band (`IsSpecialBand = true`). Disposition of the legacy null row is **pending clarify**.
-5. **Per-game tariffs** (`GameTariffService`) remain online count-less for this release; design must allow later online per-count game rates without rework (**plan.md** extension note).
-6. UI showing «—» for PS5 online &gt;1 (`app.js:8760–8761`) is **out of scope** (separate web PR).
+1. **Group-default** PS5 online base rates per controller 1–4: editable, saved in `rate_lines`, used at session start (D-R1 / UX `04-rates.md`).
+2. **Admin** uses `StationKind.Console` (+ `table` id); **billing** recognizes `ps5` by group id like `console`/`table` (plan BL-3 **(i)**).
+3. **Legacy snapshots** (null PS5 online rows only): counts 1–4 bill via the null row; **per-count cards** strict exact match (Q5-A amended). Live DB after Up: strict only.
+4. **Migration** (Q1-A amended): `WHERE NOT EXISTS` copy from null; delete null when four counts exist; **Down** always one null per band (count-1 if unequal), idempotent; snapshots table untouched.
+5. **Seed / reset** insert 8 PS5 online per-count rows (170_000 / 220_000), not null.
+6. **Per-game** online stays one row; `console-options` keeps **Online** (F-2). **Station/game rate layers** out of scope — `plan.md` § Resolver extensibility.
+7. UI (`wwwroot/**`) **out of scope**.
 
 ---
 
@@ -35,7 +36,7 @@ After Stage 3 (post-GO):
 
 ### Stage 3 allow-list (planned; not this push)
 
-See `plan.md`. Summary: `Catalog.cs` / new billing policy helper, `ConsoleTableRateAdminService`, `RateConfigService` (if needed), `GameTariffService.ConsoleRateKeysAsync` filter adjustment, one migration `067Ps5OnlinePerController`, Postgres migration tests, billing + HTTP behavioural tests, `AppDbContextModelSnapshot.cs` if schema-unchanged migration still touches snapshot.
+See `plan.md` r3: `Catalog.cs`, `ConsoleTableRatePolicy`, `PilotSeed`/`GameTimerReference` cards, `RateConfigService.PilotSeedLines`, `ConsoleTableRateAdminService`, `GameTariffService`, `LiveDatabaseReset`, migration **`067Ps5OnlinePerController`** after **065 AuthEpoch**, legacy-snapshot + bill-literal + migration tests on `gameclub_test_*`.
 
 ### Strictly forbidden (Stage 3)
 
@@ -43,7 +44,7 @@ See `plan.md`. Summary: `Catalog.cs` / new billing policy helper, `ConsoleTableR
 - `PackageRemoval*`
 - Invented Persian product copy
 - Weakening money tests or new `Skip=`
-- Per-game online per-count behaviour (owner deferred)
+- Per-game or **station-layer** online per-count (owner deferred; group-default only in 067)
 - Opening / closing / merging a PR in Stage 1
 
 ---
@@ -156,8 +157,8 @@ Duplicate effective keys, player count &lt;1 or &gt;4, non-positive rates still 
 ## Non-goals
 
 - Operator rates UI (`wwwroot/**`).
-- Per-game online per-controller rates.
-- New weekday/special-day **DB** tables (none on `main`).
+- **Station-specific** overrides (e.g. VIP station rates) and **per-game** per-controller rates (e.g. FC27); owner precedence between those layers still open (`plan.md` § Resolver extensibility).
+- Weekday/special-day **DB** tables (none on `main`).
 - PC / VR online player-count pricing.
 
 ---
@@ -165,7 +166,7 @@ Duplicate effective keys, player count &lt;1 or &gt;4, non-positive rates still 
 ## Implement gates (record only)
 
 1. **`PR-R1`** (rates UI / release train named by owner) merged before Stage 3 implement (`plan.md`).
-2. **No concurrent migration PR** — wait until latest `main` migration PR merges (`main` head migration: `20261223235021_057FirstRunSetupAndCleanInstaller` at `8817b74f`).
+2. **Migration order**: **065 `AuthEpoch`** merged first; **067** later timestamp; one migration PR at a time; regenerate Designer/snapshot after rebase (F-5).
 3. Explicit `APPROVED: implement specs/067-ps5-online-per-controller`.
 
 ---
@@ -182,4 +183,12 @@ Duplicate effective keys, player count &lt;1 or &gt;4, non-positive rates still 
 | **Q4** | **A** | `rate_lines` only (base + band). |
 | **Q5** | **A** | Fail-closed, exact `PlayerCount` match only. |
 
-Question roster: `clarify-questions.md` (**RESOLVED**).
+**Amendments (بن technical, 2026-12-29 ~05:06)** — supersede where noted:
+
+| Topic | Ruling |
+| --- | --- |
+| **Legacy snapshot (amends Q5)** | Rule applies **only** when the card has **no** PS5 online per-count rows and **has** the null row — counts 1–4 use that null row. Cards with per-count rows: strict exact match; missing count → `tariff_not_found`, never 0 or another price. Tests: hand literals; open, paused, pending at `FrozenAtUtc`, checkout, transfer preview, hall grid; 1–4 day/night/cross 08:30; mutants for rule removed / over-applied. |
+| **BL-3 (amends Q2)** | **(i)** Billing: `ps5` by id like `console`/`table` in `TariffKey` / resolver. Admin PUT/GET: `StationKind.Console`; `table` keeps id path. |
+| **Down (amends Q1)** | Always restore **exactly one** null row per band; amount = **count 1** when counts differ; skip if null exists; idempotent; `rate_lines.Id` need not match. |
+
+Report: `REPORT-r2.md` sha256 `cf362d42918e257f296f3379a54fdf9b3831371c19a3449c0db2e0679d9f6899`. Roster: `clarify-questions.md` (**RESOLVED**).

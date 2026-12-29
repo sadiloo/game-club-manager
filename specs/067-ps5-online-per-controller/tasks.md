@@ -1,96 +1,94 @@
 # Tasks: PS5 online per-controller base rates (067)
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (plan **r3**)  
 **Branch**: `cursor/ps5-online-per-controller`  
-**Status**: Stage 1 plan **r2** — tasks updated; **STOP before implement**.  
-**Rule**: TDD — **RED tests first** on base `8817b74f`, then GREEN allow-list only. Fence: `plan.md` Stage 3 allow-list. **OFF** `wwwroot/**`. One migration. Zero invented Persian. `PackageRemoval*` untouched.
+**Status**: Stage 1 — **STOP before implement**.  
+**Rule**: TDD RED→GREEN; allow-list only; **no `wwwroot/**`**; one migration after **065 AuthEpoch**; `gameclub_test_*` for DB tests.
 
-**Clarify**: **0 open** — Q1–Q5 locked بن (technical), 2026-12-29 ~04:57 (`spec.md` § Clarifications).
-
----
-
-## Phase 0 — Gates (before any product edit)
-
-- [ ] T000 Confirm **PR-R1** merged on `main` (owner release gate)
-- [ ] T001 Confirm **no other migration PR** in flight; rebase to latest `main` migration
-- [ ] T002 Confirm explicit `APPROVED: implement specs/067-ps5-online-per-controller`
-- [ ] T003 Confirm **0 open clarify questions**; Q1–Q5 locks in `spec.md` § Clarifications still hold
-- [ ] T004 [P] Re-read Stage 3 allow-list; tree has no out-of-fence edits
-
-**Checkpoint**: No code until T000–T004 pass.
+**Clarify**: **0 open** — Q1–Q5 + amendments (~05:06) in `spec.md` § Clarifications.
 
 ---
 
-## Phase 1 — RED tests (billing, no admin green yet)
+## Phase 0 — Gates
 
-**File**: `tests/GameClub.Billing.Tests/Ps5OnlinePerControllerBillingTests.cs` (NEW)
-
-- [ ] T1.1 `TariffKey.ForSegment` ps5 online 2 players yields key with `PlayerCount == 2` — **RED on base** (**M-05**)
-- [ ] T1.2 `RateResolver` after synthetic card with per-count PS5 online lines returns different hourlies for 1 vs 2 players — **RED on base**
-- [ ] T1.3 **Equivalence**: snapshot/card built from legacy null PS5 online lines prices session X; replay with same snapshot JSON after policy change → identical total (**M-08**)
-- [ ] T1.4 `console` / `table` online 2p keys still per-count — green on base (guard **M-09**)
-
-**Checkpoint**: T1.1–T1.2 fail for right reason on `8817b74f`.
+- [ ] T000 **PR-R1** merged on `main`
+- [ ] T001 **065 `AuthEpoch`** on `main`; no concurrent migration PR; 067 timestamp > latest migration after rebase (F-5)
+- [ ] T002 `APPROVED: implement specs/067-ps5-online-per-controller`
+- [ ] T003 Clarify + amendments still locked in `spec.md`
+- [ ] T004 Stage 3 allow-list only (`plan.md` r3)
 
 ---
 
-## Phase 2 — RED tests (HTTP admin)
+## Phase 1 — Billing RED (`Ps5OnlinePerControllerBillingTests.cs`)
 
-**File**: `tests/GameClub.Server.Tests/Ps5OnlinePerControllerAdminTests.cs` (NEW)
-
-**Harness**: `[Collection("server")]`, manager client, `S3TestHelpers.ResetAsync`.
-
-- [ ] T2.1 PUT ps5 with four online day cells (counts 1–4, distinct valid hourlies) → **200** — **RED on base** (duplicate 400 today, **M-06** inverse)
-- [ ] T2.2 GET ps5 reflects four distinct `onlineDay` values in `rows` — **RED on base** (**M-07**)
-- [ ] T2.3 PUT ps5 duplicate online day 1p → **400** (**M-06**)
-- [ ] T2.4 PUT ps5 online playerCount 0 or 5 → **400**
-- [ ] T2.5 After T2.1, start PS5 online 2p session quote uses 2-player online day rate — **RED on base** (**M-01**)
-
-**Checkpoint**: T2.1 fails on base (400 duplicate).
+- [ ] T1.1 `SupportsOnlinePlayerCountByGroupId("ps5")` true; `TariffKey.ForSegment` ps5 online 2p → count 2 (**MK-06**)
+- [ ] T1.2 `console` / `table` / PC keys unchanged; build card from PS5 per-count lines — no throw (BL-3 i)
+- [ ] T1.3 **Legacy-null rule**: snapshot with null only — 1p–4p day/night/cross 08:30 hand literals unchanged (**MK-04**)
+- [ ] T1.4 **Strict per-count**: card with per-count rows, count 2 missing → `tariff_not_found` (**MK-05**)
 
 ---
 
-## Phase 3 — Migration RED + GREEN
+## Phase 2 — Legacy snapshot + bill literals RED
 
-**File**: `tests/GameClub.Server.Tests/Ps5OnlinePerControllerMigrationTests.cs` (NEW)
+**Files**: `Ps5OnlinePerControllerLegacySnapshotTests.cs`, `Ps5OnlinePerControllerBillLiteralTests.cs`
 
-Pattern: `PcInternetRatesMigrationTests.cs` — isolated `gameclub_test_*`, `Migrate`, `IMigrator`.
-
-- [ ] T3.1 **Amount audit — before Up**: assert full PS5 online table matches `plan.md` §4.1 **Before Up** (2 rows: day/night null @ 170_000 / 220_000)
-- [ ] T3.2 **Up**: assert §4.1 **After Up** (8 rows, no null); hourlies unchanged (**M-02**, **M-03**)
-- [ ] T3.3 **Down**: assert row set matches **Before Up** exactly (**Q1-A**)
-- [ ] T3.4 **Round-trip — Up then Down**: identical `(GroupId, PlayMode, IsSpecialBand, PlayerCount, HourlyToman)` as pre-Up capture (**Q1-A**)
-- [ ] T3.5 Post-Up billing equivalence: `RateConfigService.LoadAsync` card prices ps5 online 2p same as pre-Up null-key quote (**US4**); exact `PlayerCount` only (**Q5-A**)
-
-**Checkpoint**: T3.1 fails before migration exists.
+- [ ] T2.1 Legacy snapshot: open session paths (a) — counts 1–4, day, night, cross-band
+- [ ] T2.2 Pending bill recompute at `FrozenAtUtc` (b)
+- [ ] T2.3 Paused session (c); checkout (d); transfer preview (e); hall grid `BuildCharge` (f) (BL-1)
+- [ ] T2.4 Bill literals: 37 min, rounding on, percent+fixed (percent first, PO row 64), 100% discount — hand toman vs pre-upgrade legacy snapshot; post-migration live card unchanged amounts when equal per-count
+- [ ] T2.5 Mid-session count change 1→3 on post-edit per-count snapshot uses 3-count rate
 
 ---
 
-## Phase 4 — GREEN product (allow-list only)
+## Phase 3 — Migration RED (`Ps5OnlinePerControllerMigrationTests.cs`, `gameclub_test_*`)
 
-- [ ] T4.1 Add `ConsoleTableRatePolicy` (or equivalent) in Billing
-- [ ] T4.2 Wire `TariffKey.Create` / `ForSegment` to policy (**M-05**)
-- [ ] T4.3 Update `ConsoleTableRateAdminService` validate/upsert/load (**M-07**)
-- [ ] T4.4 Adjust `GameTariffService.ConsoleRateKeysAsync` per plan §5 (no online game per-count)
-- [ ] T4.5 Add EF migration `067Ps5OnlinePerController` + designer + snapshot if needed
-- [ ] T4.6 Implement Down: restore null row, remove per-count copies when equal (**Q1-A**)
+- [ ] T3.1 Pre-067 schema/data: seed/null fixture **123_000** / **234_000**; capture full `rate_lines` dump
+- [ ] T3.2 **Up**: only PS5 online rows change; amounts copied from null, not constants (**MK-01**); band copied (**MK-02**); null deleted (**MK-03**)
+- [ ] T3.3 Pre-existing count row kept (same + different amount); Up twice no-op (**MK-12**)
+- [ ] T3.4 **Down**: always one null per band; count-1 when unequal (**MK-11**); idempotent twice (**MK-08**); Up→Down row round-trip
+- [ ] T3.5 `rate_card_snapshots` byte-identical after Up and Down (F-3)
+- [ ] T3.6 Fresh DB → migrate → seed → 8 PS5 online rows, no null; 3p quote **170_000** (BL-2)
 
-**Checkpoint**: Phase 1–3 tests green. No `wwwroot` edits.
-
----
-
-## Phase 5 — Mutant / regression sweep
-
-- [ ] T5.1 Run VariantCWave2 console-table rate tests — still green (**M-09**)
-- [ ] T5.2 Game tariff tests — online still single-row per title (**M-10**)
-- [ ] T5.3 Document manual mutant checklist in PR body (M-01..M-10) — each mapped to test name
-- [ ] T5.4 `scripts/agent/test.sh all` green
-
-**Checkpoint**: Ready for review PR (opened by `develop` / owner process, not Stage 1).
+**Checkpoint (F-4)**: T3.2+ fail until migration + product exist; T3.1 passes on pre-067 migration level.
 
 ---
 
-## Phase 6 — Deliverables hygiene
+## Phase 4 — Admin RED (`Ps5OnlinePerControllerAdminTests.cs`)
 
-- [ ] T6.1 Every touched file ends with LF — verify `tail -c1 <file> | xxd` shows `00000000: 0a`
-- [ ] T6.2 PR description: summary / spec rules / files / tests / not done / open questions (per AGENTS.md)
+- [ ] T4.1 PUT ps5 four online **day** + four **night** → **200** (**MK-10**)
+- [ ] T4.2 GET per-count online day/night distinct (**MK-10** mirror load)
+- [ ] T4.3 Duplicate / invalid count / ≤0 → **400**; operator → **403** (F-6)
+- [ ] T4.4 Partial PUT: missing count → start quote **409** `tariff_not_found` (F-7)
+
+---
+
+## Phase 5 — Game keys RED
+
+- [ ] T5.1 `ConsoleRateKeysAsync` includes `(Online, null)` when PS5 has only per-count online base rows (**MK-09**)
+- [ ] T5.2 console-options + manager title list still show Online before/after Up (F-2)
+
+---
+
+## Phase 6 — GREEN (allow-list)
+
+- [ ] T6.1 `ConsoleTableRatePolicy` + `Catalog.cs` legacy-null lookup + group-id policy (BL-3 i)
+- [ ] T6.2 `ConsoleTableRateAdminService` (Kind on admin)
+- [ ] T6.3 Seed: `PilotSeedLines`, `CreateCard`, `CreatePs5Card`, `LiveDatabaseReset`
+- [ ] T6.4 `GameTariffService.ConsoleRateKeysAsync` (F-2)
+- [ ] T6.5 Migration `067Ps5OnlinePerController` + Designer + snapshot after rebase
+- [ ] T6.6 Fix tests that assumed PS5 online null rows (same amounts, stricter)
+
+---
+
+## Phase 7 — Mutants + regression
+
+- [ ] T7.1 All **MK-01..MK-12** killed by named tests (§8 plan)
+- [ ] T7.2 `VariantCWave2*` console/table; PC; game online single-row unchanged (GO 6)
+- [ ] T7.3 `scripts/agent/test.sh all` green (GO 7–8)
+
+---
+
+## Phase 8 — Hygiene
+
+- [ ] T8.1 `tail -c1 <file> | od -An -tx1` → ` 0a` on every changed file
+- [ ] T8.2 PR body per AGENTS.md
