@@ -406,7 +406,9 @@ function Wait-CiServerPortFree([int]$Port, [int]$TimeoutSec) {
     throw "TCP port 127.0.0.1:${Port} still in use after ${TimeoutSec}s; orphaned GameClub.Server must be stopped before continuing."
 }
 
-function Stop-OrphanedGameClubTestHosts() {
+function Stop-OrphanedGameClubTestHosts([string]$Reason = "") {
+    . (Join-Path $PSScriptRoot "ci-gameclub-testhost-stop.ps1")
+    Stop-CiOrphanedGameClubTestHostProcesses -Reason $Reason
     foreach ($p in Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'GameClub\.Server\.TestHost' }) {
         Write-PhaseLog "STOP_ORPHAN_TESTHOST pid=$($p.ProcessId)"
         Stop-ProcessTree -rootProcId $p.ProcessId
@@ -494,6 +496,8 @@ function Stop-LeftoverCiProcesses() {
 }
 
 function Stop-LeftoverCiFirewallPhaseProcesses([string]$Reason) {
+    Stop-CiManagedGameClubServerPids
+    Stop-OrphanedGameClubTestHosts -Reason $Reason
     foreach ($name in @("GameClub.Kiosk.Guard", "GameClub.Kiosk", "testhost")) {
         foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
             Write-Host "CI_FW_ORPHAN_KILL reason=$Reason name=$name pid=$($p.Id)"
@@ -540,6 +544,8 @@ function Assert-CiPipeAndProcessLeakFromLogs {
 }
 
 function Ensure-PcInternetFirewallBuildOutputs {
+    Stop-CiManagedGameClubServerPids
+    Stop-OrphanedGameClubTestHosts -Reason "fw-only-pre-build"
     $missing = New-Object System.Collections.Generic.List[string]
     $pairs = @(
         @{
@@ -741,7 +747,22 @@ function Invoke-DotNetWithWatchdog {
     }
     $proc = Start-Process @startParams
     $null = $proc.Handle
-    $exited = $proc.WaitForExit($timeoutMs)
+    $waitDeadline = (Get-Date).AddMilliseconds([double]$timeoutMs)
+    $exited = $false
+    while (-not $proc.HasExited -and (Get-Date) -lt $waitDeadline) {
+        $sliceMs = [Math]::Min(30_000, [int](($waitDeadline - (Get-Date)).TotalMilliseconds))
+        if ($sliceMs -le 0) { break }
+        $exited = $proc.WaitForExit($sliceMs)
+        if ($exited) { break }
+        if (-not [string]::IsNullOrWhiteSpace($StdOutLog) -and (Test-Path -LiteralPath $StdOutLog)) {
+            $progressLine = Get-Content -LiteralPath $StdOutLog -Tail 1 -ErrorAction SilentlyContinue
+            if ($progressLine) {
+                Write-Host "CI_PHASE_PROGRESS phase=$PhaseName $progressLine"
+                Write-PhaseLog "CI_PHASE_PROGRESS phase=$PhaseName $progressLine"
+            }
+        }
+    }
+    $exited = $proc.HasExited
     if (-not $exited) {
         $elapsedSec = [int]($timeoutMs / 1000)
         $msg = "CI_WATCHDOG_TIMEOUT $PhaseName after ${elapsedSec}s"
@@ -946,6 +967,7 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $fwFilter,
+        "--blame-hang", "--blame-hang-timeout", "5m", "--blame-hang-dump-type", "none",
         "--logger", "trx;LogFileName=kiosk-windows-pc-internet-firewall.trx",
         "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"

@@ -20,6 +20,7 @@ namespace GameClub.Kiosk.Windows.IntegrationTests.Guard;
 /// Behavioural durability tests for <see cref="GuardWatchdogLog"/> (spec 030 / ADJ-1..ADJ-5).
 /// Runs on real Windows net48 under Category=PcInternetFirewall.
 /// </summary>
+[Collection(PcInternetFirewallWindowsIntegrationCollection.Name)]
 [Trait("Category", "PcInternetFirewall")]
 public sealed class GuardWatchdogLogTests
 {

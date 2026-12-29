@@ -44,11 +44,39 @@ function Get-NewestVstestDiagLastLine([string]$dir) {
     }
 }
 
+function Get-LastVstestConsoleProgressLine([string]$repoRoot) {
+    $artifactRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE } else { $repoRoot }
+    $consoleLog = Join-Path $artifactRoot "artifacts/kiosk-windows-pc-internet-firewall-console.log"
+    if (-not (Test-Path $consoleLog)) { return "" }
+    try {
+        $lines = Get-Content -Path $consoleLog -Tail 40 -ErrorAction SilentlyContinue | Where-Object {
+            $_ -match '\[(PASS|FAIL|SKIP)\]' -or $_ -match '^\s*Passed ' -or $_ -match 'CI_PHASE_PROGRESS'
+        }
+        if (-not $lines -or $lines.Count -eq 0) { return "" }
+        return [string]$lines[-1]
+    } catch {
+        return ""
+    }
+}
+
 function Write-HeartbeatLine {
     $utc = (Get-Date).ToUniversalTime().ToString("u")
     $phaseTail = Get-LastLineOfFile -path $PhaseLogPath
     $diagTail = Get-NewestVstestDiagLastLine -dir $LogDir
-    $line = "HEARTBEAT utc=$utc lastPhase=$phaseTail lastDiag=$diagTail"
+    $vstestTail = ""
+    $phaseText = ""
+    if (Test-Path $PhaseLogPath) {
+        $phaseText = [string]::Join("`n", @(Get-Content -Path $PhaseLogPath -Tail 200 -ErrorAction SilentlyContinue))
+    }
+    $fwOpen = ($phaseText -match 'START dotnet-test-pc-internet-firewall') -and ($phaseText -notmatch 'END dotnet-test-pc-internet-firewall')
+    if ($fwOpen) {
+        $vstestTail = Get-LastVstestConsoleProgressLine -repoRoot $deadmanRepoRoot
+    }
+    $line = if ([string]::IsNullOrWhiteSpace($vstestTail)) {
+        "HEARTBEAT utc=$utc lastPhase=$phaseTail lastDiag=$diagTail"
+    } else {
+        "HEARTBEAT utc=$utc lastPhase=$phaseTail lastVstest=$vstestTail lastDiag=$diagTail"
+    }
     try { Add-Content -Path $HeartbeatLogPath -Value $line -Encoding UTF8 } catch { }
     Write-Host $line
 }
