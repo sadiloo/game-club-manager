@@ -176,7 +176,7 @@ Assert: `409`, `Status==confirmed`, `CloseRecordId==closeId`, 0 `invoice.void` a
   2. `BeginTransactionAsync`.
   3. **`SELECT … FROM invoices WHERE … FOR UPDATE`** (parent row).
   4. If `invoice.Status == "void"` → `409 invoice_voided` (rollback).
-  5. Lock/update `payment_lines` (replace bare `ExecuteUpdateAsync` first).
+  5. Atomic `ExecuteUpdateAsync` on `payment_lines` only **after** invoice `FOR UPDATE` (never `ExecuteUpdate` before parent lock; never load/save line without atomic pending check).
 - **TC-V06 (sequential killer):** void commits → confirm/reject → `409 invoice_voided`, line stays `Pending`, 0 terminal C2C side rows/audits.
 - **TC-V06 (barrier):** external invoice `FOR UPDATE`; queue void + C2C; record **winner** by **HTTP response completion order**, cross-checked with **committed `AuditLog` timestamps** (`invoice.void` vs `payment.card_to_card_*`) so ties cannot make asserts ambiguous:
   - Void finished first: C2C `409`, `Pending`.
@@ -323,6 +323,8 @@ Stage 3 **T200** must kill every row. No source-regex proofs. **`M-V17` removed*
 | M-V26 | VoidAsync | Restock failure does not roll back | TC-V04 | Interceptor on `CatalogItemEntity` update | Fresh ctx: wallet/loyalty/`confirmed`/stock unchanged |
 | M-V27 | `OperatorShiftGate.EnsureOpenShiftForMoneyAsync` / working-day confirm | Omit `pg_advisory_xact_lock(WorkingDayCloseAdvisoryLock)` **or** acquire advisory **after** `customer_members` lock when `!ShiftsEnabled` | **T041c** (a)(b) session | External M lock + close; `pg_locks` on advisory vs M vs checkout | Checkout blocks on advisory without M; no `40P01`; (a) post-release void path |
 | M-V28 | Buffet-only gate placement | Call `EnsureOpenShiftForMoneyAsync` **outside** `WithOpenSaleLockAsync` tx (autocommit) | **T041c** (b) buffet-only | Close holds advisory on M; buffet checkout in flight | `pg_locks`: buffet waits on advisory; no `open_sales`/M held; else mutant exposes inversion |
+| M-V29 | C2C confirm/reject | Under invoice lock, load/save `payment_lines` instead of conditional `ExecuteUpdateAsync` | `R21CardToCardRaceTests` | Two concurrent confirm/reject on same pending line | Exactly one `204` (or reject success) and one `409 not_pending`; reject path `auditDelta==1` |
+| M-V30 | Panel LD-04 inline | Static `#voidInvoiceClosedWarning` with class `.cp-warning` in `index.html` while hidden | `S51_04_CpLayerJsTests` | jsdom F4 transfer sheet (no game): `.cp-warning` must be absent | Selftest `M-F4-WARNING absent` passes |
 
 ---
 
