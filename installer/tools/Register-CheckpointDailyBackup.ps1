@@ -13,6 +13,15 @@ $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 . (Join-Path $PSScriptRoot "checkpoint-setup-exit-codes.ps1")
 
+function Complete-RegisterCheckpointDailyBackup([int] $ExitCode) {
+    $global:CheckpointRegisterScriptExitCode = $ExitCode
+    # When invoked via "&" from server-postinstall, exit must not terminate the host runspace.
+    if ((Get-PSCallStack).Count -gt 2) { return }
+    exit $ExitCode
+}
+
+$global:CheckpointRegisterScriptExitCode = 0
+
 if ([string]::IsNullOrWhiteSpace($BackupScriptPath)) {
     $BackupScriptPath = Join-Path $PSScriptRoot "backup-daily.ps1"
 }
@@ -33,17 +42,21 @@ try {
         -InternalTestPreflightThrow:$InternalTestPreflightThrow
     if ($result.Success) {
         Write-Host "Register-CheckpointDailyBackup: task=CheckpointDailyBackup tehran=09:00"
-        exit 0
+        Complete-RegisterCheckpointDailyBackup 0
+        return
     }
     if ($FailureMode -eq "WarnUpgrade") {
         Write-Host "Register-CheckpointDailyBackup: warn task=CheckpointDailyBackup failure suppressed"
-        exit 0
+        Complete-RegisterCheckpointDailyBackup 0
+        return
     }
-    exit [int]$script:CheckpointSetupExitFailBackup
+    Complete-RegisterCheckpointDailyBackup ([int]$script:CheckpointSetupExitFailBackup)
+    return
 } catch {
     if ($FailureMode -eq "WarnUpgrade") {
         Write-Host "Register-CheckpointDailyBackup: warn unexpected $($_.Exception.Message)"
-        exit 0
+        Complete-RegisterCheckpointDailyBackup 0
+        return
     }
     throw
 }

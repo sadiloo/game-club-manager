@@ -151,7 +151,7 @@ if "%FAIL%"=="1" (
   echo schtasks stub: forced create failure mode=%CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE% attempt=!NEXT! 1>&2
   exit /b 1
 )
->"%STATE%" echo taskPresent=1
+>>"%STATE%" echo taskPresent=1
 exit /b 0
 '@
 }
@@ -200,7 +200,7 @@ if [ "$FAIL" = "1" ]; then
   echo "schtasks stub: forced create failure mode=$CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE attempt=$NEXT" >&2
   exit 1
 fi
-echo taskPresent=1 > "$STATE"
+echo taskPresent=1 >> "$STATE"
 exit 0
 '@
 }
