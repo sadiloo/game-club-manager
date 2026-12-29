@@ -244,6 +244,7 @@ function Copy-Tools([string] $Install) {
     [void][System.IO.Directory]::CreateDirectory((Join-Path $Install "backups"))
     [void][System.IO.Directory]::CreateDirectory((Join-Path $Install "Server"))
     [void][System.IO.Directory]::CreateDirectory((Join-Path $Install "PostgreSQL\bin"))
+    [void][System.IO.Directory]::CreateDirectory((Join-Path $Install "tools\tmp"))
     $marker = @{
         layout      = "unified"
         installRoot = $Install
@@ -335,6 +336,12 @@ function Start-Service {
     `$global:CpSvc.Status = 'Running'
 }
 function Stop-Service { param([string] `$Name, `$Force, `$ErrorAction) `$global:CpSvc.Status = 'Stopped' }
+function New-Service {
+    param([string] `$Name, `$BinaryPathName, `$DisplayName, `$StartupType, `$DependsOn, `$ErrorAction)
+    return [pscustomobject]@{ Name = `$Name; Status = 'Stopped' }
+}
+function New-NetFirewallRule { param([string] `$DisplayName) return [pscustomobject]@{ DisplayName = `$DisplayName } }
+function Get-NetFirewallRule { param([string] `$DisplayName, `$ErrorAction) return `$null }
 . '$escaped' @args
 Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
 if ((`$null -ne `$LASTEXITCODE) -and (`$LASTEXITCODE -ne 0)) { exit `$LASTEXITCODE }
@@ -621,7 +628,10 @@ try {
     $upgradeLog = Join-Path $w.Install "logs\upgrade.log"
     if (-not (Test-Path -LiteralPath $upgradeLog)) { Add-Fail "C2 missing upgrade.log" }
     else {
-        $lines = @([System.IO.File]::ReadAllLines($upgradeLog) | ForEach-Object { if ($_ -match '^\d{4}-\d{2}-\d{2}T.*\s+(.*)$') { $Matches[1] } else { $_ } })
+        $rawLines = [System.IO.File]::ReadAllLines($upgradeLog)
+        $lines = @($rawLines | ForEach-Object {
+                if ($_ -match 'CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED') { $_ -replace '^\d{4}-\d{2}-\d{2}T\S+\s+', '' } else { $_ }
+            })
         $warnIdx = -1
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -match '^CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED ') { $warnIdx = $i; break }

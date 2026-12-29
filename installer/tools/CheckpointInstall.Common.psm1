@@ -527,8 +527,9 @@ function Write-CheckpointRegisterHostDiagnostic {
         if ($val -match '\s') { $val = $val -replace '\s+', '_' }
         $parts.Add("${key}=$val") | Out-Null
     }
-    # Write-Output (not Write-Host) so CI/harness stdout redirection captures diagnostics on PS 5.1.
-    Write-Output "$Prefix $($parts -join ' ')"
+    $line = "$Prefix $($parts -join ' ')"
+    # Stderr is captured by harness Start-Process redirects on PS 5.1 (Write-Host/Write-Output are not).
+    [Console]::Error.WriteLine($line)
 }
 
 function Remove-CheckpointRegisterProbeFile {
