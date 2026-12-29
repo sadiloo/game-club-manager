@@ -9467,14 +9467,23 @@ function cpThemeInit() {
   obs.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
 }
 
+function navPendingTabAccName(count) {
+  if (count <= 0) return "در انتظارها";
+  return "در انتظارها، " + navFaCount(count) + " مورد";
+}
+
 function navSyncBottomNav(pageId) {
   var bar = document.getElementById("navBottomNav");
   if (!bar) return;
   var moreActive = NAV_MORE_PAGES.indexOf(pageId) >= 0;
+  var pendingN = navPendingCount();
   bar.querySelectorAll(".nav-bottom-tab").forEach(function (btn) {
     var t = btn.getAttribute("data-nav-target");
-    if (t === "more") btn.setAttribute("aria-current", moreActive ? "page" : "false");
-    else btn.setAttribute("aria-current", t === pageId ? "page" : "false");
+    if (t === pageId && !moreActive) btn.setAttribute("aria-current", "page");
+    else if (t === "more" && moreActive) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+    if (t === "pending") btn.setAttribute("aria-label", navPendingTabAccName(pendingN));
+    else btn.removeAttribute("aria-label");
   });
 }
 
@@ -9484,19 +9493,22 @@ function navBuildBottomNav(role) {
   ul.replaceChildren();
   var tabs = [
     { id: "hall", label: "سالن", icon: "hall" },
-    { id: "customers", label: "مشتریان", icon: "customers" },
     { id: "pending", label: "در انتظارها", icon: "pending", badge: true },
-    { id: "shift", label: "شیفت", icon: "shift" },
+    { id: "customers", label: "مشتریان", icon: "customers" },
+    { id: "shift", label: "شیفت و صندوق", icon: "shift" },
     { id: "more", label: "بیشتر", icon: "more" },
   ];
   tabs.forEach(function (tab) {
     var li = document.createElement("li");
-    li.setAttribute("role", "presentation");
     var btn = document.createElement("button");
     btn.type = "button";
     btn.className = "nav-bottom-tab";
-    btn.setAttribute("role", "tab");
     btn.setAttribute("data-nav-target", tab.id);
+    if (tab.id === "more") {
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.setAttribute("aria-expanded", "false");
+      btn.setAttribute("aria-controls", "cpMoreSheet");
+    }
     var icon = document.createElement("span");
     icon.className = "nav-item-icon nav-icon-" + tab.icon;
     icon.setAttribute("aria-hidden", "true");
@@ -9518,20 +9530,105 @@ function navBuildBottomNav(role) {
   });
 }
 
-async function navOpenMoreSheet(role) {
-  var rows = [{ id: "reports", title: NAV_PAGE_LABELS.reports }];
-  if (navIsManagerRole(role)) {
-    rows.push({ id: "settings", title: NAV_PAGE_LABELS.settings });
-    rows.push({ id: "security", title: NAV_PAGE_LABELS.security });
+function navMoreThemeRowLabel() {
+  return cpReadTheme() === "dark" ? "تم روشن" : "تم تیره";
+}
+
+function navFocusPageTitle() {
+  var title = document.getElementById("navPageTitle");
+  if (title) {
+    title.setAttribute("tabindex", "-1");
+    try {
+      title.focus();
+    } catch (_) {}
+    return;
   }
-  rows.push({ id: "logout", title: "خروج", action: "logout" });
-  var picked = await cpPick({ title: "بیشتر", rows: rows, cancelLabel: "بستن" });
-  if (!picked) return;
-  if (picked.id === "logout" || picked.action === "logout") {
+  var h1 = document.querySelector("#appHeader h1");
+  if (h1) {
+    h1.setAttribute("tabindex", "-1");
+    try {
+      h1.focus();
+    } catch (_) {}
+  }
+}
+
+async function navOpenMoreSheet(role) {
+  var moreBtn = document.querySelector('#navBottomNav .nav-bottom-tab[data-nav-target="more"]');
+  if (moreBtn) moreBtn.setAttribute("aria-expanded", "true");
+  var pick = null;
+  var destRows = [{ id: "reports", title: NAV_PAGE_LABELS.reports }];
+  if (navIsManagerRole(role)) {
+    destRows.push({ id: "settings", title: NAV_PAGE_LABELS.settings });
+    destRows.push({ id: "security", title: NAV_PAGE_LABELS.security });
+  }
+  await cpCustom({
+    title: "بیشتر",
+    cancelOnly: true,
+    cancelLabel: "بستن",
+    isNavMoreSheet: true,
+    initialFocusSelector: ".cp-more-dest-row",
+    onMount: function (api) {
+      var body = api.body;
+      body.className = "cp-custom-body cp-more-sheet-body";
+      destRows.forEach(function (row) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cp-more-dest-row";
+        btn.setAttribute("data-nav-target", row.id);
+        btn.textContent = row.title;
+        btn.addEventListener("click", function () {
+          pick = row.id;
+          api.closeSuccess();
+        });
+        body.appendChild(btn);
+      });
+      var themeBtn = document.createElement("button");
+      themeBtn.type = "button";
+      themeBtn.className = "cp-more-theme-row";
+      themeBtn.textContent = navMoreThemeRowLabel();
+      themeBtn.addEventListener("click", function () {
+        cpThemeToggle();
+        themeBtn.textContent = navMoreThemeRowLabel();
+        try {
+          themeBtn.focus();
+        } catch (_) {}
+      });
+      body.appendChild(themeBtn);
+      var logoutBtn = document.createElement("button");
+      logoutBtn.type = "button";
+      logoutBtn.className = "cp-more-logout-row";
+      logoutBtn.setAttribute("data-action", "logout");
+      logoutBtn.textContent = "خروج";
+      logoutBtn.addEventListener("click", function () {
+        pick = "logout";
+        api.closeSuccess();
+      });
+      body.appendChild(logoutBtn);
+    },
+    onClose: function (_reason, meta) {
+      if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+      if (meta && meta.desktopNavFocus) {
+        var app = document.getElementById("app");
+        var pageId = app ? app.getAttribute("data-nav-active") : "hall";
+        var side = document.querySelector('#navMenu .nav-item[data-nav-target="' + pageId + '"]');
+        if (side) {
+          try {
+            side.focus();
+          } catch (_) {}
+        } else {
+          navFocusPageTitle();
+        }
+      }
+    },
+  });
+  if (pick === "logout") {
     await logoutUser();
     return;
   }
-  navGo(picked.id);
+  if (pick) {
+    navGo(pick);
+    if (pick === "reports" || pick === "settings" || pick === "security") navFocusPageTitle();
+  }
 }
 
 var NAV_ITEMS = [
@@ -9600,13 +9697,18 @@ function navPaintBadge() {
     if (n <= 0) {
       el.classList.add("hidden");
       el.textContent = "";
-      el.removeAttribute("aria-label");
+      if (bid !== "navPendingBadgeBottom") el.removeAttribute("aria-label");
       return;
     }
     el.classList.remove("hidden");
     el.textContent = text;
-    el.setAttribute("aria-label", navFaCount(n) + " مورد در انتظار");
+    if (bid !== "navPendingBadgeBottom") {
+      el.setAttribute("aria-label", navFaCount(n) + " مورد در انتظار");
+    }
   });
+  if (typeof navSyncBottomNav === "function") {
+    navSyncBottomNav(document.getElementById("app")?.getAttribute("data-nav-active") || "hall");
+  }
 }
 
 function navCloseDrawer() {
