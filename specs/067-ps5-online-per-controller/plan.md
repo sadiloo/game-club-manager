@@ -1,11 +1,11 @@
-# Implementation Plan: Console per-count default rates (067) — **r4**
+# Implementation Plan: Console per-count default rates (067) — **r5**
 
 **Branch**: `cursor/ps5-online-per-controller` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
 **Input**:
 
-- REPORT-r2 NO-GO (`/cursor/stores/bot/briefs/ps5-online-per-controller/REPORT-r2.md`, sha256 `cf362d42918e257f296f3379a54fdf9b3831371c19a3449c0db2e0679d9f6899`) — closed in r3, re-verified under BL-3 **(ii)** in r4.
-- REPORT-r3-partial follow-ups (`/cursor/stores/bot/briefs/ps5-online/REPORT-r3-partial.md`, sha256 `24beae4f5b073522df94de3b60d79478558ff2d9ea65b7e157c169ed2469c840`) — **P-1..P-9** closed below.
+- REPORT-r4 NO-GO (`/cursor/stores/bot/briefs/ps5-online/REPORT-r4.md`, sha256 `b83a400d1bf062f26488fe1cb991047c2e5f16198b369b9568396e87be33b32a`) — **BL-R4-1** closed in r5.
+- REPORT-r2 / REPORT-r3-partial — closed in r3–r4.
 - Owner scope (صادق / Ben): **067 = bottom layer only** — group-default per-count online **and** offline matrices (1–4 controllers) for **every** `StationKind.Console` group (`ps5`, `console`, new groups such as `xbox`, …). Layers 1–2 (station price group, per-count game rates per console kind) are **spec 068** — not in 067.
 
 **Stage 1**: plan + tasks only. **STOP before implement.** **NO PR this push.**
@@ -18,56 +18,68 @@
 
 ---
 
-## Plan r4 — closure matrix
+## Plan r5 — closure matrix
 
 | ID | Status | Where |
 | --- | --- | --- |
-| **BL-1** Legacy snapshots + Q5 | **Closed** | §3 |
-| **BL-2** Seed / reset | **Closed** | §5 |
-| **BL-3** Billing `StationKind` | **Closed** | §1 option **(ii)** |
-| **BL-4** Migration safety | **Closed** | §4 (+ P-1, P-2, P-3) |
-| **BL-5** Literals + mutants | **Closed** | §3.1, §8 (+ P-8, P-9) |
-| **P-1** Down without count-1 | **Closed** | §4.2 |
-| **P-2** Duplicate null rows on Up | **Closed** | §4.1 |
-| **P-3** Up→Down round-trip wording | **Closed** | §4.2, `tasks.md` T3.4 |
-| **P-4** Legacy rule per slice + band lookup | **Closed** | §3 |
-| **P-5** Per-path literals | **Closed** | §3.2, `tasks.md` Phase 2 |
-| **P-6** No game on legacy paths | **Closed** | §3.2 |
-| **P-7** Reset null-row mutant | **Closed** | §5, §8 MK-15 / T3.6 |
-| **P-8** Literal table in plan | **Closed** | §3.1 |
-| **P-9** Slice / whole-card mutants | **Closed** | §8 MK-13, MK-14 |
+| **BL-R4-1** Night bands for new Console groups | **Closed** | §1.1, §8 MK-18 |
+| **F-R4-1** `RateCardBuilder` id set at construction | **Closed** | §1 |
+| **F-R4-2** §3.2 rows (c)–(f) aligned | **Closed** | §3.2 |
+| **F-R4-3** Migration fixture rounding note | **Closed** | §3.1 |
+| **F-R4-4** Kind-based per-count scope (no `table` id) | **Closed** | §1, §2, tasks T1.7 |
+| **BL-1..BL-5, P-1..P-9, MK-01..17** | **Closed** | r3–r4 |
 | **F-2** `ConsoleRateKeysAsync` | **Code-stage blocker** | §6 |
-| **F-3..F-7** | **Closed** | tasks + §4, §2 |
 
 ---
 
 ## Summary
 
-For every **console kind** station group: enable **group-default** per-count online base rates (admin + `rate_lines`), migrate legacy null online rows for **all** such groups, keep **legacy snapshot** sessions bill-identical via a per-slice null-row rule, refresh seeds/resets to per-count shape, and preserve `table` / PC / game-tariff behaviour. Billing learns console applicability from the **rate card snapshot** (console group id set), not hard-coded `ps5`/`console` ids.
+For every in-scope station group: enable **group-default** per-count matrices (admin + `rate_lines`), migrate legacy null online rows, keep legacy snapshots bill-identical (per-slice null rule), refresh seeds/resets, and preserve PC / game-tariff behaviour. **No hard-coded group ids** for per-count scope — only Kind rules + card id set at build time.
 
 ---
 
-## 1. Billing policy — BL-3 option **(ii)** (amends Q2-A)
+## 1. Billing policy — BL-3 option **(ii)** + **F-R4-4**
 
-`TariffKey.Create`, `ForSegment`, `RateResolver.Resolve`, and `RateCardBuilder.AddBase` / `AddBandRate` receive only **`groupId`** at the key layer — not `StationKind` from callers (`Catalog.cs:579–588`; `Sessions.cs`, `Accounts.cs`).
+`TariffKey.Create` / `ForSegment` run inside `RateCardBuilder.AddBase` / `AddBandRate` **before** a `RateCard` exists (`Catalog.cs:442, 454`). **`RateCardBuilder` must receive `onlinePerCountGroupIds` at construction** (or via a fluent method called before any `Add*`); `Build()` copies the set onto `RateCard.OnlinePerCountGroupIds`. **`TariffKey` uses the builder-held set** during `Add*`; on built cards, policy reads `RateCard.OnlinePerCountGroupIds`.
 
-**Locked (owner-approved)**: **Billing** treats online per-count keys as enabled when `groupId` is in the card's **`OnlinePerCountConsoleGroupIds`** set **or** `groupId` is the timed-table id (`table`) via existing table path. The set is built at **card/snapshot build time** from branch data: all `station_groups` with `Kind == StationKind.Console` (Billing stays DB-free; server passes ids when building `RateCard` from `rate_lines` + catalog). **Admin** PUT/GET uses **`StationGroupEntity.Kind == StationKind.Console`** (plus `table` id on allowed routes). New non-pilot groups (e.g. `xbox`) behave without code changes to id lists.
+Keep a **default overload** (pilot-id fallback or empty set + legacy `IsConsoleOrTableGroup`) for call sites **outside** the Stage 3 allow-list: `Sessions.cs:231` (`ValidateSession`) and `RateConfigService.DeserializeSnapshot` / legacy unit tests that construct `RateCardBuilder` without DB groups.
 
-**Implementation sketch**:
+**Per-count scope (Admin + Billing, identical)** — **F-R4-4**:
 
-- Extend `RateCard` with `IReadOnlySet<string> OnlinePerCountConsoleGroupIds` (or equivalent on a thin wrapper used by `RateResolver`).
-- `ConsoleTableRatePolicy.SupportsOnlinePlayerCount(groupId, card)` → `card.OnlinePerCountConsoleGroupIds.Contains(groupId)` OR `PilotSeed.TableGroupId` ordinal match for online counts.
-- Replace `PilotSeed.IsConsoleOrTableGroup(groupId)` in `TariffKey.Create` / online `ForSegment` with the policy above + legacy-null lookup (§3).
-- `RateConfigService.BuildCardFromDbLines` and snapshot deserialise paths supply the id set from the server's group query at build time (allow-list includes `RateConfigService.cs`).
+```text
+Kind == StationKind.Console
+  || (Kind == StationKind.TimedTable && Id != BuffetSaleConstants.VirtualGroupId)
+```
 
-**Tests**:
+Server builds **`OnlinePerCountGroupIds`** at card/snapshot time from `station_groups` matching that predicate. Billing stays DB-free; ids travel on the card. `ConsoleTableRatePolicy.SupportsOnlinePlayerCount(groupId, card)` → `card.OnlinePerCountGroupIds.Contains(groupId)`. Replace `PilotSeed.IsConsoleOrTableGroup` in `TariffKey` online paths + legacy-null lookup (§3).
+
+**Tests (billing)**:
 
 - `console` / `table` online 1–4 keys unchanged on pilot card.
 - PC online `Create` still throws if `playerCount` set.
-- Synthetic card with set `{ "xbox" }` and per-count online lines for `xbox` does not throw *"Online and VR rates are not priced per player count"*.
-- Building from PS5 per-count lines with pilot console id set includes `ps5`.
+- Synthetic builder with `{ "xbox" }` + per-count online lines does not throw.
+- **F-R4-4**: second non-virtual `TimedTable` group (fixture `pool-2`) is in `OnlinePerCountGroupIds` and accepts per-count PUT; `buffet-only` is **not** in the set and rejects console-table admin routes.
 
-Admin `ConsoleTableRateAdminService`: resolve allowed groups by **Kind** (Console + `table`); drop hard-coded ps5-only online null forcing.
+Admin `ConsoleTableRateAdminService`: list/allow groups by the **same Kind predicate**; no `AllowedGroupIds` hash of fixed ids.
+
+### 1.1 `BuildCardFromDbLines` night bands — **BL-R4-1**
+
+**Defect on `main`:** `RateConfigService.BuildCardFromDbLines` (`:181–241`) registers `TimeBand`s and `AddBandRate` for `IsSpecialBand` rows only for hard-coded `ps5`, `console`, `table`, and `pc-*`. Night rates for a new `StationKind.Console` group (e.g. `xbox`) are stored in `rate_lines` but **never** wired to a band → night sessions bill at **day** rates.
+
+**Fix (T6.1 / T6.3)** — after loading `onlinePerCountGroupIds`:
+
+1. For **each** `groupId` in that set that has any `IsSpecialBand = true` row in `lines`:
+   - **Keep existing band ids** for pilot groups: `ps5` → `GameTimerReference.SpecialHours` / `SpecialBandId`; `console` → `PilotSeed.ConsoleSpecialHours` / `ConsoleSpecialBandId`; `table` → `PilotSeed.TableSpecialHours` / `TableSpecialBandId`; `pc-*` unchanged.
+   - **All other** in-scope groups (e.g. `xbox`, fixture `pool-2`): `AddBand` a `TimeBand` with id **`"{groupId}-special-hours"`**, window **00:00–08:30** (`GameTimerReference.SpecialStart` / `SpecialEnd`), same semantics as PS5.
+2. In the `IsSpecialBand` loop: route each row to `AddBandRate` with the band id from step 1 (pilot ids above, else `"{groupId}-special-hours"`).
+
+**Server integration test (required — not unit-only)** — `ConsolePerCountDefaultXboxNightIntegrationTests` (or Phase 2 RED):
+
+1. Seed/create `xbox` with `Kind = Console`; PUT online count-1 (or equal 1–4) day **100_000**, night **150_000** via console-table admin API.
+2. Through **`RateConfigService.LoadAsync`** (reload card from DB) **or** operator HTTP bill/quote on a PS5-like session on an `xbox` station: assert payable totals match hand math:
+   - **37 min wholly in night band** (e.g. 02:00–02:37): 150_000×37/60 = 92_500 → **95_000** after 5_000 Up invoice rounding.
+   - **08:00–09:00 crossing 08:30**: 30×150_000/60 + 30×100_000/60 = 75_000 + 50_000 = **125_000**.
+3. **MK-18** killer: `BuildCardFromDbLines` omits generic Console `TimeBand` / `AddBandRate` branch → this test fails (night would bill 65_000 / 100_000 instead).
 
 ---
 
@@ -77,7 +89,7 @@ Admin `ConsoleTableRateAdminService`: resolve allowed groups by **Kind** (Consol
 
 | Area | Target |
 | --- | --- |
-| Policy | `StationKind.Console` + `table` id |
+| Policy | F-R4-4 Kind predicate (Console or non-virtual TimedTable) |
 | Storage | Distinct `rate_lines` per `PlayerCount` 1–4 for **online and offline** on every console group |
 | GET | Per-row online/offline day/night, not mirrored |
 
@@ -97,7 +109,7 @@ Partial upsert; missing count → `tariff_not_found` at quote/start (**409** on 
 
 **Snapshot JSON — legacy-null rule** (evaluated **per slice**, not whole card):
 
-> Slice = `(GroupId, PlayMode=Online, IsSpecialBand)` for a **console** group (`groupId` in snapshot's console id set or legacy behaviour for known console ids).  
+> Slice = `(GroupId, PlayMode=Online, IsSpecialBand)` for a group in the snapshot's **`OnlinePerCountGroupIds`** set (or legacy behaviour for pre-067 known ids).  
 > **Legacy-null applies** for that slice only when: the slice has **no** row with non-null `PlayerCount` **and** **has** a `PlayerCount IS NULL` row. Then segments with counts **1–4** resolve that **null** row for lookups in **that slice**.  
 > If **any** per-count row exists **in that slice**, **strict Q5** for that slice: exact `PlayerCount` only → missing count = `tariff_not_found`.  
 > **Band before fall-through (P-4)**: legacy-null is decided inside `TryBand` / band resolution for the active special-hours band (`Catalog.cs:597–611`). A night segment must not use a day null row because band lookup failed and fell through to base. Implement in one helper used by `TryBase`/`TryBand` paths used by `RateResolver.Resolve`.
@@ -131,20 +143,20 @@ Assumptions: `BillingPolicy.Default` (1-min granularity, partial ceiling, remain
 | 37 min night | 92_500 | 95_000 |
 | 08:00–09:00 cross | 125_000 | 125_000 |
 
-**Migration audit fixture** (null day **123_000**, night **234_000**): 60 min → 123_000 / 234_000; 37 min day raw **75_850** → **80_000** rounded.
+**Migration audit fixture** (null day **123_000**, night **234_000**) — amounts are **raw line rates**; 60 min at those hourlies = **123_000** / **234_000** unrounded (5_000 Up invoice → **125_000** / **235_000**). 37 min day raw **75_850** → **80_000** rounded.
 
 ### 3.2 Path coverage — P-5, P-6
 
 Each path uses **no game** on segments. Assert **literal payable toman** (or hourly where noted) for **count 2** and **count 4**, plus **one night** case per path.
 
-| Path | Assertion |
+| Path | Assertion (each row: count **2**, count **4**, and **one night** case) |
 | --- | --- |
-| **(a)** Open session, legacy snapshot | Count **2** day 37 min → **105_000**; count **4** night 60 min → **220_000**; cross 08:10–08:47 count **2** → **125_000** |
-| **(b)** Pending bill at `FrozenAtUtc` | Same literals as (a) for frozen instant |
-| **(c)** Paused session | Count **2** day 37 min → **105_000** |
-| **(d)** Checkout / bill confirm | Count **4** night 60 min → **220_000** |
-| **(e)** Transfer preview | Count **2** **night** → quoted **hourly 220_000** (not invoice total) |
-| **(f)** Hall grid `BuildCharge` | Count **4** day 60 min → **170_000** gross before discounts |
+| **(a)** Open session, legacy snapshot | **2** day 37 min **105_000**; **4** day 60 min **170_000**; **4** night 60 min **220_000**; **2** night 37 min **140_000**; cross 08:10–08:47 **2** → **125_000** |
+| **(b)** Pending bill at `FrozenAtUtc` | Same literals as (a) at frozen instant |
+| **(c)** Paused session | **2** day 37 min **105_000**; **4** night 60 min **220_000**; **2** night 37 min **140_000** |
+| **(d)** Checkout / bill confirm | **2** day 37 min **105_000**; **4** night 60 min **220_000**; **4** day 60 min **170_000** |
+| **(e)** Transfer preview (**hourly**, not total) | **2** night **220_000**/hr; **4** day **170_000**/hr; **2** day **170_000**/hr |
+| **(f)** Hall grid `BuildCharge` | **2** day 37 min **105_000**; **4** night 60 min **220_000**; **4** day 60 min **170_000** gross |
 | **(g)** Per-count card, count **2** row deleted | `tariff_not_found` |
 | **(P-4)** Legacy night slice | Snapshot: night null **220_000**, day per-count absent; **no** night per-count rows. Count **2** at 02:00 → hourly **220_000**; count **4** at 07:00 → **220_000** (must not use day null 170_000) |
 
@@ -232,7 +244,7 @@ PR-R1 merged; **065** on `main`; approval string; CI exact-SHA; no `wwwroot`.
 | **MK-04** | Remove legacy-null helper | `Legacy_snapshot_console_online_2p_cross_0830_hand_total_125000` |
 | **MK-05** | Legacy rule when slice has per-count rows | `Per_count_slice_missing_count_2_tariff_not_found` |
 | **MK-06** | Omit group id from card console set | `Console_online_2p_quote_uses_per_count_rate_xbox` |
-| **MK-07** | Drop `table` from table path | `Table_online_2p_key_unchanged` |
+| **MK-07** | Drop non-virtual TimedTable from card set | `Table_online_2p_key_unchanged` |
 | **MK-08** | Down restores day null only | `Migration_Down_restores_both_bands_idempotent` |
 | **MK-09** | `ConsoleRateKeysAsync` drops Online | `Console_options_lists_online_after_per_count_seed` |
 | **MK-10** | Admin forces online null on PUT | `Put_console_four_online_day_cells_returns_200` |
@@ -243,6 +255,7 @@ PR-R1 merged; **065** on `main`; approval string; CI exact-SHA; no `wwwroot`.
 | **MK-15** | **P-7** Reset inserts null online rows | `Migration_fresh_db_seed_and_reset_have_no_console_online_null_rows` |
 | **MK-16** | Up ignores duplicate null policy | `Migration_Up_duplicate_null_rows_aborts` |
 | **MK-17** | Down ignores P-1 lowest-count rule | `Migration_Down_missing_count_1_uses_lowest_existing_count_2_amount` |
+| **MK-18** | **BL-R4-1** Omit generic Console `TimeBand` / `AddBandRate` in `BuildCardFromDbLines` | `Xbox_night_37min_bills_95000_cross_0830_bills_125000_integration` |
 
 ---
 
@@ -257,7 +270,7 @@ Owner model (three layers, **future** precedence):
 **067 hooks**:
 
 - `TariffKey` / group card unchanged at base; 068 adds selectors on `PlaySegment` and/or parallel tables **after** or **instead of** group quote per 068 rules.
-- `RateCard.OnlinePerCountConsoleGroupIds` is the extension point for “which groups use per-count online keys” without id hard-coding.
+- `RateCard.OnlinePerCountGroupIds` is the extension point for per-count keys without id hard-coding.
 - **Game snapshot still beats group** until 068 explicitly changes `ResolveQuote` ordering.
 - Snapshot schema may gain version/overlays later; v2 flat `StoredRateLine` list remains valid for 067 cards.
 
@@ -267,7 +280,7 @@ Owner model (three layers, **future** precedence):
 
 ```text
 src/GameClub.Billing/
-├── Catalog.cs                    # RateCard console id set + TariffKey + legacy-null lookup
+├── Catalog.cs                    # RateCardBuilder id set + RateCard + TariffKey + legacy-null
 ├── ConsoleTableRatePolicy.cs     # NEW — Kind/card policy
 ├── PilotSeed.cs
 └── GameTimerReference.cs
@@ -276,7 +289,7 @@ src/GameClub.Server/Operator/
 └── ConsoleTableRateAdminService.cs
 
 src/GameClub.Server/Services/
-├── RateConfigService.cs          # BuildCard + console id set
+├── RateConfigService.cs          # BuildCardFromDbLines bands (§1.1) + id set
 └── GameTariffService.cs          # ConsoleRateKeysAsync (F-2)
 
 src/GameClub.Server/Data/Migrations/
@@ -292,6 +305,7 @@ tests/GameClub.Server.Tests/
 ├── ConsolePerCountDefaultMigrationTests.cs
 ├── ConsolePerCountDefaultLegacySnapshotTests.cs
 ├── ConsolePerCountDefaultBillLiteralTests.cs
+├── ConsolePerCountDefaultXboxNightIntegrationTests.cs   # BL-R4-1 / MK-18
 └── LiveDatabaseReset.cs
 
 # Forbidden: wwwroot/**, PackageRemoval*, 068 station/game override tables
@@ -313,4 +327,4 @@ scripts/agent/test.sh all
 
 ## HARD STOP
 
-Implement only after gates in §7 and **`APPROVED: implement specs/067-ps5-online-per-controller`**. Plan **r4** closes REPORT-r2 blockers under BL-3 **(ii)** and REPORT-r3-partial **P-1..P-9**.
+Implement only after gates in §7 and **`APPROVED: implement specs/067-ps5-online-per-controller`**. Plan **r5** closes REPORT-r4 **BL-R4-1** and **F-R4-1..F-R4-4**.

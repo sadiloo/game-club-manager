@@ -1,13 +1,13 @@
 # Tasks: Console per-count default rates (067)
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (plan **r4**)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (plan **r5**)  
 **Branch**: `cursor/ps5-online-per-controller`  
 **Status**: Stage 1 — **STOP before implement**.  
 **Rule**: TDD RED→GREEN; allow-list only; **no `wwwroot/**`**; one migration after **065 AuthEpoch**; `gameclub_test_*` for DB tests.
 
 **Clarify**: **0 open** — Q1–Q5 + amendments in `spec.md`; BL-3 **(ii)** in plan §1.
 
-**Reports closed in r4**: REPORT-r2 BL-1..BL-5; REPORT-r3-partial P-1..P-9 (`24beae4f…c840`).
+**Reports**: r4 closed BL-1..P-9; r5 closes REPORT-r4 BL-R4-1 + F-R4-1..4 (`b83a400d…b32a`).
 
 ---
 
@@ -17,7 +17,7 @@
 - [ ] T001 **065 `AuthEpoch`** on `main`; 067 timestamp > latest after rebase (F-5)
 - [ ] T002 `APPROVED: implement specs/067-ps5-online-per-controller`
 - [ ] T003 Clarify + BL-3 **(ii)** locked in `spec.md` / `plan.md`
-- [ ] T004 Stage 3 allow-list only (`plan.md` r4)
+- [ ] T004 Stage 3 allow-list only (`plan.md` r5)
 
 ---
 
@@ -25,6 +25,7 @@
 
 - [ ] T1.1 Card console id set includes `ps5` and synthetic `xbox`; online 2p keys resolve (**MK-06**)
 - [ ] T1.2 `console` / `table` / PC keys unchanged (**MK-07**)
+- [ ] T1.7 **F-R4-4**: fixture `pool-2` (`TimedTable`, not virtual) in scope; `buffet-only` excluded from admin + card set
 - [ ] T1.3 Legacy-null per **slice**: null-only day slice — count 2 day 37 min → **105_000** (**MK-04**)
 - [ ] T1.4 Strict per-count slice: missing count 2 → `tariff_not_found` (**MK-05**)
 - [ ] T1.5 Night legacy slice (P-4): counts 2 and 4 at night → **220_000** hourly, not day null (**MK-13** killer target)
@@ -40,16 +41,17 @@
 **Literals (P-8)** — pilot seed online null 170_000 / 220_000; rounding 5_000 Up; see `plan.md` §3.1.  
 **Non-pilot `xbox`**: day 100_000 — count 2 day 37 min → **65_000**.
 
-- [ ] T2.1 Path **(a)** open: count **2** day 37 min **105_000**; count **4** night 60 min **220_000**; cross 08:10–08:47 count **2** **125_000**
+- [ ] T2.1 Path **(a)** open: **2** day 37 min **105_000**; **4** day 60 min **170_000**; **4** night 60 min **220_000**; **2** night 37 min **140_000**; cross 08:10–08:47 **2** **125_000**
 - [ ] T2.2 Path **(b)** pending bill at `FrozenAtUtc`: same literals as T2.1 for frozen instants
-- [ ] T2.3 Path **(c)** paused: count **2** day 37 min **105_000**
-- [ ] T2.4 Path **(d)** checkout: count **4** night 60 min **220_000**
-- [ ] T2.5 Path **(e)** transfer preview: count **2** night → hourly **220_000** (not total)
-- [ ] T2.6 Path **(f)** hall grid `BuildCharge`: count **4** day 60 min gross **170_000**
+- [ ] T2.3 Path **(c)** paused: **2** day 37 min **105_000**; **4** night 60 min **220_000**; **2** night 37 min **140_000**
+- [ ] T2.4 Path **(d)** checkout: **2** day 37 min **105_000**; **4** night 60 min **220_000**; **4** day 60 min **170_000**
+- [ ] T2.5 Path **(e)** transfer preview hourly: **2** night **220_000**; **4** day **170_000**; **2** day **170_000**
+- [ ] T2.6 Path **(f)** hall grid: **2** day 37 min **105_000**; **4** night 60 min **220_000**; **4** day 60 min **170_000**
 - [ ] T2.7 Path **(g)** per-count slice missing count 2 → `tariff_not_found`
 - [ ] T2.8 Bill literals: 37 min day/night; cross 08:00–09:00 **195_000**; 08:10–08:47 **125_000**; 10% then 10_000 fixed **85_000** (wrong order **90_000**); 100% → **0**
 - [ ] T2.9 `xbox` legacy path **(a)** count 2 day 37 min **65_000**
 - [ ] T2.10 Mid-session count 1→3 on post-edit per-count snapshot uses 3-count rate
+- [ ] T2.11 **BL-R4-1 / MK-18** server integration: `xbox` Console, PUT day 100k/night 150k; `LoadAsync` or HTTP bill — night 37 min **95_000**; 08:00–09:00 **125_000** (hand math in `plan.md` §1.1)
 
 ---
 
@@ -85,9 +87,9 @@
 
 ## Phase 6 — GREEN (allow-list)
 
-- [ ] T6.1 `RateCard` console id set + `Catalog.cs` legacy-null + policy (**MK-06**, **13**, **14**)
-- [ ] T6.2 `ConsoleTableRateAdminService` (Kind)
-- [ ] T6.3 Seed, `CreateCard`, `CreatePs5Card`, `LiveDatabaseReset`
+- [ ] T6.1 `RateCardBuilder`/`RateCard` `OnlinePerCountGroupIds` at construction + `Catalog.cs` legacy-null (**F-R4-1**, **MK-06**, **13**, **14**)
+- [ ] T6.2 `ConsoleTableRateAdminService` (F-R4-4 Kind predicate)
+- [ ] T6.3 Seed, cards, `LiveDatabaseReset`; **`BuildCardFromDbLines` §1.1** — generic `{groupId}-special-hours` bands + `AddBandRate` (**MK-18**)
 - [ ] T6.4 `GameTariffService.ConsoleRateKeysAsync` (F-2)
 - [ ] T6.5 Migration `067ConsolePerCountDefaultRates` + Designer + snapshot
 - [ ] T6.6 Update tests that assumed console online null rows
@@ -96,7 +98,7 @@
 
 ## Phase 7 — Mutants + regression
 
-- [ ] T7.1 **MK-01..MK-17** killed by named tests
+- [ ] T7.1 **MK-01..MK-18** killed by named tests
 - [ ] T7.2 `VariantCWave2*` console/table; PC; game online single-row unchanged
 - [ ] T7.3 `scripts/agent/test.sh all` green
 

@@ -4,7 +4,7 @@
 **Spec**: `spec.md` § Clarifications  
 **Round**: complete — Q1–Q5 locked (بن technical, 2026-12-29 ~04:57; amendments ~05:06; **BL-3 (ii)** owner lock r4).
 
-**0 open clarify questions.** Plan **r4** closes REPORT-r2, re-verifies under BL-3 **(ii)**, and closes REPORT-r3-partial P-1..P-9 (`24beae4f…c840`).
+**0 open clarify questions.** Plan **r5** closes REPORT-r4 BL-R4-1 + F-R4-1..4 (`b83a400d…b32a`).
 
 ---
 
@@ -22,9 +22,9 @@
 
 **Tag**: TECHNICAL
 
-**Answer (locked ~04:57):** **A** — Decide by `StationKind.Console`. `table` keeps id path.
+**Answer (locked ~04:57):** **A** — Decide by Kind, not fixed console ids.
 
-**Amendment (r4 owner lock — BL-3 option ii):** **Billing** uses **`OnlinePerCountConsoleGroupIds` on the built `RateCard`** (all Console group ids at build time). **Admin** PUT/GET uses `StationKind.Console`. No hard-coded `ps5` id gate in Billing.
+**Amendment (r5 — F-R4-4):** Per-count scope = `Kind == Console || (Kind == TimedTable && Id != BuffetSaleConstants.VirtualGroupId)`. **Admin and billing** use the same rule. **`OnlinePerCountGroupIds`** on `RateCard` at build time; `RateCardBuilder` receives ids at construction (**F-R4-1**).
 
 ---
 
