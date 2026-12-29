@@ -1,8 +1,8 @@
-# Implementation Plan: PS5 online per-controller base rates (067)
+# Implementation Plan: PS5 online per-controller base rates (067) — **r2**
 
 **Branch**: `cursor/ps5-online-per-controller` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Locked UX D-R1 (`04-rates.md` sha256 `b60235e…9279`); owner ruling `t2640u` via Ben; **open clarify** in [clarify-questions.md](./clarify-questions.md).
+**Input**: Locked UX D-R1 (`04-rates.md` sha256 `b60235e…9279`); product ruling `t2640u`; clarify **Q1–Q5 locked** by بن (technical), 2026-12-29 ~04:57 — [clarify-questions.md](./clarify-questions.md) (**RESOLVED**).
 
 **Stage 1**: `plan` + `tasks` only. **STOP before implement.** **NO PR this push.** **NO product / test / migration code.**
 
@@ -17,11 +17,11 @@ PS5 (`ps5`, `StationKind.Console`) is excluded from `PilotSeed.IsConsoleOrTableG
 Stage 3 will:
 
 1. Introduce a single **pricing policy** function (billing + server) driven by **`StationGroupEntity.Kind`** with explicit preservation for ids `console` and `table` (see design §1).
-2. Update `ConsoleTableRateAdminService` validation, upsert, and GET shaping for PS5 (and any Console-kind group per locked Q2).
+2. Update `ConsoleTableRateAdminService` validation, upsert, and GET shaping for PS5 and **any `StationKind.Console` group** (Q2-A); `table` id path unchanged.
 3. Update `TariffKey.Create` / `ForSegment` (and call sites if needed) to use the policy instead of id-only `IsConsoleOrTableGroup` for **online** per-count.
 4. Adjust `GameTariffService.ConsoleRateKeysAsync` (`161–179`) so PS5 online per-count base rows are eligible keys for **offline-shaped** game options only — still **exclude** online per-count game rows (`172`, `289`, `338`) this release.
-5. Ship one EF migration **`067Ps5OnlinePerController`** that duplicates PS5 online null `rate_lines` → counts 1–4 (base + band); disposition of null rows per locked Q1.
-6. RED behavioural tests first: HTTP PUT/GET, billing equivalence, snapshot repricing, migration Up/Down on isolated `gameclub_test_*` database.
+5. Ship one EF migration **`067Ps5OnlinePerController`**: copy PS5 online null `rate_lines` → counts 1–4 (base + band), **delete null** (Q1-A); Down restores null and removes copies; **full amount audit** in tests (§4.1).
+6. RED behavioural tests first: HTTP PUT/GET, billing equivalence, snapshot repricing (Q3-A), migration Up/Down + **Up→Down round-trip row audit** (Q1-A) on isolated `gameclub_test_*` database.
 
 ---
 
@@ -44,7 +44,7 @@ Stage 3 will:
 | --- | --- |
 | **PR-R1** | Do **not** start Stage 3 until owner-named **PR-R1** (rates UI / release front-end) is merged on `main`. This spec is server-only but release coordination is sequential. |
 | **Migration mutex** | Only one migration PR at a time. Before implement, confirm no open migration PR on `main`; latest applied model at base is `20261223235021_057FirstRunSetupAndCleanInstaller`. Rebase and wait if another migration lands first. |
-| **Clarify** | **0 open** questions from `clarify-questions.md`. |
+| **Clarify** | **PASS** — **0 open**; Q1–Q5 locked بن technical 2026-12-29 (~04:57). |
 | **Approval** | Explicit `APPROVED: implement specs/067-ps5-online-per-controller`. |
 
 ---
@@ -54,7 +54,7 @@ Stage 3 will:
 | Gate | Status |
 | --- | --- |
 | Stage 1 = specs only | PASS |
-| OPEN clarify (not self-answered) | PASS |
+| Clarify locked (Q1–Q5) | PASS |
 | File fence Stage 1 = `specs/067-*/**` | PASS |
 | TDD planned | PASS |
 | Migration Postgres test planned | PASS |
@@ -152,7 +152,7 @@ Admin service loads `StationGroupEntity.Kind` by `groupId` on PUT/GET (already q
 | `LoadGroupAsync` | PS5 online shared across rows `178–183` | Per-row online from lines |
 | Duplicates | Four online PUT → duplicate key `109–114` | Accept four distinct keys |
 
-Keep `AllowedGroupIds` unless Q2-A expands Console-kind groups.
+**Q2-A**: Admin/billing policy follows `StationKind.Console` for online per-count; `AllowedGroupIds` may still gate HTTP routes but new Console groups must not require id allow-list for tariff policy. `table` remains id-based (`TimedTable`).
 
 ### 3. Billing (`TariffKey`, `RateResolver`)
 
@@ -160,31 +160,57 @@ Keep `AllowedGroupIds` unless Q2-A expands Console-kind groups.
 - `TariffKey.Create`: same policy instead of `IsConsoleOrTableGroup` only.
 - `RateResolver.Resolve` unchanged precedence (`588–611`); keys differ so correct per-count base/band lines apply.
 
-**Snapshots** (`RateConfigService.DeserializeSnapshot` `117–137`):
+**Snapshots** (`RateConfigService.DeserializeSnapshot` `117–137`) — **Q3-A**:
 
-- Existing JSON keeps legacy null online lines — repricing must remain identical (**US3**).
-- After policy change, `BuildCardFromDbLines` must resolve legacy snapshots: if Q1 deletes null rows from DB only, snapshots still carry null lines in JSON — no change. If Q1 affects snapshot semantics, follow locked answer.
+- Open sessions bill from `RateCardSnapshotId` only; live `rate_lines` edits do not affect them (`04-rates.md` §3.9).
+- Existing snapshot JSON may still contain legacy null online lines; repricing with that JSON must remain identical (**US3**, **M-08**). DB migration deleting null rows does not rewrite stored snapshots.
+
+**Tariff resolution** — **Q5-A**: exact `PlayerCount` match only; no null-row wildcard for segmented play at counts 1–4 (fail-closed / `tariff_not_found` if missing).
 
 ### 4. Data migration
 
-**Scope (per Q4 default A)**: table `rate_lines` only.
+**Scope (Q4-A)**: PostgreSQL `rate_lines` only — `IsSpecialBand = false` (day base) and `IsSpecialBand = true` (night band). No weekday/special-day tables on `main`.
 
-For each row where:
+**Up** — for each row where `GroupId = 'ps5'`, `PlayMode = 'Online'`, `PlayerCount IS NULL`:
 
-- `GroupId = 'ps5'`
-- `PlayMode = 'Online'`
-- `PlayerCount IS NULL`
+1. Insert rows for `PlayerCount` 1..4 with identical `HourlyToman`, `IsSpecialBand`, `PlayMode`, `GroupId`.
+2. **Delete** the source null row (**Q1-A**).
 
-Insert missing rows for `PlayerCount` in (1,2,3,4) with same `HourlyToman`, `IsSpecialBand`, `PlayMode`, `GroupId` (idempotent `INSERT … ON CONFLICT DO NOTHING` or EF raw SQL with existence checks).
+**Down** (**Q1-A**):
 
-**Down**: Reverse per locked Q1 (restore single null row from quadruplets if all share identical hourly, or delete copies only).
+1. For each quadruplet (same `IsSpecialBand`) where all four `HourlyToman` values are equal, delete the four per-count rows and insert one null `PlayerCount` row with that hourly.
+2. Must restore **byte-identical** pre-Up row set and amounts for the test fixture in §4.1.
 
-**No price change** until manager edit: all copied hours match legacy null.
+**No price change** until manager edit: copied hourlies equal legacy null.
+
+#### 4.1 Full migration amount audit (required in tests)
+
+Tests MUST snapshot every PS5 **online** `rate_lines` row as `(GroupId, PlayMode, IsSpecialBand, PlayerCount, HourlyToman)` and assert exact equality for **before**, **after Up**, and **after Up then Down** (= before).
+
+**Pilot / seed fixture** (`RateConfigService.PilotSeedLines` + `GameTimerReference` on fresh DB):
+
+| Phase | GroupId | Mode | Band | PlayerCount | HourlyToman |
+| --- | --- | --- | --- | --- | --- |
+| **Before Up** | `ps5` | Online | day (`IsSpecialBand=false`) | `null` | `170_000` |
+| **Before Up** | `ps5` | Online | night (`IsSpecialBand=true`) | `null` | `220_000` |
+| **After Up** | `ps5` | Online | day | `1` | `170_000` |
+| **After Up** | `ps5` | Online | day | `2` | `170_000` |
+| **After Up** | `ps5` | Online | day | `3` | `170_000` |
+| **After Up** | `ps5` | Online | day | `4` | `170_000` |
+| **After Up** | `ps5` | Online | night | `1` | `220_000` |
+| **After Up** | `ps5` | Online | night | `2` | `220_000` |
+| **After Up** | `ps5` | Online | night | `3` | `220_000` |
+| **After Up** | `ps5` | Online | night | `4` | `220_000` |
+| **After Up** | *(no null online ps5 rows)* | | | | |
+
+**After Down** must match **Before Up** exactly (two rows). Branches with extra PS5 online null rows in customer DBs must appear in the **before** table and satisfy the same copy/delete/restore rules.
+
+Implement `AssertPs5OnlineRateLinesMatch(expected)` shared by Up, Down, and round-trip tests. This audit complements mutants **M-02**, **M-03**, **M-04**.
 
 **Postgres test** (`Ps5OnlinePerControllerMigrationTests`):
 
 - Mint isolated DB `gameclub_test_<12hex>` (existing harness pattern).
-- Seed pre-migration PS5 online null rows; `Migrate Up`; assert eight rows (4 base + 4 band) or four if only day seeded; assert Down restores Q1 shape.
+- §4.1 tables asserted; **Up → Down** round-trip (**Q1-A**).
 - Include `AppDbContextModelSnapshot.cs` in commit allow-list if EF touches it.
 
 ### 5. Per-game rates — future-proofing (no behaviour change)
@@ -206,7 +232,7 @@ Today (`GameTariffService.cs`):
 | **M-01** | Policy reverted to `IsConsoleOrTableGroup` id check only (drops `ps5`) | PS5 online 2p still bills null-key rate / PUT stores null — must fail |
 | **M-02** | Migration copies wrong `HourlyToman` or skips `IsSpecialBand` band rows | Assert 4+4 rows with exact amounts pre/post |
 | **M-03** | Migration only updates base, not band | Night band quote changes incorrectly — band row counts |
-| **M-04** | Null row still wins over per-count row when both exist | Priced session with per-count DB — amount must follow count row (depends Q1/Q5) |
+| **M-04** | Null row still wins over per-count row when both exist | Q1-A deletes null; if reintroduced, Q5-A exact match — segment at 2p must not use null (**M-04** + audit) |
 | **M-05** | `ForSegment` still maps PS5 online to null | 2-player quote ≠ 1-player after distinct rates saved |
 | **M-06** | Duplicate-cell validation removed | PUT two identical online day 1p → 400 |
 | **M-07** | `LoadGroupAsync` still mirrors single online across rows | GET after asymmetric PUT shows wrong row values |
@@ -238,4 +264,4 @@ scripts/agent/test.sh all
 
 ## HARD STOP
 
-Do not implement until: **PR-R1 merged**, **migration mutex clear**, **clarify locked**, **`APPROVED: implement specs/067-ps5-online-per-controller`**.
+Do not implement until: **PR-R1 merged**, **migration mutex clear**, **`APPROVED: implement specs/067-ps5-online-per-controller`**. (Clarify: **done**.)

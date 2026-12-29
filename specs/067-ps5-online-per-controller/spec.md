@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks`**. **Open clarify questions** in `clarify-questions.md` — **STOP before implement**. **NO PR this push**. **NO product / test / migration code this push**. Only `develop` implements after approval.
+**Status**: Stage 1 Spec Kit — **`specify` + `clarify` + `plan` + `tasks`** (plan **r2**, 2026-12-29). **0 open clarify questions** (locked by بن technical, 2026-12-29 ~04:57). **STOP before implement**. **NO PR this push**. **NO product / test / migration code this push**. Only `develop` implements after approval.
 
 **Input**: Owner decision (صادق, 2026-12-29 04:48 Tehran, `t2640u`, relayed by Ben): in this release, every per-controller console **base** rate — online **and** offline — for PS5 must be complete, editable, saved, and used by billing. Binding UX spec: `/cursor/stores/bot/briefs/ps5-online-per-controller/04-rates.md` (sha256 `b60235e6736048f039ff7e389020ef506997c268df57443731f6b87609759279`) — D-R1: all **16** console base-rate cells (1–4 controllers × online/offline × day/night) editable, saved, and used at session start. **Server only**; front-end rates page (`wwwroot/**`) is out of this PR.
 
@@ -56,7 +56,7 @@ See `plan.md`. Summary: `Catalog.cs` / new billing policy helper, `ConsoleTableR
 | Feature dir | **PASS** — `specs/067-ps5-online-per-controller` |
 | UX binding sha256 | **PASS** — `b60235e6736048f039ff7e389020ef506997c268df57443731f6b87609759279` |
 | Schema change for `PlayerCount` | **PASS (none expected)** — `RateLineEntity.PlayerCount` already nullable (`Entities.cs:517`) |
-| Clarify | **OPEN** — see `clarify-questions.md` (implement blocked until locked) |
+| Clarify | **PASS** — **0 open**; Q1–Q5 locked (بن technical, 2026-12-29 ~04:57) — § Clarifications |
 
 ### Station groups and `StationKind` (ground truth)
 
@@ -146,7 +146,7 @@ Duplicate effective keys, player count &lt;1 or &gt;4, non-positive rates still 
 
 - **FR-001**: Per-controller **online** rate storage and tariff keys for groups with `StationKind.Console`, plus existing `table` id behaviour (TimedTable).
 - **FR-002**: `PUT /api/operator/console-table-rates/{groupId}` accepts four online player counts for PS5; rejects duplicates (behavioural).
-- **FR-003**: EF migration copies PS5 online `rate_lines` with `PlayerCount IS NULL` to counts 1–4 (base + special band); Down restores prior shape per locked clarify answer.
+- **FR-003**: EF migration copies PS5 online `rate_lines` with `PlayerCount IS NULL` to counts 1–4 (base + special band), **deletes** the null row; Down restores the null row; full row amount audit in tests (`plan.md` §4).
 - **FR-004**: No change to `GameRateLineEntity` online-per-count rules in this release (`GameTariffService` `64`, `172`, `289`, `338`).
 - **FR-005**: Mid-session segments and existing snapshots keep billed amounts stable (**US3**).
 - **FR-006**: Mutant catalog in `plan.md` — each killed by behavioural test, not source regex.
@@ -170,6 +170,16 @@ Duplicate effective keys, player count &lt;1 or &gt;4, non-positive rates still 
 
 ---
 
-## Open questions
+## Clarifications
 
-All items in `clarify-questions.md`. **Do not implement until locked.**
+**Decided by بن (technical), 2026-12-29** (~04:57). None of Q1–Q5 is a business question; Q3 is already decided by binding UX `04-rates.md` §3.9.
+
+| ID | Answer | Verbatim ruling |
+| --- | --- | --- |
+| **Q1** | **A** | Delete the null row after the copy. Down restores it. Add a test for the round-trip of amounts (Up then Down gives identical rows and amounts). |
+| **Q2** | **A** | Decide by `StationKind.Console`. `table` (`TimedTable`) keeps its id path. |
+| **Q3** | **A** | Snapshot only, per `04-rates.md` §3.9. |
+| **Q4** | **A** | `rate_lines` only (base + band). |
+| **Q5** | **A** | Fail-closed, exact `PlayerCount` match only. |
+
+Question roster: `clarify-questions.md` (**RESOLVED**).

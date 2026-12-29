@@ -2,10 +2,10 @@
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)  
 **Branch**: `cursor/ps5-online-per-controller`  
-**Status**: Stage 1 — tasks written; **STOP before implement**.  
+**Status**: Stage 1 plan **r2** — tasks updated; **STOP before implement**.  
 **Rule**: TDD — **RED tests first** on base `8817b74f`, then GREEN allow-list only. Fence: `plan.md` Stage 3 allow-list. **OFF** `wwwroot/**`. One migration. Zero invented Persian. `PackageRemoval*` untouched.
 
-**Open clarify**: `clarify-questions.md` — implement blocked until **0 open**.
+**Clarify**: **0 open** — Q1–Q5 locked بن (technical), 2026-12-29 ~04:57 (`spec.md` § Clarifications).
 
 ---
 
@@ -14,7 +14,7 @@
 - [ ] T000 Confirm **PR-R1** merged on `main` (owner release gate)
 - [ ] T001 Confirm **no other migration PR** in flight; rebase to latest `main` migration
 - [ ] T002 Confirm explicit `APPROVED: implement specs/067-ps5-online-per-controller`
-- [ ] T003 Confirm **0 open clarify questions**; record locked answers in `spec.md` § Clarifications
+- [ ] T003 Confirm **0 open clarify questions**; Q1–Q5 locks in `spec.md` § Clarifications still hold
 - [ ] T004 [P] Re-read Stage 3 allow-list; tree has no out-of-fence edits
 
 **Checkpoint**: No code until T000–T004 pass.
@@ -56,9 +56,11 @@
 
 Pattern: `PcInternetRatesMigrationTests.cs` — isolated `gameclub_test_*`, `Migrate`, `IMigrator`.
 
-- [ ] T3.1 Seed ps5 online null base + band rows; **Up** → four rows each; hourlies unchanged (**M-02**, **M-03**)
-- [ ] T3.2 **Down** restores shape per locked Q1
-- [ ] T3.3 Post-Up billing equivalence: `RateConfigService.LoadAsync` card prices ps5 online 2p same as pre-Up null-key quote (**US4**)
+- [ ] T3.1 **Amount audit — before Up**: assert full PS5 online table matches `plan.md` §4.1 **Before Up** (2 rows: day/night null @ 170_000 / 220_000)
+- [ ] T3.2 **Up**: assert §4.1 **After Up** (8 rows, no null); hourlies unchanged (**M-02**, **M-03**)
+- [ ] T3.3 **Down**: assert row set matches **Before Up** exactly (**Q1-A**)
+- [ ] T3.4 **Round-trip — Up then Down**: identical `(GroupId, PlayMode, IsSpecialBand, PlayerCount, HourlyToman)` as pre-Up capture (**Q1-A**)
+- [ ] T3.5 Post-Up billing equivalence: `RateConfigService.LoadAsync` card prices ps5 online 2p same as pre-Up null-key quote (**US4**); exact `PlayerCount` only (**Q5-A**)
 
 **Checkpoint**: T3.1 fails before migration exists.
 
@@ -71,7 +73,7 @@ Pattern: `PcInternetRatesMigrationTests.cs` — isolated `gameclub_test_*`, `Mig
 - [ ] T4.3 Update `ConsoleTableRateAdminService` validate/upsert/load (**M-07**)
 - [ ] T4.4 Adjust `GameTariffService.ConsoleRateKeysAsync` per plan §5 (no online game per-count)
 - [ ] T4.5 Add EF migration `067Ps5OnlinePerController` + designer + snapshot if needed
-- [ ] T4.6 Implement Down per locked Q1
+- [ ] T4.6 Implement Down: restore null row, remove per-count copies when equal (**Q1-A**)
 
 **Checkpoint**: Phase 1–3 tests green. No `wwwroot` edits.
 
@@ -90,5 +92,5 @@ Pattern: `PcInternetRatesMigrationTests.cs` — isolated `gameclub_test_*`, `Mig
 
 ## Phase 6 — Deliverables hygiene
 
-- [ ] T6.1 Every touched file ends with LF — verify `tail -c1 <file> | od -An -tx1`
+- [ ] T6.1 Every touched file ends with LF — verify `tail -c1 <file> | xxd` shows `00000000: 0a`
 - [ ] T6.2 PR description: summary / spec rules / files / tests / not done / open questions (per AGENTS.md)
