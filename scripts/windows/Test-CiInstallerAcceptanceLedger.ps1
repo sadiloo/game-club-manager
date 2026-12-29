@@ -45,6 +45,10 @@ $markers = [ordered]@{
     "Invoke-SP-LegacyUninstallFreshDefault.ps1" = "SP-LegacyUninstallFreshDefault: ok"
 }
 
+$driverSrc = Get-Content -LiteralPath $driver -Raw
+$legTableN = ([regex]::Matches($driverSrc, '(?m)^\s*@\{ Name = "')).Count
+if ($legTableN -lt 1) { throw "ledger self-check: leg table rows not found in driver source" }
+
 function Invoke-LedgerCase {
     param([string] $Label, [hashtable] $Override = @{}, [bool] $ExpectThrow, [string] $ExpectMessage = "", [scriptblock] $DriverTransform = $null,
         [string] $ExpectFailLine = "")
@@ -92,7 +96,37 @@ function Invoke-LedgerCase {
     }
 }
 
+function Test-DriverLegCountMatchesSourceParse {
+    param([int] $ExpectedN)
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("cp-ledger-count-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    try {
+        $p = "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks, `$LegacySetup)`n"
+        foreach ($k in $markers.Keys) {
+            Set-Content -LiteralPath (Join-Path $dir $k) -Value ($p + "Write-Host `"$($markers[$k])`"")
+        }
+        $out = [System.Collections.Generic.List[string]]::new()
+        & {
+            $acceptance = $dir; $accounts = "a.json"; $logRoot = $dir; $root = $dir
+            $serverLow = "l.exe"; $serverHigh = "h.exe"; $serverHigh2 = "h2.exe"; $serverHighHooks = "hh.exe"
+            $kioskLow = "kl.exe"; $kioskHigh = "kh.exe"; $kioskHighHooks = "khh.exe"
+            $lowVersion = "0.0.9"; $appVersion = "1.0.0"; $high2Version = "1.0.1"; $serverLegacy = "leg.exe"
+            . $driver
+        } *>&1 | ForEach-Object { $out.Add("$_") }
+        $banner = @($out | Where-Object { $_ -match '^ci-acceptance: leg table \d+ legs \(derived from the table\)' })
+        if ($banner.Count -ne 1) { throw "ledger self-check: expected one leg table banner, got [$($banner -join ' | ')]" }
+        $reported = [int]([regex]::Match($banner[0], 'leg table (\d+) legs').Groups[1].Value)
+        if ($reported -ne $ExpectedN) {
+            throw "ledger self-check: driver reports $reported legs on the unmodified table but source parse derived $ExpectedN"
+        }
+        Write-Host "ledger self-check: driver leg count banner matches source parse ($ExpectedN)"
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $p = "param([string]`$Mode, [switch]`$SkipDowngradeCheck, `$LowSetup, `$HighSetup, `$AccountsFile, `$LowVersion, `$HighVersion, `$LogsDir, `$ServerSetup, `$KioskSetup, `$RepoRoot, `$LowKioskSetup, `$HighKioskSetup, `$ServerSetupHooks, `$KioskSetupHooks)`n"
+Test-DriverLegCountMatchesSourceParse -ExpectedN $legTableN
 Invoke-LedgerCase -Label "all legs ok" -ExpectThrow $false
 Invoke-LedgerCase -Label "allow-listed phase-matrix skips" -ExpectThrow $false -Override @{
     "Invoke-R8f-PostinstallPhaseMatrix.ps1" = $p + "Write-Host 'R8f-phase-matrix fresh: skip webview2 (WebView2 runtime already installed on this runner)'`nWrite-Host 'R8f-phase-matrix fresh: skip reinstall-kept-pg (needs kept pgdata; not reachable from a reset machine)'`nWrite-Host 'R8f-phase-matrix: ok'"
@@ -139,10 +173,12 @@ Invoke-LedgerCase -Label "not applicable wording" -ExpectThrow $true -ExpectMess
 Invoke-LedgerCase -Label "LEG FAIL line for a throwing leg" -ExpectThrow $true -ExpectMessage "Q5 boom" -ExpectFailLine "ci-acceptance: LEG FAIL Q5-SilentOpenSessions (exit 0, phase run)" -Override @{ "Invoke-Q5-SilentOpenSessions.ps1" = $p + "throw 'Q5 boom'" }
 Invoke-LedgerCase -Label "LEG FAIL line for a missing ok marker" -ExpectThrow $true -ExpectMessage "ci-acceptance: LEG B1 finished without its ok marker*" -ExpectFailLine "ci-acceptance: LEG FAIL B1 (exit 0, phase ok-marker)" -Override @{ "Invoke-B1-CleanServerInstall.ps1" = $p + "Write-Host 'B-1: nothing'" }
 Invoke-LedgerCase -Label "LEG FAIL line for exit 4 thrown after a failed native" -ExpectThrow $true -ExpectMessage "boom4" -ExpectFailLine "ci-acceptance: LEG FAIL B4 (exit 4, phase run)" -Override @{ "Invoke-B4-UninstallReinstall.ps1" = $p + $nativeSetup + "& `$nat[0] `$nat[1] 'exit 4'`nif (`$LASTEXITCODE -ne 0) { throw 'boom4' }" }
-Invoke-LedgerCase -Label "leg removed from the one leg table (49 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has 49 legs:*" -DriverTransform {
+$legRemovedN = $legTableN - 1
+$legDuplicatedN = $legTableN + 1
+Invoke-LedgerCase -Label "leg removed from the one leg table ($legRemovedN legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has $legRemovedN legs:*" -DriverTransform {
     param($src) $src -replace '(?m)^\s*@\{ Name = "B13";[^\r\n]*\r?\n', ''
 }
-Invoke-LedgerCase -Label "leg duplicated in the leg table (49 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg table has 49 legs with duplicates=``[B13``]*" -DriverTransform {
+Invoke-LedgerCase -Label "leg duplicated in the leg table ($legDuplicatedN legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg table has $legDuplicatedN legs with duplicates=``[B13``]*" -DriverTransform {
     param($src) $src -replace '(?m)^(\s*@\{ Name = "B13";[^\r\n]*\r?\n)', '$1$1'
 }
 # R10h: dropping a different leg fails the same single pin (there is no count line left to edit).
@@ -184,11 +220,9 @@ function Get-LegCountPinProblems {
     if ($Src -match '(?i)pinned count') { $p.Add("'pinned count' wording left") }
     return $p.ToArray()
 }
-$driverSrc = Get-Content -LiteralPath $driver -Raw
 $pinProblems = @(Get-LegCountPinProblems $driverSrc)
 if ($pinProblems.Count -ne 0) { throw "ledger self-check: leg count: $($pinProblems -join ' | ')" }
-$tableRows = ([regex]::Matches($driverSrc, '(?m)^\s*@\{ Name = "')).Count
-if ($tableRows -lt 1) { throw "ledger self-check: leg table rows not found" }
+$tableRows = $legTableN
 # Every printed count (table line, ledger mismatch, LEDGER n/m) is the derived variable, not a number.
 foreach ($line in @([regex]::Matches($driverSrc, '(?m)^.*(ci-acceptance: leg table|ledger mismatch ran=|ci-acceptance: LEDGER ).*$') | ForEach-Object { $_.Value })) {
     if ($line -match '/\d|\b\d+ legs') { throw "ledger self-check: a printed leg count is a literal: $line" }
