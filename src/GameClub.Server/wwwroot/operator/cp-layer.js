@@ -266,6 +266,12 @@
       global.__cpHistBound = true;
       global.addEventListener("popstate", onPopState);
     }
+    if (!global.__cpResizeBound) {
+      global.__cpResizeBound = true;
+      global.addEventListener("resize", function () {
+        syncLayerPresentationForViewport();
+      });
+    }
   }
 
   function textNode(s) {
@@ -289,6 +295,8 @@
     if (doc.getElementById("app")) {
       targets.push(doc.getElementById("login"), doc.getElementById("app"));
     }
+    var bottomNav = doc.getElementById("navBottomNav");
+    if (bottomNav) targets.push(bottomNav);
     targets.forEach(function (t) {
       if (!t || t === root) return;
       if (on) {
@@ -507,19 +515,37 @@
   }
 
   function prependSheetHandleIfMobile() {
+    var wrap = panel.querySelector(".cp-sheet-handle-wrap");
     if (global.innerWidth >= 600) {
+      if (wrap) wrap.remove();
       return;
     }
 
-    if (panel.querySelector(".cp-sheet-handle")) {
-      return;
-    }
+    if (wrap) return;
 
+    wrap = el("div", "cp-sheet-handle-wrap");
     var handle = el("div", "cp-sheet-handle");
+    wrap.appendChild(handle);
     if (panel.firstChild) {
-      panel.insertBefore(handle, panel.firstChild);
+      panel.insertBefore(wrap, panel.firstChild);
     } else {
-      panel.appendChild(handle);
+      panel.appendChild(wrap);
+    }
+  }
+
+  function syncLayerPresentationForViewport() {
+    if (!active) return;
+    if (active.isNavMoreSheet) {
+      appendSheetHandleIfMobile();
+      prependSheetHandleIfMobile();
+      if (global.innerWidth >= 1024) {
+        active.desktopNavFocusAfterClose = true;
+        if (active.busy) {
+          active.desktopNavFocusAfterClose = false;
+          return;
+        }
+        closeActive("cancel");
+      }
     }
   }
 
@@ -1645,22 +1671,36 @@
         }
         var bodyHost = el("div", "cp-custom-body");
         panel.appendChild(bodyHost);
+        var isNavMore = options.isNavMoreSheet === true;
         var layer = {
           kind: "custom",
           tone: tone,
           historyId: id,
           opener: opener,
           busy: false,
+          isNavMoreSheet: isNavMore,
           setServerError: setServerError,
           onClosed: function (reason) {
             panel.classList.remove("cp-panel-wide");
-            if (typeof options.onClose === "function") options.onClose(reason);
+            panel.classList.remove("cp-panel-nav-more");
+            panel.removeAttribute("id");
+            var meta = { desktopNavFocus: false };
+            if (layer.desktopNavFocusAfterClose && global.innerWidth >= 1024) {
+              meta.desktopNavFocus = true;
+            }
+            layer.desktopNavFocusAfterClose = false;
+            if (typeof options.onClose === "function") options.onClose(reason, meta);
             resolve(reason === "success" ? true : null);
           },
         };
         active = layer;
+        if (isNavMore) {
+          panel.classList.add("cp-panel-nav-more");
+          panel.id = "cpMoreSheet";
+        }
         pushLayerHistory(id);
         var primaryDisabled = !!options.primaryDisabled;
+        var cancelOnly = !!options.cancelOnly;
         var foot = buildFooter(
           options.confirmLabel || "تأیید",
           options.cancelLabel || "انصراف",
@@ -1675,7 +1715,7 @@
             }
           },
           function () { closeActive("cancel"); },
-          { primaryDisabled: primaryDisabled, danger: tone === "danger" }
+          { primaryDisabled: primaryDisabled, danger: tone === "danger", cancelOnly: cancelOnly }
         );
         panel.appendChild(foot);
         var mountApi = {
@@ -1707,9 +1747,20 @@
           cancelBtn: function () { return panel.querySelector('[data-cp="cancel"]'); },
         };
         if (typeof options.onMount === "function") options.onMount(mountApi);
-        var first = panel.querySelector(
-          'input:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]'
-        );
+        var first = null;
+        if (cancelOnly || options.initialFocusSelector) {
+          if (options.initialFocusSelector) {
+            first = panel.querySelector(options.initialFocusSelector);
+          }
+          if (!first) {
+            first = bodyHost.querySelector("button:not([disabled])");
+          }
+        }
+        if (!first) {
+          first = panel.querySelector(
+            'input:not([disabled]), button[data-cp="primary"]:not([disabled]), button[data-cp="cancel"]'
+          );
+        }
         if (first) first.focus();
       });
     });
