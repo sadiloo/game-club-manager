@@ -2,7 +2,7 @@
 
 **Feature dir**: `specs/066-hall-grid-row-fields`  
 **Spec**: `spec.md` § Clarifications — **answers locked**.  
-**Round**: r5 — plan r4 NO-GO per REPORT-r4.md (`100bf4d4`). **2026-12-29 04:47 Tehran** + develop.  
+**Round**: r6 — plan r5 NO-GO per REPORT-r5.md (BL-R5-1). **2026-12-29 04:47 Tehran** + develop.  
 **Brief**: `01-hall.md` sha256 `cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1`.
 
 **0 open clarify questions.** **STOP before implement** (spec/plan only).

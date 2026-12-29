@@ -1,9 +1,9 @@
-# Implementation Plan: Hall grid row fields — r5
+# Implementation Plan: Hall grid row fields — r6
 
 **Branch**: `cursor/hall-grid-row-fields` | **Spec**: [spec.md](./spec.md)  
-**Review**: r4 NO-GO → [REPORT-r4.md](/cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r4.md) sha256 `100bf4d42d7c77b5d30e401dfe88c345a5f990586a9590353fda32b2a9875df0` (BL-R4-1, BL-R4-2).
+**Review**: r5 NO-GO → [REPORT-r5.md](/cursor/stores/bot/briefs/hall-grid-row-fields/REPORT-r5.md) (BL-R5-1).
 
-**Status**: Stage 2 **r5**. **STOP before implement.** **NO PR.** **Base**: `main` `8817b74f`.
+**Status**: Stage 2 **r6**. **STOP before implement.** **NO PR.** **Base**: `main` `8817b74f`.
 
 **PR-R1 gate**: Merge `cursor/batch01-pr-r1-voidasync` first; diff touches only `OperatorGridService` tile path + `OperatorGridTileRowFields.cs` (no PR-R1 methods).
 
@@ -25,16 +25,16 @@ All times **Asia/Tehran**. Assert literals below — **never** `BuildCharge`/`Pr
 | **FX-02** | T1.6 | PC normal 80k; **DB-seeded** open pause | Start **14:00**; pause **14:15–∞** | None | **14:25** | **900** | `null` | Active 14:00–14:15 = **900** s |
 | **FX-03a** | T1.7 | PC normal 80k | Start **14:00** | None | **14:01:30** | **90** | `null` | **90** s |
 | **FX-03b** | T1.7 | PC normal 80k | Start **14:00** | None | **14:01:01** | **61** | `null` | **61** s |
-| **FX-04** | T1.9 | PC normal 80k | Start **14:00**; stop **14:18** → `FrozenAtUtc`=14:18; `OpenedAtUtc`=**14:19:30** | None | **14:25** | **1080** | `null` | 18 min active to freeze = **1080** (≠ 1170 at OpenedAtUtc) |
+| **FX-04** | T1.9 | PC normal 80k | Start **14:00**; accepted checkpoint **14:18**; stop at **14:19:30** → `FrozenAtUtc` = **14:18**, `OpenedAtUtc` = **14:19:30** | None | **14:25** | **1080** | `null` | 18 min active to freeze = **1080** (**1170** if `OpenedAtUtc` were used) |
 | **FX-05** | T1.10 | Console `console`; test **seeds** offline 1p **110_000/h** (`PUT` console-table-rates) | Session start **14:50**; console bill open **15:00** (`FrozenAtUtc`=`OpenedAtUtc`) | None | **15:10** | **600** | `null` | 14:50→15:00 = 10 min = **600** s (rate does not affect seconds) |
 | **FX-06** | T1.11 | PC normal 80k | Start **14:00**; checkpoint **14:12**; reject later → **Manual settle** | None | **14:20** | **720** | `null` | Anchor `LastCheckpointUtc` 14:12 → **720** s |
 | **FX-07** | T1.12 | PC normal 80k | Start **14:00**; **no** accepted checkpoint; reject at **14:08** → Manual settle | None | **14:08** | **0** | `null` | Anchor `StartedAtUtc` only → **0** s active (reject time **14:08**; wrong start→now = **480** ≠ 0) |
 | **FX-08** | T1.13 | FX-06 | `ResolveManualSettleAsync`, `endAt: null` | — | after resolve | **720** | `null` | Bill `FrozenAtUtc`=14:12 |
-| **FX-09** | T1.15 | PC normal 80k; **DB-seeded** pause | Play **13:50–14:00**; pause **13:55–13:58**; freeze **14:00** | None | **14:30** | **420** | `null` | Wall 600 s − pause 180 s = **420** |
+| **FX-09** | T1.15 | PC normal 80k; **DB-seeded** pause | Start **13:50**; pause **13:55–13:58**; accepted checkpoint **14:00** before stop → `FrozenAtUtc` = **14:00** (or bill row **DB-seeded** with `FrozenAtUtc` = 14:00) | None | **14:30** | **420** | `null` | Wall 600 s − pause 180 s = **420** |
 | **FX-10** | T1.16 | PS5 offline 1p **110_000/h** | Amount **30_000**; game change **14:19** (HTTP path or seed **1200** + comment) | Amount | **14:19**, **14:25**, **14:30** | (cur at `now`) | **1200** | 16 min→29_333≤30k; active@14:19=1140; +60→**1200** |
 | **FX-11a** | T1.17 | FX-10 | Before game change **14:18** | Amount | **14:18** | — | **1020** | 16 min + grace = **1020** |
 | **FX-11b** | T1.17 | After game change **14:19** | Amount | **14:19** | — | **1200** | literal **1200** ≠ **1020** |
-| **FX-12** | T1.18 | PC normal **online 80_000/h** → **transfer** to PC VIP **online 110_000/h** | Amount **40_000** book **20:00**; checkpoint **20:15**; **transfer 20:15** to VIP | Amount 40k | **20:16** | — | **1800** → **1560** | Pre: 30×80k/60=40_000 → **1800** s. Post: after 15 min@80k (20k used), VIP repricing → stored **1560** s (20k@110k continuation + grace; ≠ **1800**) |
+| **FX-12** | T1.18 | PC normal **online 80_000/h** → **transfer** to PC VIP **online 110_000/h** | Amount **40_000** book **20:00**; checkpoint **20:15**; test creates a **free** station in group **`pc-vip`**; **transfer 20:15** to that station | Amount 40k | **20:16** | — | **1800** → **1560** | Pre: 30×80k/60=40_000 → **1800** s. Post: after 15 min@80k (20k used), VIP repricing → stored **1560** s (20k@110k continuation + grace; ≠ **1800**) |
 | **FX-13** | T1.19 | PC normal **80_000/h** | `ForAmount` book **14:00**; budget **30_000** | Amount | **14:30** | **1800** | **1380** | 22 min→29_333; +grace **1380** s; active **1800**; grid max **1380** (mutant GET-recompute would yield **1860**) |
 | **FX-14** | T1.22 | PC normal; Duration 30 min | Start **14:00** | Duration **1800** booked | **14:30** | **1800** | **1800** | `cur == max` |
 | **FX-15** | T1.23 | Same | — | Duration **1800** | **14:30:01** | **1801** | **1800** | `cur == max + 1` |

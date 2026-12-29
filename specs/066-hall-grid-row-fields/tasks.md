@@ -1,8 +1,8 @@
-# Tasks: Hall grid row fields — r5
+# Tasks: Hall grid row fields — r6
 
-**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (REPORT-r4 `100bf4d4`, BL-R4-1/2)  
+**Input**: [spec.md](./spec.md) + [plan.md](./plan.md) (REPORT-r5, BL-R5-1)  
 **Branch**: `cursor/hall-grid-row-fields`  
-**Status**: Stage 2 r5 — **STOP before implement**.
+**Status**: Stage 2 r6 — **STOP before implement**.
 
 **Test DB**: `GAMECLUB_TEST_DATABASE` with **`gameclub_test_`** prefix (**F-3**).
 
