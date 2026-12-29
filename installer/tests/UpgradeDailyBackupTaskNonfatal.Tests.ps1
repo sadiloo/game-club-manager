@@ -316,6 +316,7 @@ function Start-Service {
 }
 function Stop-Service { param([string] `$Name, `$Force, `$ErrorAction) `$global:CpSvc.Status = 'Stopped' }
 & '$escaped' @args
+Write-Host "CHECKPOINT_TEST_SERVICE_START count=`$script:CheckpointServiceStartCount"
 if ((`$null -ne `$LASTEXITCODE) -and (`$LASTEXITCODE -ne 0)) { exit `$LASTEXITCODE }
 exit 0
 "@
@@ -448,7 +449,11 @@ try {
             if ($lines[$warnIdx] -notmatch 'taskPresent=true') { Add-Fail "C2 taskPresent=true missing on warn line: $($lines[$warnIdx])" }
         }
     }
-    if ($w.Result.Combined -match 'upgrade_restore=') { Add-Fail "C2 must not upgrade_restore" }
+    if ($w.Result.Combined -notmatch 'CHECKPOINT_TEST_SERVICE_START count=1') { Add-Fail "C2/M-7 CheckpointServer not started once" }
+    $statePath = Join-Path $w.StubDir "schtasks-state.txt"
+    $stateTxt = [System.IO.File]::ReadAllText($statePath)
+    if ($stateTxt -notmatch '(?m)^taskPresent=1') { Add-Fail "C2/M-3prime stub task cleared after failed /Create" }
+    if ($w.Result.Combined -match 'upgrade_restore=') { Add-Fail "C2/M-11 must not upgrade_restore" }
 } finally { Cleanup-Work $w }
 
 # C3 register log attempts under always fail
@@ -459,8 +464,10 @@ try {
     else {
         $text = [System.IO.File]::ReadAllText($regLog)
         if ($text -notmatch 'attempt=1') { Add-Fail "C3 attempt=1 missing" }
-        if ($text -notmatch 'attempt=3') { Add-Fail "C3 attempt=3 missing" }
-        if ($text -notmatch 'exit=-2147467259' -and $text -notmatch 'exit=1') { Add-Fail "C3 failed exit not logged" }
+        if ($text -notmatch 'attempt=3') { Add-Fail "C3/M-9 attempt=3 missing" }
+        $cnt = Get-SchtasksCreateCount $w.StubDir
+        if ($cnt -ne 3) { Add-Fail "C3/M-9 expected exactly 3 /Create got $cnt" }
+        if ($text -notmatch 'exit=-2147467259' -and $text -notmatch 'exit=1') { Add-Fail "C3/M-16 failed exit not logged" }
         if ($text -match 'Password=') { Add-Fail "C3 leaked Password=" }
     }
     if ($w.Result.Combined -notmatch 'CHECKPOINT_SCHTASKS op=Create') { Add-Fail "C3 missing CHECKPOINT_SCHTASKS stdout" }
@@ -472,11 +479,29 @@ try {
     if ($w.Result.ExitCode -ne 139) { Add-Fail "C4 expected 139 got $($w.Result.ExitCode)" }
 } finally { Cleanup-Work $w }
 
-# C5 backup with server.json present (default layout) exit 139
+# C5 backup with server.json present (default layout) exit 139 / M-2
 $w = Invoke-PostinstallPhase -Label "C5" -InstallPhase "backup" -InstallMode "install" -FailModeEnv "always"
 try {
     if ($w.Result.ExitCode -ne 139) { Add-Fail "C5 expected 139 got $($w.Result.ExitCode)" }
     if ($w.Result.Combined -match 'severity=warning') { Add-Fail "C5 must not severity=warning" }
+} finally { Cleanup-Work $w }
+
+# C6 upgrade mode + backup phase exit 139 / M-12
+$w = Invoke-PostinstallPhase -Label "C6" -InstallPhase "backup" -InstallMode "upgrade" -FailModeEnv "always"
+try {
+    if ($w.Result.ExitCode -ne 139) { Add-Fail "C6/M-12 expected 139 got $($w.Result.ExitCode)" }
+} finally { Cleanup-Work $w }
+
+# C11 low free MB in preflight / M-21
+$w = Invoke-RegisterDirect -Label "C11" -FailureMode "WarnUpgrade" -FailModeEnv "always" -ExtraEnv @{ CHECKPOINT_REGISTER_TEST_LOW_FREE_MB = "1" }
+try {
+    if ($w.Result.ExitCode -ne 0) { Add-Fail "C11/M-15 exit $($w.Result.ExitCode)" }
+    $ul = Join-Path $w.Install "logs\upgrade.log"
+    if (-not (Test-Path -LiteralPath $ul)) { Add-Fail "C11 missing upgrade.log" }
+    else {
+        $t = [System.IO.File]::ReadAllText($ul)
+        if ($t -notmatch 'freeTempMB=1') { Add-Fail "C11/M-21 freeTempMB=1 missing" }
+    }
 } finally { Cleanup-Work $w }
 
 # C17 XML under tools\tmp; stub records path; xml removed after run

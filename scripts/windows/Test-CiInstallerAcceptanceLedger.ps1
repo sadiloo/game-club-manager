@@ -139,7 +139,7 @@ Invoke-LedgerCase -Label "not applicable wording" -ExpectThrow $true -ExpectMess
 Invoke-LedgerCase -Label "LEG FAIL line for a throwing leg" -ExpectThrow $true -ExpectMessage "Q5 boom" -ExpectFailLine "ci-acceptance: LEG FAIL Q5-SilentOpenSessions (exit 0, phase run)" -Override @{ "Invoke-Q5-SilentOpenSessions.ps1" = $p + "throw 'Q5 boom'" }
 Invoke-LedgerCase -Label "LEG FAIL line for a missing ok marker" -ExpectThrow $true -ExpectMessage "ci-acceptance: LEG B1 finished without its ok marker*" -ExpectFailLine "ci-acceptance: LEG FAIL B1 (exit 0, phase ok-marker)" -Override @{ "Invoke-B1-CleanServerInstall.ps1" = $p + "Write-Host 'B-1: nothing'" }
 Invoke-LedgerCase -Label "LEG FAIL line for exit 4 thrown after a failed native" -ExpectThrow $true -ExpectMessage "boom4" -ExpectFailLine "ci-acceptance: LEG FAIL B4 (exit 4, phase run)" -Override @{ "Invoke-B4-UninstallReinstall.ps1" = $p + $nativeSetup + "& `$nat[0] `$nat[1] 'exit 4'`nif (`$LASTEXITCODE -ne 0) { throw 'boom4' }" }
-Invoke-LedgerCase -Label "leg removed from the one leg table (47 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has 47 legs:*" -DriverTransform {
+Invoke-LedgerCase -Label "leg removed from the one leg table (49 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg names sha256 * does not match the pinned * (leg table has 49 legs:*" -DriverTransform {
     param($src) $src -replace '(?m)^\s*@\{ Name = "B13";[^\r\n]*\r?\n', ''
 }
 Invoke-LedgerCase -Label "leg duplicated in the leg table (49 legs)" -ExpectThrow $true -ExpectMessage "ci-acceptance: leg table has 49 legs with duplicates=``[B13``]*" -DriverTransform {
