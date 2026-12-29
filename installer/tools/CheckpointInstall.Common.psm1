@@ -763,16 +763,18 @@ function Invoke-CheckpointRegisterDailyBackup {
             }
             $oldEap = $ErrorActionPreference
             $ErrorActionPreference = "Continue"
+            $createExit = 1
             try {
                 $out = & schtasks.exe /Create /TN $taskName /XML $xmlPath /F 2>&1
+                $createExit = $LASTEXITCODE
             } finally {
                 $ErrorActionPreference = $oldEap
             }
             $combined = ($out | Out-String).Trim()
             if ($shouldFail -and $failMode -ne "off") {
-                if ($LASTEXITCODE -eq 0) { $LASTEXITCODE = -2147467259 }
+                if ($createExit -eq 0) { $createExit = -2147467259 }
             }
-            $lastExit = $LASTEXITCODE
+            $lastExit = $createExit
             Write-RegLog "$(Get-Date -Format o) attempt=$i exit=$lastExit $combined"
             Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_SCHTASKS" -Fields @{
                 op      = "Create"
@@ -785,7 +787,7 @@ function Invoke-CheckpointRegisterDailyBackup {
                     text    = $(if ($combined.Length -gt 400) { $combined.Substring(0, 400) } else { $combined })
                 }
             }
-            if ($LASTEXITCODE -eq 0) {
+            if ($createExit -eq 0) {
                 $registered = $true
                 break
             }
@@ -798,12 +800,14 @@ function Invoke-CheckpointRegisterDailyBackup {
 
     $oldEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
+    $queryExit = 1
     try {
         $q = & schtasks.exe /Query /TN $taskName /FO LIST 2>&1
-        $taskPresent = if ($LASTEXITCODE -eq 0) { "true" } else { "false" }
+        $queryExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $oldEap
     }
+    $taskPresent = if ($queryExit -eq 0) { "true" } else { "false" }
     Write-RegLog "$(Get-Date -Format o) taskPresent=$taskPresent"
 
     if ($registered) {
@@ -816,6 +820,7 @@ function Invoke-CheckpointRegisterDailyBackup {
         if ((Test-CheckpointFileExists $warnFlag) -or (Test-Path -LiteralPath $warnFlag)) {
             Remove-CheckpointFileSafe -Path $warnFlag
         }
+        $global:CheckpointRegisterDailyBackupSucceeded = $true
         return @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }
 
