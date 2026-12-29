@@ -86,6 +86,15 @@ public sealed class OperatorShiftGate(AppDbContext db)
         var settings = await LoadSettingsAsync(ct);
         if (!settings.ShiftsEnabled)
         {
+            if (db.Database.CurrentTransaction is null)
+            {
+                throw new InvalidOperationException(
+                    "WorkingDayCloseAdvisoryLock requires an open database transaction.");
+            }
+
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock({0})",
+                WorkingDayAdvisoryLocks.CloseKey);
             return;
         }
 

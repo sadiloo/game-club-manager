@@ -39,8 +39,9 @@ public sealed class Ux019aSaveChangesFaultInterceptor(Ux019aVoidAsyncWebApplicat
             }
 
             if (gate.Mode == Ux019aSaveChangesFaultMode.CatalogStockUpdate
-                && tracker.Entries<CatalogItemEntity>()
-                    .Any(e => e.State == EntityState.Modified && e.Property(p => p.StockQuantity).IsModified))
+                && tracker.Entries<CatalogItemEntity>().Any(e => e.State == EntityState.Modified)
+                && tracker.Entries<AuditLogEntry>()
+                    .Any(e => e.State == EntityState.Added && e.Entity.Action == "invoice.void"))
             {
                 throw new InvalidOperationException("test_injected_catalog_stock_save_failure");
             }

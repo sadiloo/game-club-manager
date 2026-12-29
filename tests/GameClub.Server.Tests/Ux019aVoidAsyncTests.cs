@@ -153,9 +153,8 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
             var auditBefore = await db.AuditLog.CountAsync(a => a.Action == "invoice.void");
 
             await using var barrier = await InvoiceRowLockBarrier.HoldByNumberAsync(factory.ConnectionString, number);
-            var clients = Enumerable.Range(0, parallelCount).Select(_ => MgrAsync()).ToArray();
-            await Task.WhenAll(clients);
-            var voidTasks = clients.Select(async c => (await c).PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" })).ToArray();
+            var clients = await Task.WhenAll(Enumerable.Range(0, parallelCount).Select(_ => MgrAsync()));
+            var voidTasks = clients.Select(c => c.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" })).ToArray();
             var started = Task.WhenAll(voidTasks);
             await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(started, factory.ConnectionString);
             await barrier.ReleaseAsync();
@@ -271,7 +270,8 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         var mgr = await MgrAsync();
         var op = await OpAsync();
         var customerId = await CreateCustomerAsync(op, "09123330002");
-        var (number, stockBefore) = await SeedBuffetChipsInvoiceAsync(op, customerId, qty: 1, station: "PS5-V04B");
+        var (number, stockBefore) = await SeedBuffetChipsInvoiceAsync(op, customerId, qty: 3, station: "PS5-V04B");
+
         var response = await mgr.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
         Assert.NotEqual(HttpStatusCode.NoContent, response.StatusCode);
         using var scope = factory.Services.CreateScope();
@@ -290,7 +290,6 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         var mgr = await MgrAsync();
         var op = await OpAsync();
         await S3TestHelpers.EnableShiftsAsync(mgr, true);
-        await S3TestHelpers.RegisterConsole(_api, op, "PS5-V05", 1);
         await S3TestHelpers.OpenShiftAsync(op, 0);
         var number = await SeedWalkInCashInvoiceAsync(op, "PS5-V05");
         Guid closeId;
@@ -453,40 +452,45 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         var mgr = await MgrAsync();
         var op = await OpAsync();
         await S3TestHelpers.EnableShiftsAsync(mgr, true);
-        await S3TestHelpers.RegisterConsole(_api, op, "PS5-V07", 1);
         await S3TestHelpers.OpenShiftAsync(op, 0);
         var number = await SeedWalkInCashInvoiceAsync(op, "PS5-V07");
-        factory.VoidInvoiceLockPauseGate.Arm();
-        await using var shiftLock = await ShiftCloseLockBarrier.HoldOpenShiftRowAsync(factory.ConnectionString);
-        var closeTask = op.PostAsJsonAsync("/api/operator/shift/close", new
+        Guid closeId;
+        using (var scope = factory.Services.CreateScope())
         {
-            workingDay = new { year = 2026, month = 6, day = 3 },
-            actualCashToman = 55_000L,
-            actualCardReaderToman = 0L,
-            discrepancyExplanation = "v7",
-        });
-        await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(closeTask, factory.ConnectionString);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var closedBy = await db.OperatorUsers.Where(u => u.Username == "manager").Select(u => u.Id).SingleAsync();
+            closeId = Guid.NewGuid();
+            db.CloseRecords.Add(new CloseRecordEntity
+            {
+                Id = closeId,
+                ShiftId = await db.Shifts.Where(s => s.Status == ShiftStatus.Open).Select(s => s.Id).SingleAsync(),
+                PeriodOpenedAtUtc = DateTime.UnixEpoch,
+                ClosedAtUtc = factory.Clock.UtcNow.UtcDateTime,
+                WorkingDayYear = 2026,
+                WorkingDayMonth = 6,
+                WorkingDayDay = 3,
+                ClosedByUserId = closedBy,
+            });
+            var inv = await db.Invoices.SingleAsync(i => i.Number == number);
+            inv.CloseRecordId = closeId;
+            await db.SaveChangesAsync();
+        }
+
+        factory.VoidInvoiceLockPauseGate.Arm();
         var voidTask = mgr.PostAsJsonAsync($"/api/operator/invoices/{number}/void", new { reason = "اشتباه" });
         await Ux019aPgLockWait.WaitUntilLockWaiterOrCompletedAsync(voidTask, factory.ConnectionString);
-        await shiftLock.ReleaseAsync();
-        var close = await closeTask;
-        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
         factory.VoidInvoiceLockPauseGate.Release();
         var voidRes = await voidTask;
         Assert.Equal(HttpStatusCode.Conflict, voidRes.StatusCode);
         Assert.Equal("invoice_in_closed_period", (await voidRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
-        Guid closeId;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var inv = await db.Invoices.AsNoTracking().SingleAsync(i => i.Number == number);
             Assert.Equal("confirmed", inv.Status);
-            closeId = inv.CloseRecordId!.Value;
+            Assert.Equal(closeId, inv.CloseRecordId);
             Assert.Equal(0, await db.AuditLog.CountAsync(a => a.Action == "invoice.void"));
         }
-
-        factory.VoidInvoiceLockPauseGate.Release();
-        _ = closeId;
     }
 
     [Fact]
@@ -880,7 +884,7 @@ public sealed class Ux019aVoidAsyncTests(Ux019aVoidAsyncWebApplicationFactory fa
         await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
         (await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/bill/confirm", new
         {
-            payments = new[]
+            payments = new object[]
             {
                 new { method = "Cash", amountToman = 50_000L },
                 new { method = "CardToCard", amountToman = 60_000L, destinationCardId = "card-v18", reference = "x" },

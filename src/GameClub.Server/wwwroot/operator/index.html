@@ -337,6 +337,7 @@
     #confirmBtn, #loginBtn, #setupSubmitBtn, #closeShiftBtn, #saveCafeSettingsBtn, .btn-primary { background: var(--cp-primary); color: var(--cp-on-primary); border-color: var(--cp-primary); }
     .btn-secondary, #logoutBtn { background: var(--cp-surface); }
     #cancelBillBtn, #voidInvoiceBtn, .btn-danger { color: var(--cp-danger); border-color: var(--cp-danger); }
+    .cp-field-void-restock .cp-field-helper { font-size: 13px; color: var(--cp-muted); margin-top: 0.35rem; }
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font: inherit; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--cp-border-input); border-radius: 10px; background: var(--cp-surface); color: var(--cp-text); width: 100%; max-width: 100%; }
     html[data-theme="dark"] { color-scheme: dark; }
     section.panel { background: var(--cp-surface); border: 1px solid var(--cp-border); border-radius: var(--cp-radius-lg); padding: 20px; margin: 0 0 16px; }
@@ -853,6 +854,7 @@
       <label>شماره <input id="invoiceNumber" type="number" /></label>
       <button id="loadInvoiceBtn" type="button">بارگذاری</button>
       <button id="voidInvoiceBtn" type="button" class="hidden">باطل (مدیر)</button>
+      <div id="voidInvoiceClosedWarning" class="cp-warning hidden" role="status">این فاکتور قابل ابطال نیست، چون شیفت آن بسته شده است. حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.</div>
       <pre id="invoiceDetail"></pre>
     </section>
     <div id="appScrollSpacer" aria-hidden="true"></div>
