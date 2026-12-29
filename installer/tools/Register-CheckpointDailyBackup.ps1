@@ -59,5 +59,6 @@ try {
         Complete-RegisterCheckpointDailyBackup 0
         return
     }
-    throw
+    Complete-RegisterCheckpointDailyBackup ([int]$script:CheckpointSetupExitFailBackup)
+    return
 }
