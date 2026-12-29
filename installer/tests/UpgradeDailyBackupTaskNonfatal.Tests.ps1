@@ -308,10 +308,12 @@ function Invoke-Child {
     }
 }
 
-function Write-PostinstallServiceWrapper([string] $Path, [string] $TargetScript) {
+function Write-PostinstallServiceWrapper([string] $Path, [string] $TargetScript, [string] $StubDir) {
     $escaped = $TargetScript.Replace("'", "''")
+    $escapedStub = $StubDir.Replace("'", "''")
     $wrapper = @"
 `$ErrorActionPreference = 'Stop'
+`$env:PATH = '$escapedStub' + [IO.Path]::PathSeparator + `$env:PATH
 `$script:CheckpointServiceStartCount = 0
 `$global:CpSvc = New-Object psobject -Property @{ Status = 'Stopped'; Name = 'CheckpointServer' }
 `$global:CpSvc | Add-Member -MemberType ScriptMethod -Name Refresh -Value { } -Force
@@ -358,6 +360,24 @@ function Get-SchtasksCreateCount([string] $StubDir) {
     }
     if ($txt -match '^\d+$') { return [int]$txt }
     throw "UpgradeDailyBackupTaskNonfatal: schtasks-create.count invalid: [$txt]"
+}
+
+function Assert-SchtasksStubCounterIncrements([string] $StubDir) {
+    $xml = Join-Path $StubDir "stub-probe-task.xml"
+    Write-Utf8File $xml '<?xml version="1.0"?><Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec><Command>cmd.exe</Command></Exec></Actions></Task>'
+    $oldPath = $env:PATH
+  try {
+    $env:PATH = $StubDir + [IO.Path]::PathSeparator + $env:PATH
+    $env:CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = "off"
+    $probe = Join-Path $StubDir "schtasks.exe"
+    & $probe /Create /TN "CheckpointDailyBackupProbe" /XML $xml /F 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Add-Fail "schtasks stub probe /Create exit $LASTEXITCODE" }
+    $cnt = Get-SchtasksCreateCount $StubDir
+    if ($cnt -lt 1) { Add-Fail "schtasks stub probe: counter expected >=1 got $cnt (path=$StubDir)" }
+  } finally {
+    $env:PATH = $oldPath
+    Remove-Item "Env:CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE" -ErrorAction SilentlyContinue
+  }
 }
 
 function Get-StubCreateCountIgnoringEmptyAsZero([string] $StubDir) {
@@ -498,7 +518,7 @@ function Invoke-PostinstallOnExisting {
         [hashtable] $ExtraEnv = @{}
     )
     $wrapper = Join-Path $Work.Install "postinstall-wrap.ps1"
-    Write-PostinstallServiceWrapper $wrapper (Join-Path $Work.Tools "server-postinstall.ps1")
+    Write-PostinstallServiceWrapper $wrapper (Join-Path $Work.Tools "server-postinstall.ps1") $Work.StubDir
     $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
     foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
     $r = Invoke-Child -File $wrapper -StubDir $Work.StubDir -EnvDelta $envDelta -ArgumentList @(
@@ -528,7 +548,7 @@ function Invoke-PostinstallPhase {
     if ($SeedStubTask) { Set-StubTaskPresent $stubDir }
     if ($null -ne $PrepareInstall) { & $PrepareInstall $install $tools | Out-Null }
     $wrapper = Join-Path $install "postinstall-wrap.ps1"
-    Write-PostinstallServiceWrapper $wrapper (Join-Path $tools "server-postinstall.ps1")
+    Write-PostinstallServiceWrapper $wrapper (Join-Path $tools "server-postinstall.ps1") $stubDir
     $envDelta = @{ CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE = $FailModeEnv }
     foreach ($k in $ExtraEnv.Keys) { $envDelta[$k] = $ExtraEnv[$k] }
     $r = Invoke-Child -File $wrapper -StubDir $stubDir -EnvDelta $envDelta -ArgumentList @(
@@ -571,6 +591,14 @@ if ($script:IsWin) {
         }
     } finally {
         Remove-Item -LiteralPath $redDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $probeStub = Join-Path $env:TEMP ("cp062-stub-" + [guid]::NewGuid().ToString("N"))
+    [void][System.IO.Directory]::CreateDirectory($probeStub)
+    try {
+        Install-Stubs $probeStub
+        Assert-SchtasksStubCounterIncrements $probeStub
+    } finally {
+        Remove-Item -LiteralPath $probeStub -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
