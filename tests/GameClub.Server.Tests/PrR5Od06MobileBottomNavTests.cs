@@ -171,8 +171,8 @@ public sealed class PrR5Od06MobileBottomNavTests(GameClubWebApplicationFactory f
         await S3TestHelpers.ResetAsync(factory);
         var page = await _panel!.NewPanelPageAsync();
         await LoginOperatorAsync(page, 390, 844);
-        await page.EvaluateAsync(@"() => cpConfirm({ title: 'تأیید', body: 'test', cancelLabel: 'انصراف', confirmLabel: 'تأیید' })");
-        await page.WaitForSelectorAsync("#cpLayerRoot .cp-scrim:not(.hidden)");
+        await page.ClickAsync("#navBottomNav .nav-bottom-tab[data-nav-target=\"more\"]");
+        await page.WaitForSelectorAsync("#cpMoreSheet");
         Assert.Equal("flex", await page.EvaluateAsync<string>(
             @"() => getComputedStyle(document.getElementById('navBottomNav')).display"));
         Assert.True(await page.EvaluateAsync<bool>(@"() => document.getElementById('navBottomNav').inert === true"));
