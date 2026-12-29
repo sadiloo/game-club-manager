@@ -840,6 +840,11 @@ function Invoke-CheckpointRegisterDailyBackup {
         return @{ Success = $false; Warn = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
     }
 
+    if ($lastExit -eq 0 -and $taskPresent -eq "true") {
+        $global:CheckpointRegisterDailyBackupSucceeded = $true
+        return @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+    }
+
     throw "schtasks /Create failed for $taskName (exit $lastExit)"
   } finally {
     if ($xmlPath) {
