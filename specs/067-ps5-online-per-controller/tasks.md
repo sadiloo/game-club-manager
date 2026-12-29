@@ -7,7 +7,7 @@
 
 **Clarify**: **0 open** — Q1–Q5 + amendments in `spec.md`; BL-3 **(ii)** in plan §1.
 
-**Reports**: r5 closed BL-R4-1 + F-R4-1..4; r6 closes REPORT-r5 BL-R5-1 + F-R5-1..5 (`ff8a34d2…88d84`).
+**Reports**: r6 PLAN GO `3e611347`; REPORT-r5 closed; **F-R6-1..2** traceability (`plan.md` § Decisions traced, owner **t2676u**).
 
 ---
 
@@ -52,7 +52,7 @@
 - [ ] T2.9 `xbox` legacy path **(a)** count 2 day 37 min **65_000**
 - [ ] T2.10 Mid-session count 1→3 on post-edit per-count snapshot uses 3-count rate
 - [ ] T2.11 **BL-R4-1 / MK-18** (`F-R5-2,F-R5-3`): DB insert `xbox` Console group; station via **stations/admin** API; PUT rates; **HTTP bill/quote only** — night 37 min **95_000**; cross 08:00–09:00 **125_000** (`plan.md` §1.1)
-- [ ] T2.12 **BL-R5-1 / MK-19**: `xbox` online **2p** session → bill 37 min **daytime** via **HTTP** through **persisted snapshot** → **65_000** (100_000×37/60→61_667→65_000; `plan.md` §1.2)
+- [ ] T2.12 **BL-R5-1 / MK-19** + **F-R6-2**: `xbox` online **2p** session → assert **`RateCardSnapshotId != 0`**; bill 37 min **daytime** via **HTTP** through snapshot → **65_000**; then **raise** live `xbox` online day rate in DB; same session bill **still 65_000** (Q3-A)
 
 ---
 
@@ -79,16 +79,16 @@
 
 ---
 
-## Phase 5 — Game keys RED (F-2 code-stage)
+## Phase 5 — Game keys RED (**F-2** code-stage blocker; Console-kind only per **F-R5-4**)
 
-- [ ] T5.1 `ConsoleRateKeysAsync` includes `(Online, null)` with only per-count console online base rows (**MK-09**)
+- [ ] T5.1 `ConsoleRateKeysAsync` includes `(Online, null)` when any **Console** kind group has per-count online base rows — **not** TimedTable (**MK-09**)
 - [ ] T5.2 console-options lists Online before/after Up
 
 ---
 
 ## Phase 6 — GREEN (allow-list)
 
-- [ ] T6.1 `RateCardBuilder`/`RateCard` id set; **`DeserializeSnapshot` + `LoadAsync`** query `station_groups` (**BL-R5-1**); `Catalog.cs` legacy-null (**F-R4-1**, **MK-06**, **13**, **14**, **19**)
+- [ ] T6.1 `RateCardBuilder`/`RateCard` id set; **`DeserializeSnapshot` + `LoadAsync`** query `station_groups` (**BL-R5-1**); empty `rate_lines` → `PilotSeed.CreateCard()` with pilot set `{ps5, console, table}` (**F-R6-1**); `Catalog.cs` legacy-null (**F-R4-1**, **MK-06**, **13**, **14**, **19**)
 - [ ] T6.2 `ConsoleTableRateAdminService` (F-R4-4 Kind predicate)
 - [ ] T6.3 Seed, cards, `LiveDatabaseReset`; **`BuildCardFromDbLines` §1.1** — ps5 band unconditional (**F-R5-1**); generic `{groupId}-special-hours` (**MK-18**)
 - [ ] T6.4 `GameTariffService.ConsoleRateKeysAsync` (F-2)

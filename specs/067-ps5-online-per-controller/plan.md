@@ -4,6 +4,8 @@
 
 **Input**:
 
+- **PLAN GO** on r6 `3e61134720988b5168995bc4bd1fbdc491663835` (behaviour frozen; this push is docs-only).
+- Owner rule **t2676u**: § **Decisions traced** below (required before `APPROVED: implement`).
 - REPORT-r5 NO-GO (`/cursor/stores/bot/briefs/ps5-online/REPORT-r5.md`, sha256 `ff8a34d29da10cc55323c304613de81d2306cde285d856e47c80c74135888d84`) — **BL-R5-1** closed in r6.
 - REPORT-r4 **BL-R4-1** + **F-R4-1..4** — closed in r5 (retained verbatim below).
 - REPORT-r2 / REPORT-r3-partial — closed in r3–r4.
@@ -35,7 +37,9 @@
 | **F-R4-3** Migration fixture rounding note | **Closed** | §3.1 |
 | **F-R4-4** Kind-based per-count scope (no `table` id) | **Closed** | §1, §2, tasks T1.7 |
 | **BL-1..BL-5, P-1..P-9, MK-01..17** | **Closed** | r3–r4 |
-| **F-2** `ConsoleRateKeysAsync` | **Code-stage blocker** | §6 |
+| **F-2** `ConsoleRateKeysAsync` | **Code-stage blocker** | §6, tasks T5.x |
+| **F-R6-1** Empty `rate_lines` `LoadAsync` fallback | **Closed** | §1 |
+| **F-R6-2** T2.12 snapshot vs live rate | **Closed** | §1.2, `tasks.md` T2.12 |
 
 ---
 
@@ -57,6 +61,8 @@ For every in-scope station group: enable **group-default** per-count matrices (a
 - Billing **unit tests** that construct a pilot `RateCardBuilder` without DB groups.
 
 **Never** use the pilot-id / empty default on `DeserializeSnapshot`, `LoadAsync`, or `BuildCardFromDbLines`.
+
+**F-R6-1 — empty branch card:** When `rate_lines` has **no rows**, `LoadAsync` keeps today’s behaviour: return `PilotSeed.CreateCard()` (see `RateConfigService.cs:23–26`). After 067, `CreateCard()` / that fallback path must still expose a valid `OnlinePerCountGroupIds` set for pricing pilot groups — **`{ ps5, console, table }`** (the in-scope pilot ids present on the empty-table card), not an empty set and not a hard-coded online-id gate that omits `ps5`.
 
 **Per-count scope (Admin + Billing, identical)** — **F-R4-4**:
 
@@ -109,7 +115,8 @@ Every session prices through **`RateConfigService.DeserializeSnapshot`** (`LoadS
 1. Same **F-R5-2** `xbox` fixture; start an **`xbox` online 2-controller** session (persists `rate_card_snapshots` JSON).
 2. Bill **37 minutes daytime** through **HTTP** (open bill / confirm / quote that prices from the **session snapshot**, not live `rate_lines`).
 3. Hand literal (online day rate **100_000** for 2p): 100_000×37/60 = 61_666.67 → **61_667** nearest → **65_000** invoice (5_000 Up). Assert payable **65_000**.
-4. **MK-19:** `DeserializeSnapshot` uses default/pilot id set → this test fails before HTTP returns success.
+4. **F-R6-2:** Assert session **`RateCardSnapshotId != 0`** after start; **raise** live `xbox` online day rate in `rate_lines` after start; re-bill the same session — payable **still 65_000** (Q3-A snapshot immutability).
+5. **MK-19:** `DeserializeSnapshot` uses default/pilot id set → this test fails before HTTP returns success.
 
 ---
 
@@ -254,7 +261,7 @@ Non-seed null **123_000** / **234_000**; full `rate_lines` dump — only **in-sc
 
 When every console group has only per-count online base rows, `GameTariffService.ConsoleRateKeysAsync` (`:172`) must still emit **exactly one** `(PlayMode.Online, playerCount: null)` key when **any** group with `Kind == StationKind.Console` has **any** online base (`!IsSpecialBand`) `rate_lines` row (including per-count rows). Still **no** per-count online **game** keys; save keeps online `PlayerCount` null (`289`, `338`). Filter keys off **DB Kind**, not `ps5` id list.
 
-**F-R5-4:** F-2 stays **`StationKind.Console` only** — game tariffs apply to console play, not to timed-table groups (`table` / `pool-2`). That is **narrower** than F-R4-4 per-count **group-default** scope and is intentional; do not join `TimedTable` in `ConsoleRateKeysAsync`.
+**F-R5-4 / F-2 (code-stage blocker):** `ConsoleRateKeysAsync` stays **`StationKind.Console` only** — game tariffs apply to console play, not to timed-table groups (`table` / `pool-2`). That is **narrower** than F-R4-4 per-count **group-default** scope and is intentional; do not join `TimedTable` in `ConsoleRateKeysAsync`. Implement in Stage 3 (`tasks.md` **T5.1–T5.2**, **MK-09**).
 
 Tests: `console-options` + manager title list before/after Up — **Online** present.
 
@@ -358,6 +365,45 @@ scripts/agent/test.sh all
 
 ---
 
+## Decisions traced (owner rule t2676u)
+
+Product decisions: `/cursor/stores/bot/briefs/product/DECISIONS-2fb9c0cb.md`. Ben technical locks: `spec.md` § Clarifications, plan review IDs (BL-*, F-*, P-*), `04-rates.md` sha256 `b60235e6…9279`.
+
+| Behaviour / rule in this plan | Decision ID | Source |
+| --- | --- | --- |
+| Online base rate varies by controller count 1–4 (not one flat online rate) | **D-008** — «مگه میشه نرخ چند دسته متفاوت ps5 نباشه» | DECISIONS §نرخ |
+| Offline base rate varies by controller count 1–4 on console/table matrix | **D-008** (بن: آنلاین و آفلاین) | DECISIONS §نرخ |
+| “Online” play mode uses the online columns of the same per-count matrix | **D-038** — «گروه آنلاین … per-count دارد» | DECISIONS §نرخ (بن) |
+| Night window = special band **00:00–08:30** (“ساعت خاص”) | **D-081**, **D-027** | DECISIONS §نرخ |
+| If special-band rate exists use it, else default day base | **D-079** | DECISIONS §نرخ |
+| Different **console kinds** (PS5, Xbox, …) may have different group-default matrices | **D-023**, **D-040**; PS5 is sample only (**D-021**) | DECISIONS §نرخ |
+| Console + non-virtual TimedTable groups use console/table base-rate matrix; PC/buffet excluded | **D-030** | DECISIONS §نرخ (بن) |
+| Manager may add new console kinds (server must not hard-code only ps5/console ids) | **D-040** | DECISIONS §نرخ |
+| **067** delivers only **group-default** `rate_lines` (layer 3); station price group + per-game per-count → **068** | **D-024**, **D-025** (068 behaviour); owner scope **t2655u** in plan header | DECISIONS + plan § Resolver |
+| Billing/admin per-count scope via Kind predicate (**F-R4-4**), ids on card not in JSON | **Ben** — REPORT-r4 §4 F-R4-4; **BL-3 option (ii)** ~05:06 | clarify / REPORT-r4 |
+| `LoadAsync` / `DeserializeSnapshot` rebuild `OnlinePerCountGroupIds` from current `station_groups` | **Ben** — **BL-R5-1** REPORT-r5 | plan §1.2 |
+| Empty `rate_lines` → `PilotSeed.CreateCard()` with pilot in-scope ids (**F-R6-1**) | **Ben** — **F-R6-1** REVIEW-r6 (documents `RateConfigService.cs:23–26`) | plan §1 |
+| Wire night `TimeBand` + `AddBandRate` for every in-scope group with night rows (**BL-R4-1**) | **Ben** — REPORT-r4 **BL-R4-1**; band window **D-081** / **D-027** | REPORT-r4 + DECISIONS |
+| ps5 `SpecialHours` band registered even with zero night rows (**F-R5-1**) | **Ben** — F-R5-1 REPORT-r5 (preserve `RateConfigService.cs:183`) | plan §1.1 |
+| Open sessions bill from **frozen rate snapshot**, not live `rate_lines` after start | **Ben** — **Q3-A**; UX **04-rates.md** §3.9 | spec § Clarifications |
+| Live edit after start does not change open session total (**F-R6-2**) | **Ben** — **F-R6-2** + **Q3-A** | plan §1.2 / tasks T2.12 |
+| Legacy snapshot cards: null online row per slice for counts 1–4; strict per-count when slice has rows | **Ben** — **Q5** amendment, **P-4**, **BL-1** | clarify / REPORT-r2 |
+| Missing exact per-count row → `tariff_not_found`, never 0 or another count’s price | **Ben** — **Q5-A** | clarify |
+| Migration Up: copy null→1–4, delete null; duplicate null per slice aborts | **Ben** — **Q1-A**, **P-2** | clarify |
+| Migration Down: one null per slice; count-1 amount; **P-1** lowest count if count-1 missing | **Ben** — Down amendment, **P-1** | clarify / plan §4.2 |
+| Seed / reset: per-count online rows, no null (**BL-2**) | **Ben** — REPORT-r2 **BL-2** | plan §5 |
+| **Game** hourly on segment wins over group card in **067** (code unchanged) | **AMBIGUOUS — ask owner** — **D-024** quotes order «گروه ایستگاه، سپس نرخ بازی، سپس پیش‌فرض» but `Sessions.cs:525–536` applies game snapshot before `RateResolver` today. Confirm 067 intentionally keeps code order until 068? | DECISIONS vs code |
+| Pilot online seed amounts **170_000** day / **220_000** night in tests | **AMBIGUOUS — ask owner** — Confirm `GameTimerReference` / pilot seed constants remain the authoritative branch defaults after per-count migration? | GameTimerReference + plan §5 |
+| PC **online** remains **without** per-controller pricing | **AMBIGUOUS — ask owner** — Confirm PC online stays a single hourly (no 1–4 controller matrix) in this release? | plan non-goals |
+| Game tariff UI: **one** online row per title; `ConsoleRateKeysAsync` **Console kind only** (**F-2**) | **D-038** (console online concept); **Ben** **F-R5-4** | DECISIONS + §6 |
+| Time billed in **1-minute** units; money tests use **5_000 Up** invoice rounding | **D-063**, **D-083** | DECISIONS §نرخ / پول |
+| Bill test: **percent discount then fixed** (not fixed-first) | **Ben** — REPORT-r2 **BL-5** / plan §3.1 PO row 64 pattern | REPORT-r2 |
+| Console-table rate admin **Manager/Owner** only | **D-002** (manager full access); **F-6** | DECISIONS + tasks T4.3 |
+| Partial PUT leaves gaps → start quote **409** `tariff_not_found` | **Ben** — **F-7** REPORT-r2 | plan §2.3 |
+| UI `wwwroot/**` out of scope; server/API only for 067 | Plan Stage 1 fence; **D-004** panel track (UI deferred) | plan + DECISIONS |
+
+---
+
 ## HARD STOP
 
-Implement only after gates in §7 and **`APPROVED: implement specs/067-ps5-online-per-controller`**. Plan **r6** closes REPORT-r5 **BL-R5-1** and **F-R5-1..F-R5-5**; all **r5** closures retained.
+Implement only after gates in §7, § **Decisions traced** reviewed, and **`APPROVED: implement specs/067-ps5-online-per-controller`**. Plan **r6** closes REPORT-r5 **BL-R5-1** and **F-R5-1..F-R5-5**; **F-R6-1..F-R6-2** documented; all **r5** closures retained.
