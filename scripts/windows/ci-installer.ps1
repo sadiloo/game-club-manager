@@ -1,6 +1,6 @@
 ﻿# windows-2022 installer job driver — build installers and run acceptance legs B-1..B-8, B-6+B-12, B-13 and the R8f legs (R8f-1 postinstall-fail fresh/upgrade, R8f-b existing-pgdata refuse).
 param(
-    [ValidateSet("All", "Build", "Acceptance")]
+    [ValidateSet("All", "Build", "Acceptance", "PreStatic")]
     [string] $Phase = "All"
 )
 $ErrorActionPreference = "Stop"
@@ -134,93 +134,12 @@ function Invoke-StagedPayloadPs51Check([string] $Label) {
 Sync-InstallerStagedTools -Mode Release
 Invoke-StagedPayloadPs51Check -Label "release"
 
-Write-Host "ci-installer: static installer rules"
-# R10e item 2: Describe/It files run through Invoke-CheckpointPesterFile.ps1, which throws on any failed, skipped or
-# missing test; plain throw-style files run with & under ErrorActionPreference=Stop. The self-check first proves (in a
-# child process) that a deliberately failing fixture really fails the runner.
-& (Join-Path $root "scripts/windows/Test-CheckpointPesterRunner.ps1")
-# Leg ledger self-check: the Acceptance phase fails on a vacuous/skipped/missing leg (fake legs, no installs).
-& (Join-Path $root "scripts/windows/Test-CiInstallerAcceptanceLedger.ps1")
-$staticTests = @(
-    "NoPwshInstaller.Tests.ps1",
-    "NoBackupDelete.Tests.ps1",
-    "BackupRestoreConfig.Tests.ps1",
-    "PersianIslKeys.Tests.ps1",
-    "IsccVersionGate.Tests.ps1",
-    "WebView2Pin.Tests.ps1",
-    "IssAppVersionStatic.Tests.ps1",
-    "KioskInstallStatic.Tests.ps1",
-    "BackupDailyTehran.Tests.ps1",
-    "BackupDailySettings.Tests.ps1",
-    "PowerShell51InstallerStatic.Tests.ps1",
-    "PostinstallPhaseExitCodes.Tests.ps1",
-    "UpgradeRestoreNoDumpStatic.Tests.ps1",
-    "RecoveryAndSkipSessionStatic.Tests.ps1",
-    "ServerWizardStatic.Tests.ps1",
-    "InstallerAcceptanceHarness.Tests.ps1",
-    "ServerPayloadStatic.Tests.ps1",
-    "ShellIsolationStatic.Tests.ps1",
-    "StagedPayloadEncoding.Tests.ps1",
-    "ServerFinishLanStatic.Tests.ps1",
-    "KioskTrustFileAcl.Tests.ps1",
-    "KioskTrustPaths.Tests.ps1",
-    "CheckpointRandomPassword.Tests.ps1",
-    "WindowsLocalUserPassword.Tests.ps1",
-    "CheckpointInstallLayout.Tests.ps1",
-    "SetupFailureRecordPath.Tests.ps1",
-    "UnifiedDataDirsUninstall.Tests.ps1",
-    "UninstallPurgeData.Tests.ps1",
-    "InnoScriptRealWindowsGuards.Tests.ps1",
-    "CheckpointServerDiskSpaceStatic.Tests.ps1",
-    "BrandLogoWindows.Tests.ps1",
-    "CheckpointCounterAppNameStatic.Tests.ps1",
-    "Ps51ShortTempPath.Tests.ps1",
-    "UpgradeDailyBackupTaskNonfatal.Tests.ps1"
-)
-$onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
-$notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
-if ($notListed.Count -gt 0) {
-    throw "ci-installer: installer/tests files not run by ci-installer: $($notListed -join ', ')"
+if ($Phase -eq "PreStatic") {
+    Write-Host "ci-installer: PreStatic complete (publish + staged tools)"
+    exit 0
 }
-# R10j item 2 (rr8 D6/D8): lines a static test must print on Windows CI (its own proof, e.g. the cmd stub self-check).
-$staticTestRequiredLines = @{
-    "BackupRestoreConfig.Tests.ps1" = @(
-        '^BackupRestoreConfig: stub self-check ok \(cmd stubs, got/want\): pg_restore --list safety=6/6 ',
-        '^BackupRestoreConfig: stub self-check negative control ok \(cmd stubs\): a safety --list stub forced to 0 is reported \([2-9]\d* problems\)$'
-    )
-    "Ps51ShortTempPath.Tests.ps1" = @(
-        '^Ps51ShortTempPath: ok$'
-    )
-    "UpgradeDailyBackupTaskNonfatal.Tests.ps1" = @(
-        '^UpgradeDailyBackupTaskNonfatal: ok$'
-    )
-    "ShellIsolationStatic.Tests.ps1" = @(
-        '^ShellIsolationStatic: ok$'
-    )
-    "CheckpointCounterAppNameStatic.Tests.ps1" = @(
-        '^CheckpointCounterAppNameStatic: ok$'
-    )
-}
-foreach ($name in $staticTests) {
-    $testPath = Join-Path $root "installer/tests/$name"
-    if (-not (Test-Path -LiteralPath $testPath)) { throw "ci-installer: static test missing: $testPath" }
-    $isPester = (Get-Content -LiteralPath $testPath -Raw) -match '(?m)^\uFEFF?\s*Describe\s'
-    Write-Host "ci-installer: static test $name (pester=$isPester)"
-    if ($isPester) {
-        & (Join-Path $root "scripts/windows/Invoke-CheckpointPesterFile.ps1") -Path $testPath
-    } elseif ($staticTestRequiredLines.ContainsKey($name)) {
-        $testOutput = @(& $testPath 6>&1 | ForEach-Object { $text = "$_"; Write-Host $text; $text })
-        foreach ($pattern in $staticTestRequiredLines[$name]) {
-            if (-not @($testOutput | Where-Object { $_ -match $pattern }).Count) {
-                throw "ci-installer: static test $name did not print a line matching /$pattern/"
-            }
-        }
-        Write-Host "ci-installer: static test $name required lines ok ($($staticTestRequiredLines[$name].Count))"
-    } else {
-        & $testPath
-    }
-    Write-Host "ci-installer: static test $name ok"
-}
+
+& (Join-Path $PSScriptRoot "Invoke-CiInstallerStaticTests.ps1")
 
 Write-Host "ci-installer: server finish LAN IPv4 probe (Get-ServerLanIPv4Addresses.ps1)"
 $lanProbe = Join-Path $root "installer/tools/Get-ServerLanIPv4Addresses.ps1"

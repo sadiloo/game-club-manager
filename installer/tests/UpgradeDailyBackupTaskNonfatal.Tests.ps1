@@ -99,8 +99,8 @@ setlocal EnableDelayedExpansion
 set "SDIR=%~dp0"
 set "STATE=%SDIR%schtasks-state.txt"
 set "CNTF=%SDIR%schtasks-create.count"
-if not exist "%STATE%" echo taskPresent=0> "%STATE%"
-if not exist "%CNTF%" echo 0> "%CNTF%"
+if not exist "%STATE%" >"%STATE%" echo taskPresent=0
+if not exist "%CNTF%" >"%CNTF%" echo 0
 if /I "%~1"=="/Query" (
   findstr /B "taskPresent=1" "%STATE%" >nul
   if errorlevel 1 exit /b 1
@@ -109,10 +109,10 @@ if /I "%~1"=="/Query" (
 )
 if /I "%~1"=="/Change" (
   set "CHGF=%SDIR%schtasks-change.count"
-  if not exist "%CHGF%" echo 0> "%CHGF%"
+  if not exist "%CHGF%" >"%CHGF%" echo 0
   set /p CP=<"%CHGF%"
   set /a CN=CP+1
-  echo !CN!> "%CHGF%"
+  >"%CHGF%" echo !CN!
   exit /b 0
 )
 if /I "%~1" NEQ "/Create" exit /b 0
@@ -144,7 +144,7 @@ if defined CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL (
 )
 set /p PRIOR=<"%CNTF%"
 set /a NEXT=PRIOR+1
-echo !NEXT!> "%CNTF%"
+>"%CNTF%" echo !NEXT!
 set FAIL=0
 if "%CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE%"=="always" set FAIL=1
 if "%CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE%"=="once" if "!PRIOR!"=="0" set FAIL=1
@@ -152,7 +152,7 @@ if "%FAIL%"=="1" (
   echo schtasks stub: forced create failure mode=%CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE% attempt=!NEXT! 1>&2
   exit /b 1
 )
-echo taskPresent=1> "%STATE%"
+>"%STATE%" echo taskPresent=1
 exit /b 0
 '@
 }
@@ -342,10 +342,31 @@ exit 0
     Write-Utf8File $Path $wrapper
 }
 
+function Read-StubCounterText([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $raw = Get-Content -LiteralPath $Path -Raw
+    if ($null -eq $raw) { return "" }
+    return $raw.Trim()
+}
+
 function Get-SchtasksCreateCount([string] $StubDir) {
     $cntf = Join-Path $StubDir "schtasks-create.count"
+    $txt = Read-StubCounterText $cntf
+    if ($null -eq $txt) { return 0 }
+    if ($txt -eq "") {
+        throw "UpgradeDailyBackupTaskNonfatal: schtasks-create.count exists but is empty (cmd echo N> redirect bug?)"
+    }
+    if ($txt -match '^\d+$') { return [int]$txt }
+    throw "UpgradeDailyBackupTaskNonfatal: schtasks-create.count invalid: [$txt]"
+}
+
+function Get-StubCreateCountIgnoringEmptyAsZero([string] $StubDir) {
+    # RED helper: simulates the old broken cmd stub plus treating unreadable counter as zero.
+    $cntf = Join-Path $StubDir "schtasks-create.count"
     if (-not (Test-Path -LiteralPath $cntf)) { return 0 }
-    $txt = ([string](Get-Content -LiteralPath $cntf -Raw)).Trim()
+    $raw = Get-Content -LiteralPath $cntf -Raw
+    if ($null -eq $raw) { return 0 }
+    $txt = $raw.Trim()
     if ($txt -match '^\d+$') { return [int]$txt }
     return 0
 }
@@ -394,10 +415,13 @@ function Invoke-RegisterDirect {
 
 function Get-SchtasksChangeCount([string] $StubDir) {
     $cntf = Join-Path $StubDir "schtasks-change.count"
-    if (-not (Test-Path -LiteralPath $cntf)) { return 0 }
-    $txt = ([string](Get-Content -LiteralPath $cntf -Raw)).Trim()
+    $txt = Read-StubCounterText $cntf
+    if ($null -eq $txt) { return 0 }
+    if ($txt -eq "") {
+        throw "UpgradeDailyBackupTaskNonfatal: schtasks-change.count exists but is empty (cmd echo N> redirect bug?)"
+    }
     if ($txt -match '^\d+$') { return [int]$txt }
-    return 0
+    throw "UpgradeDailyBackupTaskNonfatal: schtasks-change.count invalid: [$txt]"
 }
 
 function Set-HarnessPathDenyWrite([string] $Path) {
@@ -528,6 +552,27 @@ Import-Module (Join-Path $toolsSrc "CheckpointInstall.Common.psm1") -Force
 $persianExpected = Get-CheckpointDailyBackupWarnPersianText
 
 Write-Host "UpgradeDailyBackupTaskNonfatal: begin win=$($script:IsWin)"
+
+if ($script:IsWin) {
+    $redDir = Join-Path $env:TEMP ("cp062-red-" + [guid]::NewGuid().ToString("N"))
+    [void][System.IO.Directory]::CreateDirectory($redDir)
+    try {
+        $redCntf = Join-Path $redDir "schtasks-create.count"
+        & cmd.exe /d /c "echo 0> ""$redCntf"""
+        if ((Get-Item -LiteralPath $redCntf).Length -ne 0) {
+            Add-Fail "cmd redirect RED: echo 0> file should be empty, len=$((Get-Item -LiteralPath $redCntf).Length)"
+        } else {
+            $redAsZero = Get-StubCreateCountIgnoringEmptyAsZero $redDir
+            if ($redAsZero -ne 2) {
+                Write-Host "UpgradeDailyBackupTaskNonfatal: RED ok broken echo 0> leaves empty file; C1 would fail (expected 2 /Create, got $redAsZero)"
+            } else {
+                Add-Fail "cmd redirect RED: C1 must not read empty counter as 2"
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $redDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 # C1 once mode: two /Create attempts, exit 0 on upgrade-start
 $w = Invoke-PostinstallPhase -Label "C1-once" -InstallPhase "upgrade-start" -InstallMode "upgrade" -FailModeEnv "once"

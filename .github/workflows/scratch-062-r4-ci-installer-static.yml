@@ -1,0 +1,32 @@
+name: scratch-062-r4-ci-installer-static
+
+on:
+  push:
+    branches:
+      - cursor/scratch-062-r4
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scratch-062-r4-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer-static-all:
+    name: windows-2022 installer static (no stop)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+
+      - name: ci-installer static all
+        shell: pwsh
+        run: ./scripts/windows/Invoke-CiInstallerScratchStaticRunner.ps1
