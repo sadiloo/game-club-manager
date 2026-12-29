@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Prefer32Bit>false</Prefer32Bit>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
