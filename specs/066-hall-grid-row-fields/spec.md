@@ -4,13 +4,13 @@
 
 **Created**: 2026-12-29
 
-**Status**: Stage 2 Spec Kit — **`specify` + `clarify` (open questions) + `plan` + `tasks`**. **STOP before implement**. **NO PR**. **NO implementation code**.
+**Status**: Stage 2 Spec Kit **r2** — **`specify` + `clarify` (resolved) + `plan` + `tasks`**. **0 open clarify questions**. **STOP before implement**. **NO PR**. **NO implementation code**.
 
-**Input**: Ui/Ux hall spec gap **G-10** — brief `/cursor/stores/bot/briefs/hall-grid-row-fields/01-hall.md` (sha256 `bdbe3daaaba3fe4291c06790db50a62d552edbb802944f90bd9997dbbefef19d`), line ~239 and row anatomy (customer name, time `cur / max`, zone name). Server-only additive JSON on the existing operator grid tile payload.
+**Input**: Ui/Ux hall spec gap **G-10** — binding brief `/cursor/stores/bot/briefs/hall-grid-row-fields/01-hall.md` (sha256 **`cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1`**), line ~239 and § D-H4 (~306). Server-only additive JSON on the existing operator grid tile payload.
 
 **Base commit (inspected)**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`).
 
-**Classification (planned Stage 3, after `APPROVED: implement specs/066-hall-grid-row-fields` and clarify answers merged)**: Server **FULL gate** for new behaviour — TDD RED→GREEN, DDD helper (not controller logic). Additive grid JSON only. Zero migrations. `PackageRemoval*` untouched. Zero invented Persian copy. Zero operator `wwwroot` edits in this spec (hall UI consumes API later).
+**Classification (planned Stage 3, after `APPROVED: implement specs/066-hall-grid-row-fields`)**: Server **FULL gate** — TDD RED→GREEN, DDD helper (not controller logic). Additive grid JSON only. Zero migrations. `PackageRemoval*` untouched. Zero invented Persian copy. Zero operator `wwwroot` edits in this spec.
 
 ---
 
@@ -18,7 +18,7 @@
 
 The hall page row design needs per-tile **zone name**, **session start time**, **elapsed active time (`cur`)**, and **prepaid cap fields (`max` / budget)**. Today `GET /api/operator/grid` exposes `groupId`, `groupKind`, `linkedCustomer`, `amountToman`, and `status`, but not `groupName`, top-level `startedAtUtc`, `activeElapsedSeconds`, or prepaid snapshot fields (`prepaidKind`, `prepaidBookedActiveSeconds`, `prepaidAmountBudgetToman`).
 
-Stage 3 (after approval + clarify lock) adds **read-only** fields on **every** grid tile (idle `Free` / `Broken` / `Reserved`, `FreeUse`, `Playing`, `Paused`, `Waiting for payment`, `Manual settle`, buffet virtual tile) without renaming, removing, or changing semantics of any existing property.
+Stage 3 adds **read-only** fields on **every** grid tile without renaming, removing, or changing semantics of any existing property.
 
 ---
 
@@ -26,31 +26,23 @@ Stage 3 (after approval + clarify lock) adds **read-only** fields on **every** g
 
 | Fence | Rule |
 | --- | --- |
-| **PR-R1** | Branch `cursor/batch01-pr-r1-voidasync` edits `OperatorBillService.cs` (`VoidAsync` / C2C). **Implement this spec only after PR-R1 merges** — rebase on `main`, then touch **only** `OperatorGridService` tile object construction and a **new** helper file (see `plan.md`). |
-| **OpenAPI** | No requirement to edit `openapi.json` (grid remains absent from live openapi today). Do not block on Lane B drift tests. |
-| **SignalR** | `OperatorHub` pushes **`gridRefresh` only** (no tile bodies). Clients refetch `GET /api/operator/grid`; no hub payload change. |
+| **PR-R1** | Branch `cursor/batch01-pr-r1-voidasync` edits `OperatorBillService.cs` (`VoidAsync` / C2C). **Implement only after PR-R1 merges** — rebase on `main`, then touch **only** `OperatorGridService` tile construction and **new** `OperatorGridTileRowFields.cs`. |
+| **OpenAPI** | No requirement to edit `openapi.json`. |
+| **SignalR** | `OperatorHub` pushes **`gridRefresh` only** (no tile bodies). No hub change. |
 | **Migrations** | None. |
 | **PackageRemoval*** | Untouched. |
+| **Money / billing** | Do **not** change money calculations or persist new billing side effects for this feature. Amount-prepaid `max` on the grid uses existing planner/recalculator **math read-only** (see Q1). |
 
 ### Stage 2 (this push) — ONLY
 
 - `specs/066-hall-grid-row-fields/**`
 
-### Stage 3 allow-list (planned; not this push)
+### Stage 3 allow-list (planned)
 
-- `src/GameClub.Server/Operator/OperatorBillService.cs` — `OperatorGridService.GetGridAsync` tile anonymous objects only
-- `src/GameClub.Server/Operator/OperatorGridTileRowFields.cs` (NEW) — pure helpers for row fields
-- `tests/GameClub.Server.Tests/HallGridRowFieldsGridTests.cs` (NEW) — HTTP grid contract tests
+- `src/GameClub.Server/Operator/OperatorBillService.cs` — `OperatorGridService.GetGridAsync` tile objects only
+- `src/GameClub.Server/Operator/OperatorGridTileRowFields.cs` (NEW)
+- `tests/GameClub.Server.Tests/HallGridRowFieldsGridTests.cs` (NEW)
 - `specs/066-hall-grid-row-fields/**`
-
-### Strictly forbidden (Stage 3)
-
-- Edits outside allow-list (especially `VoidAsync`, C2C, unrelated `OperatorBillService` methods)
-- `OperatorControllers.cs` (grid stays `Ok(await grid.GetGridAsync(ct))`)
-- `OperatorHub.cs` tile payloads (N/A — event-only today)
-- `Data/Migrations/**`, `wwwroot/**`
-- `PackageRemoval*`
-- Opening / closing / merging a PR without explicit approval
 
 ---
 
@@ -59,77 +51,51 @@ Stage 3 (after approval + clarify lock) adds **read-only** fields on **every** g
 | Check | Result |
 | --- | --- |
 | Base SHA | **PASS** — `8817b74fa4b80faac0e60fec2702bef6c01aef2b` |
-| Feature dir | **PASS** — `specs/066-hall-grid-row-fields` |
-| Git branch | **PASS** — `cursor/hall-grid-row-fields` |
-| Goal already met on base? | **NO** — tile builder omits `groupName`, `activeElapsedSeconds`, top-level prepaid fields |
-| Spec Kit installed | **PASS** — `.specify/` present |
-| Clarify | **OPEN** — see `clarify-questions.md` (agent did not answer) |
+| Binding brief sha256 | **PASS** — `cdffb13aa24af5f85d74970ae6b8455aa60b1aed5793512cdfa167cfe1b4aea1` |
+| Clarify | **PASS** — **0 open**; Q1=A, Q2=B, Q3=A, Q4=A, Q5=A, Q6=A (2026-12-29 04:47 Tehran + develop) |
 
-### Observed `main` (`8817b74f`) ground truth (read-only)
+### Observed `main` ground truth (read-only)
 
-| Claim | Confirmed |
+| Claim | Location |
 | --- | --- |
-| Grid route | `OperatorPanelController` `[HttpGet("grid")]` `OperatorControllers.cs:66–67` → `OperatorGridService.GetGridAsync` `OperatorBillService.cs:1233–1407` |
-| Stations load | `Include(s => s.Group)` `OperatorBillService.cs:1239–1243` |
-| Idle tile keys | `id`, `name`, `groupId`, `groupKind`, `status`, `freeUse.startedAtUtc` (nested), internet/kiosk fields, `awaitingBills` — **no** `groupName`, **no** top-level `startedAtUtc`, **no** prepaid fields, **no** `activeElapsedSeconds` (`:1284–1319`) |
-| Occupied tile keys | Same group ids + `linkedCustomer`, `sessionId`, `amountToman`, `status`, `awaitingBills`, etc. — **no** row-field additions (`:1357–1390`) |
-| FreeUse | Idle path with `status=="FreeUse"`; `freeUse` object carries `startedAtUtc` (`:1299–1306`) |
-| Session start | `PlaySessionEntity.StartedAtUtc` `Entities.cs:90` |
-| Prepaid entity | `PrepaidKind`, `PrepaidBookedActiveSeconds`, `PrepaidAmountBudgetToman` `Entities.cs:110–115` |
-| Group name | `StationGroupEntity.Name` `Entities.cs:34` (navigation already loaded) |
-| Active seconds precedent | `OperatorPrepaidService.ActivePlaySecondsAsync` uses `billing.BuildCharge(…).TotalActiveSeconds` (`OperatorPrepaidService.cs:196–200`) — pause-excluding active play time |
-| SignalR | `OperatorHub.GridRefreshEvent = "gridRefresh"`; `NotifyGridRefreshAsync` sends **event name only** `OperatorHub.cs:5–18` |
+| Grid route | `OperatorControllers.cs:66–67` → `OperatorGridService.GetGridAsync` `OperatorBillService.cs:1233–1407` |
+| Idle / occupied tile shapes | `OperatorBillService.cs:1284–1319`, `:1357–1390` |
+| `PendingBill` clocks | `FrozenAtUtc`, `OpenedAtUtc` `Entities.cs:348–350` |
+| Bill open sets clocks | Console open both `= frozenAt` `:593–594`; PC stop `FrozenAtUtc = endUtc`, `OpenedAtUtc = clock.UtcNow` `:896–897` |
+| Charge at bill freeze | `billing.BuildChargeAsync(session, bill.FrozenAtUtc, …)` `DomainServices.cs:362` |
+| Amount prepaid booked at purchase | `session.PrepaidBookedActiveSeconds = plan.GrantedActiveSeconds` `OperatorPrepaidService.cs:137–138` |
+| Amount prepaid recalc (persisted) | `SessionPrepaidRecalculator.RecalcAmountPrepaid` assigns `:95`; called on game `:162`, internet `:168`, transfer, domain segment add `:1105` |
+| Active seconds for live play | `BuildCharge(…).TotalActiveSeconds` `OperatorPrepaidService.cs:196–200` |
 
 ---
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 — Hall row shows zone and elapsed time for a playing PC (Priority: P1)
+### User Story 1 — Playing row fields (P1)
 
-An operator opens the hall view (future UI). A `Playing` tile must expose the station group display name and how much **active** time has elapsed on the current session so the row can render `cur / max` without extra round-trips.
+**Acceptance**:
 
-**Why this priority**: G-10 blocks hall row layout.
+1. `groupName` = station group `Name`; `startedAtUtc` = session `StartedAtUtc`.
+2. `activeElapsedSeconds` = `TotalActiveSeconds` from `BuildCharge` at grid `now` (**Q5=A**).
+3. Legacy fields unchanged.
 
-**Independent Test**: HTTP `GET /api/operator/grid` after seeding one `Open` session with known `StartedAtUtc`, pauses, and group name — assert additive fields on that tile.
+### User Story 2 — Paused, FreeUse, waiting, manual (P1)
 
-**Acceptance Scenarios** (pending clarify for `max` on amount-prepaid):
+**Acceptance**:
 
-1. **Given** a `Playing` tile, **When** grid is fetched, **Then** `groupName` equals the station group’s `Name`, `startedAtUtc` equals session `StartedAtUtc`, and `activeElapsedSeconds` is a non-null integer consistent with billing active seconds at grid `now` (see plan).
-2. **Given** the same tile, **When** JSON is parsed, **Then** all legacy fields (`status`, `amountToman`, `linkedCustomer`, `groupId`, …) are unchanged in value and presence.
+1. **Paused**: same charge semantics as Playing at `now` (**Q5=A**); pause intervals excluded.
+2. **FreeUse**: wall seconds since `StartedAtUtc`, no no-contact cap (**Q4=A**).
+3. **Idle Free / Broken / Reserved**: `activeElapsedSeconds` **null**.
+4. **Waiting for payment** / **Manual settle** (**Q2=B**): `activeElapsedSeconds` **non-null**, **frozen** — does not increase when grid `now` advances (see § Clarifications Q2).
+5. Behavioural tests required for Playing, Paused, FreeUse (Ben); plus frozen waiting/manual and amount-prepaid max cases below.
 
----
+### User Story 3 — Prepaid snapshot (P2)
 
-### User Story 2 — Paused and FreeUse tiles expose elapsed time (Priority: P1)
+**Acceptance**:
 
-Ben’s explicit test ask: **`activeElapsedSeconds` must be behaviourally tested** for `Playing`, `Paused`, and `FreeUse`. Idle `Free` / `Broken` / `Reserved` must expose `activeElapsedSeconds: null` (see clarify for exact JSON shape).
-
-**Independent Test**: Three grid fixtures or clock-controlled tests with injectable `IClock`.
-
-**Acceptance Scenarios**:
-
-1. **Given** `Paused` with an open pause interval, **When** grid is fetched, **Then** `activeElapsedSeconds` excludes time after pause start (same active-second definition as playing).
-2. **Given** `FreeUse` on a station, **When** grid is fetched, **Then** `activeElapsedSeconds` is non-null (definition per locked clarify answer).
-3. **Given** idle `Free`, **When** grid is fetched, **Then** `activeElapsedSeconds` is null.
-
----
-
-### User Story 3 — Prepaid snapshot on session tiles (Priority: P2)
-
-Hall row `cur / max` for prepaid sessions needs `prepaidKind`, `prepaidBookedActiveSeconds`, and `prepaidAmountBudgetToman` on the grid tile.
-
-**Acceptance Scenarios**:
-
-1. **Given** a duration prepaid `Playing` session, **When** grid is fetched, **Then** `prepaidKind` is `"Duration"`, `prepaidBookedActiveSeconds` matches the entity, and `prepaidAmountBudgetToman` is null unless set on entity.
-2. **Given** a non-prepaid idle tile, **When** grid is fetched, **Then** prepaid fields follow the locked clarify serialization for `None`.
-
----
-
-### Edge Cases
-
-- Station with missing `Group` navigation (should not happen for active stations) — `groupName` per clarify.
-- Buffet-only virtual tile — group/prepaid/elapsed defaults per clarify.
-- Grid `now` comes from `IClock.UtcNow` already used in `GetGridAsync` (`OperatorBillService.cs:1235`) — elapsed must use the same instant for all tiles in one response.
-- **Waiting for payment** / **Manual settle** primary tiles — elapsed null unless clarify overrides.
+1. **Duration** prepaid: entity `prepaidBookedActiveSeconds` on tile.
+2. **Amount** prepaid (**Q1=A**): tile `prepaidBookedActiveSeconds` = granted active seconds equivalent to budget at current station rate (**read-only** compute; see Q1); UI `hh:mm` + U+200E is front-end only.
+3. No prepaid session (**Q6=A**): `prepaidKind: "None"`, both numeric fields **null** (including buffet tile **Q3=A**).
 
 ---
 
@@ -137,35 +103,91 @@ Hall row `cur / max` for prepaid sessions needs `prepaidKind`, `prepaidBookedAct
 
 ### Functional Requirements
 
-- **FR-001**: Add `groupName` (string or null) on every tile from `station.Group?.Name`.
-- **FR-002**: Add `startedAtUtc` (ISO-8601 UTC or null) on every tile — session `StartedAtUtc` for occupied session tiles; FreeUse tile uses kiosk free-use `StartedAtUtc`; idle/buffet per clarify.
-- **FR-003**: Add `activeElapsedSeconds` (nullable integer) on every tile — computed server-side at grid `now`; **must be tested** for `Playing`, `Paused`, `FreeUse`; **null** for `Free`, `Broken`, `Reserved` (and other statuses per clarify).
-- **FR-004**: Add `prepaidKind`, `prepaidBookedActiveSeconds`, `prepaidAmountBudgetToman` on every tile — copied from the displayed session when present; idle/FreeUse/buffet per clarify.
-- **FR-005**: No existing field renamed, removed, or changed in meaning or type.
-- **FR-006**: Field computation lives in a dedicated helper (`OperatorGridTileRowFields` or equivalent), not in `OperatorPanelController`.
-- **FR-007**: Reuse billing active-second semantics for session tiles where clarify selects charge-based elapsed (align with `OperatorPrepaidService.ActivePlaySecondsAsync` pattern).
-- **FR-008**: Implement only after **PR-R1** merges; rebase before coding.
-
-### Key Entities
-
-- `StationEntity` + `StationGroupEntity` (group name)
-- `PlaySessionEntity` (start, prepaid fields, pauses, segments)
-- `KioskFreeUseEntity` / `OpenFreeUseView` (FreeUse start)
+- **FR-001** – **FR-006**: As in r1 (additive six fields; DDD helper; PR-R1 gate).
+- **FR-007**: Playing/Paused elapsed: `BuildCharge` at grid `now`, whole seconds (**Q5=A**).
+- **FR-008**: Waiting/Manual frozen elapsed per **Q2=B** (see Clarifications).
+- **FR-009**: Amount prepaid `prepaidBookedActiveSeconds` on grid = read-only grant recompute at grid `now` without new persistence or money-path changes (**Q1=A**).
+- **FR-010**: FreeUse elapsed per **Q4=A**; buffet all new keys present, values null (**Q3=A**).
 
 ---
 
 ## Clarifications
 
-### `/speckit.clarify` — 2026-12-29 (open)
+### `/speckit.clarify` — 2026-12-29 (resolved)
 
-**OPEN questions** are listed in `clarify-questions.md`. The agent **did not** select options. Stage 3 implement waits for BUSINESS answers (owner) and TECHNICAL answers (develop/Ben) to be recorded in this section and in `plan.md`.
+#### Q1 = A — Amount-prepaid `max` in hall row `cur / max`
+
+**Source**: Ui/Ux via Ben, **2026-12-29 04:47** (recorded in `01-hall.md` `cdffb13a`, § D-H4).
+
+**Verbatim ruling**: For an amount prepaid session, `max` is the active time equivalent to the prepaid amount at that station's rate. If the rate changes mid-session, the server recomputes it. Display is hh:mm with U+200E (front-end concern; the server sends seconds).
+
+**Code investigation (Amount `PrepaidBookedActiveSeconds`)**:
+
+| When | Behaviour | File:line |
+| --- | --- | --- |
+| Initial amount prepaid book | Set once from `PrepaidPlanner.ForAmountFromSegments` → `plan.GrantedActiveSeconds` | `OperatorPrepaidService.cs:108–113`, `:137–138` |
+| Mid-session rate/game/internet/transfer | **Persisted** recalc overwrites `session.PrepaidBookedActiveSeconds` | `SessionPrepaidRecalculator.RecalcAmountPrepaid` `:74–95`; callers `SessionGameSupport.cs:162`, `SessionInternetSupport.cs:168`, `DomainServices.cs:1105`, `SessionTransfer.cs:198–202` |
+
+**Stage 3 plan**: Recomputing on rate change is **not new billing behaviour** (entity already updates on those paths). For **grid display only**, compute amount-prepaid **`prepaidBookedActiveSeconds`** with the **same planner/recalculator algorithm read-only** at grid `now` (no `SaveChanges`, no money calculation changes). Duration prepaid continues to emit stored booked seconds. **RED tests**: rate unchanged → stable max; mid-session game-rate change → max changes; budget partially used → `cur` < `max` with both seconds consistent with billing charge at `now`.
+
+---
+
+#### Q2 = B — Frozen elapsed on waiting / manual tiles
+
+**Source**: Ui/Ux via Ben, **2026-12-29 04:47**.
+
+**Verbatim ruling**: On Waiting-for-payment and Manual-settle tiles, `activeElapsedSeconds` is non-null and FROZEN at the moment the bill was opened (no max on the front end; colour `--cp-muted` is front-end only).
+
+**Bill-open timestamp (file:line)**:
+
+- `PendingBillEntity.OpenedAtUtc` — `Entities.cs:350`
+- Set when bill created: e.g. `OpenedAtUtc = frozenAt` on console bill open `OperatorBillService.cs:593–594`; PC/machine stop `FrozenAtUtc = endUtc`, `OpenedAtUtc = clock.UtcNow.UtcDateTime` `OperatorBillService.cs:896–897`, `:925–926`
+
+**Active-second freeze for billing** uses **`PendingBill.FrozenAtUtc`** (`Entities.cs:348`) with `BuildChargeAsync(session, bill.FrozenAtUtc, …)` `DomainServices.cs:362`.
+
+**Stage 3 plan**:
+
+- **`Waiting for payment`** / **`BillOpen`** with `PendingBill`: `activeElapsedSeconds` = `TotalActiveSeconds` from `BuildCharge(session, pendingBill.FrozenAtUtc, …)` — constant across grid polls as `now` advances.
+- **`Manual settle`** primary **without** `PendingBill`: freeze at last operational checkpoint — `BuildCharge(session, session.LastCheckpointUtc ?? session.StartedAtUtc, …)` (session still live in queue; no bill-open clock yet). **RED test**: reject-checkpoint → `Manual settle` tile; advance `IClock`; elapsed unchanged.
+
+---
+
+#### Q3 = A — Buffet-only virtual tile
+
+**Source**: Ben, **2026-12-29 04:47** (technical).
+
+**Verbatim ruling**: The buffet-only tile has every new key present and null.
+
+---
+
+#### Q4 = A — FreeUse elapsed
+
+**Source**: develop (technical).
+
+**Verbatim ruling**: FreeUse uses whole seconds of wall time since `StartedAtUtc`, with no no-contact cap.
+
+---
+
+#### Q5 = A — Session elapsed unit
+
+**Source**: develop.
+
+**Verbatim ruling**: Whole seconds, exactly `TotalActiveSeconds` from `BuildCharge` at grid `now`.
+
+---
+
+#### Q6 = A — No prepaid shape
+
+**Source**: develop.
+
+**Verbatim ruling**: Always `prepaidKind: "None"` with both numeric fields null when there is no prepaid.
+
+**Locked summary**: **Q1=A Q2=B Q3=A Q4=A Q5=A Q6=A**.
 
 ---
 
 ## Success Criteria
 
-- All clarify questions answered and copied into this file.
-- RED grid tests fail on base for missing/wrong fields; GREEN after allow-list implementation.
-- Mutants in `plan.md` killed by behavioural tests (no source-regex proofs).
-- `scripts/agent/test.sh` filter for `HallGridRowFields` green; full `test.sh all` at Stage 3 completion.
-- No hub change required (documented: refresh-only).
+- RED → GREEN `HallGridRowFieldsGridTests` including frozen-elapsed, amount-max recompute, buffet nulls, `None` prepaid shape.
+- Mutants in `plan.md` killed behaviourally.
+- PR-R1 merged before product edits.
