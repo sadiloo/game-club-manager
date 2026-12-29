@@ -1,4 +1,4 @@
-# Tasks: 065-change-my-password (r4)
+# Tasks: 065-change-my-password (r4 + 064-r2 addendum)
 
 **Input**: [spec.md](./spec.md) + [plan.md](./plan.md)
 **Branch**: `cursor/panel-change-my-password`
@@ -10,9 +10,9 @@
 ## Phase 0 — Gate
 
 - [ ] T000 Explicit implement approval before product code
-- [ ] T001 Allow-list: no `#navMenu`/header (064); no «بیشتر» (061); no kiosk*
-- [ ] T002 Binding hashes: CHANGE `630c776e…`, nav-shell **`277d972e…0e`**, brief `1a2d9781…`, REPORT `d600740a…`
-- [ ] T003 Pipeline **064 → 065** only with T-UI-8 + T106 re-baseline (BL-3)
+- [ ] T001 Allow-list: no `#app` grid / `#navMenu` / `#appHeader` (064 r3); no «بیشتر» (061); no kiosk*
+- [ ] T002 Binding hashes: CHANGE `630c776e…`, nav-shell **`277d972e…0e`**, REPORT-r3 `d600740a…`; note 064 REPORT-r2 addendum
+- [ ] T003 Pipeline **064 r3** (dynamic footer band + scroll) → **065** with T-UI-8/10/11 + T106 re-baseline
 - [ ] T004 Migration queue: coordinate with **ps5-online** + **R3** — one migration PR at a time
 - [ ] T005 `GAMECLUB_TEST_DATABASE` = fresh **`gameclub_test_*`** for local/CI/mutants (F-10)
 
@@ -37,9 +37,11 @@
 ## Phase 2 — RED tests (UI + 064 merge)
 
 - [ ] T040 T-UI-1..3, T-UI-5..7, T-UI-6 mobile gap (F-13)
-- [ ] T041 **T-UI-8** geometry matrix on **064-merged** tree (BL-3)
+- [ ] T041 **T-UI-8** on **064 r3-merged** tree: all items + **last** items at 1280×960/720, 1024×768 + **forced overflow** (BL-3 / 064 AC-5)
+- [ ] T041b **T-UI-10** scroll ≥800px: header, footer, card, first nav unchanged (064 scroll test)
+- [ ] T041c **T-UI-11** ≤1023: footer hidden, header visible, card not in `aria-hidden`
 - [ ] T042 **T-UI-9** dialog/toast code points (F-12)
-- [ ] T043 Re-baseline **064 T106** `#logoutBtn` rect (F-2)
+- [ ] T043 Re-baseline **064 T106** for taller footer + moved `#logoutBtn` (F-2)
 - [ ] T044 Doc R5-T-* stubs for `specs/061`
 
 ---
@@ -66,7 +68,7 @@
 
 ## Phase 5 — Mutants + full run
 
-- [ ] T070 M-01..M-07, M-08..M-10, M-RL-1/2, M-CSRF, M-409, M-AUDIT, M-LEGACY, M-GEO-1/2 (plan.md)
+- [ ] T070 M-01..M-07, M-08..M-10, M-RL-1/2, M-CSRF, M-409, M-AUDIT, M-LEGACY, M-GEO-1/2/3 (plan.md)
 - [ ] T071 Behavioural killers only (no silent M-06/M-07 skip — F-1)
 - [ ] T072 `scripts/agent/test.sh all`
 - [ ] T073 Diff fence; UTF-8 **LF every file**

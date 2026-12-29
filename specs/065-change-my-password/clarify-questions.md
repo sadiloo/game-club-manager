@@ -18,7 +18,7 @@
 | Mobile (<1024px) | Row in «بیشتر» **before** theme row; **Manager only**; `#changeMyPasswordMobileBtn`. Sheet **PR-R5** (`specs/061`). |
 | Operator | **No** desktop button and **no** mobile row in DOM. API **403**. |
 
-**Plan consequence**: 065 implements desktop card + dialog exports; **T-UI-8** on 064-merged tree required for safe merge order.
+**Plan consequence**: 065 footer innards only; **064 r3** owns overlap grid + **dynamic** footer-band reservation; **T-UI-8 / T-UI-10 / T-UI-11** on 064-merged tree (REPORT-r2 addendum).
 
 ---
 

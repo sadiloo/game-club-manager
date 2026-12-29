@@ -7,7 +7,7 @@
 
 **Base commit**: `8817b74fa4b80faac0e60fec2702bef6c01aef2b` (`main`, v0.1.1).
 
-**Plan review**: `/cursor/stores/bot/briefs/change-my-password/REPORT-r3.md` sha256 `d600740ab0c15ea9c276e6002746567acf296c7515c73c8fd7c7fb097e648b8a` → **PLAN r4** addresses BL-1..BL-4 and F-1..F-13.
+**Plan review**: REPORT-r3 `d600740a…` → **PLAN r4** (+ addendum: 064 REPORT-r2 `/cursor/stores/bot/briefs/panel-sidebar-overlap/REPORT-r2.md`).
 
 **Binding UI spec** (change-password form, entry placement, validation):
 `/cursor/stores/bot/briefs/change-my-password/CHANGE-MY-PASSWORD-SPEC.md`
@@ -55,12 +55,12 @@ sha256 `1a2d9781e1957a7e04521026c272f86c941d2ce7f0b934bdf72b6628d0491544`.
 
 | Phase | Feature | Notes |
 | --- | --- | --- |
-| 1 | **064** (overlap fix) | Owns `#navSidebar` header + `#navMenu` layout — **065 does not touch**. |
-| 2 | **065** (this) | Builds **self-contained** `#navSidebarUser` card module + change-password API/form; **footer hosting only** — must **re-assert** 064 overlap geometry (see `plan.md` T-UI-8). |
+| 1 | **064** (overlap fix, **r3**) | Owns desktop **≥1024px** `#app` grid / `#navMenu` overlap + **footer-band reservation from the footer's measured height** (not today's hard-coded band) — **065 does not touch** grid, `#appHeader`, or `#navMenu` layout CSS. |
+| 2 | **065** (this) | **`#navSidebarFooter` innards only** (taller fixed footer: theme + card) — must **re-assert** 064+065 geometry after **064 r3** lands (see `plan.md` BL-3). |
 | 3 | **PR-R5** / `specs/061` | «بیشتر» sheet; calls `openChangeMyPasswordDialog` + `canShowChangeMyPasswordEntry`. |
 | 4 | Nav-shell rebuild | Reuses 065 card module. |
 
-**Order 064 → 065 holds only if** 065 ships BL-3 geometry tests (footer 48±1 px, card 216×48±1, per-route reachability including `#navSidebarUser`) and **re-baselines** 064 **T106** after `#logoutBtn` moves into the card.
+**Order 064 → 065 holds only if** **064 r3** closes overlap scroll (REPORT-r2 **BL-R2-1**) with a **dynamic** footer-band row, and 065 ships BL-3 tests: footer bottom 48±1, card 216×48±1, **last nav items** at **1280×960 / 1280×720 / 1024×768** plus **forced menu overflow**, **064 scroll regression** (main scroll ≥800 px, sidebar chrome fixed), **≤1023** footer hidden / header visible / card not `aria-hidden`, and **re-baselines** 064 **T106**.
 
 **Known temporary gap (F-13)**: On mobile widths **before PR-R5**, no «بیشتر» row — desktop card N/A below 1024px; mobile entry **absent** until R5. Self-PATCH API path closed for Manager/Owner (BQ-1 in REPORT-r3).
 
@@ -126,7 +126,7 @@ Kiosk local-menu passwords (`KIOSKPW_*`, min 6) — **out of scope** for 065. Se
 - **FR-006**: Reject `PATCH .../pin` when `targetUserId == context.UserId` → **403** `self_pin_change_forbidden` (Manager **and** Owner self).
 - **FR-007**: OpenAPI **144→145** live, **141→142** documented.
 - **FR-008**: UI binding §۲–§۷ **Manager**; exports `openChangeMyPasswordDialog()`, `canShowChangeMyPasswordEntry(role)`.
-- **FR-009**: **065 builds** `#navSidebarUser` + footer layout hosting card below theme control. Theme toggle **behaviour and copy unchanged** from binding/nav-shell (labels «تم تیره»/«تم روشن» only if already required by binding — hosting may resize row to **216×44** per card width); **no** edits to sidebar header, `#navMenu`, or 240px shell beyond footer innards. Keep **`#logoutBtn` id**; rewire click after DOM move (do not break one-click logout).
+- **FR-009**: **065 builds** `#navSidebarUser` + footer innards below theme control (footer **grows upward** from `bottom: 48px`; 064 r3 must reserve band from **post-065 footer height**). Theme toggle **behaviour/copy** per binding; **no** edits to `#appHeader`, `#navMenu`, `#app` grid, or sidebar column beyond **`#navSidebarFooter` contents**. Keep **`#logoutBtn` id**; rewire click after DOM move.
 - **FR-010**: CSRF: reject cross-site `Origin` / `Sec-Fetch-Site` on POST; document behaviour when headers absent (see `plan.md`).
 - **FR-011**: Audit `operator.change_password` with **no** PIN in body or response; tests assert no PIN in logs/audit (F-5).
 
@@ -155,7 +155,7 @@ Owner role may **POST** change-password with current PIN (**204**); Owner self-P
 ## Acceptance criteria
 
 - **AC-01**: Desktop Manager: `#changeMyPasswordBtn` `aria-label="تغییر رمز من"`; Operator: no key control.
-- **AC-02** (binding §۷, desktop heights): Footer does not cover nav items; **065** re-verifies on **064-merged** tree at listed viewports (T-UI-8).
+- **AC-02** (binding §۷): **065** on **064-merged** tree: per-item reachability (T-UI-8), **last items** at 1280×960 / 1280×720 / 1024×768 + forced overflow (064 AC-5), sidebar fixed while main scrolls (T-UI-10), ≤1023 header/footer/card a11y (T-UI-11).
 - **AC-14**: Other sessions revoked **after restart** (T-API-11).
 - **AC-05**: Dialog copy and success toast match binding spec **verbatim code points** (T-UI-9).
 - Remaining **AC-03**–**AC-18** per binding UI spec §۷ for **Manager** form/API; Operator absent DOM per binding.

@@ -1,4 +1,4 @@
-# Implementation Plan: 065-change-my-password (r4)
+# Implementation Plan: 065-change-my-password (r4 + 064-r2 addendum)
 
 **Branch**: `cursor/panel-change-my-password` | **Date**: 2026-12-29 | **Spec**: [spec.md](./spec.md)
 
@@ -17,7 +17,7 @@
 3. **One migration** `065ChangeMyPassword`: `AuthEpoch` on `operator_users` only + snapshot/designer.
 4. **Self-PATCH guard**: `targetUserId == context.UserId` → **403** (Manager and Owner).
 5. **Desktop UI**: `renderNavSidebarUserCard(role)` — **216×48** `#navSidebarUser`, footer bottom **48 px** from viewport bottom.
-6. **064 → 065 safety (BL-3)**: Playwright geometry suite on **064-merged** branch; re-baseline **064 T106** `#logoutBtn` rect.
+6. **064 → 065 safety (BL-3)**: Playwright on **064 r3-merged** tree (064 reserves footer band from **measured** footer height after 065's taller `#navSidebarFooter`); re-baseline **064 T106**; inherit 064 scroll-container rules.
 7. **Test DB (F-10)**: All integration tests and local mutant runs use `GAMECLUB_TEST_DATABASE` naming **`gameclub_test_<suffix>`** (factory guard); **unique username per rate-limit case**.
 
 ### Pending migrations coordination (develop)
@@ -28,16 +28,18 @@
 
 ## Pipeline (064 → 065 conditional)
 
+**064 addendum** (`panel-sidebar-overlap/REPORT-r2.md`): 065's card **inside** the fixed footer **increases footer height**. **064 r3** must reserve the menu footer-band from the footer's **real** height (footer box + 48px bottom gap), not base ~152px hard-coded, and must ship BL-R2-1 scroll containment before 065 merges.
+
 ```
-064 (header + #navMenu overlap)
-  → 065 (footer/card + change-password)   ← safe ONLY with T-UI-8 + T106 re-baseline
+064 r3 (#app grid, #navMenu overlap, dynamic footer-band row, scroll test)
+  → 065 (#navSidebarFooter innards + change-password)   ← safe ONLY with BL-3 suite + T106 re-baseline
     → PR-R5 (mobile row)
       → nav-shell rebuild
 ```
 
 | Owner | 065 must not edit |
 | --- | --- |
-| **064** | `#navSidebar` brand/header, `#navMenu` layout fixes |
+| **064** | `#app` ≥1024px grid, `#appHeader` / `#navMenu` position & scroll, footer-band **reservation** formula (064 adjusts when 065 lands) |
 | **PR-R5** | «بیشتر» sheet markup |
 
 ---
@@ -90,22 +92,47 @@ Wrong current PIN also increments **client IP** counter like login (F-4).
 
 ---
 
-## Sidebar footer / card (065)
+## Sidebar footer / card (065) — BL-3 (+ 064 r2 addendum)
 
-| Assert (T-UI-8) | Tolerance |
+065 only changes **`#navSidebarFooter` contents** (theme + 8px gap + **216×48** `#navSidebarUser`). Footer stays `position: fixed; bottom: 48px` but **band height grows** → 064 r3 grid must re-reserve; 065 tests prove the pair still works on **064-merged** code.
+
+### T-UI-8 — reachability & boxes
+
+| Assert | Tolerance / rule |
 | --- | --- |
 | `#navSidebarFooter` bottom edge | viewport height − **48** px **±1** |
-| `#navSidebarUser` | **216×48** **±1**, fully inside footer box |
-| `#logoutBtn` | `elementFromPoint` hittable; one click → logged out |
-| Nav items | 064 **per-item reachability helper**: scrollIntoView `nearest`, menu clip, intersection with `#appHeader` + `#navSidebarFooter` (including `#navSidebarUser`), `elementFromPoint` centre + top/bottom insets |
+| `#navSidebarUser` | **216×48** **±1**, inside footer |
+| `#logoutBtn` / key btn | hittable; logout one click |
+| **All** nav items | 064 **per-item helper**: scrollIntoView `nearest`, menu clip, intersection with `#appHeader` + `#navSidebarFooter` (incl. `#navSidebarUser`), `elementFromPoint` centre + top/bottom insets |
+| **Last** nav items (064 AC-1/AC-4) | Explicitly assert **last** `.nav-item` (and `security` when present) at **1280×960**, **1280×720**, **1024×768** — not only first routes |
+| **Forced overflow** (064 AC-5) | Append deterministic test-only items to `#navMenu` (same scheme as 064 **T105**); scroll menu to **last** item; last items still reachable, not under taller footer |
 
-**Matrix**: roles **Manager** and **Operator**; viewports **1280×960**, **1280×720**, **1024×768**, **1024×480**; **every** desktop sidebar route.
+**Matrix**: **Manager** and **Operator**; viewports above + **1024×480** where AC still applies; **every** desktop sidebar route.
 
-**064 T106 (F-2)**: Golden `#logoutBtn` bounding rect (base ±1 px) **invalid** after logout moves into card — **065 updates** assertion/golden in the same test class 064 introduced (`VariantCWave1Tests` or successor).
+### T-UI-10 — scroll regression (064 r3 test, re-run after 065)
 
-**Theme row (F-11)**: Footer innards = theme control (216×44, binding copy) + 8px gap + card; do not change theme **semantics**; keep `#logoutBtn` id on moved node.
+**1280×960**, Manager, main content taller than viewport (≥3000px stub or test hook). Scroll the **same desktop scroll container 064 documents** (window or `#appMainScroll` — must match 064 plan, not change silently) by **≥800px**. Assert unchanged (±1px):
 
-**Mutants (BL-3)**: **M-GEO-1** extra footer/card height or margin encroaching menu → killed by reachability/intersection. **M-GEO-2** footer `bottom` ≠ 48 → killed by bottom-edge assert.
+- `#appHeader` top
+- `#navSidebarFooter` and `#navSidebarUser` bounding boxes
+- `#logoutBtn` box (coordinates updated from T106 re-baseline, but **stable under scroll**)
+- **First** `.nav-item` still reachable per helper
+
+Kills sidebar scrolling away with page (064 **M-8** class behaviour).
+
+### T-UI-11 — ≤1023 (064 AC-7 / AC-8, card exists only after 065)
+
+At **390×844**, **768×1024**, **1023×768** (Manager logged in):
+
+- `#navSidebarFooter` **`display: none`** (or equivalent — footer band hidden)
+- `#appHeader` visible / hittable (mark control)
+- `#navSidebarUser` / `#changeMyPasswordBtn` **not** present in DOM **or** not exposed inside an `aria-hidden` subtree (desktop card must not leak into mobile a11y tree)
+
+**064 T106 (F-2)**: Re-baseline footer/logout golden rects for **065 footer height**; scroll test uses **065** boxes.
+
+**Theme row (F-11)**: Unchanged semantics; keep `#logoutBtn` id.
+
+**Mutants (BL-3)**: **M-GEO-1** taller footer/card → killed by last-item / overflow checks. **M-GEO-2** footer `bottom` ≠ 48. **M-GEO-3** (optional) static header scrolls with page → **T-UI-10**.
 
 ---
 
@@ -165,8 +192,10 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 | T-UI-5 | Form wrong-current + toast |
 | T-UI-6 | Mobile 390px: no entry (R5 gap) |
 | T-UI-7 | Operator card: logout only |
-| T-UI-8 | **BL-3** geometry matrix (064 merged) |
+| T-UI-8 | **BL-3** reachability, last items, forced overflow (064 merged) |
 | T-UI-9 | Dialog/toast code points (F-12) |
+| T-UI-10 | Main scroll ≥800px; header/footer/card/first nav fixed (064 scroll test) |
+| T-UI-11 | ≤1023 footer hidden, header visible, no card in `aria-hidden` |
 
 ### Mutants — behavioural killers
 
@@ -190,6 +219,7 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 | M-LEGACY | Reject 4-part tokens | T-API-12 legacy leg |
 | M-GEO-1 | Taller footer/card | T-UI-8 |
 | M-GEO-2 | Wrong footer bottom | T-UI-8 |
+| M-GEO-3 | Sidebar scrolls with page | T-UI-10 |
 
 *(Former plan row "T-UI-4" was a mutant description — use **M-10** only; F-12.)*
 
@@ -200,7 +230,7 @@ OperatorUserAdminService.ChangePinAsync: self-id guard
 **Allow**:
 `OperatorChangePasswordService.cs`, `OperatorAuthService.cs`, `OperatorUserAdminService.cs`, `OperatorControllers.cs`, `OperatorMiddleware.cs`, CSRF helper if new, `Entities.cs`, **`Data/Migrations/*065*`**, **`Data/Migrations/AppDbContextModelSnapshot.cs`**, `**/Migrations/*065*Designer.cs`, `openapi.json`, `wwwroot/operator/{index.html,app.js,cp-layer.js}`, tests listed above, `specs/065-*/**`, **064 test golden update** for T106 only.
 
-**Forbid**: Kiosk*, `#navMenu` header (064 ownership), «بیشتر» (061), `PackageRemoval*`, invented Persian.
+**Forbid**: Kiosk*, `#app` grid / `#navMenu` layout / `#appHeader` positioning (064), «بیشتر» (061), `PackageRemoval*`, invented Persian.
 
 ---
 
