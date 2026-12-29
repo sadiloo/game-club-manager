@@ -1,14 +1,16 @@
 # Implementation Plan: Non-fatal `CheckpointDailyBackup` registration on upgrade (`062-installer-upgrade-backup-task-nonfatal`)
 
-**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r4** | **Spec**: [spec.md](./spec.md)
+**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r5** | **Spec**: [spec.md](./spec.md)
 
-**Input**: `REPORT-r3.md` (sha256 `dbeb7b22e1380ad72c1f6191f074fea469444323098a1bc21630c0a10bf0e644`); prior reports / disk-full evidence (confirmed **C:** ~1.96 GB / ~2% free).
+**Input**: `REPORT-r4.md` (sha256 `c9286c507b2f8284d5e7e6f035d554dad004c26dfae11879529a91fbf7781ca0`, **PLAN GO** on r4); UAC / split-`%TEMP%` field finding (owner, 2026-12-29).
 
 **Base**: `main` `8817b74fa4b80faac0e60fec2702bef6c01aef2b`.
 
 ## Summary
 
-Disk-full on **C:** confirmed. Mitigation: `/Create /XML /F` retries without `/Delete`; upgrade register failure → exit **0**; **every** data-root write during **`upgrade-start`** non-throwing (**BL-R3-2**); fresh `backup` register failure → **exactly 139**.
+Disk-full on **C:** confirmed (~1.96 GB / ~2%). **Additional hypothesis (owner):** Setup run as standard user **gamenet** with UAC elevation to admin (**SL King**); Inno log under `C:\Users\SLKING~1\AppData\Local\Temp` while postinstall `%TEMP%` may differ across stages, so `schtasks /Create /XML` may not resolve the XML path written under the launching user's TEMP (admin-direct upgrades succeeded). Fix must address **both** disk-full and split-TEMP (**N1**–**N3**).
+
+Mitigation (unchanged from GO): no `/Delete`; `/Create /F` retry; upgrade warn exit **0**; **W1**–**W9** safe writes; disk preflight; fresh `backup` **exactly 139**.
 
 ## Technical context
 
@@ -34,6 +36,29 @@ Disk-full on **C:** confirmed. Mitigation: `/Create /XML /F` retries without `/D
 4. **Retry:** max **3**, **1 s**; only `schtasks /Create /TN CheckpointDailyBackup /XML <path> /F`. **No `/Delete`**.
 5. **Schtasks (**FR-002**, **BL-5**):** `Continue` around `/Create`, `/Query`, `/Change`; merge streams; `$LASTEXITCODE`. Timeout: **follow-up F-2**.
 6. Final failure: `/Query` → `taskPresent=` in register log.
+7. **Schtasks visibility in Inno log (**N3**, **FR-018**):** after each `/Create` (and final `/Query`), `Write-Host` one line to stdout: `CHECKPOINT_SCHTASKS op=Create attempt=<n> exit=<code>` and `CHECKPOINT_SCHTASKS_OUTPUT attempt=<n> …` (truncated combined output). Captured by `RunServerPostinstallExec` → `ExecAndLogOutput` (`ServerPostinstallRun.iss:34`) into the Setup `/LOG=` file.
+
+### 1b. Task XML path under `{app}\tools\tmp` (**N1**, **FR-017**)
+
+Never write task XML to user `%TEMP%`. Stage 3 replaces base `Register-CheckpointDailyBackup.ps1:44` (`Join-Path $env:TEMP …`).
+
+| Step | Behaviour |
+| --- | --- |
+| Directory | `{app}\tools\tmp` (e.g. `F:\Checkpoint\tools\tmp`); create if missing via **FR-016** on upgrade |
+| XML file | `checkpoint-daily-backup-task.xml` (unique stem per attempt if needed to avoid lock) |
+| ACL | `icacls`: **SYSTEM (F)**, **Administrators (F)** on `{app}\tools\tmp` and the XML file. **No broad Users write** — postinstall runs elevated; schtasks reads as SYSTEM; world-writable tmp would let non-admins tamper with task XML before registration |
+| Delete | `finally` after `schtasks` returns; delete failure → **FR-014** log + `WARN_WRITE_FAILED`; **non-fatal** |
+| Full `{app}` disk | Same as FR-013: XML write fails → `tempXmlWriteFailed=1`; preflight already logs `freeDataMB=` / install-drive free space; warn path on upgrade |
+
+#### `%TEMP%` / temp-path inventory (upgrade + registration, base `8817b74f` → Stage 3 disposition)
+
+| Location | File:line | Use | Disposition |
+| --- | --- | --- | --- |
+| `Register-CheckpointDailyBackup.ps1` | `:44` | `$env:TEMP\checkpoint-daily-backup-task.xml` | **Remove** — use **FR-017** `{app}\tools\tmp` |
+| `Invoke-CheckpointRegisterDailyBackup` (new) | preflight | Read free space on `[System.IO.Path]::GetTempPath()` drive | **Keep** measure only (**FR-012**); no XML write |
+| `server-postinstall.ps1` | `upgrade-start` block | No `$env:TEMP` / `{tmp}` | — |
+| Inno `GetAccountsFile` | `ServerWizard.inc.iss` | `{tmp}\checkpoint-accounts.json` | Out of registration path; unchanged |
+| Harness **C12** | test only | Child `$env:TEMP` read-only | Proves FR-013 handling if anything still wrote user TEMP; after **FR-017**, **C12** still valid via forcing **FR-017** dir read-only |
 
 ### 2. Safe writes (**FR-014**, **FR-015**, **FR-016**, **BL-R3-2**)
 
@@ -58,6 +83,10 @@ Disk-full on **C:** confirmed. Mitigation: `/Create /XML /F` retries without `/D
 | W9 | `logs\postinstall-phase-trace.log` | `server-postinstall.ps1:109` via `Complete-CheckpointPostinstallPhase` at `:219` | `status=ok` |
 
 **Fresh `backup` phase:** register-log writes catch so exit stays **exactly 139** when registration fails (**C15**, **M-24**). Other fresh-phase writes unchanged unless they would mask **139**.
+
+**Success path:** clearing `backup-task-missing.flag` / warning INI — failed delete is **ignored** (log optional); exit **0** unchanged (r4 follow-up 2).
+
+**Real failure path (`Start-Service` throw, **C7**):** `Write-CheckpointSetupFailureRecord` / fail trace best-effort; if failure-record write throws, process still exits **144** (**C20**).
 
 ### 3. C13 preflight-throw hook (**harness-only**)
 
@@ -89,6 +118,8 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 - Stub `schtasks` maintains **task state file**. **`/Create /F`** updates on success; **never** clear on failed create. **`/Delete` not required**.
 - Env **`CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE`**: `off` | `once` | `always` (exit **-2147467259**, distinct stderr/stdout).
 - **No** release `CHECKPOINT_TEST_*` env reads. **C12:** child `$env:TEMP` → read-only/missing dir. **C11:** layout with small free space in harness. **C13:** `CHECKPOINT_INTERNAL_TEST_HOOKS=1` + `config\.internal-test-preflight-fail` only.
+- **C16 harness:** start with **`config\backup-settings.json` absent** so migration write runs (**M-28**).
+- **N2 / UAC simulation:** elevated child whose `$env:TEMP` points to a directory the **elevated token cannot read** (or a second profile's TEMP), while XML must live under `{app}\tools\tmp` and `/Create` succeeds.
 
 | ID | Scenario | Key asserts |
 | --- | --- | --- |
@@ -108,6 +139,10 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 | **C14** | logs dir blocks **new** diagnostic files | Exit **0**; one `START CheckpointServer`; no `upgrade_restore=`; stdout `WARN_WRITE_FAILED` (**M-23**) |
 | **C15** | `backup`, register log blocked | Exit **139**; INI `installerExitCode=139` (**M-24**) |
 | **C16** | legacy upgrade: deny append to **existing** `postinstall-phase-trace.log`; deny `config\backup-settings.json` create | `always` fail register; exit **0**; one `START`; no `upgrade_restore=`; stdout `WARN_WRITE_FAILED` for **each** failed write (trace begin/ok, sidecar); (**M-27**, **M-28**) |
+| **C17** | **N2** UAC / split TEMP: postinstall child elevated with unreadable `$env:TEMP`; XML under `{app}\tools\tmp` | **RED** on base (XML in user TEMP → **144** or fail); after **FR-017**: exit **0**; stub `/Create` receives path under `{app}\tools\tmp`; (**M-29**, **M-30**, **M-31**) |
+| **C18** | **N2** acceptance: `Invoke-SP-UacElevatedTempSplitUpgrade.ps1` (NEW) on `windows-2022 installer` | Same simulation as **C17** at installer-integration depth; RED-before-fix on base |
+| **C19** | **N3** Inno-visible schtasks output | Captured postinstall stdout (harness records child stdout as Inno would): contains `CHECKPOINT_SCHTASKS op=Create` with `exit=-2147467259` and stderr substring from stub; (**M-32**) |
+| **C20** | failure-record write fails on real **C7** path | `Start-Service` throws; blocked failure INI write; exit still **144** |
 
 **M-26** (no separate C#): invoke `Register-CheckpointDailyBackup.ps1` directly with stub `always` fail — default `-FailureMode` → non-zero exit; `-FailureMode WarnUpgrade` → **0**.
 
@@ -141,9 +176,13 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 | **M-23** | Warning-path file write throws → **144** | **C14** |
 | **M-24** | Fresh backup register-log write changes exit ≠ **139** | **C15** |
 | **M-25** | Preflight measure throw → **144** | **C13** |
-| **M-26** | Manual register default non-fatal / `-FailureMode` ignored | **C26** |
+| **M-26** | Manual register default non-fatal / `-FailureMode` ignored | Direct wrapper check (test table note above): default → non-zero; `WarnUpgrade` → **0** |
 | **M-27** | Phase-trace write throws on upgrade | **C16** |
 | **M-28** | `backup-settings.json` migration write throws on upgrade | **C16** |
+| **M-29** | Task XML written back to `$env:TEMP` | **C17** fails (schtasks cannot open XML / exit **144**) |
+| **M-30** | XML not deleted from `{app}\tools\tmp` after register | **C17** / **C8**: file absent after success |
+| **M-31** | `{app}\tools\tmp` ACL allows non-admin write | Behavioural probe: without elevation, unprivileged test user cannot replace XML before register (or icacls audit in harness) |
+| **M-32** | Schtasks stderr/exit not written to stdout (Inno log) | **C19** missing `CHECKPOINT_SCHTASKS` lines |
 
 **C8:** GREEN on base (stub `off`); RED via **M-14** on implemented code.
 
@@ -153,7 +192,7 @@ Mode from **`InstallPhase`**, never `$isUpgrade` alone (**M-12**).
 
 1. RED: test file + `ci-installer.ps1` list; record `tasks.md` RED log.
 2. GREEN: helper + all **W1**–**W9** safe on upgrade.
-3. Mutants **M-1**..**M-28** locally; revert.
+3. Mutants **M-1**..**M-32** locally; revert.
 4. `windows-2022 installer` green on SHA.
 
 ## Stage 3 allow-list
@@ -163,7 +202,9 @@ installer/tools/CheckpointInstall.Common.psm1
 installer/tools/Register-CheckpointDailyBackup.ps1
 installer/tools/server-postinstall.ps1
 installer/tests/UpgradeDailyBackupTaskNonfatal.Tests.ps1                    (NEW)
-scripts/windows/ci-installer.ps1                                            ($staticTests + required line)
+installer/tools/acceptance/Invoke-SP-UacElevatedTempSplitUpgrade.ps1        (NEW, **C18**)
+scripts/windows/ci-installer.ps1                                            ($staticTests + acceptance leg)
+scripts/windows/ci-installer-acceptance.ps1                                 (leg table + ledger, **C18**)
 installer/README.md                                                         (optional)
 specs/062-installer-upgrade-backup-task-nonfatal/**
 ```
@@ -181,6 +222,8 @@ specs/062-installer-upgrade-backup-task-nonfatal/**
 | **F-3** | Wine `restore with dump` leg expectation (**open**) |
 | **F-4** | Policy: block upgrade when free space below threshold |
 | **F-5** | Windows acceptance: after forced `/Create` fail, `/Query` shows prior task still exists (**open**) |
+| **F-6** | `install-all` + upgrade writes after `upgrade-start` (backup flag, layout marker) not guarded — Inno does not use path (**open**) |
+| **F-7** | Tracker for **F-1**, **F-2**, **F-3**, **F-5** above (**open**) |
 
 ---
 

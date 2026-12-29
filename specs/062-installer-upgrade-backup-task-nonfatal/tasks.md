@@ -1,8 +1,8 @@
 # Tasks: 062 installer upgrade backup-task nonfatal
 
-**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r4** | **STOP before implement** | **No `APPROVED: implement`**
+**Branch**: `cursor/installer-upgrade-backup-task-nonfatal` | **Plan r5** | **STOP before implement** | **No `APPROVED: implement`**
 
-**T1** / **T2** / Persian copy: pending owner.
+**T1** / **T2** / Persian copy / third lane: pending owner.
 
 ---
 
@@ -10,7 +10,7 @@
 
 - [ ] T000 Confirm explicit **`APPROVED: implement specs/062-installer-upgrade-backup-task-nonfatal`** before Stage 3 code
 - [ ] T001 Allow-list / forbidden list
-- [ ] T002 **0 open clarify questions**; T1/T2/Persian pending owner where marked
+- [ ] T002 **0 open clarify questions**; T1/T2/Persian/third lane pending owner where marked
 - [ ] T003 Rebase `main` if needed
 - [ ] T004 Encoding per **FR-011**
 
@@ -21,27 +21,27 @@
 ## Phase 1 — RED
 
 - [ ] T010 Harness + `ci-installer.ps1` `$staticTests` + `UpgradeDailyBackupTaskNonfatal: ok`
-- [ ] T011 **C1**–**C16** per `plan.md` (C13 hook via stripped `server-postinstall` region only)
-- [ ] T012 **M-26**: direct `Register-CheckpointDailyBackup.ps1` (+ keep `Ps51ShortTempPath` default-fail check)
+- [ ] T011 **C1**–**C20** per `plan.md` (**C16**: `backup-settings.json` absent at start)
+- [ ] T012 **M-26** direct `Register-CheckpointDailyBackup.ps1`; **C18** acceptance leg + ledger
 - [ ] T015 RED log filled below
 
-**Checkpoint:** C1,C2,C3,C11–C16 RED on base; C4,C5,C6,C8 GREEN on base.
+**Checkpoint:** r4 RED cases; **C17**/**C18** RED on base before **FR-017**.
 
 ---
 
 ## Phase 2 — GREEN
 
-- [ ] T030 Helper + **FR-012**–**FR-014**, **FR-016** (**W1**–**W9**)
-- [ ] T031 Warning + flag (**FR-007**)
-- [ ] T032 Register wrapper + **FR-009**; C13 switch from postinstall hooks only
-- [ ] T033 `server-postinstall.ps1` upgrade modes + **FR-015** + safe trace/migration (**BL-R3-2**)
-- [ ] T034 **C1**–**C16** GREEN on Windows CI
+- [ ] T030 Helper + **FR-012**–**FR-018** + **FR-017** `{app}\tools\tmp` + **W1**–**W9**
+- [ ] T031 Warning + flag; ignore failed flag delete on success
+- [ ] T032 Register wrapper + C13 hook in stripped region only
+- [ ] T033 `server-postinstall.ps1` + **C20** failure-record best-effort **144**
+- [ ] T034 **C1**–**C20** GREEN; **C18** on acceptance job
 
 ---
 
 ## Phase 3
 
-- [ ] T040 Mutants **M-1**..**M-28** local revert
+- [ ] T040 Mutants **M-1**..**M-32** local revert
 - [ ] T041 `check-branch-final-newlines.sh 8817b74f` → OK
 - [ ] T042 **`windows-2022 installer`** green on SHA
 - [ ] T043 Allow-list diff
@@ -68,15 +68,21 @@
 | **C14** | **144** | Log write throw → trap |
 | **C15** | **139** or generic | Must be **139** after GREEN |
 | **C16** | **144** | Trace/sidecar write throw before register completes |
+| **C17** | **144** | XML in user `$env:TEMP` / unreadable elevated TEMP |
+| **C18** | **144** | Same at acceptance depth |
+| **C19** | **144** | No `CHECKPOINT_SCHTASKS_*` on stdout |
+| **C20** | varies | **144** when INI write blocked after start throw |
 
 **Mutant RED:** **M-2**+C5; **M-14**+C8.
 
 ---
 
-## r4 mapping
+## r5 mapping
 
 | Item | Tasks |
 | --- | --- |
-| BL-R3-1 | `plan.md` full C/M tables |
-| BL-R3-2 | T033, C16, M-27, M-28 |
-| C13 strip | T032/T033 hooks region only |
+| **N1** | T030 **FR-017**, TEMP inventory |
+| **N2** | **C17**, **C18** |
+| **N3** | **FR-018**, **C19** |
+| r4 follow-ups 1–5 | C16 sidecar absent; flag delete; **C20**; clarify T1/T2; **M-26** killer text |
+| **F-6** / **F-7** | open in `plan.md` |

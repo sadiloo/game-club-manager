@@ -2,7 +2,7 @@
 
 **Feature Branch**: `cursor/installer-upgrade-backup-task-nonfatal` (git); SpecKit dir `specs/062-installer-upgrade-backup-task-nonfatal`
 
-**Created**: 2026-12-28 | **Plan r4**: 2026-12-28 (review `REPORT-r3.md` sha256 `dbeb7b22e1380ad72c1f6191f074fea469444323098a1bc21630c0a10bf0e644`)
+**Created**: 2026-12-28 | **Plan r5**: 2026-12-29 (`REPORT-r4.md` PLAN GO; UAC / split-`%TEMP%` finding)
 
 **Status**: Spec Kit **`specify` + `clarify` + `plan` + `tasks`**. **0 open clarify questions**; **T1** / **T2** pending owner confirmation. **STOP before implement**. **NO PR**. **NO `APPROVED: implement`**. **NO product code this push**.
 
@@ -23,7 +23,8 @@
 | Incident logs | `upgrade-start` failed: `schtasks /Create` exit `0x80004005` (`-2147467259`); installer exit **144**; pre-upgrade dump and restore succeeded; unified data root **F:\Checkpoint** |
 | Task state | `CheckpointDailyBackup` remained **Ready**; last run **2026-12-28**, result **0**; daily `backup.log` OK **2026-12-28** — task was working before the failed re-register |
 | Registration method | Task built from **XML** as **SYSTEM**; `/Create /XML … /F`; no `/TR`; prior schtasks output discarded on base (line 50) |
-| **Confirmed (owner, 2026-12-28)** | System drive **C:** had **~1.96 GB free (~2%)**. `%TEMP%` and the Windows Task Scheduler store are on **C:**. **Disk-full on C: is the confirmed cause class** for the failed `/Create`, not a stale or conflicting existing task |
+| **Confirmed (owner, 2026-12-28)** | System drive **C:** had **~1.96 GB free (~2%)**. `%TEMP%` and the Windows Task Scheduler store are on **C:**. **Disk-full on C: is a confirmed cause class** |
+| **Hypothesis (owner, 2026-12-29)** | Installer launched as standard user **gamenet**, UAC-elevated with admin **SL King**; Inno log under `C:\Users\SLKING~1\AppData\Local\Temp`. Postinstall `%TEMP%` may differ from the path used when writing task XML, so `schtasks /Create /XML` cannot open the file. Admin-direct upgrades succeeded. **FR-017** removes XML from user `%TEMP%` |
 | Legacy risk | Logs under `C:\ProgramData\Checkpoint\logs` share the same full-disk failure mode as TEMP — motivates **BL-R2-1** (non-throwing warn writes, upgrade exit **0**) and **BL-R2-2** (non-throwing preflight) |
 
 ---
@@ -36,7 +37,7 @@ After Stage 3:
 
 1. **Upgrade** `upgrade-start`: `/Create /XML /F` retries (no `/Delete`); schtasks + free-space logging on **PS 5.1**; register failure → exit **0**; all **W1**–**W9** writes non-throwing (**FR-016**, **BL-R3-2**); preflight safe (**BL-R2-2** closed) (**T2** pending owner).
 2. **Fresh** `backup`: fatal **exactly 139** by **phase** (**T1** pending owner).
-3. Tests **C1**–**C16**, mutants **M-1**–**M-28**; gate **`windows-2022 installer`** on implementation SHA.
+3. Tests **C1**–**C20**, mutants **M-1**–**M-32**; gate **`windows-2022 installer`** on implementation SHA.
 
 ---
 
@@ -88,7 +89,9 @@ See `clarify-questions.md`. **T4** locked by بن. **T1** / **T2** / Persian pen
 | **FR-010** | Add `UpgradeDailyBackupTaskNonfatal.Tests.ps1` to `ci-installer.ps1` `$staticTests` + proof line (**BL-3**). |
 | **FR-011** | Encoding: BOM+LF on touched Persian-capable `.ps1`/`.psm1`; new logs/flags UTF-8 no BOM; LF end all files. No invented Persian. |
 | **FR-012** | (**BL-R2-2** closed) Preflight: per-measurement try/catch; `free*MB=unknown` on error; always register. **C13** hook only in stripped `server-postinstall.ps1` test-hooks region (**plan.md** §3). |
-| **FR-013** | Temp XML write in try/catch; failure = failed attempt, `tempXmlWriteFailed=1` logged via **FR-014**. **C12**: test sets child `$env:TEMP` to read-only or invalid path (harness only), not product env hooks. |
+| **FR-013** | Task XML write in try/catch; failure = failed attempt, `tempXmlWriteFailed=1` via **FR-014**. Path per **FR-017** (not user `%TEMP%`). **C12** harness may target read-only TEMP or `{app}\tools\tmp`. |
+| **FR-017** | (**N1**) Write task XML only under `{app}\tools\tmp`; ACL SYSTEM + Administrators full; delete in `finally` (non-fatal). Inventory in `plan.md` §1b. |
+| **FR-018** | (**N3**) Echo each schtasks op exit code + combined output to **stdout** (`CHECKPOINT_SCHTASKS_*`) for Inno `ExecAndLogOutput` / Setup log. **C19**, **M-32**. |
 
 ---
 
@@ -96,9 +99,9 @@ See `clarify-questions.md`. **T4** locked by بن. **T1** / **T2** / Persian pen
 
 | ID | Criterion |
 | --- | --- |
-| **SC-001** | **C1**–**C16** GREEN on Windows PS 5.1 CI at implementation SHA. |
-| **SC-002** | RED on base in `tasks.md` (**C1**–**C3**, **C11**–**C16** as listed). **C4**–**C6**, **C8**: GREEN on base; **M-2**, **M-14** mutant RED. |
-| **SC-003** | Full mutant table **M-1**–**M-28** in `plan.md` (self-contained). |
+| **SC-001** | **C1**–**C20** GREEN on Windows PS 5.1 CI + **C18** acceptance. |
+| **SC-002** | RED on base in `tasks.md`. **C17**/**C18** RED-before-fix on base. |
+| **SC-003** | **M-1**–**M-32** in `plan.md`; **C1**–**C16** rows unchanged from GO. |
 | **SC-004** | `check-branch-final-newlines.sh 8817b74f` → OK before push. |
 
 ---
