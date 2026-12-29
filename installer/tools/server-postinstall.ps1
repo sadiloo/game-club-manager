@@ -430,7 +430,12 @@ if (Test-Phase @("backup")) {
         New-Item -ItemType Directory -Force -Path $SecondaryBackupDir | Out-Null
     }
     if ([string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
-        Set-Content -LiteralPath (Join-Path $logsDir "backup-secondary-missing.flag") -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
+        $secFlag = Join-Path $logsDir "backup-secondary-missing.flag"
+        try {
+            Set-Content -LiteralPath $secFlag -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
+        } catch {
+            Write-Host "CHECKPOINT_BACKUP_SECONDARY_FLAG write_failed path=$secFlag error=$($_.Exception.Message)"
+        }
     } else {
         $flag = Join-Path $logsDir "backup-secondary-missing.flag"
         if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
