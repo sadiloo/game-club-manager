@@ -253,7 +253,16 @@ public sealed class OperatorAuthService(
     internal static string ResolveSessionSecret(IConfiguration configuration)
         => configuration["OperatorSessionSecret"] ?? "dev-operator-secret";
 
-    internal static string CreateSessionToken(Guid userId, string secret, DateTimeOffset now, TimeSpan lifetime, Guid jti)
+    internal static string CreateSessionToken(Guid userId, string secret, DateTimeOffset now, TimeSpan lifetime, uint epoch, Guid jti)
+    {
+        var expUnix = now.Add(lifetime).ToUnixTimeSeconds();
+        var payload = $"{userId:N}.{expUnix}.{epoch}.{jti:N}";
+        var sig = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
+        return $"{payload}.{sig}";
+    }
+
+    /// <summary>Legacy 4-part token (epoch 0) for tests and pre-upgrade cookies.</summary>
+    internal static string CreateLegacySessionToken(Guid userId, string secret, DateTimeOffset now, TimeSpan lifetime, Guid jti)
     {
         var expUnix = now.Add(lifetime).ToUnixTimeSeconds();
         var payload = $"{userId:N}.{expUnix}.{jti:N}";
@@ -284,41 +293,72 @@ public sealed class OperatorAuthService(
         }
 
         var parts = token.Split('.');
-        if (parts.Length != 4)
+        if (parts.Length != 4 && parts.Length != 5)
+        {
+            return false;
+        }
+
+        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.RejectLegacy4Part && parts.Length == 4)
         {
             return false;
         }
 
         if (!Guid.TryParseExact(parts[0], "N", out var userId)
-            || !long.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var expUnix)
-            || !Guid.TryParseExact(parts[2], "N", out var jti))
+            || !long.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var expUnix))
         {
             return false;
         }
 
-        var payload = $"{parts[0]}.{parts[1]}.{parts[2]}";
+        uint epoch;
+        Guid jti;
+        string sigPart;
+        string payload;
+        if (parts.Length == 4)
+        {
+            epoch = 0;
+            if (!Guid.TryParseExact(parts[2], "N", out jti))
+            {
+                return false;
+            }
+
+            sigPart = parts[3];
+            payload = $"{parts[0]}.{parts[1]}.{parts[2]}";
+        }
+        else
+        {
+            if (!uint.TryParse(parts[2], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out epoch)
+                || !Guid.TryParseExact(parts[3], "N", out jti))
+            {
+                return false;
+            }
+
+            sigPart = parts[4];
+            payload = $"{parts[0]}.{parts[1]}.{parts[2]}.{parts[3]}";
+        }
+
         var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
         var expectedBytes = Encoding.UTF8.GetBytes(expected);
-        var actualBytes = Encoding.UTF8.GetBytes(parts[3]);
+        var actualBytes = Encoding.UTF8.GetBytes(sigPart);
         if (expectedBytes.Length != actualBytes.Length
             || !CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
         {
             return false;
         }
 
-        ticket = new OperatorSessionTicket(userId, DateTimeOffset.FromUnixTimeSeconds(expUnix), jti);
+        ticket = new OperatorSessionTicket(userId, DateTimeOffset.FromUnixTimeSeconds(expUnix), jti, epoch);
         return true;
     }
 
-    internal OperatorIssuedSession IssueSession(Guid userId)
+    internal OperatorIssuedSession IssueSession(Guid userId, int authEpoch = 0)
     {
         var secret = ResolveSessionSecret(config);
         var lifetime = ResolveSessionLifetime(config["OperatorSessionLifetime"]);
         var now = clock.UtcNow;
-        var token = CreateSessionToken(userId, secret, now, lifetime, Guid.NewGuid());
+        var token = CreateSessionToken(userId, secret, now, lifetime, (uint)authEpoch, Guid.NewGuid());
         return new OperatorIssuedSession(token, now.Add(lifetime), lifetime);
     }
 
+    /// <summary>AuthEpoch vs ticket epoch is enforced in <see cref="OperatorSessionMiddleware"/> (OperatorMiddleware.cs:14-28).</summary>
     internal bool TryAuthenticate(string? token, out Guid userId)
     {
         userId = default;
@@ -337,6 +377,18 @@ public sealed class OperatorAuthService(
         return true;
     }
 
+    internal bool TryReadAuthenticatedTicket(string? token, out OperatorSessionTicket ticket)
+    {
+        ticket = default;
+        var secret = ResolveSessionSecret(config);
+        if (!TryParseSessionToken(token, secret, clock.UtcNow, out ticket))
+        {
+            return false;
+        }
+
+        return !revocation.IsRevoked(ticket.Jti, clock.UtcNow);
+    }
+
     internal void RevokePresentedToken(string? token)
     {
         var secret = ResolveSessionSecret(config);
@@ -347,7 +399,7 @@ public sealed class OperatorAuthService(
     }
 }
 
-internal readonly record struct OperatorSessionTicket(Guid UserId, DateTimeOffset ExpiresAtUtc, Guid Jti);
+internal readonly record struct OperatorSessionTicket(Guid UserId, DateTimeOffset ExpiresAtUtc, Guid Jti, uint Epoch = 0);
 
 internal readonly record struct OperatorIssuedSession(string Token, DateTimeOffset ExpiresAtUtc, TimeSpan Lifetime);
 

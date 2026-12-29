@@ -366,10 +366,51 @@
         padding: 14px 12px 8px;
         background: var(--cp-sidebar);
       }
+      #navSidebarUser {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 216px;
+        height: 48px;
+        box-sizing: border-box;
+        padding: 0 4px;
+      }
+      #navSidebarUser .nav-sidebar-user-name {
+        flex: 1;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--cp-text-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #changeMyPasswordBtn {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+        border: 1px solid var(--cp-border-strong);
+        border-radius: var(--cp-radius-md);
+        background: var(--cp-surface2);
+        color: inherit;
+        cursor: pointer;
+        padding: 0;
+        mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2a5 5 0 00-5 5v2H6a2 2 0 00-2 2v11a2 2 0 002 2h12a2 2 0 002-2V11a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm0 2a3 3 0 013 3v2H9V7a3 3 0 013-3zm0 7a2 2 0 011.732 1h-3.464A2 2 0 0112 11z'/%3E%3C/svg%3E");
+        mask-repeat: no-repeat;
+        mask-position: center;
+        mask-size: 20px 20px;
+        -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2a5 5 0 00-5 5v2H6a2 2 0 00-2 2v11a2 2 0 002 2h12a2 2 0 002-2V11a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm0 2a3 3 0 013 3v2H9V7a3 3 0 013-3zm0 7a2 2 0 011.732 1h-3.464A2 2 0 0112 11z'/%3E%3C/svg%3E");
+        -webkit-mask-repeat: no-repeat;
+        -webkit-mask-position: center;
+        -webkit-mask-size: 20px 20px;
+        background-color: currentColor;
+      }
+      #navSidebarFooter #logoutBtn { width: auto; min-width: 44px; flex: 1; }
       #app > #navMenu {
         position: fixed;
         top: 96px;
-        bottom: 72px;
+        bottom: 128px;
         right: 0;
         width: 240px;
         box-sizing: border-box;
@@ -607,7 +648,6 @@
     <nav id="navMenu" class="hidden" aria-label="بخش‌های پنل"></nav>
     <div id="navSidebarFooter">
       <button type="button" class="cp-theme-toggle" data-cp-theme-toggle aria-label="تغییر تم">تم</button>
-      <button id="logoutBtn" type="button" class="btn-secondary" aria-label="خروج از حساب">خروج</button>
     </div>
     <div id="appHeader">
       <div id="appHeaderBrand">

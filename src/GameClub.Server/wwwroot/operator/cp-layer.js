@@ -1839,7 +1839,8 @@
     toastEl.addEventListener("click", function () { hideToast(); });
     toastHost.appendChild(toastEl);
     if (tone !== "error") {
-      toastTimer = setTimeout(function () { hideToast(); }, 4000);
+      var ms = options.durationMs != null ? Number(options.durationMs) : 4000;
+      toastTimer = setTimeout(function () { hideToast(); }, ms);
     }
   }
 

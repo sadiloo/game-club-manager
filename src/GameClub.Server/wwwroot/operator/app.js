@@ -9735,11 +9735,110 @@ function navWireAutoJump() {
   });
 }
 
+function canShowChangeMyPasswordEntry(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function renderNavSidebarUserCard(role) {
+  var footer = document.getElementById("navSidebarFooter");
+  if (!footer) return;
+  var prior = document.getElementById("navSidebarUser");
+  if (prior) prior.remove();
+  var card = document.createElement("div");
+  card.id = "navSidebarUser";
+  var nameEl = document.createElement("span");
+  nameEl.className = "nav-sidebar-user-name";
+  if (currentUsername) {
+    var bdi = document.createElement("bdi");
+    bdi.setAttribute("dir", "ltr");
+    bdi.textContent = currentUsername;
+    nameEl.appendChild(bdi);
+  }
+  card.appendChild(nameEl);
+  if (canShowChangeMyPasswordEntry(role)) {
+    var keyBtn = document.createElement("button");
+    keyBtn.type = "button";
+    keyBtn.id = "changeMyPasswordBtn";
+    keyBtn.setAttribute("aria-label", "تغییر رمز من");
+    keyBtn.addEventListener("click", function () {
+      openChangeMyPasswordDialog();
+    });
+    card.appendChild(keyBtn);
+  }
+  var logoutBtn = document.createElement("button");
+  logoutBtn.type = "button";
+  logoutBtn.id = "logoutBtn";
+  logoutBtn.className = "btn-secondary";
+  logoutBtn.setAttribute("aria-label", "خروج از حساب");
+  logoutBtn.textContent = "خروج";
+  logoutBtn.onclick = function () {
+    void logoutUser();
+  };
+  card.appendChild(logoutBtn);
+  footer.appendChild(card);
+  wireLogout();
+}
+
+const CHANGE_PIN_SUCCESS_TOAST = "رمز تغییر کرد. نشست‌های دیگر بسته شدند.";
+
+function openChangeMyPasswordDialog() {
+  if (!canShowChangeMyPasswordEntry(currentRole)) return;
+  if (typeof cpForm !== "function") return;
+  var opener = document.getElementById("changeMyPasswordBtn");
+  void cpForm({
+    title: "تغییر رمز من",
+    confirmLabel: "ذخیرهٔ رمز جدید",
+    cancelLabel: "انصراف",
+    fields: [
+      { kind: "password", name: "currentPin", label: "رمز فعلی" },
+      { kind: "password", name: "newPin", label: "رمز جدید" },
+      { kind: "password", name: "confirmNewPin", label: "تکرار رمز جدید" },
+    ],
+    validate: function (values) {
+      var errs = {};
+      if (!values.currentPin || !String(values.currentPin).trim()) errs.currentPin = "رمز فعلی را وارد کنید.";
+      if (!values.newPin || !String(values.newPin).trim()) errs.newPin = "رمز جدید را وارد کنید.";
+      if (!values.confirmNewPin || !String(values.confirmNewPin).trim()) errs.confirmNewPin = "رمز جدید را دوباره وارد کنید.";
+      if (!errs.confirmNewPin && values.newPin !== values.confirmNewPin) errs.confirmNewPin = "تکرار رمز با رمز جدید یکسان نیست.";
+      return Object.keys(errs).length ? errs : null;
+    },
+    onSubmit: async function (values) {
+      if (!canShowChangeMyPasswordEntry(currentRole)) {
+        throw new Error("اجازهٔ انجام این کار را ندارید.");
+      }
+      try {
+        await api("/api/operator/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ currentPin: values.currentPin, newPin: values.newPin }),
+          suppressError: true,
+        });
+      } catch (e) {
+        if (e && e.body && e.body.field) {
+          var fieldMap = { currentPin: "currentPin", newPin: "newPin" };
+          var f = fieldMap[e.body.field] || "currentPin";
+          var fieldErr = {};
+          fieldErr[f] = e.message || "تغییر رمز انجام نشد. دوباره تلاش کنید.";
+          if (typeof cpLayer !== "undefined" && cpLayer.active && cpLayer.active.setServerError) {
+            cpLayer.active.setServerError("");
+          }
+          throw Object.assign(new Error(""), fieldErr);
+        }
+        throw e;
+      }
+      if (typeof cpToast === "function") {
+        cpToast({ text: CHANGE_PIN_SUCCESS_TOAST, tone: "success", durationMs: 6000 });
+      }
+      if (opener && typeof opener.focus === "function") opener.focus();
+    },
+  });
+}
+
 function navInit(role) {
   var app = document.getElementById("app");
   if (!app) return;
   navBuildMenu(role);
   navBuildBottomNav(role);
+  renderNavSidebarUserCard(role);
   navWireDrawer();
   wireLogout();
   cpThemeInit();
@@ -9822,6 +9921,9 @@ if (typeof window !== "undefined") {
   window.cpApplyTheme = cpApplyTheme;
   window.cpReadTheme = cpReadTheme;
   window.logoutUser = logoutUser;
+  window.canShowChangeMyPasswordEntry = canShowChangeMyPasswordEntry;
+  window.openChangeMyPasswordDialog = openChangeMyPasswordDialog;
+  window.renderNavSidebarUserCard = renderNavSidebarUserCard;
   window.PENDING_EMPTY_COPY = PENDING_EMPTY_COPY;
   window.appendPendingEmpty = appendPendingEmpty;
 }
