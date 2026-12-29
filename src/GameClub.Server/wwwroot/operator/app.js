@@ -2523,6 +2523,7 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
     });
   }
   let voidSubmitted = false;
+  let closedPeriodMorph = false;
   const values = await cpForm({
     title: `باطل کردن فاکتور ${invoiceTitleDigits(n)}؟`,
     body: "این فاکتور باطل می‌شود.",
@@ -2548,23 +2549,25 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
       } catch (e) {
         voidSubmitted = false;
         if (e.status === 409 && e.code === "invoice_in_closed_period") {
-          await cpForm({
-            title: "فاکتور باطل نشد",
-            body:
-              "شیفت این فاکتور بسته شده است و حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. با این درخواست هیچ تغییری ثبت نشد. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.",
-            cancelLabel: "بستن",
-            fields: [],
-            onSubmit: async () => {},
-          });
           voidInvoiceLoaded = await api(`/api/operator/invoices/${n}`, { suppressError: true });
           refreshVoidInvoiceUi(voidInvoiceLoaded);
-          throw e;
+          closedPeriodMorph = true;
+          return;
         }
         showError(String(e.message || e));
         throw e;
       }
     },
   });
+  if (closedPeriodMorph) {
+    await cpAlert({
+      title: "فاکتور باطل نشد",
+      body:
+        "شیفت این فاکتور بسته شده است و حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. با این درخواست هیچ تغییری ثبت نشد. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.",
+      okLabel: "بستن",
+    });
+    return;
+  }
   if (values == null) return;
   document.getElementById("invoiceDetail").textContent = "باطل شد.";
   voidInvoiceLoaded = null;
