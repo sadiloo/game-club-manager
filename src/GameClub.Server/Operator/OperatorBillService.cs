@@ -1628,6 +1628,9 @@ public sealed class OperatorInvoiceService(
             throw new ApiException(StatusCodes.Status400BadRequest, "reason_required", "Void reason is required.");
         }
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "Id" FROM invoices WHERE "Number" = {0} FOR UPDATE""", number);
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Number == number, ct)
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Invoice not found.");
         if (invoice.Status == "void")
@@ -1640,7 +1643,7 @@ public sealed class OperatorInvoiceService(
         invoice.VoidReason = reason.Trim();
         await memberBilling.ReverseInvoiceEffectsAsync(invoice, ct);
         await audit.AppendAsync("invoice.void", new { number, reason, before, after = new { invoice.Status } }, ct);
-        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     public async Task<IReadOnlyList<object>> ListPendingCardToCardAsync(CancellationToken ct)
