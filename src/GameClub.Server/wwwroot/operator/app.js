@@ -2452,7 +2452,7 @@ function refreshVoidInvoiceUi(inv) {
   const btn = document.getElementById("voidInvoiceBtn");
   const warn = document.getElementById("voidInvoiceClosedWarning");
   if (!btn || !warn) return;
-  const closed = !!(inv && inv.closeRecordId != null);
+  const closed = (currentRole === "Manager" || currentRole === "Owner") && inv?.closeRecordId != null;
   if (closed) {
     warn.classList.remove("hidden");
     btn.disabled = true;
@@ -4431,6 +4431,7 @@ function refreshVoidForRole() {
   if (!btn) return;
   const show = currentRole === "Manager" || currentRole === "Owner";
   btn.classList.toggle("hidden", !show);
+  refreshVoidInvoiceUi(voidInvoiceLoaded);
 }
 
 async function refreshCafeSettingsUi() {
