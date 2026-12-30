@@ -766,16 +766,16 @@ public sealed class KioskSessionService(
             throw new ApiException(StatusCodes.Status400BadRequest, "not_pc", "Guest start is for PC stations only.");
         }
 
-        if (prepaidKind == PrepaidSessionKind.Duration && minutes is int m)
+        if (prepaidKind == PrepaidSessionKind.Duration)
         {
-            if (m <= 0)
+            if (minutes is null or <= 0)
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_minutes", "Prepaid minutes must be positive.");
             }
         }
-        else if (prepaidKind == PrepaidSessionKind.Amount && amountToman is long a)
+        else if (prepaidKind == PrepaidSessionKind.Amount)
         {
-            if (a <= 0)
+            if (amountToman is not long a || a <= 0)
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_amount", "Prepaid amount must be positive.");
             }

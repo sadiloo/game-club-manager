@@ -171,4 +171,17 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var second=await op.PostAsJsonAsync(path,new {minutes=30});
         Assert.True(!first.IsSuccessStatusCode && second.IsSuccessStatusCode,$"first={(int)first.StatusCode} second={(int)second.StatusCode} {await second.Content.ReadAsStringAsync()}");
     }
+
+    [Fact]
+    public async Task GuestMissingAmount()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op=await OpAsync();
+        await S3TestHelpers.RegisterPc(_api,"PC-GUEST",GameClub.Billing.PilotSeed.PcNormalGroupId);
+        var start=await op.PostAsJsonAsync("/api/operator/stations/PC-GUEST/start-guest",new {prepaidKind=2,openPayAtEnd=false});
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var s=await db.Sessions.SingleOrDefaultAsync();
+        Assert.True(!start.IsSuccessStatusCode && s==null,$"status={(int)start.StatusCode} state={s?.Status} prepaid={s?.PrepaidKind}");
+    }
 }
