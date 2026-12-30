@@ -138,6 +138,7 @@ public sealed class WindowsIntegrationRunPowerShellTests
             catch (InvalidOperationException ex)
             {
                 Assert.Contains("timed out", ex.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("CI_INTEGRATION_PWSH_", ex.Message, StringComparison.Ordinal);
                 Assert.Contains(stdoutMarker, ex.Message);
                 Assert.Contains(stderrMarker, ex.Message);
                 Assert.Contains("taskkill exit 0", ex.Message);

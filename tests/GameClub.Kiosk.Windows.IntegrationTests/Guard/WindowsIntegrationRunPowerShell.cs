@@ -23,6 +23,11 @@ internal static class WindowsIntegrationRunPowerShell
 
     private const uint JobObjectLimitKillOnJobClose = 0x2000;
 
+    private static string Snapshot(StringBuilder buffer)
+    {
+        lock (buffer) { return buffer.ToString(); }
+    }
+
     internal static string Run(string script, bool tolerateNonZeroExit = false, int timeoutMs = 60_000)
     {
         var encoded = Convert.ToBase64String(
@@ -44,38 +49,38 @@ internal static class WindowsIntegrationRunPowerShell
         {
             var stdout = new StringBuilder();
             var stderr = new StringBuilder();
-            using var stdoutDone = new ManualResetEventSlim(false);
-            using var stderrDone = new ManualResetEventSlim(false);
+            var stdoutDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stderrDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             proc.OutputDataReceived += (_, e) =>
             {
                 if (e.Data is null)
                 {
-                    stdoutDone.Set();
+                    stdoutDone.TrySetResult(true);
                     return;
                 }
 
-                stdout.AppendLine(e.Data);
+                lock (stdout) { stdout.AppendLine(e.Data); }
             };
             proc.ErrorDataReceived += (_, e) =>
             {
                 if (e.Data is null)
                 {
-                    stderrDone.Set();
+                    stderrDone.TrySetResult(true);
                     return;
                 }
 
-                stderr.AppendLine(e.Data);
+                lock (stderr) { stderr.AppendLine(e.Data); }
             };
             var sw = Stopwatch.StartNew();
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
             if (!proc.WaitForExit(timeoutMs))
             {
-                var outPartial = CapCapturedStream(stdout.ToString());
-                var errPartial = CapCapturedStream(stderr.ToString());
+                var outPartial = CapCapturedStream(Snapshot(stdout));
+                var errPartial = CapCapturedStream(Snapshot(stderr));
                 var killDetail = KillContainedTree(job, proc.Id);
                 throw new InvalidOperationException(
-                    $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
+                    $"CI_INTEGRATION_PWSH_TIMEOUT: PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
             }
 
             // R-N1: wait for async reader EOF events, bounded by remaining deadline (supersedes Q2 unbounded WaitForExit).
@@ -85,17 +90,17 @@ internal static class WindowsIntegrationRunPowerShell
                 remainingMs = 0;
             }
 
-            if (!WaitHandle.WaitAll(new[] { stdoutDone.WaitHandle, stderrDone.WaitHandle }, remainingMs))
+            if (!Task.WaitAll(new Task[] { stdoutDone.Task, stderrDone.Task }, remainingMs))
             {
-                var outPartial = CapCapturedStream(stdout.ToString());
-                var errPartial = CapCapturedStream(stderr.ToString());
+                var outPartial = CapCapturedStream(Snapshot(stdout));
+                var errPartial = CapCapturedStream(Snapshot(stderr));
                 var killDetail = KillContainedTree(job, proc.Id);
                 throw new InvalidOperationException(
-                    $"PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
+                    $"CI_INTEGRATION_PWSH_DRAIN_TIMEOUT: PowerShell timed out after {timeoutMs} ms. stdout: {outPartial}. stderr: {errPartial}. {killDetail}. script: {script}");
             }
 
-            var outText = stdout.ToString();
-            var errText = stderr.ToString();
+            var outText = Snapshot(stdout);
+            var errText = Snapshot(stderr);
             if (!string.IsNullOrWhiteSpace(errText))
             {
                 Console.WriteLine($"RunPowerShell stderr exit={proc.ExitCode}: {CapCapturedStream(errText)}");
