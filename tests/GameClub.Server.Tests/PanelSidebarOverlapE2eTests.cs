@@ -430,10 +430,16 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
         var page = await LoginManagerAsync(w, h);
         await NavGoAsync(page, "settings");
         await AssertAllNavItemsReachableAsync(page);
-        Directory.CreateDirectory("/opt/cursor/artifacts");
+        var artifactDir = Environment.GetEnvironmentVariable("CHECKPOINT_ARTIFACTS_DIR");
+        if (string.IsNullOrWhiteSpace(artifactDir))
+        {
+            artifactDir = Path.Combine(AppContext.BaseDirectory, "artifacts");
+        }
+
+        Directory.CreateDirectory(artifactDir);
         await page.ScreenshotAsync(new PageScreenshotOptions
         {
-            Path = $"/opt/cursor/artifacts/panel-sidebar-overlap-{name}.png",
+            Path = Path.Combine(artifactDir, $"panel-sidebar-overlap-{name}.png"),
             FullPage = false,
         });
     }
