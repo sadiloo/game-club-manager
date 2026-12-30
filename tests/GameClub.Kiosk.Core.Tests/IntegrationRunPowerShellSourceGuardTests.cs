@@ -18,6 +18,7 @@ public sealed class IntegrationRunPowerShellSourceGuardTests
             text);
         Assert.Contains("CI_INTEGRATION_PWSH_DRAIN_TIMEOUT", text, StringComparison.Ordinal);
         Assert.Contains("ReadToEnd()", text, StringComparison.Ordinal);
+        Assert.Contains("Task.WaitAll(new Task[] { stdoutDone.Task, stderrDone.Task }, remainingMs)", text, StringComparison.Ordinal);
     }
 
     private static string FindHelperSourcePath()
