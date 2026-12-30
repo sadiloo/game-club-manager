@@ -158,4 +158,17 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(120000L, await db.OpenSaleLines.Where(x=>x.OpenSaleId==id).SumAsync(x=>x.LineTotalToman));
     }
+
+    [Fact]
+    public async Task ZeroDuration()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op=await OpAsync();
+        await S3TestHelpers.RegisterConsole(_api,op,"PS5-ZERO",1);
+        var sid=await S3TestHelpers.StartSession(_api,"PS5-ZERO");
+        var path=$"/api/operator/sessions/{sid}/prepaid/duration";
+        var first=await op.PostAsJsonAsync(path,new {minutes=0});
+        var second=await op.PostAsJsonAsync(path,new {minutes=30});
+        Assert.True(!first.IsSuccessStatusCode && second.IsSuccessStatusCode,$"first={(int)first.StatusCode} second={(int)second.StatusCode} {await second.Content.ReadAsStringAsync()}");
+    }
 }
