@@ -201,4 +201,20 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var bill=await op.PostAsync($"/api/operator/sessions/{sid}/bill/open",null);
         Assert.True(bill.IsSuccessStatusCode,$"start={(int)start.StatusCode} bill={(int)bill.StatusCode} {await bill.Content.ReadAsStringAsync()}");
     }
+
+    [Fact]
+    public async Task MissingTariff()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr=await MgrAsync();
+        var op=await OpAsync();
+        (await mgr.PostAsJsonAsync("/api/operator/stations/admin",new {id="TBL-2",name="Table",groupId="table"})).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026,6,3,14,0);
+        var quote=await op.GetAsync("/api/operator/stations/TBL-2/start-quote?playerCount=2&mode=Offline");
+        Assert.Equal(HttpStatusCode.Conflict,quote.StatusCode);
+        var start=await op.PostAsJsonAsync("/api/operator/stations/TBL-2/start",new {playerCount=2,mode="Offline"});
+        factory.Clock.SetTehran(2026,6,3,14,5);
+        var grid=await op.GetAsync("/api/operator/grid");
+        Assert.True(!start.IsSuccessStatusCode && grid.IsSuccessStatusCode,$"quote={(int)quote.StatusCode} start={(int)start.StatusCode} grid={(int)grid.StatusCode} {(grid.IsSuccessStatusCode?"":await grid.Content.ReadAsStringAsync())}");
+    }
 }
