@@ -2446,9 +2446,36 @@ document.getElementById("cancelBillBtn").onclick = async () => {
   if (!ok) return;
 };
 
+var voidInvoiceLoaded = null;
+
+function refreshVoidInvoiceUi(inv) {
+  const btn = document.getElementById("voidInvoiceBtn");
+  const warn = document.getElementById("voidInvoiceClosedWarning");
+  if (!btn || !warn) return;
+  const closed = (currentRole === "Manager" || currentRole === "Owner") && inv?.closeRecordId != null;
+  if (closed) {
+    warn.classList.remove("hidden");
+    btn.disabled = true;
+    btn.setAttribute("aria-describedby", "voidInvoiceClosedWarning");
+  } else {
+    warn.classList.add("hidden");
+    btn.disabled = false;
+    btn.removeAttribute("aria-describedby");
+  }
+}
+
+document.getElementById("invoiceNumber")?.addEventListener("change", () => {
+  voidInvoiceLoaded = null;
+  refreshVoidInvoiceUi(null);
+  const warn = document.getElementById("voidInvoiceClosedWarning");
+  if (warn) warn.classList.add("hidden");
+});
+
 document.getElementById("loadInvoiceBtn").onclick = async () => {
   const n = document.getElementById("invoiceNumber").value;
   const inv = await api(`/api/operator/invoices/${n}`);
+  voidInvoiceLoaded = inv;
+  refreshVoidInvoiceUi(inv);
   const writeOff = inv.writeOffToman ?? 0;
   const burnLine = writeOff > 0 ? `\nسوخت‌شده ${writeOff}` : "";
   document.getElementById("invoiceDetail").textContent =
@@ -2463,28 +2490,88 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
     showError("شمارهٔ فاکتور را وارد کنید.");
     return;
   }
+  let inv = voidInvoiceLoaded;
+  try {
+    inv = await api(`/api/operator/invoices/${n}`, { suppressError: true });
+    voidInvoiceLoaded = inv;
+    refreshVoidInvoiceUi(inv);
+  } catch (e) {
+    showError(String(e.message || e));
+    return;
+  }
+  if (inv.closeRecordId != null) {
+    return;
+  }
+  const fields = [
+    {
+      kind: "textarea",
+      name: "reason",
+      label: "دلیل باطل",
+      required: true,
+      errorMessages: { empty: "دلیل باطل را وارد کنید." },
+    },
+  ];
+  if (inv.hasStockedBuffetLines) {
+    fields.push({
+      kind: "checkbox",
+      name: "restockBuffet",
+      label: "اقلام بوفه به انبار برگردد",
+      value: true,
+      wrapClass: "cp-field-void-restock",
+      helper:
+        "این گزینه اختیاری است و فقط روی کالاهایی اثر دارد که موجودی آن‌ها ثبت می‌شود. اگر کالا مصرف یا خراب شده است، تیک را بردارید.",
+    });
+  }
+  let voidSubmitted = false;
+  let closedPeriodMorph = false;
   const values = await cpForm({
     title: `باطل کردن فاکتور ${invoiceTitleDigits(n)}؟`,
     body: "این فاکتور باطل می‌شود.",
     tone: "danger",
     confirmLabel: "باطل کن",
     cancelLabel: "انصراف",
-    fields: [
-      {
-        kind: "textarea",
-        name: "reason",
-        label: "دلیل باطل",
-        required: true,
-        errorMessages: { empty: "دلیل باطل را وارد کنید." },
-      },
-    ],
+    initialFocus: "cancel",
+    fields,
     onSubmit: async (vals) => {
+      if (voidSubmitted) return;
+      voidSubmitted = true;
       const reason = String(vals.reason ?? "").trim();
-      await api(`/api/operator/invoices/${n}/void`, { method: "POST", body: JSON.stringify({ reason }) });
+      const body = { reason };
+      if (inv.hasStockedBuffetLines) {
+        body.restockBuffet = !!vals.restockBuffet;
+      }
+      try {
+        await api(`/api/operator/invoices/${n}/void`, {
+          method: "POST",
+          body: JSON.stringify(body),
+          suppressError: true,
+        });
+      } catch (e) {
+        voidSubmitted = false;
+        if (e.status === 409 && e.code === "invoice_in_closed_period") {
+          voidInvoiceLoaded = await api(`/api/operator/invoices/${n}`, { suppressError: true });
+          refreshVoidInvoiceUi(voidInvoiceLoaded);
+          closedPeriodMorph = true;
+          return;
+        }
+        showError(String(e.message || e));
+        throw e;
+      }
     },
   });
+  if (closedPeriodMorph) {
+    await cpAlert({
+      title: "فاکتور باطل نشد",
+      body:
+        "شیفت این فاکتور بسته شده است و حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. با این درخواست هیچ تغییری ثبت نشد. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.",
+      okLabel: "بستن",
+    });
+    return;
+  }
   if (values == null) return;
   document.getElementById("invoiceDetail").textContent = "باطل شد.";
+  voidInvoiceLoaded = null;
+  refreshVoidInvoiceUi(null);
 };
 
 async function refreshPendingWalletTopups() {
@@ -4344,6 +4431,7 @@ function refreshVoidForRole() {
   if (!btn) return;
   const show = currentRole === "Manager" || currentRole === "Owner";
   btn.classList.toggle("hidden", !show);
+  refreshVoidInvoiceUi(voidInvoiceLoaded);
 }
 
 async function refreshCafeSettingsUi() {

@@ -1395,6 +1395,7 @@
           clearError: function () {},
         });
       } else if (f.kind === "checkbox") {
+        var fieldWrap = el("div", f.wrapClass ? "cp-field " + f.wrapClass : "cp-field");
         var lab2 = el("label", "cp-check");
         var inp2 = el("input", "", { type: "checkbox" });
         inp2.checked = !!f.value;
@@ -1405,7 +1406,15 @@
         });
         lab2.appendChild(inp2);
         lab2.appendChild(textNode(f.label || ""));
-        fieldsHost.appendChild(lab2);
+        fieldWrap.appendChild(lab2);
+        if (f.helper) {
+          var helpId = (f.name || "check") + "-help";
+          var helpEl = el("div", "cp-field-helper", { id: helpId });
+          helpEl.appendChild(textNode(f.helper));
+          inp2.setAttribute("aria-describedby", helpId);
+          fieldWrap.appendChild(helpEl);
+        }
+        fieldsHost.appendChild(fieldWrap);
       } else if (isInputKind(f.kind)) {
         var ctl = renderInputField(f, fieldsHost);
         ctls.push(ctl);

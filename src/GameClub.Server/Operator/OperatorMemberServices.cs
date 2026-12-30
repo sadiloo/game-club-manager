@@ -261,7 +261,9 @@ public sealed partial class OperatorMemberWalletService(
         }
         else
         {
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", 884_2002);
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock({0})",
+                WorkingDayAdvisoryLocks.CloseKey);
         }
 
         var topUpGroupId = Guid.NewGuid();

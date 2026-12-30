@@ -24,7 +24,6 @@ public sealed class OperatorShiftCloseService(
     OperatorBillService bills)
 {
     private const int OpenShiftAdvisoryLock = 884_2001;
-    private const int WorkingDayCloseAdvisoryLock = 884_2002;
     public async Task<object> GetLiveStateAsync(CancellationToken ct)
     {
         var settings = await shiftGate.LoadSettingsAsync(ct);
@@ -327,7 +326,9 @@ public sealed class OperatorShiftCloseService(
                 else
                 {
                     var periodStartBeforeLock = await GetLastWorkingDayCloseUtcAsync(ct) ?? DateTime.UnixEpoch;
-                    await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", WorkingDayCloseAdvisoryLock);
+                    await db.Database.ExecuteSqlRawAsync(
+                        "SELECT pg_advisory_xact_lock({0})",
+                        WorkingDayAdvisoryLocks.CloseKey);
                     var periodStartAfterLock = await GetLastWorkingDayCloseUtcAsync(ct) ?? DateTime.UnixEpoch;
                     if (periodStartAfterLock != periodStartBeforeLock
                         && !await HasUnstampedMoneySinceAsync(periodStartBeforeLock, ct))
@@ -346,6 +347,8 @@ public sealed class OperatorShiftCloseService(
                         throw new ApiException(StatusCodes.Status409Conflict, "already_closed", "This working period is already closed.");
                     }
                 }
+
+                await LockPeriodInvoicesForCloseAsync(shift?.Id, periodStart, ct);
 
                 foreach (var action in sessionActions.Where(a => a.Action == "settle"))
                 {
@@ -494,6 +497,32 @@ public sealed class OperatorShiftCloseService(
                  && (w.Kind == WalletLedgerKind.TopUpReal || w.Kind == WalletLedgerKind.Correction)
                  && w.AtUtc >= periodStartUtc,
             ct);
+    }
+
+    private async Task LockPeriodInvoicesForCloseAsync(Guid? shiftId, DateTime periodStart, CancellationToken ct)
+    {
+        if (shiftId is Guid sid)
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                SELECT "Id" FROM invoices
+                WHERE "CloseRecordId" IS NULL AND "Status" <> 'void'
+                  AND "ShiftId" = {0} AND "WorkingDayYear" IS NULL
+                ORDER BY "Id" FOR UPDATE
+                """,
+                sid);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                SELECT "Id" FROM invoices
+                WHERE "CloseRecordId" IS NULL AND "Status" <> 'void'
+                  AND "IssuedAtUtc" >= {0} AND "WorkingDayYear" IS NULL
+                ORDER BY "Id" FOR UPDATE
+                """,
+                periodStart);
+        }
     }
 
     private async Task StampPeriodInvoicesAsync(Guid? shiftId, DateTime periodStart, CloseRecordEntity close, CancellationToken ct)

@@ -313,6 +313,7 @@ public sealed class OperatorBuffetSaleService(
     BillCalculator calculator,
     SessionCloser closer,
     OperatorBillService bills,
+    OperatorShiftGate shiftGate,
     OperatorPolicies policies,
     RoundingSettingsService roundingSettings)
 {
@@ -884,6 +885,7 @@ public sealed class OperatorBuffetSaleService(
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             try
             {
+                await shiftGate.EnsureOpenShiftForMoneyAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("""SELECT "Id" FROM open_sales WHERE "Id" = {0} FOR UPDATE NOWAIT""", openSaleId);
             }
             catch (Exception ex) when (PostgresErrors.IsLockNotAvailable(ex))
