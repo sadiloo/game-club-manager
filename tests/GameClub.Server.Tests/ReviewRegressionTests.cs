@@ -141,4 +141,21 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var reply=await op.PostAsync($"/api/operator/payments/{p.Id}/confirm",null);
         Assert.True(list == "[]" && reply.StatusCode == HttpStatusCode.Conflict,$"status={(int)reply.StatusCode} pending={list}");
     }
+
+    [Fact]
+    public async Task PriceChange()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await MgrAsync();
+        var op = await OpAsync();
+        var start=await op.PostAsync("/api/operator/buffet-only/start",null);
+        var id=(await start.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("openSaleId").GetGuid();
+        async Task Add() => (await op.PostAsJsonAsync($"/api/operator/buffet-only/{id}/lines",new {catalogItemId=CatalogSeed.DamageFineId})).EnsureSuccessStatusCode();
+        await Add();
+        (await manager.PutAsJsonAsync($"/api/operator/catalog/items/{CatalogSeed.DamageFineId}", new {categoryId=CatalogSeed.ServicesCategoryId,name="Updated",kind="ServiceFixed",unitPriceToman=70000})).EnsureSuccessStatusCode();
+        await Add();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(120000L, await db.OpenSaleLines.Where(x=>x.OpenSaleId==id).SumAsync(x=>x.LineTotalToman));
+    }
 }
