@@ -253,6 +253,12 @@ public sealed class KioskLeaseService(
             {
                 authorizedUntil = grace.At.UtcDateTime.AddMinutes(1);
             }
+            else if (estimate.RateIsFree && !debtPlay)
+            {
+                var boundary = KioskPlayEstimate.NextPaidBandStart(snapshot.Card, groupId, session.Mode, session.PlayerCount, at);
+                var deadline = lastCheckpoint.Add(DeadPcMonitor.Timeout);
+                authorizedUntil = boundary is { } paid && paid.UtcDateTime < deadline ? paid.UtcDateTime : deadline;
+            }
             else if (debtPlay && moneyMinutes <= 0)
             {
                 authorizedUntil = lastCheckpoint;

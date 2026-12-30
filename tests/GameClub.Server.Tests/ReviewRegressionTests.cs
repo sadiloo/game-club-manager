@@ -217,4 +217,30 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var grid=await op.GetAsync("/api/operator/grid");
         Assert.True(!start.IsSuccessStatusCode && grid.IsSuccessStatusCode,$"quote={(int)quote.StatusCode} start={(int)start.StatusCode} grid={(int)grid.StatusCode} {(grid.IsSuccessStatusCode?"":await grid.Content.ReadAsStringAsync())}");
     }
+
+    [Fact]
+    public async Task FreeBand()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op=await OpAsync();
+        var c=await CreateCustomerAsync(op,"09125151113");
+        (await op.PostAsJsonAsync($"/api/operator/members/customers/{c}/wallet/top-up",
+            new { method = "Cash", amountToman = 50000L, commandId = Guid.NewGuid()})).EnsureSuccessStatusCode();
+        var group=GameClub.Billing.PilotSeed.PcNormalGroupId;
+        await S3TestHelpers.RegisterPc(_api,"PC-TEST",group);
+        factory.Clock.SetTehran(2026,6,3,4,0);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rate = await db.RateLines.SingleAsync(r=>r.GroupId==group&&r.PlayMode=="Online"&&r.IsSpecialBand);
+        rate.HourlyToman=0;
+        await db.SaveChangesAsync();
+        await scope.ServiceProvider.GetRequiredService<GameClub.Server.Kiosk.KioskFundingGuard>().EnsureMemberMayPlayAsync(c,"PC-TEST",default);
+        var sid=await S3TestHelpers.StartSession(_api,"PC-TEST");
+        (await op.PutAsJsonAsync($"/api/operator/sessions/{sid}/customer",new {customerId=c})).EnsureSuccessStatusCode();
+        var session=await db.Sessions.Include(s=>s.Station)!.ThenInclude(st=>st!.Group).Include(s=>s.Segments).SingleAsync(s=>s.Id==sid);
+        var lease=await scope.ServiceProvider.GetRequiredService<GameClub.Server.Kiosk.KioskLeaseService>().BuildLeaseAsync(session,default);
+        Assert.NotNull(lease);
+        var p=lease.Payload;
+        Assert.True(p.AuthorizedUntilUtc>p.IssuedAtUtc,$"until={p.AuthorizedUntilUtc:O} issued={p.IssuedAtUtc:O}");
+    }
 }
