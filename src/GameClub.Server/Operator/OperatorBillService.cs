@@ -566,7 +566,7 @@ public sealed class OperatorBillService(
     {
         return await WithSessionBillLockAsync(sessionId, async (session, innerCt) =>
         {
-            if (session.Station!.Group!.Kind != StationKind.Console)
+            if (session.Station!.Group!.Kind is not (StationKind.Console or StationKind.TimedTable))
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "not_console", "Bill open applies to consoles.");
             }

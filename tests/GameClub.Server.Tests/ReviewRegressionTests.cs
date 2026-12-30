@@ -184,4 +184,21 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var s=await db.Sessions.SingleOrDefaultAsync();
         Assert.True(!start.IsSuccessStatusCode && s==null,$"status={(int)start.StatusCode} state={s?.Status} prepaid={s?.PrepaidKind}");
     }
+
+    [Fact]
+    public async Task TableBill()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr=await MgrAsync();
+        var op=await OpAsync();
+        (await mgr.PutAsJsonAsync("/api/operator/console-table-rates/table",
+            new {cells=new[]{new {playerCount=1, mode="Offline",isSpecialBand=false,hourlyToman=60000L}}})).EnsureSuccessStatusCode();
+        (await mgr.PostAsJsonAsync("/api/operator/stations/admin",new {id="TBL-1",name="Table",groupId="table"})).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026,6,3,14,0);
+        var start=(await op.PostAsJsonAsync("/api/operator/stations/TBL-1/start",new {playerCount=1,mode="Offline"})).EnsureSuccessStatusCode();
+        var sid=(await start.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        factory.Clock.SetTehran(2026,6,3,14,30);
+        var bill=await op.PostAsync($"/api/operator/sessions/{sid}/bill/open",null);
+        Assert.True(bill.IsSuccessStatusCode,$"start={(int)start.StatusCode} bill={(int)bill.StatusCode} {await bill.Content.ReadAsStringAsync()}");
+    }
 }
