@@ -1650,7 +1650,8 @@ public sealed class OperatorInvoiceService(
     {
         var rows = await db.PaymentLines.AsNoTracking()
             .Include(p => p.Invoice)
-            .Where(p => p.Method == PaymentMethod.CardToCard && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
+            .Where(p => p.Method == PaymentMethod.CardToCard && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                && p.Invoice!.Status != "void")
             .OrderBy(p => p.Id)
             .Select(p => new PendingCardToCardRow(
                 p.Id,
@@ -1680,7 +1681,8 @@ public sealed class OperatorInvoiceService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var updated = await db.PaymentLines
-            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
+            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                && p.Invoice!.Status != "void")
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.ConfirmationStatus, PaymentConfirmationStatus.Confirmed),
                 ct);
@@ -1708,7 +1710,8 @@ public sealed class OperatorInvoiceService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var updated = await db.PaymentLines
-            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
+            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                && p.Invoice!.Status != "void")
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.ConfirmationStatus, PaymentConfirmationStatus.Rejected),
                 ct);

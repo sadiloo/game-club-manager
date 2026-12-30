@@ -119,4 +119,26 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var second=await WalletStateAsync(factory,b);
         Assert.True(reply.StatusCode == HttpStatusCode.Conflict && first.Spendable == 300000 && second.Spendable == 300000,$"status={(int)reply.StatusCode} A={first.Spendable} B={second.Spendable}");
     }
+
+    [Fact]
+    public async Task VoidPending()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await MgrAsync();
+        var op = await OpAsync();
+        (await manager.PutAsJsonAsync("/api/operator/destination-cards/card-a",new {label="A"})).EnsureSuccessStatusCode();
+        var start=await op.PostAsync("/api/operator/buffet-only/start",null);
+        var id=(await start.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("openSaleId").GetGuid();
+        (await op.PostAsJsonAsync($"/api/operator/buffet-only/{id}/lines",new {catalogItemId=CatalogSeed.DamageFineId})).EnsureSuccessStatusCode();
+        (await op.PostAsync($"/api/operator/buffet-only/{id}/checkout",null)).EnsureSuccessStatusCode();
+        (await op.PostAsJsonAsync($"/api/operator/buffet-only/{id}/confirm",new {payments=new[]{new {method="CardToCard",amountToman=50000,destinationCardId="card-a"}}})).EnsureSuccessStatusCode();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var inv=await db.Invoices.SingleAsync();
+        var p=await db.PaymentLines.SingleAsync();
+        (await manager.PostAsJsonAsync($"/api/operator/invoices/{inv.Number}/void",new {reason="test"})).EnsureSuccessStatusCode();
+        var list=await op.GetStringAsync("/api/operator/payments/pending-card-to-card");
+        var reply=await op.PostAsync($"/api/operator/payments/{p.Id}/confirm",null);
+        Assert.True(list == "[]" && reply.StatusCode == HttpStatusCode.Conflict,$"status={(int)reply.StatusCode} pending={list}");
+    }
 }
