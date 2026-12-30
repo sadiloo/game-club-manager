@@ -271,15 +271,14 @@ public sealed class PrR5Od06MobileBottomNavTests(GameClubWebApplicationFactory f
         var page = await _panel!.NewPanelPageAsync();
         await LoginOperatorAsync(page, width, 900, waitBottomNav: false);
         if (theme == "dark") await page.EvaluateAsync(@"() => window.cpApplyTheme('dark')");
-        await page.EvaluateAsync(@"() => {
+        // Read in the same browser task so a background list refresh cannot erase the fixture.
+        var probe = await page.EvaluateAsync<string>(@"() => {
           const ul = document.getElementById('pendingC2cList') || document.getElementById('pendingWalletList');
           if (ul) {
             const li = document.createElement('li');
             ul.appendChild(li);
           }
           navPaintBadge();
-        }");
-        var probe = await page.EvaluateAsync<string>(@"() => {
           const el = document.getElementById('navPendingBadge');
           const cs = getComputedStyle(el);
           const aria = el.getAttribute('aria-label') || '';
@@ -306,7 +305,8 @@ public sealed class PrR5Od06MobileBottomNavTests(GameClubWebApplicationFactory f
         await S3TestHelpers.ResetAsync(factory);
         var page = await _panel!.NewPanelPageAsync();
         await LoginOperatorAsync(page, 390, 844);
-        await page.EvaluateAsync(@"() => {
+        // Read in the same browser task so a background list refresh cannot erase the fixture.
+        var ok = await page.EvaluateAsync<bool>(@"() => {
           const ul = document.getElementById('pendingWalletList');
           if (ul) {
             const li = document.createElement('li');
@@ -317,8 +317,6 @@ public sealed class PrR5Od06MobileBottomNavTests(GameClubWebApplicationFactory f
             ul.appendChild(li3);
           }
           navPaintBadge();
-        }");
-        var ok = await page.EvaluateAsync<bool>(@"() => {
           const tab = document.querySelector('#navBottomNav .nav-bottom-tab[data-nav-target=""pending""]');
           const badge = document.getElementById('navPendingBadgeBottom');
           if (!tab || !badge || badge.classList.contains('hidden')) return false;
