@@ -17,8 +17,7 @@ public sealed class KioskStationStatusBidiTests
             signalRAutoReconnecting: false,
             pairingJustFailed: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             lastErrorDetail: null);
         var presentation = KioskStatusPresentationBuilder.Build(state, null, null);
         Assert.Contains(presentation.StatusSegments, s => s.IsolateLatin && s.Text == station);

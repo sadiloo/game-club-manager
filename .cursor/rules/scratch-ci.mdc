@@ -8,7 +8,10 @@ alwaysApply: true
 - You MAY push **before GO** only to `agent/scratch/<name>` branches, and only to
   trigger `scratch-ci`. Those branches are never merged and never opened as PRs.
 - Pushes to `cursor/*` still need بن's GO.
+- A scratch-ci green **never** replaces real CI on the PR SHA. Scratch skips:
+  ubuntu, kiosk integration, installer, shell integration, ps-parse-check, and
+  the drift gate.
 - Before requesting GO, paste: scratch run URL, run id, conclusion, job timings
-  (~10 min), the `SCRATCH_BRANCH_DELETED` log line, and
+  (~5 min), the `SCRATCH_BRANCH_DELETED` log line, and
   `git ls-remote --heads origin 'agent/scratch/*'` showing the branch is gone.
   Without that evidence there is no GO request.

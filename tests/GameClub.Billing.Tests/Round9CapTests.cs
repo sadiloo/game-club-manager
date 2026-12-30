@@ -102,9 +102,10 @@ public sealed class Round9CapTests
         var st = r.Settlement;
         Assert.Equal(charge.TotalAmountToman, Parts(st));
         Assert.Equal(348, st.MoneyConsumedToman);
-        Assert.Equal(23_833, st.DiscountToman);
+        // Q3=A O17 with grace: discount only on covered gross (was pre-O17 23_833).
+        Assert.Equal(699, st.DiscountToman);
         Assert.Equal(1_284, st.Grace!.WaivedToman);
-        Assert.Equal(36_868, st.WriteOffToman);
+        Assert.Equal(60_002, st.WriteOffToman);
         Assert.Equal(0, st.OmittedToman);
         AssertInvoice(r);
     }
@@ -131,9 +132,9 @@ public sealed class Round9CapTests
         var st = r.Settlement;
         Assert.Equal(charge.TotalAmountToman, Parts(st));
         Assert.Equal(348, st.MoneyConsumedToman);
-        Assert.Equal(23_833, st.DiscountToman);
+        Assert.Equal(699, st.DiscountToman);
         Assert.Equal(1_284, st.Grace!.WaivedToman);
-        Assert.Equal(36_868, st.WriteOffToman);
+        Assert.Equal(60_002, st.WriteOffToman);
         Assert.Equal(0, st.OmittedToman);
         AssertInvoice(r);
     }

@@ -129,17 +129,13 @@ public sealed class Pr4Review2IntegrationTests(GameClubWebApplicationFactory fac
             _client.PatchAsJsonAsync($"/api/sessions/{id}/player-count", new { playerCount = 1 }),
             _client.PostAsync($"/api/sessions/{id}/stop", null),
             _client.PostAsync($"/api/sessions/{id}/stop", null));
-        var codes = responses.Select(r => (int)r.StatusCode).ToList();
-        Assert.Equal(1, codes.Count(c => c is 200 or 204));
-        Assert.True(codes.All(c => c is 200 or 204 or 409));
-        if (!responses.Any(r => r.StatusCode == HttpStatusCode.OK))
-        {
-            Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/sessions/{id}/stop", null)).StatusCode);
-        }
+        var stopCodes = responses.Skip(1).Select(r => (int)r.StatusCode).ToList();
+        Assert.True(stopCodes.All(c => c == 403));
+        Assert.Contains((int)responses[0].StatusCode, new[] { 204, 409 });
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(1, await db.PendingBills.CountAsync(p => p.SessionId == id));
+        Assert.Equal(0, await db.PendingBills.CountAsync(p => p.SessionId == id));
         Assert.Equal(0, await db.Invoices.CountAsync(i => i.SessionId == id));
     }
 

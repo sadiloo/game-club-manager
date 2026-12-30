@@ -12,19 +12,19 @@ public sealed class OperatorShiftController(OperatorShiftCloseService shifts) : 
     [HttpGet("state")]
     public Task<IActionResult> State(CancellationToken ct) => OkTask(shifts.GetLiveStateAsync(ct));
 
-    public sealed record SettingsRequest(bool? ShiftsEnabled, bool? MultiOperatorEnabled);
+    public sealed record SettingsRequest(bool? ShiftsEnabled, bool? MultiOperatorEnabled, bool? ShowErrorCode);
 
     public sealed record KioskFreeIdleMinutesRequest(int KioskFreeUseIdleMinutes);
 
     [HttpPut("settings")]
     public Task<IActionResult> Settings(SettingsRequest body, CancellationToken ct)
-        => OkTask(shifts.UpdateSettingsAsync(body.ShiftsEnabled, body.MultiOperatorEnabled, ct));
+        => OkTask(shifts.UpdateSettingsAsync(body.ShiftsEnabled, body.MultiOperatorEnabled, body.ShowErrorCode, ct));
 
     [HttpPut("settings/kiosk-free-idle")]
     public Task<IActionResult> KioskFreeIdle(KioskFreeIdleMinutesRequest body, CancellationToken ct)
         => OkTask(shifts.UpdateKioskFreeUseIdleMinutesAsync(body.KioskFreeUseIdleMinutes, ct));
 
-    public sealed record OpenShiftRequest(long OpeningFloatToman);
+    public sealed record OpenShiftRequest(System.Text.Json.JsonElement OpeningFloatToman);
 
     [HttpPost("open")]
     public Task<IActionResult> Open(OpenShiftRequest body, CancellationToken ct)
@@ -49,8 +49,8 @@ public sealed class OperatorShiftController(OperatorShiftCloseService shifts) : 
 
     public sealed record CloseRequest(
         WorkingDayInput WorkingDay,
-        long ActualCashToman,
-        long ActualCardReaderToman,
+        System.Text.Json.JsonElement ActualCashToman,
+        System.Text.Json.JsonElement ActualCardReaderToman,
         string? DiscrepancyExplanation,
         IReadOnlyList<CloseSessionAction>? SessionActions,
         Guid? NextRecipientUserId);

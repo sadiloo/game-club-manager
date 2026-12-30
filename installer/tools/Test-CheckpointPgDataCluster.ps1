@@ -1,12 +1,18 @@
 # Probe pgdata for reinstall-kept (a) vs refuse (b). Writes one word: ABSENT, VALID, REFUSE.
 param(
-    [string] $PgData = "C:\ProgramData\Checkpoint\pgdata",
+    [string] $PgData = "",
     [int] $ExpectedMajor = 16,
-    [string] $PgRoot = "C:\Program Files\Checkpoint\PostgreSQL",
+    [string] $PgRoot = "",
     [string] $ResultFile = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($PgData) -or [string]::IsNullOrWhiteSpace($PgRoot)) {
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($PgData)) { $PgData = Join-Path $layout.DataRoot "pgdata" }
+    if ([string]::IsNullOrWhiteSpace($PgRoot)) { $PgRoot = $layout.PgRoot }
+}
 
 function Write-ProbeResult([string] $Word) {
     if ($ResultFile) {

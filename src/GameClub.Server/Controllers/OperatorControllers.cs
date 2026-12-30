@@ -19,13 +19,29 @@ public sealed class OperatorAuthController(OperatorAuthService auth) : Controlle
     public async Task<IActionResult> Login(LoginRequest body, CancellationToken ct)
     {
         var user = await auth.LoginAsync(body.Username, body.Pin, HttpContext.Connection.RemoteIpAddress, ct);
-        var secret = HttpContext.RequestServices.GetRequiredService<IConfiguration>()["OperatorSessionSecret"] ?? "dev-operator-secret";
-        var token = OperatorAuthService.CreateSessionToken(user.Id, secret);
+        var issued = auth.IssueSession(user.Id);
         Response.Cookies.Append(
             OperatorSessionMiddleware.CookieName,
-            token,
-            new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/" });
+            issued.Token,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Path = "/",
+                MaxAge = issued.Lifetime,
+            });
         return Ok(new { user.Id, user.Username, role = user.Role.ToString() });
+    }
+
+    [HttpPost("logout")]
+    public IActionResult Logout()
+    {
+        Request.Cookies.TryGetValue(OperatorSessionMiddleware.CookieName, out var token);
+        auth.RevokePresentedToken(token);
+        Response.Cookies.Delete(
+            OperatorSessionMiddleware.CookieName,
+            new CookieOptions { Path = "/", HttpOnly = true, SameSite = SameSiteMode.Lax });
+        return NoContent();
     }
 }
 
@@ -104,16 +120,20 @@ public sealed class OperatorPanelController(
     public IActionResult UpdateCustomer(Guid customerId)
         => StatusCode(StatusCodes.Status403Forbidden, new { code = "forbidden", message = "Customer profile edit is not available." });
 
-    public sealed record ConsoleStartBody(int? GameTitleId);
+    public sealed record ConsoleStartBody(int? GameTitleId, int? PlayerCount, string? Mode, bool? IsOnline);
 
     [HttpPost("stations/{stationId}/start")]
     public async Task<IActionResult> StartStation(string stationId, ConsoleStartBody? body, CancellationToken ct)
     {
         var station = await stations.GetAsync(stationId, ct);
+        var mode = ResolveOperatorStartMode(station, body);
+        var players = station.Group?.Kind == StationKind.Pc
+            ? station.DefaultPlayerCount
+            : body?.PlayerCount ?? station.DefaultPlayerCount;
         var session = await sessions.StartAsync(
             station.Id,
-            station.DefaultPlayerCount,
-            station.DefaultPlayMode,
+            players,
+            mode,
             null,
             body?.GameTitleId,
             ct);
@@ -124,7 +144,29 @@ public sealed class OperatorPanelController(
             session.Status,
             rowVersion = session.RowVersion,
             currentGameTitleId = session.CurrentGameTitleId,
+            playerCount = session.PlayerCount,
+            mode = session.Mode.ToString(),
         });
+    }
+
+    private static PlayMode ResolveOperatorStartMode(StationEntity station, ConsoleStartBody? body)
+    {
+        if (station.Group?.Kind == StationKind.Pc)
+        {
+            return PlayMode.Online;
+        }
+
+        if (body?.IsOnline is bool online)
+        {
+            return online ? PlayMode.Online : PlayMode.Offline;
+        }
+
+        if (!string.IsNullOrWhiteSpace(body?.Mode) && Enum.TryParse<PlayMode>(body.Mode, true, out var parsed))
+        {
+            return parsed;
+        }
+
+        return station.DefaultPlayMode;
     }
 
     public sealed record GameChangeBody(int? GameTitleId, uint ExpectedVersion, Guid CommandId);
@@ -163,21 +205,7 @@ public sealed class OperatorPanelController(
     [HttpPatch("stations/{stationId}/defaults")]
     public async Task<IActionResult> UpdateDefaults(string stationId, UpdateDefaultsRequest body, CancellationToken ct)
     {
-        var db = HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-        var id = StationIdNormalizer.Normalize(stationId);
-        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
-        if (body.PlayerCount is int pc && pc is >= 1 and <= 4)
-        {
-            station.DefaultPlayerCount = pc;
-        }
-
-        if (body.Mode is not null && Enum.TryParse<GameClub.Billing.PlayMode>(body.Mode, true, out var mode))
-        {
-            station.DefaultPlayMode = mode;
-        }
-
-        await db.SaveChangesAsync(ct);
+        var station = await stations.UpdateDefaultsAsync(stationId, body.PlayerCount, body.Mode, ct);
         return Ok(new { station.Id, station.DefaultPlayerCount, mode = station.DefaultPlayMode.ToString() });
     }
 
@@ -272,7 +300,10 @@ public sealed class OperatorPanelController(
         return Ok(await bills.GetBillDetailAsync(sessionId, ct));
     }
 
-    public sealed record ConfirmRequest(IReadOnlyList<OperatorBillService.PaymentInput> Payments);
+    public sealed record ConfirmRequest(
+        IReadOnlyList<OperatorBillService.PaymentWire> Payments,
+        string? PreviewToken = null,
+        bool SettleShortRemainderAsDebt = false);
 
     public sealed record PrepaidDurationBody(int Minutes);
 
@@ -280,7 +311,7 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> PrepaidDuration(Guid sessionId, PrepaidDurationBody body, CancellationToken ct)
         => Ok(await prepaid.StartDurationAsync(sessionId, body.Minutes, ct));
 
-    public sealed record PrepaidAmountBody(long AmountToman);
+    public sealed record PrepaidAmountBody(System.Text.Json.JsonElement AmountToman);
 
     [HttpPost("sessions/{sessionId:guid}/prepaid/amount")]
     public async Task<IActionResult> PrepaidAmount(Guid sessionId, PrepaidAmountBody body, CancellationToken ct)
@@ -300,13 +331,19 @@ public sealed class OperatorPanelController(
     [HttpPost("sessions/{sessionId:guid}/bill/confirm")]
     public async Task<IActionResult> ConfirmBill(Guid sessionId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await bills.ConfirmBillAsync(sessionId, body.Payments, ct);
+        var (invoice, changeToman) = await bills.ConfirmBillAsync(
+            sessionId,
+            body.Payments,
+            body.PreviewToken,
+            body.SettleShortRemainderAsDebt,
+            ct);
         return Ok(new
         {
             invoice.Number,
             unroundedPayableToman = invoice.UnroundedPayableToman,
             roundingToman = invoice.RoundingToman,
             collectibleToman = invoice.CollectibleToman,
+            changeToman,
             surchargeToman = invoice.SurchargeToman,
             billedToUtc = invoice.BilledToUtc,
             status = invoice.Status,
@@ -417,7 +454,15 @@ public sealed class OperatorPanelController(
         => Ok(await invoices.ListPendingCardToCardAsync(ct));
 
     [HttpGet("catalog")]
-    public async Task<IActionResult> Catalog(CancellationToken ct) => Ok(await catalog.ListCatalogAsync(ct));
+    public async Task<IActionResult> Catalog([FromQuery] bool includeInactive, CancellationToken ct)
+    {
+        if (includeInactive)
+        {
+            catalog.EnsureMayEditCatalog();
+        }
+
+        return Ok(await catalog.ListCatalogAsync(includeInactive, ct));
+    }
 
     [HttpGet("catalog/low-stock")]
     public async Task<IActionResult> LowStock(CancellationToken ct) => Ok(await catalog.LowStockAsync(ct));
@@ -425,14 +470,17 @@ public sealed class OperatorPanelController(
     [HttpPut("catalog/items/{id}")]
     public async Task<IActionResult> PutCatalogItem(string id, PutCatalogItemRequest body, CancellationToken ct)
     {
-        var item = await catalog.UpsertItemAsync(new OperatorCatalogService.CatalogItemInput(
-            id,
-            body.CategoryId,
-            body.Name,
-            body.Kind,
-            body.UnitPriceToman,
-            body.StockQuantity,
-            body.LowStockWarningThreshold), ct);
+        var item = await catalog.UpsertItemAsync(
+            new OperatorCatalogService.CatalogItemInput(
+                id,
+                body.CategoryId,
+                body.Name,
+                body.Kind,
+                OperatorStrictMoneyJson.ParseMoney(body.UnitPriceToman),
+                body.StockQuantity,
+                body.LowStockWarningThreshold,
+                body.Reactivate),
+            ct);
         return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
     }
 
@@ -440,9 +488,10 @@ public sealed class OperatorPanelController(
         string CategoryId,
         string Name,
         string Kind,
-        long UnitPriceToman,
+        System.Text.Json.JsonElement UnitPriceToman,
         int? StockQuantity,
-        int? LowStockWarningThreshold);
+        int? LowStockWarningThreshold,
+        bool? Reactivate = null);
 
     [HttpPost("catalog/items/{id}/stock-adjust")]
     public async Task<IActionResult> AdjustStock(string id, StockAdjustRequest body, CancellationToken ct)
@@ -457,7 +506,7 @@ public sealed class OperatorPanelController(
     public async Task<IActionResult> GetSessionSale(Guid sessionId, CancellationToken ct)
         => Ok(await buffetSales.GetSessionSaleAsync(sessionId, ct));
 
-    public sealed record SaleLineRequest(string CatalogItemId, long? CustomAmountToman);
+    public sealed record SaleLineRequest(string CatalogItemId, System.Text.Json.JsonElement? CustomAmountToman);
 
     [HttpPost("sessions/{sessionId:guid}/sale/lines")]
     public async Task<IActionResult> AddSessionSaleLine(Guid sessionId, SaleLineRequest body, CancellationToken ct)
@@ -509,7 +558,12 @@ public sealed class OperatorPanelController(
     [HttpPost("buffet-only/{openSaleId:guid}/confirm")]
     public async Task<IActionResult> ConfirmBuffetOnly(Guid openSaleId, ConfirmRequest body, CancellationToken ct)
     {
-        var invoice = await buffetSales.ConfirmBuffetOnlyAsync(openSaleId, body.Payments, ct);
+        var (invoice, changeToman) = await buffetSales.ConfirmBuffetOnlyAsync(
+            openSaleId,
+            body.Payments,
+            body.PreviewToken,
+            body.SettleShortRemainderAsDebt,
+            ct);
         return Ok(new
         {
             invoice.Number,
@@ -519,6 +573,7 @@ public sealed class OperatorPanelController(
             unroundedPayableToman = invoice.UnroundedPayableToman,
             roundingToman = invoice.RoundingToman,
             collectibleToman = invoice.CollectibleToman,
+            changeToman,
             status = invoice.Status,
         });
     }
@@ -538,12 +593,15 @@ public sealed class OperatorPanelController(
     [HttpGet("users")]
     public async Task<IActionResult> ListUsers(CancellationToken ct)
     {
-        var rows = users.ListWithLockState(await users.ListAsync(ct));
+        var entities = await users.ListAsync(ct);
+        var rows = users.ListWithLockState(entities);
+        var activeById = entities.ToDictionary(u => u.Id, u => u.IsActive);
         return Ok(rows.Select(u => new
         {
             u.Id,
             u.Username,
             role = u.Role.ToString(),
+            isActive = activeById.GetValueOrDefault(u.Id, true),
             isLocked = u.IsLocked,
             lockedUntilUtc = u.LockedUntilUtc,
         }));
@@ -595,13 +653,12 @@ public sealed class OperatorPanelController(
             new PanelLoginIpLockSettingsUpdate(body.WrongLimit, body.FailureWindowMinutes, body.LockMinutes),
             ct));
 
-    public sealed record CreateUserRequest(string Username, string Pin, string Role);
+    public sealed record CreateUserRequest(string? Username, string? Pin, string? Role);
 
     [HttpPost("users")]
     public async Task<IActionResult> CreateUser(CreateUserRequest body, CancellationToken ct)
     {
-        var role = Enum.Parse<UserRole>(body.Role, true);
-        var user = await users.CreateAsync(body.Username, body.Pin, role, ct);
+        var user = await users.CreateAsync(body.Username, body.Pin, body.Role, ct);
         return Created($"/api/operator/users/{user.Id}", new { user.Id, user.Username, role = user.Role.ToString() });
     }
 

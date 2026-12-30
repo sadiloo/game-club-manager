@@ -12,7 +12,7 @@ public sealed class ServerStatusService(AppDbContext db, IConfiguration configur
         var backupsPath = configuration["Checkpoint:BackupsPath"]
             ?? Environment.GetEnvironmentVariable("CHECKPOINT_BACKUPS_PATH")
             ?? configuration["CheckpointBackupsPath"]
-            ?? @"C:\ProgramData\Checkpoint\backups";
+            ?? GameClub.Server.Hosting.CheckpointLayoutResolver.Resolve(config: configuration).BackupsDir;
 
         DateTimeOffset? lastBackupUtc = null;
         if (Directory.Exists(backupsPath))

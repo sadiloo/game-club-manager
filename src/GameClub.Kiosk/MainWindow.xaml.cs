@@ -1,8 +1,11 @@
+using System;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using GameClub.Kiosk.Core.Runtime;
 using GameClub.Kiosk.Core.Setup;
 using GameClub.Kiosk.Services;
+using GameClub.Kiosk.Themes;
 
 namespace GameClub.Kiosk;
 
@@ -13,6 +16,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PreloadBrandMarks();
+        RefreshBrandMarks();
+        KioskThemeResources.ThemeChanged += (_, _) => RefreshBrandMarks();
         KioskStatusInlineApplicator.Apply(
             StatusText,
             KioskStatusPresentationBuilder.Build(KioskStatusLineState.Unpaired(), null, null));
@@ -142,6 +148,32 @@ public partial class MainWindow : Window
     }
 
     public Task PairAsync(string code) => _host.SubmitPairingCodeAsync(code);
+
+    private static BitmapImage? _darkBrandMark;
+    private static BitmapImage? _lightBrandMark;
+
+    private static void PreloadBrandMarks()
+    {
+        _darkBrandMark ??= LoadBrandMark("Assets/checkpoint-mark-dark-128.png");
+        _lightBrandMark ??= LoadBrandMark("Assets/checkpoint-mark-light-128.png");
+    }
+
+    private static BitmapImage LoadBrandMark(string relativePath)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.UriSource = KioskThemeResources.BrandMarkPackUri(relativePath);
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private void RefreshBrandMarks()
+    {
+        PreloadBrandMarks();
+        LockBrandMark.Source = KioskThemeResources.Current == KioskVisualTheme.Dark ? _darkBrandMark : _lightBrandMark;
+    }
 
     private void RefreshThemeToggleVisibility()
     {

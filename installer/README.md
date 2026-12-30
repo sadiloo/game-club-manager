@@ -28,6 +28,8 @@ Persian operator guides: [server install](../docs/install/server-install.fa.md),
 | 142 | Upgrade: `upgrade-stop` |
 | 143 | Upgrade: `upgrade-backup` |
 | 144 | Upgrade: `upgrade-start` |
+| 145 | Invalid install directory (`/DIR=`) |
+| 146 | Upgrade `/DIR=` does not match the installed path |
 
 On the first failed post-install phase, later phases do not run. Details: `C:\ProgramData\Checkpoint\logs\checkpoint-setup-failure.ini`, `postinstall-phase-trace.log`, Inno `/LOG=`.
 
@@ -35,7 +37,7 @@ Failed upgrade: the upgraded files are already installed and CheckpointServer mi
 
 Failed first install: Setup stops CheckpointServer and CheckpointPostgres (`CHECKPOINT_POSTINSTALL_ABORT_SERVICES_STOPPED` from PowerShell, `CHECKPOINT_SETUP_FRESH_ABORT_SERVICES_STOPPED` from Setup). Fix the cause and run Setup again.
 
-The server never creates default PINs on an installed server: `InitialUsers` (written by the `accounts` phase) must contain at least one Manager, roles are names only (`Owner`, `Manager`, `Operator`; numbers such as `0` or `1` are refused), and an empty `InitialUsers` makes the server refuse to start seeding instead of falling back to 1234/1111.
+The server never creates default PINs on an installed server. A fresh install without `/ACCOUNTS=` leaves `InitialUsers` empty and starts in 0-user setup mode so the operator panel on the server machine can create Manager and Operator accounts. When `/ACCOUNTS=` supplies users, the list must contain at least one Manager and roles are names only (`Owner`, `Manager`, `Operator`; numbers such as `0` or `1` are refused).
 
 ## Recovery after a failed upgrade (MVP)
 
@@ -70,6 +72,6 @@ Kept in release builds on purpose. It skips the open-session check on upgrade (s
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 150 | Post-install `kiosk-postinstall.ps1` failed (incl. `phase=guard-running`: CheckpointGuard not Running and stable within 30 s after start) |
+| 150 | Post-install `kiosk-postinstall.ps1` failed (incl. `phase=guard-register`: CheckpointGuard not ready to register after uninstall/delete-pending wait; and `phase=guard-running`: CheckpointGuard not Running and stable within 30 s after start) |
 
 Release installers must not ship internal test-hook code (see `installer/tests/ServerPayloadStatic.Tests.ps1`).

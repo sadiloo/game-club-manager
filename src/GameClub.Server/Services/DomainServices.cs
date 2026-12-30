@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace GameClub.Server.Services;
@@ -21,7 +22,11 @@ public static class TimeMapping
     public static DateTime ToUtc(DateTimeOffset tehran) => TehranTime.Ensure(tehran).UtcDateTime;
 }
 
-public sealed class AuditService(AppDbContext db, IClock clock, Operator.OperatorContext operatorContext)
+public sealed class AuditService(
+    AppDbContext db,
+    IClock clock,
+    Operator.OperatorContext operatorContext,
+    AuditActorContext? auditActorContext = null)
 {
     public async Task AppendAsync(string action, object details, CancellationToken ct = default)
     {
@@ -31,18 +36,39 @@ public sealed class AuditService(AppDbContext db, IClock clock, Operator.Operato
 
     public void Stage(string action, object details)
     {
+        Guid? actorUserId;
+        string? actorKind;
+        if (operatorContext.UserId is Guid userId)
+        {
+            actorUserId = userId;
+            actorKind = "operator";
+        }
+        else if (auditActorContext?.NonOperatorKind is "system" or "machine-key")
+        {
+            actorUserId = null;
+            actorKind = auditActorContext.NonOperatorKind;
+        }
+        else
+        {
+            actorUserId = null;
+            actorKind = null;
+        }
+
         db.AuditLog.Add(new AuditLogEntry
         {
             AtUtc = clock.UtcNow.UtcDateTime,
             Action = action,
             DetailsJson = JsonSerializer.Serialize(details),
-            ActorUserId = operatorContext.UserId,
+            ActorUserId = actorUserId,
+            ActorKind = actorKind,
         });
     }
 }
 
-public sealed class StationService(AppDbContext db, AuditService audit)
+public sealed class StationService(AppDbContext db, AuditService audit, Operator.OperatorContext context)
 {
+    public const string DefaultsAuditAction = "settings.station_defaults";
+
     public async Task<IReadOnlyList<StationEntity>> ListAsync(CancellationToken ct)
         => await db.Stations.AsNoTracking().Include(s => s.Group).OrderBy(s => s.Id).ToListAsync(ct);
 
@@ -51,6 +77,60 @@ public sealed class StationService(AppDbContext db, AuditService audit)
         var id = StationIdNormalizer.Normalize(stationId);
         return await db.Stations.AsNoTracking().Include(s => s.Group).FirstOrDefaultAsync(s => s.Id == id, ct)
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+    }
+
+    /// <summary>
+    /// Manager/Owner-only station defaults update with audit on real change (Issue #13 / 049).
+    /// Role gate runs first (before normalize/lookup). Station mutate + audit share one SaveChanges.
+    /// </summary>
+    public async Task<StationEntity> UpdateDefaultsAsync(
+        string stationId,
+        int? playerCount,
+        string? mode,
+        CancellationToken ct)
+    {
+        RequireManager();
+
+        var id = StationIdNormalizer.Normalize(stationId);
+        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+
+        var beforeCount = station.DefaultPlayerCount;
+        var beforeMode = station.DefaultPlayMode;
+
+        if (playerCount is int pc && pc is >= 1 and <= 4)
+        {
+            station.DefaultPlayerCount = pc;
+        }
+
+        if (mode is not null && Enum.TryParse<PlayMode>(mode, true, out var parsed))
+        {
+            station.DefaultPlayMode = parsed;
+        }
+
+        if (station.DefaultPlayerCount == beforeCount && station.DefaultPlayMode == beforeMode)
+        {
+            return station;
+        }
+
+        await audit.AppendAsync(
+            DefaultsAuditAction,
+            new
+            {
+                stationId = id,
+                before = new { playerCount = beforeCount, mode = beforeMode.ToString() },
+                after = new { playerCount = station.DefaultPlayerCount, mode = station.DefaultPlayMode.ToString() },
+            },
+            ct);
+        return station;
+    }
+
+    private void RequireManager()
+    {
+        if (context.Role is not UserRole.Manager and not UserRole.Owner)
+        {
+            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
+        }
     }
 
     public async Task<StationEntity> RegisterAsync(string rawId, string name, string groupId, CancellationToken ct)
@@ -131,18 +211,39 @@ public sealed class StationService(AppDbContext db, AuditService audit)
 
     public async Task<StationEntity> DeactivateAsync(string stationId, CancellationToken ct)
     {
-        var id = StationIdNormalizer.Normalize(stationId);
-        var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
-        if (!station.IsActive)
+        if (string.Equals(
+                StationIdNormalizer.Normalize(stationId),
+                StationIdNormalizer.Normalize(BuffetSaleConstants.VirtualStationId),
+                StringComparison.Ordinal))
         {
-            return station;
+            throw new ApiException(StatusCodes.Status409Conflict, "not_eligible", "Station cannot be deactivated.");
         }
 
-        station.IsActive = false;
-        await audit.AppendAsync("station.deactivate", new { stationId = id }, ct);
-        await db.SaveChangesAsync(ct);
-        return station;
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var id = StationIdNormalizer.Normalize(stationId);
+            await db.Database.ExecuteSqlRawAsync("""SELECT 1 FROM stations WHERE "Id" = {0} FOR UPDATE""", id);
+            var station = await db.Stations.FirstOrDefaultAsync(s => s.Id == id, ct)
+                ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Station not found.");
+            if (!station.IsActive)
+            {
+                await tx.CommitAsync(ct);
+                return station;
+            }
+
+            if (await db.Sessions.AnyAsync(s => s.StationId == id && s.Status != SessionStatus.Closed, ct))
+            {
+                throw new ApiException(StatusCodes.Status409Conflict, "station_busy", "Station has an active session.");
+            }
+
+            station.IsActive = false;
+            await audit.AppendAsync("station.deactivate", new { stationId = id }, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return station;
+        });
     }
 
     public async Task<StationEntity> UpdateGroupAsync(string stationId, string groupId, CancellationToken ct)
@@ -383,29 +484,18 @@ public sealed class SessionCloser(
             StopReason = bill.StopReason,
             CustomerId = customerId,
         };
-        foreach (var pay in payments)
-        {
-            var method = OperatorPaymentMethods.Parse(pay.Method);
-            if (pay.AmountToman <= 0)
-            {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "Payment amounts must be positive.");
-            }
+        var paymentLines = CounterPaymentRecording.BuildPaymentLines(
+            payments,
+            amounts.Detail?.Allocation,
+            customerId,
+            amounts.CollectibleToman);
 
-            var walletDraw = amounts.Detail?.Allocation?.Tenders
-                .FirstOrDefault(t => t.Method == method && t.AmountToman == pay.AmountToman);
-            invoice.PaymentLines.Add(new PaymentLineEntity
-            {
-                Method = method,
-                AmountToman = pay.AmountToman,
-                DestinationCardId = pay.DestinationCardId,
-                Reference = pay.Reference,
-                ConfirmationStatus = method == PaymentMethod.CardToCard
-                    ? PaymentConfirmationStatus.Pending
-                    : PaymentConfirmationStatus.Settled,
-                WalletCustomerId = method == PaymentMethod.Wallet ? customerId : null,
-                WalletRealDrawnToman = method == PaymentMethod.Wallet ? walletDraw?.RealDrawnToman ?? 0 : 0,
-                WalletGiftDrawnToman = method == PaymentMethod.Wallet ? walletDraw?.GiftDrawnToman ?? 0 : 0,
-            });
+        // ADJ-1: validate built CardToCard lines against active destination_cards (bill + buffet chokepoint).
+        await EnsureActiveDestinationCardsAsync(paymentLines, ct);
+
+        foreach (var line in paymentLines)
+        {
+            invoice.PaymentLines.Add(line);
         }
 
         if (sessionCharge is not null)
@@ -417,6 +507,30 @@ public sealed class SessionCloser(
         }
 
         return invoice;
+    }
+
+    private async Task EnsureActiveDestinationCardsAsync(
+        IReadOnlyList<PaymentLineEntity> paymentLines,
+        CancellationToken ct)
+    {
+        var distinctIds = paymentLines
+            .Where(l => l.Method == PaymentMethod.CardToCard && l.DestinationCardId is not null)
+            .Select(l => l.DestinationCardId!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var id in distinctIds)
+        {
+            var active = await db.DestinationCards.AsNoTracking()
+                .AnyAsync(c => c.Id == id && c.IsActive, ct);
+            if (!active)
+            {
+                throw new ApiException(
+                    StatusCodes.Status400BadRequest,
+                    CounterPaymentRecording.DestinationCardInvalidCode,
+                    "Destination card is not valid.");
+            }
+        }
     }
 
     private static (long Level, long Birthday) SplitMemberDiscounts(MemberBillResult? detail)
@@ -480,9 +594,23 @@ public sealed class SessionCloser(
     }
 }
 
+public sealed class ManualSettleLockOptions
+{
+    public const int DefaultLockWaitTimeoutMs = 2000;
+
+    private int lockWaitTimeoutMs = DefaultLockWaitTimeoutMs;
+
+    public int LockWaitTimeoutMs
+    {
+        get => lockWaitTimeoutMs <= 0 ? DefaultLockWaitTimeoutMs : lockWaitTimeoutMs;
+        set => lockWaitTimeoutMs = value;
+    }
+}
+
 public sealed class SessionService(
     AppDbContext db,
     IClock clock,
+    Kiosk.IKioskServerProcessStartClock processStart,
     AuditService audit,
     SessionBilling billing,
     RateConfigService rates,
@@ -490,7 +618,9 @@ public sealed class SessionService(
     OperatorBillService operatorBills,
     Operator.OperatorShiftGate shiftGate,
     StationInternetStateService internetStates,
-    IOperatorPanelNotifier panelNotifier)
+    IOperatorPanelNotifier panelNotifier,
+    AuditActorContext auditActorContext,
+    IOptions<ManualSettleLockOptions> manualSettleLock)
 {
     public Task<SessionGameChangeResult> ChangeGameAsync(
         Guid sessionId,
@@ -542,6 +672,7 @@ public sealed class SessionService(
         => SessionInternetSupport.ChangeInternetAsync(
             db,
             clock,
+            processStart,
             audit,
             billing,
             rates,
@@ -759,6 +890,26 @@ public sealed class SessionService(
             session.Status = SessionStatus.Open;
             await audit.AppendAsync("session.resume", new { sessionId }, innerCt);
         }, ct);
+
+    public async Task<object> StopFromMachineKeyAsync(Guid sessionId, CancellationToken ct)
+    {
+        var session = await db.Sessions
+            .AsNoTracking()
+            .Include(s => s.Station)!.ThenInclude(st => st!.Group)
+            .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Session not found.");
+
+        if (session.Station?.Group?.Kind == StationKind.Console)
+        {
+            throw new ApiException(
+                StatusCodes.Status403Forbidden,
+                "machine_console_stop_forbidden",
+                "Console sessions cannot be stopped with the machine key.");
+        }
+
+        using var _ = auditActorContext.BeginScope("machine-key");
+        return await StopAsync(sessionId, ct);
+    }
 
     public Task<object> StopAsync(Guid sessionId, CancellationToken ct)
         => StopAsync(sessionId, null, ct);
@@ -1031,7 +1182,7 @@ public sealed class SessionService(
             await db.SaveChangesAsync(innerCt);
             await audit.AppendAsync("session.manual_settle_resolve", new { sessionId, endUtc, reason }, innerCt);
             return pending;
-        }, ct);
+        }, ct, TimeSpan.FromMilliseconds(manualSettleLock.Value.LockWaitTimeoutMs));
     }
 
     private async Task<PlaySessionEntity> LoadOpenSession(Guid id, CancellationToken ct)
@@ -1053,22 +1204,44 @@ public sealed class SessionService(
     private async Task ExecuteWithSessionWriteLockAsync(
         Guid sessionId,
         Func<PlaySessionEntity, CancellationToken, Task> action,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? lockWaitTimeout = null)
     {
         _ = await ExecuteWithSessionWriteLockAsync(sessionId, async (session, innerCt) =>
         {
             await action(session, innerCt);
             return false;
-        }, ct);
+        }, ct, lockWaitTimeout);
     }
 
-    private async Task LockSessionRowForUpdateAsync(Guid sessionId, CancellationToken ct)
+    private async Task LockSessionRowForUpdateAsync(Guid sessionId, TimeSpan? lockWaitTimeout, CancellationToken ct)
     {
         try
         {
+            if (lockWaitTimeout is null)
+            {
+                await db.Database.ExecuteSqlRawAsync(
+                    """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE NOWAIT""",
+                    [sessionId],
+                    ct);
+                return;
+            }
+
+            var timeout = lockWaitTimeout.Value;
+            if (timeout <= TimeSpan.Zero)
+            {
+                timeout = TimeSpan.FromMilliseconds(ManualSettleLockOptions.DefaultLockWaitTimeoutMs);
+            }
+
+            var timeoutMs = Math.Max(1, (int)Math.Ceiling(timeout.TotalMilliseconds));
             await db.Database.ExecuteSqlRawAsync(
-                """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE NOWAIT""",
-                sessionId);
+                "SELECT set_config('lock_timeout', {0}, true)",
+                [$"{timeoutMs}ms"],
+                ct);
+            await db.Database.ExecuteSqlRawAsync(
+                """SELECT "Id" FROM sessions WHERE "Id" = {0} FOR UPDATE""",
+                [sessionId],
+                ct);
         }
         catch (Exception ex) when (PostgresErrors.IsLockNotAvailable(ex))
         {
@@ -1079,13 +1252,14 @@ public sealed class SessionService(
     private async Task<T> ExecuteWithSessionWriteLockAsync<T>(
         Guid sessionId,
         Func<PlaySessionEntity, CancellationToken, Task<T>> action,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? lockWaitTimeout = null)
     {
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await LockSessionRowForUpdateAsync(sessionId, ct);
+            await LockSessionRowForUpdateAsync(sessionId, lockWaitTimeout, ct);
 
             var session = await db.Sessions
                 .Include(s => s.Station)!.ThenInclude(st => st!.Group)
@@ -1150,6 +1324,8 @@ public sealed class DeadPcMonitor(IServiceScopeFactory scopes, IClock clock, ILo
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var operatorBills = scope.ServiceProvider.GetRequiredService<OperatorBillService>();
                 var audit = scope.ServiceProvider.GetRequiredService<AuditService>();
+                var auditActorContext = scope.ServiceProvider.GetRequiredService<AuditActorContext>();
+                using var actorScope = auditActorContext.BeginScope("system");
                 var strategy = db.Database.CreateExecutionStrategy();
                 var closedThis = false;
                 await strategy.ExecuteAsync(async () =>
@@ -1182,13 +1358,7 @@ public sealed class DeadPcMonitor(IServiceScopeFactory scopes, IClock clock, ILo
                     }
 
                     await operatorBills.CreatePcPendingBillAsync(session, lastAccepted, "auto_close", "auto-close", ct);
-                    db.AuditLog.Add(new AuditLogEntry
-                    {
-                        AtUtc = clock.UtcNow.UtcDateTime,
-                        Action = "session.stop",
-                        DetailsJson = JsonSerializer.Serialize(new { sessionId = session.Id, reason = "auto-close" }),
-                    });
-                    await db.SaveChangesAsync(ct);
+                    await audit.AppendAsync("session.stop", new { sessionId = session.Id, reason = "auto-close" }, ct);
                     await tx.CommitAsync(ct);
                     closedThis = true;
                 });
@@ -1277,8 +1447,12 @@ public sealed class DatabaseSeed
             db.BranchRounding.Add(new BranchRoundingEntity
             {
                 Id = 1,
+                Enabled = true,
                 StepToman = 5_000,
                 Direction = "Up",
+                ApplyToWallet = true,
+                WalletMinBillToman = 5_000,
+                AllowWalletShortBalanceDebt = true,
             });
         }
 
@@ -1306,6 +1480,26 @@ public sealed class DatabaseSeed
                     DefaultPlayerCount = 1,
                     DefaultPlayMode = PlayMode.Offline,
                     IsActive = true,
+                });
+            }
+
+            if (!await db.StationGroups.AnyAsync(g => g.Id == PilotSeed.ConsoleGroupId, ct))
+            {
+                db.StationGroups.Add(new StationGroupEntity
+                {
+                    Id = PilotSeed.ConsoleGroupId,
+                    Name = "کنسول",
+                    Kind = StationKind.Console,
+                });
+            }
+
+            if (!await db.StationGroups.AnyAsync(g => g.Id == PilotSeed.TableGroupId, ct))
+            {
+                db.StationGroups.Add(new StationGroupEntity
+                {
+                    Id = PilotSeed.TableGroupId,
+                    Name = "میز / بیلیارد",
+                    Kind = StationKind.TimedTable,
                 });
             }
 
@@ -1405,9 +1599,7 @@ public sealed class DatabaseSeed
                 }
                 else if (!allowDefaultDevelopmentUsers)
                 {
-                    throw new InvalidOperationException(
-                        "InitialUsers seeding refused: no InitialUsers configured (at least one Manager is required); "
-                        + "the default manager/operator PINs are only used in Development or on an isolated gameclub_test_* database.");
+                    // 057: installed 0-user setup mode. Empty InitialUsers leaves operator_users empty.
                 }
                 else
                 {

@@ -12,7 +12,7 @@ $secondary = [string]$acc.secondaryBackupDir
 if ([string]::IsNullOrWhiteSpace($secondary)) {
     throw "B-3-flags: accounts file must set secondaryBackupDir"
 }
-$logsDirPd = "C:\ProgramData\Checkpoint\logs"
+$logsDirPd = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "logs")
 $secFlag = Join-Path $logsDirPd "backup-secondary-missing.flag"
 $lowFlag = Join-Path $logsDirPd "backup-low-disk.flag"
 if (Test-Path $secFlag) { Remove-Item $secFlag -Force }
@@ -23,7 +23,7 @@ if (Test-Path -LiteralPath $secondary) {
     Remove-Item -LiteralPath $secondary -Recurse -Force
 }
 
-$scriptPath = "C:\Program Files\Checkpoint\Server\tools\backup-daily.ps1"
+$scriptPath = (Join-Path (Get-AcceptanceInstallLayout).ToolsDir "backup-daily.ps1")
 $oldEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptPath -SecondaryBackupDir $secondary 2>&1 | Out-Null

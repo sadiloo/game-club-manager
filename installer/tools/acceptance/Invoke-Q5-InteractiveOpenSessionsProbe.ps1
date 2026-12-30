@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
 Write-Host "Q5-interactive: open-session count must match seeded sessions"
-$scriptPath = "C:\Program Files\Checkpoint\Server\tools\Get-InstallerOpenSessionCount.ps1"
+$scriptPath = (Join-Path (Get-AcceptanceInstallLayout).ToolsDir "Get-InstallerOpenSessionCount.ps1")
 if (-not (Test-Path -LiteralPath $scriptPath)) {
     throw "Q5-interactive: Get-InstallerOpenSessionCount.ps1 missing (server must be installed)"
 }

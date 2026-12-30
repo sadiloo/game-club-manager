@@ -18,8 +18,18 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
 {
     private const string PrePcInternetMigration = "20261117041656_Ss14FixR1";
 
+    private const string ActorKindMigration = "20261222162335_053AuditActorSweepMachineStop";
+
     private static async Task EnsureLatestMigrationAsync(AppDbContext db)
     {
+        var applied = await db.Database.GetAppliedMigrationsAsync();
+        if (!applied.Contains(ActorKindMigration))
+        {
+            // Current EF model writes ActorKind; drop the down-level shim so 053 can AddColumn.
+            await db.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE audit_log DROP COLUMN IF EXISTS "ActorKind" """);
+        }
+
         await db.Database.MigrateAsync();
     }
 
@@ -27,6 +37,9 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
     {
         await db.Database.MigrateAsync();
         db.GetService<IMigrator>().Migrate(PrePcInternetMigration);
+        // Pre-053 schemas lack ActorKind; keep HTTP audit inserts working against the current model.
+        await db.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS "ActorKind" character varying(32) NULL""");
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
     }
 
@@ -148,7 +161,7 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
             var (openSessionId, endUtc, expectedToman) = await SeedPreMigrationPcSessionsAsync(db, "PC-MIG-OPEN", "PC-MIG-CLOSED", skipStations: true);
             var before = await ChargeTotalAsync(factory.Services, openSessionId, endUtc);
             Assert.Equal(expectedToman, before);
-            await db.Database.MigrateAsync();
+            await EnsureLatestMigrationAsync(db);
             var after = await ChargeTotalAsync(factory.Services, openSessionId, endUtc);
             Assert.Equal(expectedToman, after);
             var session = await db.Sessions.AsNoTracking().Include(s => s.Segments).SingleAsync(s => s.Id == openSessionId);
@@ -169,7 +182,7 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
             var closedId = await db.Sessions.AsNoTracking().Where(s => s.StationId == "PC-MIG-CLOSED").Select(s => s.Id).SingleAsync();
             var before = await ChargeTotalAsync(factory.Services, closedId, endUtc);
             Assert.Equal(expectedToman, before);
-            await db.Database.MigrateAsync();
+            await EnsureLatestMigrationAsync(db);
             var after = await ChargeTotalAsync(factory.Services, closedId, endUtc);
             Assert.Equal(expectedToman, after);
         });
@@ -998,7 +1011,12 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
 
     private static async Task<string> BuildLegacySnapshotJsonAsync(AppDbContext db)
     {
-        var rounding = await db.BranchRounding.AsNoTracking().SingleAsync();
+        // SQL-only reads: pre-011 branch_rounding lacks S51-09 columns that the current
+        // BranchRoundingEntity maps, so EF materialization would 42703 on Down schemas.
+        var step = await db.Database.SqlQueryRaw<long>(
+            """SELECT "StepToman" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
+        var direction = await db.Database.SqlQueryRaw<string>(
+            """SELECT "Direction" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
         var surcharge = await db.Database.SqlQueryRaw<long>(
             """SELECT "PcSpecialBandSurchargeToman" AS "Value" FROM branch_rounding LIMIT 1""").SingleAsync();
         var lines = await db.RateLines.AsNoTracking()
@@ -1013,8 +1031,8 @@ public sealed class PcInternetRatesMigrationTests(GameClubWebApplicationFactory 
             .ToListAsync();
         var payload = new
         {
-            StepToman = rounding.StepToman,
-            Direction = rounding.Direction,
+            StepToman = step,
+            Direction = direction,
             PcSpecialBandSurchargeToman = surcharge,
             Lines = lines,
         };

@@ -37,17 +37,18 @@ public sealed class PendingLoopbackPanelNavigationExpiryPolicyTests
   public void missing_completion_at_deadline_confirms_timeout_once_and_allows_no_defer()
   {
     var registry = new PanelNavigationPendingRegistry();
+    var clock = new FakeMonotonicClock();
     var timedOutIds = new HashSet<ulong>();
     var failureCount = 0;
-    var t0 = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
     var deadline = PendingLoopbackPanelNavigationTimeoutPolicy.Deadline;
     const ulong navId = 42;
-    registry.RecordNavigationStarting(navId, "http://127.0.0.1:5000/operator/", t0);
-    var tExpire = t0 + deadline + TimeSpan.FromMilliseconds(1);
+    registry.RecordNavigationStarting(navId, "http://127.0.0.1:5000/operator/", 0);
+    clock.NowMs = (long)deadline.TotalMilliseconds + 1;
 
     Assert.True(registry.TryGetOldestPendingLoopbackPanelNavigation(
       IsLoopbackPanel,
-      tExpire,
+      clock,
+      clock.NowMs,
       out var age,
       out var id));
     Assert.Equal(navId, id);
@@ -62,11 +63,22 @@ public sealed class PendingLoopbackPanelNavigationExpiryPolicyTests
         pendingDeadline: deadline));
     Assert.False(registry.TryGetOldestPendingLoopbackPanelNavigation(
       IsLoopbackPanel,
-      tExpire,
+      clock,
+      clock.NowMs,
       out _,
       out _));
 
     Assert.False(timedOutIds.Add(navId));
     Assert.Equal(1, failureCount);
+  }
+
+  [Fact]
+  public void has_reached_deadline_at_exact_deadline_boundary_expires()
+  {
+    var deadline = PendingLoopbackPanelNavigationTimeoutPolicy.Deadline;
+    Assert.True(
+      PendingLoopbackPanelNavigationExpiryPolicy.HasReachedDeadline(
+        deadline,
+        deadline));
   }
 }

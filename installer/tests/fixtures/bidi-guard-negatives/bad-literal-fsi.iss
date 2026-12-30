@@ -1,0 +1,3 @@
+; FSI
+[Messages]
+X=⁨bad

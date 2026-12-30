@@ -1,6 +1,46 @@
+param(
+    [switch] $ListTestsOnly,
+    [string] $RepoRootParam = "",
+    [string] $BaseRefParam = ""
+)
+
+$script:FinalExitCode = 0
+
+if ($env:GITHUB_ACTIONS -eq "true" -or $env:GITHUB_ACTIONS -eq "True") {
+    if (-not [string]::IsNullOrWhiteSpace($RepoRootParam)) {
+        Write-Host "::error::ci-shell.ps1: -RepoRootParam is not allowed in CI"
+        $script:FinalExitCode = 20
+        exit $script:FinalExitCode
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($BaseRefParam)) {
+        Write-Host "::error::ci-shell.ps1: -BaseRefParam is not allowed in CI"
+        $script:FinalExitCode = 21
+        exit $script:FinalExitCode
+    }
+}
+
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "ci-shell-integration-filter.ps1")
+
+if ($ListTestsOnly) {
+    $list = Invoke-CiShellIntegrationTestRun -RepoRoot $repoRoot -ListOnly
+    $validation = Test-CiShellIntegrationFilterListResult -ListResult $list
+    if (-not $validation.pass) {
+        foreach ($err in $validation.errors) {
+            Write-Host "::error::$err"
+        }
+
+        Write-Host "::error::ci-shell -ListTestsOnly list reason=$($list.reason)"
+        $script:FinalExitCode = 1
+        exit $script:FinalExitCode
+    }
+
+    Write-Host "CI-SHELL-LIST-TESTS PASS filter=$($list.filter) count=$($list.names.Count)"
+    exit $script:FinalExitCode
+}
 
 . (Join-Path $repoRoot "scripts/ci/WinHarnessSchedule.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessPostgres.ps1")
@@ -34,7 +74,6 @@ $cancelFile = Join-Path $logDir "deadman.cancel"
 $script:CiStepSchedule = Get-CiHarnessStepSchedule -StepKey "shell"
 $script:GlobalDeadline = (Get-Date).AddSeconds($script:CiStepSchedule.GlobalS)
 $script:PhaseDiscovered = @{}
-$script:FinalExitCode = 0
 
 function Write-PhaseLog([string]$message) {
     $line = "{0:u}  {1}" -f (Get-Date), $message
@@ -165,17 +204,19 @@ if (-not $wv2) {
     choco install microsoft-edge-webview2-runtime -y --no-progress
 }
 
-dotnet build tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj -c Release -f net48 --nologo
-$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell)
+$integrationProj = Get-CiShellIntegrationTestProject -RepoRoot $repoRoot
+$shellFilter = Get-CiShellIntegrationTestFilterForExecution
+dotnet build $integrationProj -c Release -f net48 --nologo
+$shellInventoryOut = @(& (Join-Path $PSScriptRoot "shell-windowshell-inventory.ps1") -Role Shell -Filter $shellFilter)
 $shellDiscovered = Write-CiShellInventoryDiscoveryLogs -InventoryOutput $shellInventoryOut `
     -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l }
 $script:PhaseDiscovered["dotnet-test-windows-shell"] = $shellDiscovered
 
 $shellTrx = Join-Path $artifactDir "shell-windows.trx"
 $shellTestArgs = @(
-    "test", "tests/GameClub.Shell.Windows.IntegrationTests/GameClub.Shell.Windows.IntegrationTests.csproj",
+    "test", $integrationProj,
     "-c", "Release", "-f", "net48", "--no-build", "--nologo",
-    "--filter", "Category=WindowsShell",
+    "--filter", $shellFilter,
     "--logger", "console;verbosity=normal",
     "--results-directory", $artifactDir,
     "--logger", "trx;LogFileName=shell-windows.trx"
@@ -185,6 +226,15 @@ try {
     $testExitCode = Invoke-CiHarnessShellDotNetTestPhase -PhaseName "dotnet-test-windows-shell" -ArgumentList $shellTestArgs `
         -GlobalDeadline $script:GlobalDeadline -PhaseCapTable $script:CiPhaseCapTable `
         -LogHost { param($l) Write-Host $l } -LogPhase { param($l) Write-PhaseLog $l } -WorkingDirectory $repoRoot
+    $runExit = $testExitCode
+    if ($runExit -is [System.Array]) {
+        throw "ci-shell: Invoke-CiShellIntegrationTestRun returned an array (exit code masked); length=$($runExit.Count)"
+    }
+
+    $runExit = [int]$runExit
+    if ($runExit -ne $testExitCode) {
+        $testExitCode = $runExit
+    }
 }
 finally {
     $shellCounts = Get-PhaseVstestResultCounts -ConsoleLogPath "" -TrxPath $shellTrx

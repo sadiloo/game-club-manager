@@ -25,7 +25,9 @@ public sealed class Ss14FixR1QaTests(GameClubWebApplicationFactory factory)
         var bad = await mgr.PostAsJsonAsync("/api/operator/game-titles", body);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         var badBody = await bad.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ ساعتی بازی", badBody.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        // S51-02: invalid_rate catalog literal (صادق 16:59 Tehran).
+        Assert.Equal("invalid_rate", badBody.GetProperty("code").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", badBody.GetProperty("message").GetString());
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -116,7 +118,9 @@ public sealed class Ss14FixR1QaTests(GameClubWebApplicationFactory factory)
             });
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var json = await res.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains("نرخ شبانه بازی", json.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        // S51-02: invalid_rate catalog literal (صادق 16:59 Tehran).
+        Assert.Equal("invalid_rate", json.GetProperty("code").GetString());
+        Assert.Equal("عدد معتبر وارد کنید.", json.GetProperty("message").GetString());
     }
 
     [Fact]

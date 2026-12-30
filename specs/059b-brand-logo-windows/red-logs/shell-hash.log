@@ -1,0 +1,19 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  GameClub.Shell.Tests -> /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/bin/Debug/net10.0/GameClub.Shell.Tests.dll
+Test run for /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/bin/Debug/net10.0/GameClub.Shell.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.20]     GameClub.Shell.Tests.ShellBrandIconHashTests.shell_brand_ico_sha256_matches_official_checkpoint_app_ico [FAIL]
+  Failed GameClub.Shell.Tests.ShellBrandIconHashTests.shell_brand_ico_sha256_matches_official_checkpoint_app_ico [2 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+           ↓ (pos 0)
+Expected: "00bc4f818760aa6f31fb73d70a516fdc45eada6aa"···
+Actual:   "346ae00bbeaafcc683c137b63a61fb299330412e6"···
+           ↑ (pos 0)
+  Stack Trace:
+     at GameClub.Shell.Tests.ShellBrandIconHashTests.shell_brand_ico_sha256_matches_official_checkpoint_app_ico() in /agent/repos/game-club-manager/tests/GameClub.Shell.Tests/ShellBrandIconHashTests.cs:line 19
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Failed!  - Failed:     1, Passed:     4, Skipped:     0, Total:     5, Duration: 15 ms - GameClub.Shell.Tests.dll (net10.0)

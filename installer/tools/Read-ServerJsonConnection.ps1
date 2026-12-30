@@ -1,7 +1,11 @@
 ﻿# Parse ConnectionStrings:Default from server.json for pg tools (not Npgsql connection string format).
 param(
-    [string] $ServerJsonPath = "C:\ProgramData\Checkpoint\config\server.json"
+    [string] $ServerJsonPath = ""
 )
+if ([string]::IsNullOrWhiteSpace($ServerJsonPath)) {
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $ServerJsonPath = Join-Path (Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot).DataRoot "config\server.json"
+}
 
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path -LiteralPath $ServerJsonPath)) {

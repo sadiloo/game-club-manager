@@ -5,5 +5,5 @@
   "manager2Pin": "8765",
   "operatorUser": "oper1",
   "operatorPin": "4321",
-  "secondaryBackupDir": "C:\\ProgramData\\Checkpoint\\backups\\secondary-ci"
+  "secondaryBackupDir": "C:\\Checkpoint\\backups\\secondary-ci"
 }

@@ -88,6 +88,10 @@ internal static class FakeShellSeams
         ShellSeams.MessageBoxHandler = null;
         ShellSeams.MaintenanceFlagExists = null;
         ShellSeams.BeforeBuildSnapshot = null;
+        ShellSeams.AfterEnsureCoreWebView2Async = null;
+        ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+        ShellSeams.AfterRecreateCreateEnvironmentAsync = null;
+        ShellSeams.AfterRecreateEnsureCoreWebView2Async = null;
         ShellSeams.OnTickEntered = null;
         ShellSeams.OnTickSkippedReentrant = null;
         ShellSeams.TrayStopInProgressTrace = null;
@@ -107,6 +111,10 @@ internal static class FakeShellSeams
         ShellSeams.SetTrayStopInProgress(false, "FakeShellSeams.ResetHarnessStatics");
         ShellSeams.MessageBoxHandler = null;
         ShellSeams.BeforeBuildSnapshot = null;
+        ShellSeams.AfterEnsureCoreWebView2Async = null;
+        ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+        ShellSeams.AfterRecreateCreateEnvironmentAsync = null;
+        ShellSeams.AfterRecreateEnsureCoreWebView2Async = null;
         ShellSeams.OnTickEntered = null;
         ShellSeams.OnTickSkippedReentrant = null;
         ShellSeams.StartElevatedProcess = null;
@@ -135,6 +143,10 @@ internal static class FakeShellSeams
         ShellSeams.MessageBoxHandler = null;
         ShellSeams.ReadOpenSessionCount = null;
         ShellSeams.BeforeBuildSnapshot = null;
+        ShellSeams.AfterEnsureCoreWebView2Async = null;
+        ShellSeams.AfterShowInitialLoadingPlaceholderAsync = null;
+        ShellSeams.AfterRecreateCreateEnvironmentAsync = null;
+        ShellSeams.AfterRecreateEnsureCoreWebView2Async = null;
         ShellSeams.OnTickEntered = null;
         ShellSeams.OnTickSkippedReentrant = null;
     }

@@ -311,12 +311,12 @@ public sealed class Pr4Review1IntegrationTests(GameClubWebApplicationFactory fac
         factory.Clock.SetTehran(2026, 6, 3, 15, 0);
         var rs = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => _client.PostAsync($"/api/sessions/{id}/stop", null)));
         var codes = rs.Select(r => (int)r.StatusCode).ToList();
-        Assert.Equal(1, codes.Count(c => c == 200));
-        Assert.True(codes.All(c => c is 200 or 409));
+        Assert.True(codes.All(c => c == 403));
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(1, await db.PendingBills.CountAsync());
+        Assert.Equal(0, await db.PendingBills.CountAsync());
         Assert.Equal(0, await db.Invoices.CountAsync());
+        Assert.Equal(SessionStatus.Open, (await db.Sessions.SingleAsync(s => s.Id == id)).Status);
     }
 
     [Fact]

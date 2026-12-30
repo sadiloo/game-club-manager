@@ -24,7 +24,8 @@ public sealed record BillAmounts(
 public sealed class BillCalculator(
     SessionBilling billing,
     RateConfigService rates,
-    OperatorMemberContext memberContext)
+    OperatorMemberContext memberContext,
+    RoundingSettingsService roundingSettings)
 {
     public async Task<BillAmounts> ComputeAsync(
         PlaySessionEntity session,
@@ -42,24 +43,52 @@ public sealed class BillCalculator(
         => ComputeCoreAsync(session, endUtc, surchargeToman, [], ct);
 
     public Task<BillAmounts> ComputeBuffetOnlyAsync(IReadOnlyList<OpenSaleLineEntity> saleLines, CancellationToken ct)
-        => ComputeBuffetOnlyAsync(saleLines, null, null, ct);
+        => ComputeBuffetOnlyAsync(saleLines, null, null, false, null, ct);
+
+    public Task<BillAmounts> ComputeBuffetOnlyAsync(
+        IReadOnlyList<OpenSaleLineEntity> saleLines,
+        Guid? customerId,
+        IReadOnlyList<Tender>? previewTenders,
+        CancellationToken ct)
+        => ComputeBuffetOnlyAsync(saleLines, customerId, previewTenders, false, null, ct);
 
     public async Task<BillAmounts> ComputeBuffetOnlyAsync(
         IReadOnlyList<OpenSaleLineEntity> saleLines,
         Guid? customerId,
         IReadOnlyList<Tender>? previewTenders,
+        bool settleShortRemainderAsDebt,
+        RoundingSettingsDto? liveRounding,
         CancellationToken ct)
     {
         var snapshot = await rates.LoadAsync(ct);
         var settings = await memberContext.LoadSettingsAsync(ct);
+        var live = liveRounding ?? await roundingSettings.GetLiveAsync(ct);
+        var policy = RoundingSettingsService.ToPaymentRoundingPolicy(live);
         CustomerMemberEntity? member = null;
         if (customerId is Guid id)
         {
             member = await memberContext.EnsureMemberAsync(id, ct);
         }
 
-        return ToBillAmounts(MemberBillComposer.ComputeBuffetOnly(saleLines, snapshot, customerId, member, settings, previewTenders));
+        return ToBillAmounts(MemberBillComposer.ComputeBuffetOnly(
+            saleLines,
+            snapshot,
+            customerId,
+            member,
+            settings,
+            policy,
+            previewTenders,
+            settleShortRemainderAsDebt));
     }
+
+    public Task<BillAmounts> ComputeWithTendersAsync(
+        PlaySessionEntity session,
+        DateTime endUtc,
+        long surchargeToman,
+        IReadOnlyList<OpenSaleLineEntity> saleLines,
+        IReadOnlyList<Tender> tenders,
+        CancellationToken ct)
+        => ComputeWithTendersAsync(session, endUtc, surchargeToman, saleLines, tenders, false, null, ct);
 
     public async Task<BillAmounts> ComputeWithTendersAsync(
         PlaySessionEntity session,
@@ -67,8 +96,18 @@ public sealed class BillCalculator(
         long surchargeToman,
         IReadOnlyList<OpenSaleLineEntity> saleLines,
         IReadOnlyList<Tender> tenders,
+        bool settleShortRemainderAsDebt,
+        RoundingSettingsDto? liveRounding,
         CancellationToken ct)
-        => ToBillAmounts(await ComputeMemberAsync(session, endUtc, surchargeToman, saleLines, tenders, ct));
+        => ToBillAmounts(await ComputeMemberAsync(
+            session,
+            endUtc,
+            surchargeToman,
+            saleLines,
+            tenders,
+            settleShortRemainderAsDebt,
+            liveRounding,
+            ct));
 
     private Task<BillAmounts> ComputeCoreAsync(
         PlaySessionEntity session,
@@ -76,7 +115,7 @@ public sealed class BillCalculator(
         long surchargeToman,
         IReadOnlyList<OpenSaleLineEntity> saleLines,
         CancellationToken ct)
-        => ComputeWithTendersAsync(session, endUtc, surchargeToman, saleLines, [], ct);
+        => ComputeWithTendersAsync(session, endUtc, surchargeToman, saleLines, [], false, null, ct);
 
     private async Task<MemberBillResult> ComputeMemberAsync(
         PlaySessionEntity session,
@@ -84,6 +123,8 @@ public sealed class BillCalculator(
         long surchargeToman,
         IReadOnlyList<OpenSaleLineEntity> saleLines,
         IReadOnlyList<Tender> previewTenders,
+        bool settleShortRemainderAsDebt,
+        RoundingSettingsDto? liveRounding,
         CancellationToken ct)
     {
         var snapshot = session.RateCardSnapshotId != 0
@@ -91,6 +132,8 @@ public sealed class BillCalculator(
             : await rates.LoadAsync(ct);
         var charge = billing.BuildCharge(session, endUtc, snapshot);
         var settings = await memberContext.LoadSettingsAsync(ct);
+        var live = liveRounding ?? await roundingSettings.GetLiveAsync(ct);
+        var policy = RoundingSettingsService.ToPaymentRoundingPolicy(live);
         CustomerMemberEntity? member = null;
         if (session.CustomerId is Guid cid)
         {
@@ -109,8 +152,10 @@ public sealed class BillCalculator(
             member,
             settings,
             stationKind,
+            policy,
             previewTenders.Count > 0 ? previewTenders : null,
-            applyPricing);
+            applyPricing,
+            settleShortRemainderAsDebt);
     }
 
     private static BillAmounts ToBillAmounts(MemberBillResult result)
@@ -138,7 +183,8 @@ public sealed class OperatorBillService(
     OperatorMemberContext memberContext,
     OperatorShiftGate shiftGate,
     RateConfigService rates,
-    StationInternetStateService internetStates)
+    StationInternetStateService internetStates,
+    RoundingSettingsService roundingSettings)
 {
     private static IReadOnlyList<object> BuildBillSegments(
         PlaySessionEntity session,
@@ -285,6 +331,29 @@ public sealed class OperatorBillService(
 
         await memberContext.ReloadMemberForUpdateAsync(id, ct);
     }
+    /// <summary>Q6: change from allocation when present; else walk-in Split (N1).</summary>
+    public static long ResolveChangeToman(
+        AllocationResult? allocation,
+        long collectibleToman,
+        IReadOnlyList<PaymentInput> payments,
+        Guid? customerId)
+    {
+        // QA FU-2: member allocation path never falls through to Split (walk-in only).
+        if (allocation is not null)
+        {
+            return allocation is { IsValid: true, ChangeToman: > 0 } ? allocation.ChangeToman : 0;
+        }
+
+        if (payments.Count == 0 || collectibleToman < 0)
+        {
+            return 0;
+        }
+
+        var tenders = ToTenders(payments, customerId);
+        var split = PaymentSplitter.Split(collectibleToman, tenders);
+        return split.IsValid ? split.ChangeToman : 0;
+    }
+
     private static List<Tender> ToTenders(IReadOnlyList<PaymentInput> payments, Guid? customerId)
         => payments.Select(p =>
         {
@@ -293,11 +362,68 @@ public sealed class OperatorBillService(
             return new Tender(method, p.AmountToman, memberId);
         }).ToList();
 
+    internal static ApiException StalePreviewException(BillAmounts recomputed, string freshToken)
+        => new(
+            StatusCodes.Status409Conflict,
+            "stale_preview",
+            BillingExceptionUserMessages.ForCode("stale_preview"))
+        {
+            Extras = new Dictionary<string, object>
+            {
+                ["unroundedPayableToman"] = recomputed.UnroundedPayableToman,
+                ["roundingToman"] = recomputed.RoundingToman,
+                ["collectibleToman"] = recomputed.CollectibleToman,
+                ["previewToken"] = freshToken,
+            },
+        };
+
+    private static IReadOnlyDictionary<string, object> BuildPaymentErrorExtras(
+        long collectibleToman,
+        MemberBillResult? detail,
+        BillAmounts? amounts)
+    {
+        if (amounts is not null)
+        {
+            return new Dictionary<string, object>
+            {
+                ["unroundedPayableToman"] = amounts.UnroundedPayableToman,
+                ["roundingToman"] = amounts.RoundingToman,
+                ["collectibleToman"] = amounts.CollectibleToman,
+            };
+        }
+
+        if (detail is not null)
+        {
+            return new Dictionary<string, object>
+            {
+                ["unroundedPayableToman"] = detail.UnroundedPayableToman,
+                ["roundingToman"] = detail.RoundingToman,
+                ["collectibleToman"] = detail.CollectibleToman,
+            };
+        }
+
+        return new Dictionary<string, object>
+        {
+            ["collectibleToman"] = collectibleToman,
+        };
+    }
+
+    private static ApiException PaymentInvalid(
+        string message,
+        long collectibleToman,
+        MemberBillResult? detail,
+        BillAmounts? amounts)
+        => new(StatusCodes.Status400BadRequest, "payment_invalid", message)
+        {
+            Extras = BuildPaymentErrorExtras(collectibleToman, detail, amounts),
+        };
+
     public void ValidatePayments(
         long collectibleToman,
         IReadOnlyList<PaymentInput> payments,
         MemberBillResult? detail = null,
-        Guid? customerId = null)
+        Guid? customerId = null,
+        BillAmounts? amounts = null)
     {
         if (collectibleToman == 0)
         {
@@ -309,10 +435,14 @@ public sealed class OperatorBillService(
                 var positiveSplit = PaymentSplitter.Split(0, positiveTenders);
                 if (!positiveSplit.IsValid)
                 {
-                    throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", positiveSplit.Errors.FirstOrDefault()?.Message ?? "Invalid payment.");
+                    throw PaymentInvalid(
+                        positiveSplit.Errors.FirstOrDefault()?.Message ?? "Invalid payment.",
+                        collectibleToman,
+                        detail,
+                        amounts);
                 }
 
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "At least one positive payment line is required.");
+                throw PaymentInvalid("At least one positive payment line is required.", collectibleToman, detail, amounts);
             }
 
             return;
@@ -320,16 +450,17 @@ public sealed class OperatorBillService(
 
         if (payments.Count == 0 || payments.All(p => p.AmountToman <= 0))
         {
-            throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "At least one positive payment line is required.");
+            throw PaymentInvalid("At least one positive payment line is required.", collectibleToman, detail, amounts);
         }
 
         var tenders = ToTenders(payments, customerId);
         if (detail?.Allocation is { IsValid: false } allocation)
         {
-            throw new ApiException(
-                StatusCodes.Status400BadRequest,
-                "payment_invalid",
-                allocation.Errors.FirstOrDefault()?.Message ?? "Invalid payment.");
+            throw PaymentInvalid(
+                allocation.Errors.FirstOrDefault()?.Message ?? "Invalid payment.",
+                collectibleToman,
+                detail,
+                amounts);
         }
 
         if (payments.Any(p => OperatorPaymentMethods.Parse(p.Method) == PaymentMethod.Wallet))
@@ -339,26 +470,35 @@ public sealed class OperatorBillService(
                 throw new ApiException(StatusCodes.Status400BadRequest, "wallet_requires_member", "Wallet payment requires a linked member.");
             }
 
-            if (detail?.Allocation is not { IsValid: true } alloc)
+            if (detail is not { Allocation: { IsValid: true } alloc })
             {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "Wallet allocation failed.");
+                throw PaymentInvalid("Wallet allocation failed.", collectibleToman, detail, amounts);
             }
 
-            var surchargeAlreadyInCollect = detail is { SurchargeToman: > 0 }
+            var surchargeAlreadyInCollect = detail.SurchargeToman > 0
                 && detail.InvoicePreview.Lines.Any(l =>
                     l.Kind == InvoiceLineKind.Service && l.AmountToman == detail.SurchargeToman);
             var allocPayable = MoneyMath.CheckedAdd(
                 alloc.PayableToman,
-                surchargeAlreadyInCollect ? 0 : detail?.SurchargeToman ?? 0);
+                surchargeAlreadyInCollect ? 0 : detail.SurchargeToman);
             if (allocPayable != collectibleToman)
             {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "Payable total does not match allocation.");
+                throw PaymentInvalid("Payable total does not match allocation.", collectibleToman, detail, amounts);
             }
 
             var tendered = payments.Sum(p => p.AmountToman);
-            if (tendered != allocPayable)
+            var isPo3Lift = alloc.LiftedTenderToman > 0
+                && payments.All(p => OperatorPaymentMethods.Parse(p.Method) == PaymentMethod.Wallet)
+                && alloc.LiftedTenderToman == allocPayable
+                && tendered >= detail.UnroundedPayableToman
+                && tendered < allocPayable;
+            // N2: valid cash over-tender — tendered == payable + ChangeToman.
+            var isCashOver = alloc.IsValid
+                && alloc.ChangeToman > 0
+                && tendered == allocPayable + alloc.ChangeToman;
+            if (tendered != allocPayable && !isPo3Lift && !isCashOver)
             {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", "Tender total does not match payable.");
+                throw PaymentInvalid("Tender total does not match payable.", collectibleToman, detail, amounts);
             }
 
             return;
@@ -369,14 +509,18 @@ public sealed class OperatorBillService(
             var method = OperatorPaymentMethods.Parse(payment.Method);
             if (method is PaymentMethod.Wallet or PaymentMethod.PcBalance)
             {
-                throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", $"Unsupported method '{payment.Method}'.");
+                throw PaymentInvalid($"Unsupported method '{payment.Method}'.", collectibleToman, detail, amounts);
             }
         }
 
         var split = PaymentSplitter.Split(collectibleToman, tenders);
         if (!split.IsValid)
         {
-            throw new ApiException(StatusCodes.Status400BadRequest, "payment_invalid", split.Errors.FirstOrDefault()?.Message ?? "Invalid payment.");
+            throw PaymentInvalid(
+                split.Errors.FirstOrDefault()?.Message ?? "Invalid payment.",
+                collectibleToman,
+                detail,
+                amounts);
         }
     }
 
@@ -401,6 +545,22 @@ public sealed class OperatorBillService(
     }
 
     public sealed record PaymentInput(string Method, long AmountToman, string? DestinationCardId, string? Reference);
+
+    public sealed record PaymentWire(string Method, System.Text.Json.JsonElement AmountToman, string? DestinationCardId, string? Reference);
+
+    public static IReadOnlyList<PaymentInput> ParsePaymentWires(IReadOnlyList<PaymentWire>? wires)
+    {
+        if (wires is null)
+        {
+            return Array.Empty<PaymentInput>();
+        }
+
+        return wires.Select(w => new PaymentInput(
+            w.Method,
+            OperatorStrictMoneyJson.ParseMoney(w.AmountToman),
+            w.DestinationCardId,
+            w.Reference)).ToList();
+    }
 
     public async Task<PendingBillEntity> OpenConsoleBillAsync(Guid sessionId, CancellationToken ct)
     {
@@ -534,7 +694,9 @@ public sealed class OperatorBillService(
 
         if (session.PendingBill is PendingBillEntity existing)
         {
-            return new { collectibleToman = existing.CollectibleToman };
+            var existingLines = await LoadSaleLinesAsync(sessionId, ct);
+            var existingAmounts = await calculator.ComputeAsync(session, existing.FrozenAtUtc, existing.SurchargeToman, existingLines, ct);
+            return new { collectibleToman = existingAmounts.CollectibleToman };
         }
 
         if (session.Status is not SessionStatus.Open and not SessionStatus.Paused)
@@ -611,11 +773,30 @@ public sealed class OperatorBillService(
         IReadOnlyList<OpenSaleLineEntity> saleLines,
         CancellationToken ct)
     {
-        ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, session.CustomerId);
+        ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, session.CustomerId, amounts);
         return await closer.FinalizeFromPendingAsync(session, bill, payments, amounts, ct);
     }
 
-    public async Task<InvoiceEntity> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentInput> payments, CancellationToken ct)
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
+        => ConfirmBillAsync(sessionId, ParsePaymentWires(wires), null, false, ct);
+
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(
+        Guid sessionId,
+        IReadOnlyList<PaymentWire> wires,
+        string? previewToken,
+        bool settleShortRemainderAsDebt,
+        CancellationToken ct)
+        => ConfirmBillAsync(sessionId, ParsePaymentWires(wires), previewToken, settleShortRemainderAsDebt, ct);
+
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(Guid sessionId, IReadOnlyList<PaymentInput> payments, CancellationToken ct)
+        => ConfirmBillAsync(sessionId, payments, null, false, ct);
+
+    public async Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBillAsync(
+        Guid sessionId,
+        IReadOnlyList<PaymentInput> payments,
+        string? previewToken,
+        bool settleShortRemainderAsDebt,
+        CancellationToken ct)
     {
         return await WithSessionBillLockAsync(sessionId, async (session, innerCt) =>
         {
@@ -628,6 +809,7 @@ public sealed class OperatorBillService(
 
             var saleLines = await LoadSaleLinesAsync(session.Id, innerCt);
             await LockMemberWalletRowIfNeededAsync(session.CustomerId, payments, innerCt);
+            var live = await roundingSettings.GetLiveAsync(innerCt);
             var tenders = ToTenders(payments, session.CustomerId);
             var amounts = await calculator.ComputeWithTendersAsync(
                 session,
@@ -635,12 +817,38 @@ public sealed class OperatorBillService(
                 bill.SurchargeToman,
                 saleLines,
                 tenders,
+                settleShortRemainderAsDebt,
+                live,
                 innerCt);
-            ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, session.CustomerId);
+            var writeOffSettings = await memberContext.LoadSettingsAsync(innerCt);
+            var currentToken = RoundingSettingsService.ComputePreviewToken(
+                live,
+                "session",
+                bill.Id,
+                bill.FrozenAtUtc,
+                amounts.UnroundedPayableToman,
+                writeOffSettings.PcOvershootWriteOffEnabled,
+                writeOffSettings.PcOvershootWriteOffCapToman);
+            if (previewToken is not null
+                && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
+            {
+                throw StalePreviewException(amounts, currentToken);
+            }
 
+            WalletShortRemainderSupport.RejectSettleDebtIfForbidden(
+                settleShortRemainderAsDebt,
+                live.AllowWalletShortBalanceDebt,
+                amounts);
+            ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, session.CustomerId, amounts);
+
+            var changeToman = ResolveChangeToman(
+                amounts.Detail?.Allocation,
+                amounts.CollectibleToman,
+                payments,
+                session.CustomerId);
             var invoice = await closer.FinalizeFromPendingAsync(session, bill, payments, amounts, innerCt);
             await audit.AppendAsync("bill.confirm", new { sessionId, invoiceNumber = invoice.Number, collectible = invoice.CollectibleToman }, innerCt);
-            return invoice;
+            return (invoice, changeToman);
         }, ct);
     }
 
@@ -731,6 +939,9 @@ public sealed class OperatorBillService(
         return bill;
     }
 
+    public Task<object> PreviewBillAsync(Guid sessionId, IReadOnlyList<PaymentWire> wires, CancellationToken ct)
+        => PreviewBillAsync(sessionId, ParsePaymentWires(wires), ct);
+
     public async Task<object> PreviewBillAsync(
         Guid sessionId,
         IReadOnlyList<PaymentInput> payments,
@@ -739,6 +950,7 @@ public sealed class OperatorBillService(
         var session = await db.Sessions.AsNoTracking()
             .Include(s => s.Customer)
             .Include(s => s.Segments).ThenInclude(seg => seg.GameTitle)
+            .Include(s => s.Pauses)
             .Include(s => s.PendingBill)
             .Include(s => s.Station)!.ThenInclude(st => st!.Group)
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
@@ -750,6 +962,7 @@ public sealed class OperatorBillService(
             .Where(o => o.SessionId == sessionId)
             .SelectMany(o => o.Lines)
             .ToListAsync(ct);
+        var live = await roundingSettings.GetLiveAsync(ct);
         var tenders = ToTenders(payments, session.CustomerId);
         var amounts = await calculator.ComputeWithTendersAsync(
             session,
@@ -757,7 +970,19 @@ public sealed class OperatorBillService(
             bill.SurchargeToman,
             saleLines,
             tenders,
+            false,
+            live,
             ct);
+        var writeOffSettings = await memberContext.LoadSettingsAsync(ct);
+        var previewToken = RoundingSettingsService.ComputePreviewToken(
+            live,
+            "session",
+            bill.Id,
+            bill.FrozenAtUtc,
+            amounts.UnroundedPayableToman,
+            writeOffSettings.PcOvershootWriteOffEnabled,
+            writeOffSettings.PcOvershootWriteOffCapToman);
+        var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         var charge = await billing.BuildChargeAsync(session, bill.FrozenAtUtc, ct);
         var snapshot = session.RateCardSnapshotId != 0
             ? await rates.LoadSnapshotAsync(session.RateCardSnapshotId, ct)
@@ -781,6 +1006,10 @@ public sealed class OperatorBillService(
             unroundedPayableToman = amounts.UnroundedPayableToman,
             roundingToman = amounts.RoundingToman,
             collectibleToman = amounts.CollectibleToman,
+            changeToman = ResolveChangeToman(amounts.Detail?.Allocation, amounts.CollectibleToman, payments, session.CustomerId),
+            previewToken,
+            shortRemainderToman,
+            allowWalletShortBalanceDebt = live.AllowWalletShortBalanceDebt,
             surchargeToman = bill.SurchargeToman,
             timeGrossToman = amounts.TimeGrossToman,
             buffetGrossToman = amounts.BuffetGrossToman,
@@ -803,6 +1032,7 @@ public sealed class OperatorBillService(
         var session = await db.Sessions.AsNoTracking()
             .Include(s => s.Customer)
             .Include(s => s.Segments).ThenInclude(seg => seg.GameTitle)
+            .Include(s => s.Pauses)
             .Include(s => s.PendingBill)
             .Include(s => s.Station)!.ThenInclude(st => st!.Group)
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
@@ -831,13 +1061,13 @@ public sealed class OperatorBillService(
             bill.SessionId,
             playerCount = session.PlayerCount,
             groupId = session.Station!.GroupId,
-            unroundedPayableToman = bill.UnroundedPayableToman,
-            roundingToman = bill.RoundingToman,
-            collectibleToman = bill.CollectibleToman,
+            unroundedPayableToman = amounts.UnroundedPayableToman,
+            roundingToman = amounts.RoundingToman,
+            collectibleToman = amounts.CollectibleToman,
             surchargeToman = bill.SurchargeToman,
-            timeGrossToman = bill.TimeGrossToman,
-            buffetGrossToman = bill.BuffetGrossToman,
-            servicesGrossToman = bill.ServicesGrossToman,
+            timeGrossToman = amounts.TimeGrossToman,
+            buffetGrossToman = amounts.BuffetGrossToman,
+            servicesGrossToman = amounts.ServicesGrossToman,
             levelDiscountToman,
             birthdayDiscountToman,
             writeOffToman,
@@ -987,11 +1217,18 @@ public sealed class OperatorBillService(
     }
 }
 
+internal sealed record AwaitingBillTileItem(
+    Guid SessionId,
+    DateTime StartedAtUtc,
+    DateTime FrozenAtUtc,
+    long CollectibleToman);
+
 public sealed class OperatorGridService(
     AppDbContext db,
     SessionService sessions,
     IClock clock,
-    RateConfigService rates)
+    RateConfigService rates,
+    IKioskServerProcessStartClock processStartClock)
 {
     public async Task<IReadOnlyList<object>> GetGridAsync(CancellationToken ct)
     {
@@ -1028,12 +1265,12 @@ public sealed class OperatorGridService(
             .ToListAsync(ct);
         var byStation = openSessions
             .GroupBy(s => s.StationId)
-            .ToDictionary(g => g.Key, g => PickTileSession(g.ToList()));
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         var tiles = new List<object>();
         foreach (var station in stations)
         {
-            if (!byStation.TryGetValue(station.Id, out var session))
+            if (!byStation.TryGetValue(station.Id, out var onStation))
             {
                 var idleStatus = openFreeUses.ContainsKey(station.Id)
                     ? "FreeUse"
@@ -1078,10 +1315,12 @@ public sealed class OperatorGridService(
                     snapshotOfflineRatesMissing = !idleInet.SnapshotHasOfflineRates,
                     nextHourlyToman = idleInet.NextHourlyToman,
                     nextBand = idleInet.NextBand,
+                    awaitingBills = Array.Empty<AwaitingBillTileItem>(),
                 });
                 continue;
             }
 
+            var session = PickTileSession(onStation);
             var status = MapStatus(session);
             long? amount = null;
             if (status is "Playing" or "Paused")
@@ -1147,6 +1386,7 @@ public sealed class OperatorGridService(
                 snapshotOfflineRatesMissing = !playInet.SnapshotHasOfflineRates,
                 nextHourlyToman = playInet.NextHourlyToman,
                 nextBand = playInet.NextBand,
+                awaitingBills = SelectAwaitingBills(onStation, session.Id),
             });
         }
 
@@ -1161,6 +1401,7 @@ public sealed class OperatorGridService(
             amountToman = (long?)null,
             sessionId = (Guid?)null,
             openSaleId = (Guid?)null,
+            awaitingBills = Array.Empty<AwaitingBillTileItem>(),
         });
 
         return tiles;
@@ -1193,6 +1434,26 @@ public sealed class OperatorGridService(
             .Distinct()
             .OrderBy(x => x)
             .ToArray();
+    }
+
+    internal static IReadOnlyList<AwaitingBillTileItem> SelectAwaitingBills(
+        IReadOnlyList<PlaySessionEntity> onStation,
+        Guid primarySessionId)
+    {
+        static bool IsWaitingBill(PlaySessionEntity s) =>
+            (s.Status is SessionStatus.AwaitingPayment or SessionStatus.BillOpen)
+            && s.PendingBill is not null;
+
+        return onStation
+            .Where(s => IsWaitingBill(s) && s.Id != primarySessionId)
+            .OrderBy(s => s.StartedAtUtc)
+            .ThenBy(s => s.Id)
+            .Select(s => new AwaitingBillTileItem(
+                s.Id,
+                s.StartedAtUtc,
+                s.PendingBill!.FrozenAtUtc,
+                s.PendingBill!.CollectibleToman))
+            .ToList();
     }
 
     private static PlaySessionEntity PickTileSession(IReadOnlyList<PlaySessionEntity> onStation)
@@ -1237,7 +1498,7 @@ public sealed class OperatorGridService(
         return await rates.LoadSnapshotAsync(session.RateCardSnapshotId, ct);
     }
 
-    private static InternetGridFields BuildInternetFields(
+    private InternetGridFields BuildInternetFields(
         StationEntity station,
         PlaySessionEntity? session,
         BranchRatesSnapshot? sessionSnapshot,
@@ -1255,7 +1516,10 @@ public sealed class OperatorGridService(
         var device = kioskDevices.Where(d => d.StationId == station.Id)
             .OrderByDescending(d => d.PairedAtUtc)
             .FirstOrDefault();
-        var kioskConnected = device?.LastSeenUtc is DateTime seen && seen >= now.AddSeconds(-15);
+        var kioskConnected = KioskLastSeenConnectivity.IsConnected(
+            device?.LastSeenUtc,
+            now,
+            processStartClock.ProcessStartedUtc);
         var pending = inet is null || StationInternetStateService.IsPending(inet);
         var offlineRateAvailable = PcRateCardSupport.HasOfflineRates(rateLines, station.GroupId);
         var snapshotHasOffline = sessionSnapshot is not null

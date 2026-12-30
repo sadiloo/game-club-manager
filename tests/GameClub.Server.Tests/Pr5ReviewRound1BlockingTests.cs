@@ -87,13 +87,15 @@ public sealed class Pr5ReviewRound1BlockingTests(GameClubWebApplicationFactory f
         var id = await S3TestHelpers.StartSession(_api, "PS5-S");
         factory.Clock.SetTehran(2026, 6, 3, 15, 0);
         var stop = await _api.PostAsync($"/api/sessions/{id}/stop", null);
-        stop.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, stop.StatusCode);
         var body = await stop.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(body.GetProperty("pending").GetBoolean());
+        Assert.Equal("machine_console_stop_forbidden", body.GetProperty("code").GetString());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(0, await db.Invoices.CountAsync());
-        Assert.Equal(SessionStatus.AwaitingPayment, (await db.Sessions.SingleAsync()).Status);
+        Assert.Equal(SessionStatus.Open, (await db.Sessions.SingleAsync()).Status);
+        Assert.Equal(0, await db.PendingBills.CountAsync());
+        (await op.PostAsync($"/api/operator/sessions/{id}/bill/open", null)).EnsureSuccessStatusCode();
         await S3TestHelpers.ConfirmCashAsync(op, id, 110_000);
         Assert.Equal(1, await db.PaymentLines.CountAsync());
     }

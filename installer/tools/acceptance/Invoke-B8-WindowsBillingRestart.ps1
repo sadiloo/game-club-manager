@@ -32,7 +32,8 @@ Start-Sleep -Seconds 5
 # R10h static re-walk: wait for the API port instead of assuming 5 s is enough after the restart.
 Wait-InstallerServerApiPort
 
-$ps5Bill = Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/sessions/$ps5Id/stop" -Body @{}
+# Console bill amounts come from operator bill/open; PC still uses machine-key /stop.
+$ps5Bill = Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/operator/sessions/$ps5Id/bill/open" -Session $opSession
 $ps5StoppedUtc = [DateTime]::UtcNow
 $pcBill = Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/sessions/$pcId/stop" -Body @{}
 $ps5Json = $ps5Bill.Content | ConvertFrom-Json

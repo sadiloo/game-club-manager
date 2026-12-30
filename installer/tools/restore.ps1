@@ -1,10 +1,13 @@
 ﻿# Checkpoint server restore helper (B). Persian guidance on console; no UI.
 param(
     [Parameter(Mandatory)][string]$DumpPath,
-    [string]$ServerJsonPath = "$env:ProgramData\Checkpoint\config\server.json"
+    [string]$ServerJsonPath = ""
 )
 
 $ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($ServerJsonPath)) { $ServerJsonPath = Join-Path $layout.DataRoot "config\server.json" }
 . (Join-Path $PSScriptRoot "CheckpointDbConfig.ps1")
 
 if (-not (Test-Path -LiteralPath $DumpPath)) {
@@ -13,7 +16,7 @@ if (-not (Test-Path -LiteralPath $DumpPath)) {
 }
 
 $cfg = Read-CheckpointServerJsonConfig -ServerJsonPath $ServerJsonPath
-$safeDir = Join-Path $env:ProgramData "Checkpoint\backups"
+$safeDir = Join-Path $layout.DataRoot "backups"
 if (-not (Test-Path -LiteralPath $safeDir)) {
     New-Item -ItemType Directory -Force -Path $safeDir | Out-Null
 }
@@ -21,7 +24,7 @@ if (-not (Test-Path -LiteralPath $safeDir)) {
 Write-Host "پشتیبان امنیتی قبل از بازیابی …"
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $pre = Get-CheckpointNewDumpPath -Directory $safeDir -Stem "pre-restore-$stamp"
-$restoreLogDir = Join-Path $env:ProgramData "Checkpoint\logs"
+$restoreLogDir = Join-Path $layout.DataRoot "logs"
 if (-not (Test-Path -LiteralPath $restoreLogDir)) { New-Item -ItemType Directory -Force -Path $restoreLogDir | Out-Null }
 $restoreLog = Join-Path $restoreLogDir "restore.log"
 

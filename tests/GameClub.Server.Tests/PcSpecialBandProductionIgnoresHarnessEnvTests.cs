@@ -28,7 +28,7 @@ public sealed class PcSpecialBandProductionIgnoresHarnessEnvTests
                 Environment.SetEnvironmentVariable(key, key.EndsWith("Enabled", StringComparison.Ordinal) ? "true" : "15:00");
             }
 
-            var factory = new GameClubWebApplicationFactory();
+            await using var factory = new GameClubWebApplicationFactory();
             await S3TestHelpers.ResetAsync(factory);
             await using var scope = factory.Services.CreateAsyncScope();
             var rates = scope.ServiceProvider.GetRequiredService<RateConfigService>();

@@ -103,7 +103,7 @@ public sealed class ServerRestartBillingParityTests
         factory.Clock.SetUtc(closeAt);
         await S3TestHelpers.CheckpointAsync(api, consoleId, closeAt);
         await S3TestHelpers.CheckpointAsync(api, pcId, closeAt);
-        (await api.PostAsync($"/api/sessions/{consoleId}/stop", null)).EnsureSuccessStatusCode();
+        (await op.PostAsync($"/api/operator/sessions/{consoleId}/bill/open", null)).EnsureSuccessStatusCode();
         (await api.PostAsync($"/api/sessions/{pcId}/stop", null)).EnsureSuccessStatusCode();
         var consoleBill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{consoleId}/bill");
         var pcBill = await op.GetFromJsonAsync<JsonElement>($"/api/operator/sessions/{pcId}/bill");

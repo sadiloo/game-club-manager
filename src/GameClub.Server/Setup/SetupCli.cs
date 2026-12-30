@@ -92,9 +92,13 @@ public static class SetupCli
         exitCode = 0;
         try
         {
+            var configOverride = Environment.GetEnvironmentVariable("CHECKPOINT_SERVER_CONFIG");
+            var serverJson = string.IsNullOrWhiteSpace(configOverride)
+                ? GameClub.Server.Hosting.CheckpointLayoutResolver.Resolve().ServerJsonPath
+                : configOverride;
             var configuration = new ConfigurationBuilder()
                 .AddJsonFile("appsettings.json", optional: true)
-                .AddJsonFile(@"C:\ProgramData\Checkpoint\config\server.json", optional: true)
+                .AddJsonFile(serverJson, optional: true)
                 .AddEnvironmentVariables()
                 .Build();
             var connectionString = configuration.GetConnectionString("Default")

@@ -52,10 +52,11 @@ public sealed class PackageRemovalDeletedTestReplacements
       issuedAt: start.AddMinutes(63));
     var st = result.Settlement;
     Assert.Equal(charge.TotalAmountToman, Parts(st));
-    Assert.Equal(38_366, st.DiscountToman);
+    // Q3=A O17 (incl. GraceMinuteEnabled): discount only on covered gross — not pre-O17 38_366 / write-off 9_482.
+    Assert.Equal(27_735, st.DiscountToman);
     Assert.Equal(70_000, st.MoneyConsumedToman);
     Assert.Equal(1319, st.Grace?.WaivedToman);
-    Assert.Equal(9482, st.WriteOffToman);
+    Assert.Equal(20_113, st.WriteOffToman);
   }
 
   [Fact]
@@ -91,7 +92,7 @@ public sealed class PackageRemovalDeletedTestReplacements
     Assert.Equal(charge.TotalAmountToman, Parts(settled));
     Assert.Equal(51_816, settled.MoneyConsumedToman);
     Assert.Equal(0, settled.OmittedToman);
-    Assert.Equal(14_465, settled.WriteOffToman);
+    Assert.Equal(27_035, settled.WriteOffToman);
   }
 
   [Fact]

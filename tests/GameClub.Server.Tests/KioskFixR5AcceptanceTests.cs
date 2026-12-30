@@ -102,6 +102,8 @@ public sealed class KioskFixR5AcceptanceTests(GameClubWebApplicationFactory fact
             var dbGrace = graceScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var settings = await dbGrace.BranchMemberSettings.SingleAsync();
             settings.GraceMinuteEnabled = false;
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             await dbGrace.SaveChangesAsync();
         }
 

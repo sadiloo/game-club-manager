@@ -1338,7 +1338,15 @@ public sealed class ShellPlanAIntegrationTests
                     window = new MainWindow();
                     window.Show();
                     var wv = await WaitForPanelWebViewAsync(window, TimeSpan.FromSeconds(45));
+                    // AC-2 / M-01: keep ForceEmpty armed in the committed test so CI kills unguarded Parse.
+                    PanelWebViewScriptSample.Reset();
+                    PanelWebViewScriptSample.ForceEmptyResults(8);
                     await WaitForPanelUnavailableOfflineAsync(wv, TimeSpan.FromSeconds(60));
+
+                    ShellFileLog.Write("shell-probe-flap-recovery-baseline");
+                    var recoveryBaseline = Directory.GetFiles(ShellPaths.ShellLogsDir, "shell-*.log")
+                        .Select(File.ReadAllText)
+                        .Aggregate("", string.Concat);
 
                     FakeShellSeams.Http.OperatorPageOk = true;
                     var recoverDeadline = DateTime.UtcNow.AddSeconds(60);
@@ -1355,8 +1363,21 @@ public sealed class ShellPlanAIntegrationTests
                         var loc = UnquoteWebViewScriptString(
                             await wv.CoreWebView2.ExecuteScriptAsync(
                                 "location.pathname + '|' + document.readyState"));
-                        if (loc.StartsWith("/operator/", StringComparison.OrdinalIgnoreCase)
-                            && loc.EndsWith("|complete", StringComparison.Ordinal))
+                        var pathComplete = loc.StartsWith("/operator/", StringComparison.OrdinalIgnoreCase)
+                            && loc.EndsWith("|complete", StringComparison.Ordinal);
+                        if (!pathComplete)
+                        {
+                            // AC-3: never recover on log alone — pathname/complete required.
+                            continue;
+                        }
+
+                        var recoveryLog = Directory.GetFiles(ShellPaths.ShellLogsDir, "shell-*.log")
+                            .Select(File.ReadAllText)
+                            .Aggregate("", string.Concat);
+                        var recoveryDelta = recoveryBaseline.Length == 0
+                            ? recoveryLog
+                            : recoveryLog.Replace(recoveryBaseline, "");
+                        if (recoveryDelta.Contains("nav-completed-panel-ok", StringComparison.Ordinal))
                         {
                             recovered = true;
                             break;
@@ -1440,6 +1461,7 @@ public sealed class ShellPlanAIntegrationTests
                 }
                 finally
                 {
+                    PanelWebViewScriptSample.Reset();
                     FakeShellSeams.RestoreProduction();
                     window?.Close();
                 }
@@ -1803,17 +1825,20 @@ public sealed class ShellPlanAIntegrationTests
         TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
+        const string sampleScript =
+            "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})";
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(300);
+            if (wv.CoreWebView2 is null)
+            {
+                continue;
+            }
+
             var sample = UnquoteWebViewScriptString(
-                await wv.CoreWebView2.ExecuteScriptAsync(
-                    "JSON.stringify({protocol: location.protocol, offline: document.documentElement.getAttribute('data-shell-offline-page'), title: (document.getElementById('title') || {}).innerText || ''})"));
-            using var doc = JsonDocument.Parse(sample);
-            if (doc.RootElement.GetProperty("protocol").GetString() == "data:"
-                && doc.RootElement.GetProperty("offline").GetString() == "1"
-                && (doc.RootElement.GetProperty("title").GetString() ?? "")
-                    .Contains("پنل در دسترس نیست", StringComparison.Ordinal))
+                await PanelWebViewScriptSample.ExecuteScriptAsync(wv.CoreWebView2, sampleScript));
+            // AC-1: empty / non-JSON / non-offline → not yet (never throw JsonException).
+            if (PanelOfflineSampleParse.TryParseOfflineSample(sample))
             {
                 return;
             }
@@ -1945,29 +1970,51 @@ public sealed class ShellPlanAIntegrationTests
         return sc.Status == ServiceControllerStatus.Running;
     }
 
-    private static object? BackupAutostartValue()
+    private const string AutostartDisabledValueName = "CheckpointShellDisabled";
+
+    private sealed class AutostartBackup
+    {
+        public object? RunValue { get; init; }
+        public object? DisabledValue { get; init; }
+    }
+
+    private static AutostartBackup BackupAutostartValue()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false);
-        return key?.GetValue(ShellPaths.AutostartValueName);
+        return new AutostartBackup
+        {
+            RunValue = key?.GetValue(ShellPaths.AutostartValueName),
+            DisabledValue = key?.GetValue(AutostartDisabledValueName),
+        };
     }
 
     private static void ClearAutostartValue()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
         key?.DeleteValue(ShellPaths.AutostartValueName, false);
+        key?.DeleteValue(AutostartDisabledValueName, false);
     }
 
-    private static void RestoreAutostartValue(object? value)
+    private static void RestoreAutostartValue(AutostartBackup backup)
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)
                         ?? Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        if (value is null)
+        if (backup.RunValue is null)
         {
             key.DeleteValue(ShellPaths.AutostartValueName, false);
         }
         else
         {
-            key.SetValue(ShellPaths.AutostartValueName, value);
+            key.SetValue(ShellPaths.AutostartValueName, backup.RunValue);
+        }
+
+        if (backup.DisabledValue is null)
+        {
+            key.DeleteValue(AutostartDisabledValueName, false);
+        }
+        else
+        {
+            key.SetValue(AutostartDisabledValueName, backup.DisabledValue);
         }
     }
 

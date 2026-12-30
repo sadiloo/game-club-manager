@@ -16,6 +16,8 @@ $script:CheckpointSetupExitFailUpgradePins = 141
 $script:CheckpointSetupExitFailUpgradeStop = 142
 $script:CheckpointSetupExitFailUpgradeBackup = 143
 $script:CheckpointSetupExitFailUpgradeStart = 144
+$script:CheckpointSetupExitInvalidInstallDir = 145
+$script:CheckpointSetupExitUpgradeDirLocked = 146
 $script:CheckpointSetupExitFailKioskPostinstall = 150
 
 $script:CheckpointPostinstallPhaseExit = @{

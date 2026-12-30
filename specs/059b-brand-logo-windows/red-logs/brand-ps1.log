@@ -1,0 +1,5 @@
+Exception: /agent/repos/game-club-manager/installer/tests/BrandLogoWindows.Tests.ps1:30
+Line |
+  30 |  … -LiteralPath $path)) { throw "BrandLogoWindows: missing asset $rel" }
+     |                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | BrandLogoWindows: missing asset installer/assets/wizard-small-icon.png

@@ -79,7 +79,13 @@ public sealed partial class OperatorMemberWalletService
         return new { maxToman = settings.OperatorGiftMaxToman, maxPercent = settings.OperatorGiftMaxPercent };
     }
 
-    public async Task SetOperatorGiftCapAsync(long maxToman, int maxPercent, CancellationToken ct)
+    public Task SetOperatorGiftCapAsync(JsonElement maxTomanEl, int maxPercent, CancellationToken ct)
+    {
+        var maxToman = OperatorStrictMoneyJson.ParseMoney(maxTomanEl);
+        return SetOperatorGiftCapCoreAsync(maxToman, maxPercent, ct);
+    }
+
+    private async Task SetOperatorGiftCapCoreAsync(long maxToman, int maxPercent, CancellationToken ct)
     {
         EnsureManager();
         if (maxToman < 0)
@@ -200,7 +206,7 @@ public sealed partial class OperatorMemberWalletService
         return result.OrderByDescending(r => ((dynamic)r).atUtc).Cast<object>().ToList();
     }
 
-    public sealed record CorrectTopUpRequest(long NewAmountToman, long NewGiftToman, string Description, Guid? CommandId);
+    public sealed record CorrectTopUpRequest(JsonElement NewAmountToman, JsonElement NewGiftToman, string Description, Guid? CommandId);
 
     public async Task<object> CorrectTopUpAsync(Guid topUpGroupId, CorrectTopUpRequest body, CancellationToken ct)
     {
@@ -209,7 +215,10 @@ public sealed partial class OperatorMemberWalletService
             throw new ApiException(StatusCodes.Status400BadRequest, "description_required", "Description is required.");
         }
 
-        if (body.NewAmountToman < 0 || body.NewGiftToman < 0)
+        var newAmountToman = OperatorStrictMoneyJson.ParseMoney(body.NewAmountToman);
+        var newGiftToman = OperatorStrictMoneyJson.ParseMoney(body.NewGiftToman);
+
+        if (newAmountToman < 0 || newGiftToman < 0)
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_amount", "Amounts must be non-negative.");
         }
@@ -223,7 +232,7 @@ public sealed partial class OperatorMemberWalletService
         string? fingerprint = null;
         if (body.CommandId is Guid cmdId && cmdId != Guid.Empty)
         {
-            fingerprint = WalletCommandSupport.BuildCorrectionFingerprint(topUpGroupId, body.NewAmountToman, body.NewGiftToman);
+            fingerprint = WalletCommandSupport.BuildCorrectionFingerprint(topUpGroupId, newAmountToman, newGiftToman);
             var replay = await WalletCommandSupport.TryReplayOrThrowReuseAsync(db, cmdId, fingerprint, ct);
             if (replay is not null)
             {
@@ -232,7 +241,7 @@ public sealed partial class OperatorMemberWalletService
         }
 
         var settings = await members.LoadSettingsAsync(ct);
-        WalletGiftCapMath.ValidateOperatorGiftOrThrow(op.Role ?? UserRole.Operator, body.NewAmountToman, body.NewGiftToman, settings);
+        WalletGiftCapMath.ValidateOperatorGiftOrThrow(op.Role ?? UserRole.Operator, newAmountToman, newGiftToman, settings);
 
         var isWindowOpen = await IsTopUpCorrectionWindowOpenAsync(original, settings, ct);
         if (!isWindowOpen && op.Role == UserRole.Operator)
@@ -269,13 +278,13 @@ public sealed partial class OperatorMemberWalletService
             var rows = await db.WalletLedger.AsNoTracking().Where(w => w.TopUpGroupId == topUpGroupId).ToListAsync(innerCt);
             var currentAmount = rows.Where(r => r.Kind is WalletLedgerKind.TopUpReal or WalletLedgerKind.Correction).Sum(r => r.RealDeltaToman);
             var currentGift = rows.Where(r => r.Kind is WalletLedgerKind.TopUpGift or WalletLedgerKind.Correction).Sum(r => r.GiftDeltaToman);
-            if (currentAmount == body.NewAmountToman && currentGift == body.NewGiftToman)
+            if (currentAmount == newAmountToman && currentGift == newGiftToman)
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "no_change", "No change from current amounts.");
             }
 
-            var realDelta = body.NewAmountToman - currentAmount;
-            var giftDelta = body.NewGiftToman - currentGift;
+            var realDelta = newAmountToman - currentAmount;
+            var giftDelta = newGiftToman - currentGift;
             var pocket = MemberWalletMapper.ToPocket(member);
             if (realDelta < 0)
             {
@@ -341,9 +350,9 @@ public sealed partial class OperatorMemberWalletService
                 CustomerId = customerId,
                 Method = original.Method ?? PaymentMethod.Cash,
                 BeforeAmountToman = currentAmount,
-                AfterAmountToman = body.NewAmountToman,
+                AfterAmountToman = newAmountToman,
                 BeforeGiftToman = currentGift,
-                AfterGiftToman = body.NewGiftToman,
+                AfterGiftToman = newGiftToman,
                 Description = body.Description.Trim(),
                 ActorUserId = op.UserId ?? Guid.Empty,
                 AtUtc = clock.UtcNow.UtcDateTime,
@@ -358,9 +367,9 @@ public sealed partial class OperatorMemberWalletService
                     topUpGroupId,
                     body.CommandId,
                     beforeAmount = currentAmount,
-                    afterAmount = body.NewAmountToman,
+                    afterAmount = newAmountToman,
                     beforeGift = currentGift,
-                    afterGift = body.NewGiftToman,
+                    afterGift = newGiftToman,
                     body.Description,
                     postClose,
                 },

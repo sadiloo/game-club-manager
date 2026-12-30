@@ -447,6 +447,8 @@ public sealed class AuditLogEntry
     public string DetailsJson { get; set; } = "{}";
 
     public Guid? ActorUserId { get; set; }
+
+    public string? ActorKind { get; set; }
 }
 
 public sealed class RateCardSnapshotEntity
@@ -458,11 +460,19 @@ public sealed class RateCardSnapshotEntity
 
 public sealed class BranchRoundingEntity
 {
-    public int Id { get; set; }
+    public int Id { get; set; } = 1;
 
-    public long StepToman { get; set; }
+    public bool Enabled { get; set; } = true;
+
+    public long StepToman { get; set; } = 5_000;
 
     public string Direction { get; set; } = "Up";
+
+    public bool ApplyToWallet { get; set; } = true;
+
+    public long WalletMinBillToman { get; set; } = 5_000;
+
+    public bool AllowWalletShortBalanceDebt { get; set; } = true;
 }
 
 public sealed class StationInternetStateEntity

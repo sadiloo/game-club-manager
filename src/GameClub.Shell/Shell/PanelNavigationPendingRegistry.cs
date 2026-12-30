@@ -5,13 +5,13 @@ namespace GameClub.Shell.Shell;
 
 internal sealed class PanelNavigationPendingRegistry
 {
-    private readonly Dictionary<ulong, (string Uri, DateTime StartedUtc)> _pendingStartUris = new();
+    private readonly Dictionary<ulong, (string Uri, long StartedTimestamp)> _pendingStartUris = new();
 
     public int PendingCount => _pendingStartUris.Count;
 
-    public void RecordNavigationStarting(ulong navigationId, string uri, DateTime startedUtc)
+    public void RecordNavigationStarting(ulong navigationId, string uri, long startedTimestamp)
     {
-        _pendingStartUris[navigationId] = (uri, startedUtc);
+        _pendingStartUris[navigationId] = (uri, startedTimestamp);
     }
 
     public bool TryTakeNavigationCompleted(ulong navigationId, out string startUri)
@@ -29,26 +29,27 @@ internal sealed class PanelNavigationPendingRegistry
 
     public bool TryGetOldestPendingLoopbackPanelNavigation(
         Func<string, bool> isLoopbackPanelTarget,
-        DateTime utcNow,
+        IMonotonicClock clock,
+        long nowTimestamp,
         out TimeSpan age,
         out ulong navigationId)
     {
         age = TimeSpan.Zero;
         navigationId = 0;
         var found = false;
-        DateTime oldestStart = DateTime.MaxValue;
+        long oldestStart = long.MaxValue;
         foreach (var pending in _pendingStartUris)
         {
             var uri = pending.Value.Uri;
-            var startedUtc = pending.Value.StartedUtc;
+            var startedTimestamp = pending.Value.StartedTimestamp;
             if (!isLoopbackPanelTarget(uri))
             {
                 continue;
             }
 
-            if (startedUtc < oldestStart)
+            if (startedTimestamp < oldestStart)
             {
-                oldestStart = startedUtc;
+                oldestStart = startedTimestamp;
                 navigationId = pending.Key;
                 found = true;
             }
@@ -59,7 +60,7 @@ internal sealed class PanelNavigationPendingRegistry
             return false;
         }
 
-        age = utcNow - oldestStart;
+        age = clock.GetElapsed(oldestStart, nowTimestamp);
         return true;
     }
 

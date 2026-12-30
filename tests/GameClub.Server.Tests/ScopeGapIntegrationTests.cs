@@ -94,6 +94,18 @@ public sealed class ScopeGapIntegrationTests(GameClubWebApplicationFactory facto
     }
 
     [Fact]
+    public async Task w2_e8_operator_admin_deactivate_blocked_with_open_session_409()
+    {
+        await ResetAsync();
+        var op = await factory.CreateOperatorClientAsync();
+        await S3TestHelpers.RegisterConsole(_client, op, "PS5-E8", 1);
+        _ = await S3TestHelpers.StartSession(_client, "PS5-E8", 1);
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        var deactivate = await mgr.PostAsync("/api/operator/stations/admin/PS5-E8/deactivate", null);
+        Assert.Equal(HttpStatusCode.Conflict, deactivate.StatusCode);
+    }
+
+    [Fact]
     public async Task hosted_dead_pc_sweep_auto_closes_with_fake_clock()
     {
         factory.DeadPcBackgroundSweepEnabled = true;

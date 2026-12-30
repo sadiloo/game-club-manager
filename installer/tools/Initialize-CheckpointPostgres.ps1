@@ -4,14 +4,19 @@ param(
     [string] $PgData = "C:\ProgramData\Checkpoint\pgdata",
     [int] $Port = 5433,
     [string] $SuperPassword,
-    [switch] $ReinstallKeptCluster
+    [switch] $ReinstallKeptCluster,
+    [string] $InstallDir = ""
 )
 
 $ErrorActionPreference = "Stop"
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+$layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot -InstallDir $InstallDir
+if (-not $PSBoundParameters.ContainsKey("PgRoot")) { $PgRoot = $layout.PgRoot }
+if (-not $PSBoundParameters.ContainsKey("PgData")) { $PgData = Join-Path $layout.DataRoot "pgdata" }
 $initdb = Join-Path $PgRoot "bin\initdb.exe"
 $pgCtl = Join-Path $PgRoot "bin\pg_ctl.exe"
 $psql = Join-Path $PgRoot "bin\psql.exe"
-$initLog = "C:\ProgramData\Checkpoint\logs\postgres-init.log"
+$initLog = Join-Path $layout.DataRoot "logs\postgres-init.log"
 
 function Invoke-PostgresNative {
     param(
@@ -110,7 +115,7 @@ function Repair-PostgresSuperuserPassword([string] $NewPassword) {
         throw "ALTER USER postgres failed during password repair"
     }
     Copy-Item -LiteralPath $hbaBackup -Destination $hbaPath -Force
-    Remove-Item -LiteralPath $hbaBackup -Force
+    Remove-CheckpointFileSafe -Path $hbaBackup
     Restart-Service CheckpointPostgres -Force -ErrorAction Stop
     Start-Sleep -Seconds 3
     Write-InitLog "Repair-PostgresSuperuserPassword: ok"
@@ -131,14 +136,18 @@ function Initialize-FreshPgDataCluster {
         $parent = Split-Path $PgData -Parent
         $staleName = "pgdata-stale-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
         $stalePath = Join-Path $parent $staleName
-        Move-Item -LiteralPath $PgData -Destination $stalePath
+        Move-CheckpointDirectorySafe -Source $PgData -Destination $stalePath
         Write-InitLog "Initialize-FreshPgDataCluster: moved stale data to $stalePath"
     }
     New-Item -ItemType Directory -Force -Path $PgData | Out-Null
     $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-    $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    Remove-Item -LiteralPath $pwFile -Force
+    $initCode = 1
+    try {
+        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
+        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
+    } finally {
+        Remove-CheckpointFileSafe -Path $pwFile
+    }
     if ($initCode -ne 0) {
         throw "initdb failed after stale pgdata rename"
     }
@@ -221,9 +230,13 @@ function Invoke-InitDbCluster {
         New-Item -ItemType Directory -Force -Path $PgData | Out-Null
     }
     $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-    $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    Remove-Item -LiteralPath $pwFile -Force
+    $initCode = 1
+    try {
+        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
+        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
+    } finally {
+        Remove-CheckpointFileSafe -Path $pwFile
+    }
     return $initCode
 }
 
@@ -235,7 +248,7 @@ if (-not (Test-Path -LiteralPath $pgVersionFile)) {
         if (Test-Path -LiteralPath $PgData) {
             $parent = Split-Path $PgData -Parent
             $staleName = "pgdata-stale-init-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)
-            Move-Item -LiteralPath $PgData -Destination (Join-Path $parent $staleName)
+            Move-CheckpointDirectorySafe -Source $PgData -Destination (Join-Path $parent $staleName)
         }
         $initCode = Invoke-InitDbCluster
         if ($initCode -ne 0) {

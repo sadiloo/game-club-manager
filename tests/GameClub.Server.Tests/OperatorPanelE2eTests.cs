@@ -40,6 +40,23 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    /// <summary>S51-06: drive F5 CardToCard via cp-layer (zero <c>page.Dialog</c>).</summary>
+    private static async Task AddC2cPaymentLineViaCpLayerAsync(IPage page, string amount = "80000")
+    {
+        await page.ClickAsync("#addC2cLineBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.FillAsync(".cp-panel [data-cp-field='amountToman'] input", amount);
+        // Spec 050: CardToCard requires an active destination card; pick first non-blank option.
+        var destSelect = page.Locator(".cp-panel [data-cp-field='destinationCardId'] select");
+        await page.WaitForFunctionAsync(
+            "() => document.querySelectorAll(\".cp-panel [data-cp-field='destinationCardId'] select option\").length > 1");
+        var cardId = await destSelect.EvaluateAsync<string>(
+            "el => { const opt = [...el.options].find(o => o.value !== \"\"); if (!opt) throw new Error(\"no destination card option\"); return opt.value; }");
+        await destSelect.SelectOptionAsync(cardId);
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
+    }
+
     private static string? ParseCommandIdFromPost(string? postData)
     {
         if (string.IsNullOrWhiteSpace(postData))
@@ -157,17 +174,11 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-E2E']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -211,7 +222,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var page = await LoginAsync();
         await page.EvaluateAsync("() => refreshManualSettle()");
         await page.FillAsync("#manualSettleList input[type=datetime-local]", "2026-06-03T15:30");
-        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Bill to end time" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "صورتحساب تا زمان پایان دلخواه" }).ClickAsync();
         await page.WaitForSelectorAsync("#bill:not(.hidden)");
         var detail = await WaitForBillTextAsync(
             async () => (await page.TextContentAsync("#billDetail"))!.Replace(",", "").Replace(" ", ""),
@@ -291,12 +302,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshGrid()");
-        await page.WaitForSelectorAsync(".tile[data-station-id='PS5-E2E']:text('Playing')");
+        await page.WaitForFunctionAsync(
+            "() => { const t = document.querySelector(\".tile[data-station-id='PS5-E2E']\"); return t && t.textContent.includes('در حال بازی'); }");
         await page.ClickAsync(".tile[data-station-id='PS5-E2E']");
         await page.WaitForSelectorAsync("#sessionActions:not(.hidden)");
         factory.Clock.SetTehran(2026, 6, 3, 14, 30);
         await page.ClickAsync("#pauseBtn");
-        await page.WaitForSelectorAsync(".tile[data-station-id='PS5-E2E']:text('Paused')");
+        await page.WaitForFunctionAsync(
+            "() => { const t = document.querySelector(\".tile[data-station-id='PS5-E2E']\"); return t && t.textContent.includes('متوقف'); }");
         await page.ClickAsync(".tile[data-station-id='PS5-E2E']");
         factory.Clock.SetTehran(2026, 6, 3, 14, 50);
         (await op.PostAsync($"/api/operator/sessions/{sessionId}/resume", null)).EnsureSuccessStatusCode();
@@ -903,8 +916,10 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             }
         };
         var t0 = DateTimeOffset.UtcNow;
-        page.Dialog += (_, d) => d.AcceptAsync("STALE-C");
         await page.ClickAsync("#transferBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
+        await page.Locator("input[type='radio'][value='STALE-C']").CheckAsync();
+        await page.ClickAsync("[data-cp='primary']");
         var deadline = t0 + TimeSpan.FromSeconds(3);
         while (DateTimeOffset.UtcNow < deadline && !gridGets.Any(g => g >= t0))
         {
@@ -934,12 +949,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         factory.Clock.SetTehran(2026, 6, 3, 14, 0);
         await S3TestHelpers.StartSession(_api, "PS5-FROM", 1);
         var page = await LoginAsync(op);
-        page.Dialog += (_, d) => d.AcceptAsync("PS5-TO");
         await page.ClickAsync(".tile[data-station-id='PS5-FROM']");
         await page.WaitForSelectorAsync("#transferBtn:not(.hidden)");
         var transferTask = page.WaitForResponseAsync(r =>
             r.Url.Contains("/transfer", StringComparison.Ordinal) && r.Request.Method == "POST");
         await page.ClickAsync("#transferBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-title");
+        await page.Locator("input[type='radio'][value='PS5-TO']").CheckAsync();
+        await page.ClickAsync("[data-cp='primary']");
         var transferResponse = await transferTask;
         Assert.True(transferResponse.Ok, await transferResponse.TextAsync());
         await page.EvaluateAsync("() => refreshGrid()");
@@ -977,13 +994,6 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.EvaluateAsync("() => refreshGrid()");
         await page.ClickAsync(".tile[data-station-id='PS5-R4TU']");
         await page.WaitForSelectorAsync("#walletTopUpCash:not([disabled])");
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type == DialogType.Prompt)
-            {
-                _ = d.AcceptAsync(d.Message.Contains("هدیه") ? "" : "50000");
-            }
-        };
 
         var topUpPosts = new List<string?>();
         var topUpAttempts = 0;
@@ -1020,7 +1030,12 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && !r.Url.Contains("/wallet/top-ups", StringComparison.Ordinal)
             && r.Status == 503);
         await page.ClickAsync("#walletTopUpCash");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp-field='amount'] input");
+        await page.FillAsync(".cp-panel [data-cp-field='amount'] input", "50000");
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
         await firstFail;
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp='server-error']");
+        await page.WaitForSelectorAsync(".cp-panel [data-cp='primary']:not([disabled])");
 
         Assert.Equal(1, topUpAttempts);
         Assert.Single(topUpPosts);
@@ -1033,9 +1048,10 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && r.Url.Contains("/wallet/top-up", StringComparison.Ordinal)
             && !r.Url.Contains("/wallet/top-ups", StringComparison.Ordinal)
             && r.Ok);
-        await page.ClickAsync("#walletTopUpCash");
+        await page.ClickAsync(".cp-panel:not(.hidden) [data-cp='primary']");
         var ok = await successResponse;
         Assert.True(ok.Ok);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
 
         Assert.Equal(2, topUpAttempts);
         Assert.Equal(2, topUpPosts.Count);
@@ -1081,32 +1097,6 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.ClickAsync(".tile[data-station-id='PS5-R4CR']");
         await page.WaitForSelectorAsync("#walletCorrectBtn:not([disabled])");
 
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type != DialogType.Prompt)
-            {
-                return;
-            }
-
-            var msg = d.Message;
-            if (msg.Contains("شماره شارژ"))
-            {
-                _ = d.AcceptAsync("1");
-            }
-            else if (msg.Contains("مبلغ پرداختی"))
-            {
-                _ = d.AcceptAsync("90000");
-            }
-            else if (msg.Contains("هدیه درست"))
-            {
-                _ = d.AcceptAsync("0");
-            }
-            else if (msg.Contains("توضیح"))
-            {
-                _ = d.AcceptAsync("r4-e2e");
-            }
-        };
-
         var correctPosts = new List<string?>();
         var correctAttempts = 0;
         await page.RouteAsync(
@@ -1141,7 +1131,16 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
             && r.Url.Contains("/correct", StringComparison.Ordinal)
             && r.Status == 503);
         await page.ClickAsync("#walletCorrectBtn");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) .cp-pick-row");
+        await page.ClickAsync(".cp-panel .cp-pick-row");
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp-field='newAmountToman'] input");
+        await page.FillAsync(".cp-panel [data-cp-field='newAmountToman'] input", "90000");
+        await page.FillAsync(".cp-panel [data-cp-field='newGiftToman'] input", "0");
+        await page.FillAsync(".cp-panel [data-cp-field='description'] textarea", "r4-e2e");
+        await page.ClickAsync(".cp-panel [data-cp='primary']");
         await firstFail;
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden) [data-cp='server-error']");
+        await page.WaitForSelectorAsync(".cp-panel [data-cp='primary']:not([disabled])");
 
         Assert.Equal(1, correctAttempts);
         Assert.Single(correctPosts);
@@ -1149,20 +1148,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         Assert.NotNull(firstId);
         Assert.Matches(CommandIdUuidRegex, firstId);
 
-        page.Dialog += (_, d) =>
-        {
-            if (d.Type == DialogType.Alert)
-            {
-                _ = d.AcceptAsync();
-            }
-        };
         var successResponse = page.WaitForResponseAsync(r =>
             r.Request.Method == "POST"
             && r.Url.Contains("/correct", StringComparison.Ordinal)
             && r.Ok);
-        await page.ClickAsync("#walletCorrectBtn");
+        await page.ClickAsync(".cp-panel:not(.hidden) [data-cp='primary']");
         var ok = await successResponse;
         Assert.True(ok.Ok);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.cp-panel:not(.hidden)')");
 
         Assert.Equal(2, correctAttempts);
         Assert.Equal(2, correctPosts.Count);
@@ -1193,7 +1186,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         var confirmAttempts = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1214,13 +1207,13 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var confirmBtn = page.Locator("#pendingWalletList li").First
+        var confirmBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var firstClick = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await confirmBtn.ClickAsync(new() { Force = true });
         await firstClick;
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li:not(.pending-empty)')");
 
         Assert.Equal(1, confirmAttempts);
 
@@ -1251,7 +1244,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         await page.RouteAsync(
             url => url.Contains("/members/wallet/pending/", StringComparison.Ordinal)
@@ -1263,7 +1256,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 Body = """{"code":"temp_fail","message":"خطای موقت سرور"}""",
             }));
 
-        var confirmBtn = page.Locator("#pendingWalletList li").First
+        var confirmBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1290,17 +1283,11 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R5C2C']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         var confirmAttempts = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1321,7 +1308,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var confirmBtn = page.Locator("#pendingC2cList li").First
+        var confirmBtn = page.Locator("#pendingC2cList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var firstClick = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1418,14 +1405,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.WaitForSelectorAsync("#grid .tile");
 
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         await page.RouteAsync(
             url => url.Contains("/members/wallet/pending/", StringComparison.Ordinal)
                 && url.Contains("/confirm", StringComparison.Ordinal),
             _ => Task.CompletedTask);
 
-        var confirmBtn = page.Locator("#pendingWalletList li").First
+        var confirmBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1453,24 +1440,18 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R5B']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         await page.RouteAsync(
             url => url.Contains("/api/operator/payments/", StringComparison.Ordinal)
                 && url.Contains("/confirm", StringComparison.Ordinal),
             route => route.AbortAsync());
 
-        var confirmBtn = page.Locator("#pendingC2cList li").First
+        var confirmBtn = page.Locator("#pendingC2cList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1553,14 +1534,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         await page.WaitForSelectorAsync("#grid .tile");
 
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         await page.RouteAsync(
             url => url.Contains("/members/wallet/pending/", StringComparison.Ordinal)
                 && url.Contains("/confirm", StringComparison.Ordinal),
             route => route.AbortAsync());
 
-        var confirmBtn = page.Locator("#pendingWalletList li").First
+        var confirmBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1592,7 +1573,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         var confirmAttempts = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1613,21 +1594,21 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var row = page.Locator("#pendingWalletList li").First;
+        var row = page.Locator("#pendingWalletList li:not(.pending-empty)").First;
         var confirmBtn = row.GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var rejectBtn = row.GetByRole(AriaRole.Button, new() { Name = "رد" });
         var confirmTask = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
         await page.WaitForFunctionAsync(
-            "() => { const li = document.querySelector('#pendingWalletList li'); if (!li) return false; const btns = li.querySelectorAll('button'); return btns.length >= 2 && [...btns].every(b => b.disabled); }");
+            "() => { const li = document.querySelector('#pendingWalletList li:not(.pending-empty)'); if (!li) return false; const btns = li.querySelectorAll('button'); return btns.length >= 2 && [...btns].every(b => b.disabled); }");
 
         Assert.False(await confirmBtn.IsEnabledAsync());
         Assert.False(await rejectBtn.IsEnabledAsync());
         await rejectBtn.ClickAsync(new() { Force = true });
         await confirmBtn.ClickAsync(new() { Force = true });
         await confirmTask;
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li:not(.pending-empty)')");
         Assert.Equal(1, confirmAttempts);
     }
 
@@ -1646,17 +1627,11 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6C2C']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         var confirmAttempts = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1677,21 +1652,21 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var row = page.Locator("#pendingC2cList li").First;
+        var row = page.Locator("#pendingC2cList li:not(.pending-empty)").First;
         var confirmBtn = row.GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var rejectBtn = row.GetByRole(AriaRole.Button, new() { Name = "رد" });
         var confirmTask = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await page.EvaluateAsync("() => refreshPendingC2c()");
         await page.WaitForFunctionAsync(
-            "() => { const li = document.querySelector('#pendingC2cList li'); if (!li) return false; const btns = li.querySelectorAll('button'); return btns.length >= 2 && [...btns].every(b => b.disabled); }");
+            "() => { const li = document.querySelector('#pendingC2cList li:not(.pending-empty)'); if (!li) return false; const btns = li.querySelectorAll('button'); return btns.length >= 2 && [...btns].every(b => b.disabled); }");
 
         Assert.False(await confirmBtn.IsEnabledAsync());
         Assert.False(await rejectBtn.IsEnabledAsync());
         await rejectBtn.ClickAsync(new() { Force = true });
         await confirmBtn.ClickAsync(new() { Force = true });
         await confirmTask;
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li:not(.pending-empty)')");
         Assert.Equal(1, confirmAttempts);
     }
 
@@ -1714,7 +1689,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         var postCount = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1735,14 +1710,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var row = page.Locator("#pendingWalletList li").First;
+        var row = page.Locator("#pendingWalletList li:not(.pending-empty)").First;
         var confirmBtn = row.GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var rejectBtn = row.GetByRole(AriaRole.Button, new() { Name = "رد" });
         var confirmTask = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await rejectBtn.ClickAsync(new() { Force = true });
         await confirmTask;
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li:not(.pending-empty)')");
         Assert.Equal(1, postCount);
     }
 
@@ -1761,17 +1736,11 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6OPP']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         var postCount = 0;
         var slowEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1792,14 +1761,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
                 await route.FallbackAsync();
             });
 
-        var row = page.Locator("#pendingC2cList li").First;
+        var row = page.Locator("#pendingC2cList li:not(.pending-empty)").First;
         var confirmBtn = row.GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         var rejectBtn = row.GetByRole(AriaRole.Button, new() { Name = "رد" });
         var confirmTask = confirmBtn.ClickAsync();
         await slowEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await rejectBtn.ClickAsync(new() { Force = true });
         await confirmTask;
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li:not(.pending-empty)')");
         Assert.Equal(1, postCount);
     }
 
@@ -1822,14 +1791,14 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var page = await LoginAsync(op);
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
 
         var pending = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/members/wallet/pending");
         Assert.NotNull(pending);
         var pendingId = pending![0].GetProperty("id").GetInt64();
         (await op.PostAsync($"/api/operator/members/wallet/pending/{pendingId}/confirm", null)).EnsureSuccessStatusCode();
 
-        var confirmBtn = page.Locator("#pendingWalletList li").First
+        var confirmBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1839,7 +1808,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var errAfterConfirm = await page.TextContentAsync("#error");
         Assert.Contains("این مورد قبلاً انجام شده است.", errAfterConfirm ?? "", StringComparison.Ordinal);
         Assert.DoesNotContain("Top-up is not pending", errAfterConfirm ?? "", StringComparison.OrdinalIgnoreCase);
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li:not(.pending-empty)')");
         await page.WaitForTimeoutAsync(500);
         var errAfterRefresh = await page.TextContentAsync("#error");
         Assert.Contains("این مورد قبلاً انجام شده است.", errAfterRefresh ?? "", StringComparison.Ordinal);
@@ -1847,12 +1816,12 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         (await op.PostAsJsonAsync($"/api/operator/members/customers/{customerId}/wallet/top-up",
             WalletTopUpTestJson.CardToCard(35_000, 0, "e2e-r6ad", "ad2"))).EnsureSuccessStatusCode();
         await page.EvaluateAsync("() => refreshPendingWalletTopups()");
-        await page.WaitForSelectorAsync("#pendingWalletList li");
+        await page.WaitForSelectorAsync("#pendingWalletList li:not(.pending-empty)");
         pending = await op.GetFromJsonAsync<JsonElement[]>("/api/operator/members/wallet/pending");
         var rejectId = pending![0].GetProperty("id").GetInt64();
         (await op.PostAsync($"/api/operator/members/wallet/pending/{rejectId}/reject", null)).EnsureSuccessStatusCode();
 
-        var rejectBtn = page.Locator("#pendingWalletList li").First
+        var rejectBtn = page.Locator("#pendingWalletList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "رد" });
         await rejectBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1862,7 +1831,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var errAfterReject = await page.TextContentAsync("#error");
         Assert.Contains("این مورد قبلاً انجام شده است.", errAfterReject ?? "", StringComparison.Ordinal);
         Assert.DoesNotContain("Top-up is not pending", errAfterReject ?? "", StringComparison.OrdinalIgnoreCase);
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingWalletList li:not(.pending-empty)')");
     }
 
     [Fact]
@@ -1887,17 +1856,11 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         var opClient = await LoginOperatorClientAsync();
         var page = await LoginAsync(opClient);
-        var prompts = new Queue<string>(["80000", "", "", "80000", "", ""]);
-        page.Dialog += async (_, d) =>
-        {
-            var v = prompts.Count > 0 ? prompts.Dequeue() : "";
-            await d.AcceptAsync(v);
-        };
 
         await page.ClickAsync(".tile[data-station-id='PC-R6AD']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         long confirmLineId;
         using (var scope = factory.Services.CreateScope())
@@ -1908,7 +1871,7 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         (await opClient.PostAsync($"/api/operator/payments/{confirmLineId}/confirm", null)).EnsureSuccessStatusCode();
 
-        var confirmBtn = page.Locator("#pendingC2cList li").First
+        var confirmBtn = page.Locator("#pendingC2cList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "تأیید" });
         await confirmBtn.ClickAsync();
         await page.WaitForFunctionAsync(
@@ -1918,12 +1881,12 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
         var errAfterConfirm = await page.TextContentAsync("#error");
         Assert.Contains("این مورد قبلاً انجام شده است.", errAfterConfirm ?? "", StringComparison.Ordinal);
         Assert.DoesNotContain("Payment is not pending", errAfterConfirm ?? "", StringComparison.OrdinalIgnoreCase);
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li:not(.pending-empty)')");
 
         await page.ClickAsync(".tile[data-station-id='PC-R6AD2']");
-        await page.ClickAsync("#addC2cLineBtn");
+        await AddC2cPaymentLineViaCpLayerAsync(page);
         await page.ClickAsync("#confirmBtn");
-        await page.WaitForSelectorAsync("#pendingC2cList li");
+        await page.WaitForSelectorAsync("#pendingC2cList li:not(.pending-empty)");
 
         long rejectLineId;
         using (var scope2 = factory.Services.CreateScope())
@@ -1934,17 +1897,22 @@ public sealed class OperatorPanelE2eTests(GameClubWebApplicationFactory factory)
 
         (await opClient.PostAsync($"/api/operator/payments/{rejectLineId}/reject", null)).EnsureSuccessStatusCode();
 
-        var rejectBtn = page.Locator("#pendingC2cList li").First
+        var rejectBtn = page.Locator("#pendingC2cList li:not(.pending-empty)").First
             .GetByRole(AriaRole.Button, new() { Name = "رد" });
         await rejectBtn.ClickAsync();
+        // S51-04: reject is confirm-first (cpConfirm); error while busy paints in-layer (C7/N9)
+        await page.WaitForSelectorAsync(".cp-panel:not(.hidden)");
+        await page.ClickAsync("[data-cp='primary']");
         await page.WaitForFunctionAsync(
-            "() => document.getElementById('error').textContent.includes('قبلاً انجام شده')",
+            "() => ((document.querySelector('[data-cp=\"server-error\"]')?.textContent || '') + (document.getElementById('error')?.textContent || '')).includes('قبلاً انجام شده')",
             null,
             new() { Timeout = 10_000 });
-        var errAfterReject = await page.TextContentAsync("#error");
-        Assert.Contains("این مورد قبلاً انجام شده است.", errAfterReject ?? "", StringComparison.Ordinal);
-        Assert.DoesNotContain("Payment is not pending", errAfterReject ?? "", StringComparison.OrdinalIgnoreCase);
-        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li')");
+        var layerErr = await page.Locator("[data-cp='server-error']").TextContentAsync();
+        var errAfterReject = (layerErr ?? "") + (await page.TextContentAsync("#error") ?? "");
+        Assert.Contains("این مورد قبلاً انجام شده است.", errAfterReject, StringComparison.Ordinal);
+        Assert.DoesNotContain("Payment is not pending", errAfterReject, StringComparison.OrdinalIgnoreCase);
+        await page.ClickAsync("[data-cp='cancel']");
+        await page.WaitForFunctionAsync("() => !document.querySelector('#pendingC2cList li:not(.pending-empty)')");
     }
 
     [Fact]

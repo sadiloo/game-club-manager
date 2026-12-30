@@ -37,7 +37,9 @@ public sealed record WalletSettings(
     bool AllowPcWhileInDebt,
     DebtPolicy Debt,
     bool GraceMinuteEnabled = true,
-    bool ApplyDiscountsToPc = false)
+    bool ApplyDiscountsToPc = false,
+    bool PcOvershootWriteOffEnabled = true,
+    long? PcOvershootWriteOffCapToman = null)
 {
     public WalletSettings(WalletMode mode, bool allowPcWhileInDebt = false)
         : this(mode, allowPcWhileInDebt, DebtPolicy.None, true, false)
@@ -169,18 +171,24 @@ public static class CustomerPlay
 
         var inDebt = money < 0;
         var spendable = money > 0 ? money : 0;
+        // ADJ-2: null CapToman → unlimited (legacy Billing callers). Branch mapper sets CapToman=0 default.
+        PcOvershootWriteOffCap? writeOffCap = account.Settings.PcOvershootWriteOffCapToman is long capToman
+            ? new PcOvershootWriteOffCap(account.Settings.PcOvershootWriteOffEnabled, capToman)
+            : null;
         var settled = AccountSettlement.Settle(
             charge,
             new PcAccount(account.Id, spendable),
             billing,
             account.Settings.GraceMinuteEnabled && !inDebt,
             discount,
-            shortfallIsUncovered: inDebt);
+            shortfallIsUncovered: inDebt,
+            writeOffCap);
 
         var debit = settled.MoneyConsumedToman;
+        var counterExcess = settled.BilledOvershootExcessToman;
         Invoice? invoice = null;
         var graceWaived = settled.Grace?.WaivedToman ?? 0;
-        if (debit > 0 || graceWaived > 0 || settled.WriteOffToman > 0 || settled.DiscountToman > 0)
+        if (debit > 0 || counterExcess > 0 || graceWaived > 0 || settled.WriteOffToman > 0 || settled.DiscountToman > 0)
         {
             var when = issuedAt ?? (charge.Lines.Count > 0 ? charge.Lines[charge.Lines.Count - 1].End : default);
             if (when == default)
@@ -190,9 +198,10 @@ public static class CustomerPlay
 
             when = TehranTime.Ensure(when);
             invoice = PcInvoice(charge, settled, when);
-            if (invoice.PayableToman != debit)
+            // Wallet debit is MoneyConsumed only; payable may also include counter billed excess (AC-7).
+            if (invoice.PayableToman != debit + counterExcess)
             {
-                throw new BillingException(BillingErrors.InvalidMoney, "PC invoice payable does not match the balance debit.");
+                throw new BillingException(BillingErrors.InvalidMoney, "PC invoice payable does not match consumed + billed excess.");
             }
         }
 
@@ -223,7 +232,8 @@ public static class CustomerPlay
         {
             new(InvoiceLineKind.Time, "PC time", moneyGross, date),
         };
-        var payable = settled.MoneyConsumedToman;
+        // Counter collects MoneyConsumed (wallet) + BilledOvershootExcess; wallet only debits MoneyConsumed.
+        var payable = settled.MoneyConsumedToman + settled.BilledOvershootExcessToman;
         var invoiceDiscount = settled.DiscountToman;
 
         if (invoiceDiscount > 0)

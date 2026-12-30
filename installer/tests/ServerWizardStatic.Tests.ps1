@@ -10,8 +10,12 @@
         $script:Inc | Should -Match "WebView2 روی این رایانه نیست و همراه همین نصاب نصب می‌شود"
     }
 
-    It "backup same-drive orange warning (§1.7)" {
-        $script:Inc | Should -Match "این پوشه روی همان دیسک پشتیبان اصلی است"
+    It "first-install welcome uses the locked 057 sentence" {
+        $script:Inc | Should -Match "پس از پایان نصب، در اولین اجرای پنل روی همین رایانه، حساب‌های مدیر و اپراتور را می‌سازید"
+    }
+
+    It "shows the Welcome page so the locked Q1 copy is visible" {
+        $script:Iss | Should -Match "(?m)^DisableWelcomePage=no\s*$"
     }
 
     It "postinstall phases run from ssPostInstall Exec (§1.8)" {
@@ -129,5 +133,16 @@
         $many = Join-Path $PSScriptRoot "..\ci\default-pins-silent-many.json"
         $items = Get-Content -LiteralPath $many -Raw | ConvertFrom-Json
         @($items).Count | Should -BeGreaterOrEqual 6
+    }
+
+    It "finish page uses approved Persian copy and Shell launch" {
+        $script:Iss | Should -Not -Match "TODO_UIUX"
+        $script:Iss | Should -Match ([regex]::Escape("persian.inst_server_finish_ipLabel=آدرس سرور در شبکهٔ محلی (برای ورود از کیوسک‌ها و گوشی):"))
+        $script:Iss | Should -Match ([regex]::Escape("persian.inst_server_finish_dhcpNote=اگر آدرس IP این رایانه به‌صورت خودکار (DHCP) تغییر کند، اتصال کیوسک‌ها قطع می‌شود؛ بهتر است در تنظیمات شبکه یا مودم برای سرور IP ثابت تنظیم کنید."))
+        $script:Iss | Should -Match "باز کردن چک‌پوینت"
+        $script:Iss | Should -Match "Check: ShellExeExists"
+        $script:Iss | Should -Match "\{autodesktop\}"
+        $icons = [regex]::Match($script:Iss, '(?ms)^\[Icons\]\r?\n(.*?)(?=^\[|\z)').Groups[1].Value
+        $icons | Should -Not -Match "\{userdesktop\}"
     }
 }

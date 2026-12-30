@@ -15,6 +15,32 @@ public static class PilotSeed
 
     public const string PcVipBandId = "pc-vip-special-hours";
 
+    public const string ConsoleGroupId = "console";
+
+    public const string TableGroupId = "table";
+
+    public const string ConsoleSpecialBandId = "console-special-hours";
+
+    public const string TableSpecialBandId = "table-special-hours";
+
+    public static bool IsConsoleOrTableGroup(string groupId)
+        => string.Equals(groupId, ConsoleGroupId, StringComparison.Ordinal)
+            || string.Equals(groupId, TableGroupId, StringComparison.Ordinal);
+
+    public static TimeBand ConsoleSpecialHours { get; } = new(
+        ConsoleSpecialBandId,
+        ConsoleGroupId,
+        "Console special hours 00:00–08:30",
+        GameTimerReference.SpecialStart,
+        GameTimerReference.SpecialEnd);
+
+    public static TimeBand TableSpecialHours { get; } = new(
+        TableSpecialBandId,
+        TableGroupId,
+        "Table special hours 00:00–08:30",
+        GameTimerReference.SpecialStart,
+        GameTimerReference.SpecialEnd);
+
     /// <summary>Pilot PC normal hourly rate, toman. Not a Game Timer price.</summary>
     public const long PcNormalHourly = 80_000;
 

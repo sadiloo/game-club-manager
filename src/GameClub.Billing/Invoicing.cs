@@ -829,6 +829,45 @@ public static class InvoiceCalculator
         return (invoice, allocation);
     }
 
+    /// <summary>
+    /// Unified whole-bill collect (S51-10). Always propagates allocation.PayableToman
+    /// (RoundedPayable) even when allocation is invalid (C9 / M-29).
+    /// </summary>
+    public static (Invoice Invoice, AllocationResult Allocation) Collect(
+        InvoiceRequest request,
+        IReadOnlyList<Tender> tenders,
+        PaymentRoundingPolicy rounding,
+        IReadOnlyList<MemberWallet>? wallets = null,
+        DebtPolicy? walletDebt = null,
+        WalletPocket? pcBalance = null)
+    {
+        var priced = Calculate(request with { Rounding = RoundingPolicy.Off });
+        var nets = PayableNets(request, priced.NetBeforeRoundingToman);
+        var allocation = PaymentAllocator.Allocate(nets, tenders, rounding, wallets, walletDebt, pcBalance);
+        var date = TehranTime.Date(request.IssuedAt);
+        var lines = new List<InvoiceLine>();
+        foreach (var line in priced.Lines)
+        {
+            if (line.Kind != InvoiceLineKind.Rounding)
+            {
+                lines.Add(line);
+            }
+        }
+
+        if (allocation.RoundingToman != 0)
+        {
+            lines.Add(new InvoiceLine(InvoiceLineKind.Rounding, "Rounding", allocation.RoundingToman, date));
+        }
+
+        var invoice = priced with
+        {
+            Lines = lines,
+            RoundingToman = allocation.RoundingToman,
+            PayableToman = allocation.PayableToman,
+        };
+        return (invoice, allocation);
+    }
+
     private static PayableLine[] PayableNets(InvoiceRequest request, long net)
     {
         var rows = new List<(string? Group, bool Pc, bool Time, long Gross)>();

@@ -80,6 +80,8 @@ public static class ServerApplication
             }
         }
 
+        _ = OperatorAuthService.ResolveSessionLifetime(builder.Configuration["OperatorSessionLifetime"]);
+
         builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
         var app = builder.Build();
@@ -111,6 +113,7 @@ public static class ServerApplication
                 db,
                 builder.Configuration,
                 allowDefaultDevelopmentUsers: AllowDefaultDevelopmentUsers(builder.Environment.IsDevelopment(), isolatedTestCs));
+            await BackupSettingsService.ImportSidecarIfUnsetAsync(db, builder.Configuration);
             await Program.ApplyAuditImmutabilityAsync(db);
         }
 
@@ -149,8 +152,11 @@ public static class ServerApplication
         builder.Services.AddSwaggerGen();
         builder.Services.AddSingleton<IOperatorPanelNotifier, OperatorPanelNotifier>();
         builder.Services.AddSingleton<IClock, SystemClock>();
+        builder.Services.AddSingleton<IKioskServerProcessStartClock, KioskServerProcessStartClock>();
         builder.Services.AddOptions<PcSpecialBandHarnessOptions>();
+        builder.Services.AddOptions<ManualSettleLockOptions>();
         builder.Services.AddScoped<OperatorContext>();
+        builder.Services.AddScoped<AuditActorContext>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<OperatorPolicies>();
         builder.Services.Configure<DeadPcSweepOptions>(builder.Configuration.GetSection(DeadPcSweepOptions.SectionName));
@@ -171,10 +177,20 @@ public static class ServerApplication
         builder.Services.AddSingleton<PanelLoginClientIpPolicyState>();
         builder.Services.AddSingleton<LoginAttemptTracker>();
         builder.Services.AddScoped<PanelLoginIpLockSettingsService>();
+        builder.Services.AddScoped<RoundingSettingsService>();
         builder.Services.AddScoped<PanelLoginLockAdminService>();
         builder.Services.AddHostedService<PanelLoginIpLockSettingsBootstrap>();
+        builder.Services.AddSingleton<OperatorSessionRevocationStore>();
         builder.Services.AddScoped<OperatorAuthService>();
         builder.Services.AddScoped<OperatorUserService>();
+        builder.Services.AddScoped<OperatorUserAdminService>();
+        builder.Services.AddScoped<OperatorStationAdminService>();
+        builder.Services.AddScoped<ConsoleTableRateAdminService>();
+        builder.Services.AddScoped<SessionTransferPreviewService>();
+        builder.Services.AddScoped<StationStartQuoteService>();
+        builder.Services.AddScoped<GameClub.Server.Setup.FirstRunSetupService>();
+        builder.Services.AddSingleton<IBackupFilesystemProbe, RealBackupFilesystemProbe>();
+        builder.Services.AddScoped<BackupSettingsService>();
         builder.Services.AddScoped<DestinationCardService>();
         builder.Services.AddScoped<OperatorCatalogService>();
         builder.Services.AddScoped<OperatorBuffetSaleService>();

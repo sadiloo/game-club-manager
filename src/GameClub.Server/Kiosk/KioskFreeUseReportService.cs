@@ -8,7 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GameClub.Server.Kiosk;
 
-public sealed class KioskFreeUseReportService(AppDbContext db, OperatorContext op, IClock clock)
+public sealed class KioskFreeUseReportService(
+    AppDbContext db,
+    OperatorContext op,
+    IClock clock,
+    IKioskServerProcessStartClock processStart)
 {
     public async Task<object> ReportAsync(DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
@@ -44,7 +48,7 @@ public sealed class KioskFreeUseReportService(AppDbContext db, OperatorContext o
         foreach (var entity in entities)
         {
             var lastSeen = lastContactByDevice.GetValueOrDefault(entity.KioskDeviceId);
-            var view = KioskFreeUseReadModel.ForReportRow(entity, lastSeen, nowUtc);
+            var view = KioskFreeUseReadModel.ForReportRow(entity, lastSeen, nowUtc, processStart.ProcessStartedUtc);
             totalSeconds += view.DurationSeconds;
 
             if (entity.EndedAtUtc is null)

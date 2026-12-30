@@ -733,7 +733,11 @@ public sealed class WindowsKioskServerIntegrationTests
                 new DateTimeOffset(evidence.SessionStartedAtUtc, TimeSpan.Zero),
                 evidence.CheckpointAtUtc,
                 new DateTimeOffset(poweredSpanEndUtc, TimeSpan.Zero));
-            Assert.Equal(evidence.ExpectedCollectibleToman, evidence.PendingBillCollectibleToman);
+            // PR #113 AC-1: pure wallet (BalanceOnly) PC session — pending bill collectible stays unrounded.
+            var unroundedPayableToman = evidence.ExpectedCollectibleToman;
+            Assert.True(unroundedPayableToman > 0, "outage math must yield a positive unrounded payable");
+            Assert.Equal(unroundedPayableToman, evidence.PendingBillCollectibleToman);
+            Assert.Equal(0, evidence.PendingBillCollectibleToman - unroundedPayableToman);
         }
         finally
         {
@@ -1237,7 +1241,64 @@ public sealed class WindowsIntegrationApplicationFactory : GameClubWebApplicatio
 {
     public WindowsIntegrationApplicationFactory()
     {
-        HarnessPcSpecialBand = GameClub.Server.Testing.PcSpecialBandHarnessSchedule.OptionsForBand("day");
+        // The in-process server uses the reset clock, even when CI runs at night.
+        // Keep the entire backdated one-hour session in the day tariff.
+        var reset = S3TestHelpers.ResetUtc.UtcDateTime;
+        var dayBand = PcSpecialBandHarnessSchedule.BandAwayFromUtcWindow(
+            reset.AddMinutes(-71), reset, TimeSpan.FromHours(3));
+        HarnessPcSpecialBand = PcSpecialBandHarnessSchedule.ToOptions(dayBand);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            // OOP TestHost children inherit the rewritten GAMECLUB_TEST_DATABASE (minted name).
+            // Kill them before base drops that DB — a surviving child's Migrator.Create recreates it.
+            KillTrackedOwnedServersForDbTeardown();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static void KillTrackedOwnedServersForDbTeardown()
+    {
+        foreach (var pid in KioskLiveServerRegistry.GetTrackedProcessIds())
+        {
+            try
+            {
+                var proc = Process.GetProcessById(pid);
+                if (!proc.HasExited)
+                {
+                    KioskLiveServerRegistry.LogServerKill(pid, "factory_dispose_before_db_drop");
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(15_000);
+                }
+            }
+            catch (ArgumentException)
+            {
+                // already gone
+            }
+            catch (InvalidOperationException)
+            {
+                // already gone
+            }
+            finally
+            {
+                try
+                {
+                    var proc = Process.GetProcessById(pid);
+                    if (proc.HasExited)
+                    {
+                        KioskLiveServerRegistry.Unregister(pid);
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    KioskLiveServerRegistry.Unregister(pid);
+                }
+            }
+        }
     }
 }
 

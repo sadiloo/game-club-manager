@@ -99,6 +99,9 @@ public sealed class B2BurntAfterGraceServerTests(GameClubWebApplicationFactory f
             var customer = new Data.Entities.CustomerEntity { Id = Guid.NewGuid(), Name = "B2Ex1", Mobile = "09128001833", CreatedAtUtc = DateTime.UtcNow };
             db.Customers.Add(customer);
             db.CustomerMembers.Add(new Data.Entities.CustomerMemberEntity { CustomerId = customer.Id, RealToman = 1_833 });
+            var settings = await db.BranchMemberSettings.SingleAsync();
+            settings.PcOvershootWriteOffEnabled = true;
+            settings.PcOvershootWriteOffCapToman = 1_000_000_000;
             await db.SaveChangesAsync();
             await scope.ServiceProvider.GetRequiredService<KioskCustomerAuthService>().SetCredentialAsync(customer.Id, "b2ex1", "pass", default);
         }

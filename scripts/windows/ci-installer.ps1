@@ -8,6 +8,7 @@ $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $root
 
 Import-Module (Join-Path $root "installer/tools/CheckpointInstall.Common.psm1") -Force
+. (Join-Path $root "installer/tools/Get-CheckpointInnoMinimumFileBytes.ps1")
 
 $manifestPath = Join-Path $root "artifacts/installer/ci-acceptance-manifest.json"
 if ($Phase -eq "Acceptance") {
@@ -25,6 +26,7 @@ if ($Phase -eq "Acceptance") {
     $serverHigh = $manifest.ServerHigh
     $serverHigh2 = $manifest.ServerHigh2
     $serverHighHooks = $manifest.ServerHighHooks
+    $serverLegacy = $manifest.ServerLegacy
     $kioskLow = $manifest.KioskLow
     $kioskHigh = $manifest.KioskHigh
     $kioskHighHooks = $manifest.KioskHighHooks
@@ -53,9 +55,10 @@ $high2Version = if ($appVersion -match "^(\d+)\.(\d+)\.(\d+)$") {
 } else { "$appVersion.1" }
 
 $stageServer = Join-Path $root "artifacts/installer/stage-server"
+$stageShell = Join-Path $root "artifacts/installer/stage-shell"
 $stageKiosk = Join-Path $root "artifacts/installer/stage-kiosk"
 $stageGuard = Join-Path $root "artifacts/installer/stage-guard"
-foreach ($d in @($stageServer, $stageKiosk, $stageGuard)) {
+foreach ($d in @($stageServer, $stageShell, $stageKiosk, $stageGuard)) {
     if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
@@ -76,9 +79,9 @@ $shellProj = Join-Path $root "src/GameClub.Shell/GameClub.Shell.csproj"
 if (Test-Path -LiteralPath $shellProj) {
     Invoke-DotnetPublish @(
         "publish", $shellProj,
-        "-c", "Release", "-r", "win-x64", "--self-contained", "true",
-        "-o", $stageServer, "--nologo"
-    ) -Label "publish shell win-x64"
+        "-c", "Release", "-f", "net48",
+        "-o", $stageShell, "--nologo"
+    ) -Label "publish shell net48"
 } else {
     Write-Host "ci-installer: GameClub.Shell not present (out of scope); server-only payload"
 }
@@ -148,6 +151,7 @@ $staticTests = @(
     "IssAppVersionStatic.Tests.ps1",
     "KioskInstallStatic.Tests.ps1",
     "BackupDailyTehran.Tests.ps1",
+    "BackupDailySettings.Tests.ps1",
     "PowerShell51InstallerStatic.Tests.ps1",
     "PostinstallPhaseExitCodes.Tests.ps1",
     "UpgradeRestoreNoDumpStatic.Tests.ps1",
@@ -155,10 +159,22 @@ $staticTests = @(
     "ServerWizardStatic.Tests.ps1",
     "InstallerAcceptanceHarness.Tests.ps1",
     "ServerPayloadStatic.Tests.ps1",
+    "ShellIsolationStatic.Tests.ps1",
     "StagedPayloadEncoding.Tests.ps1",
     "ServerFinishLanStatic.Tests.ps1",
     "KioskTrustFileAcl.Tests.ps1",
-    "KioskTrustPaths.Tests.ps1"
+    "KioskTrustPaths.Tests.ps1",
+    "CheckpointRandomPassword.Tests.ps1",
+    "WindowsLocalUserPassword.Tests.ps1",
+    "CheckpointInstallLayout.Tests.ps1",
+    "SetupFailureRecordPath.Tests.ps1",
+    "UnifiedDataDirsUninstall.Tests.ps1",
+    "UninstallPurgeData.Tests.ps1",
+    "InnoScriptRealWindowsGuards.Tests.ps1",
+    "CheckpointServerDiskSpaceStatic.Tests.ps1",
+    "BrandLogoWindows.Tests.ps1",
+    "CheckpointCounterAppNameStatic.Tests.ps1",
+    "Ps51ShortTempPath.Tests.ps1"
 )
 $onDisk = @(Get-ChildItem -LiteralPath (Join-Path $root "installer/tests") -Filter "*.Tests.ps1" -File | ForEach-Object { $_.Name })
 $notListed = @($onDisk | Where-Object { $staticTests -notcontains $_ })
@@ -170,6 +186,15 @@ $staticTestRequiredLines = @{
     "BackupRestoreConfig.Tests.ps1" = @(
         '^BackupRestoreConfig: stub self-check ok \(cmd stubs, got/want\): pg_restore --list safety=6/6 ',
         '^BackupRestoreConfig: stub self-check negative control ok \(cmd stubs\): a safety --list stub forced to 0 is reported \([2-9]\d* problems\)$'
+    )
+    "Ps51ShortTempPath.Tests.ps1" = @(
+        '^Ps51ShortTempPath: ok$'
+    )
+    "ShellIsolationStatic.Tests.ps1" = @(
+        '^ShellIsolationStatic: ok$'
+    )
+    "CheckpointCounterAppNameStatic.Tests.ps1" = @(
+        '^CheckpointCounterAppNameStatic: ok$'
     )
 }
 foreach ($name in $staticTests) {
@@ -308,6 +333,8 @@ if (-not $decision.Ok) {
     exit 1
 }
 
+$script:CheckpointInnoDiskSpaceCompileLog = New-Object System.Collections.Generic.List[object]
+
 function Invoke-IsccCompile {
     param(
         [string] $IssPath,
@@ -317,6 +344,7 @@ function Invoke-IsccCompile {
     $defines = @(
         "/DAppVersion=$Version",
         "/DStagingServerDir=$stageServer",
+        "/DStagingShellDir=$stageShell",
         "/DStagingPgDir=$(Join-Path $root 'artifacts/installer/stage-pg-trimmed')",
         "/DStagingWebView2=$(Join-Path $root 'artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')",
         "/DStagingKioskDir=$stageKiosk",
@@ -324,6 +352,25 @@ function Invoke-IsccCompile {
     )
     if ($InternalTestHooks) {
         $defines += "/DCheckpointInternalTestHooks=1"
+    }
+    $serverIssResolved = (Resolve-Path -LiteralPath (Join-Path $root "installer/server/CheckpointServer.iss")).Path
+    $issResolved = (Resolve-Path -LiteralPath $IssPath).Path
+    if ($issResolved -eq $serverIssResolved) {
+        $wv2 = Join-Path $root "artifacts/installer/stage-webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+        $modeLabel = if ($InternalTestHooks) { "hooks" } else { "release" }
+        $innoE32 = Join-Path $regEntry.InstallLocation "Setup.e32"
+        $diskSpace = Get-CheckpointExtraDiskSpaceBytes -RepoRoot $root -StagingServerDir $stageServer `
+            -StagingShellDir $stageShell -StagingWebView2 $wv2 -InnoSetupE32Path $innoE32 -LogLabel "server-$modeLabel-$Version"
+        $defines += "/DCheckpointExtraDiskSpaceBytes=$($diskSpace.Extra)"
+        Write-Host "ci-installer: CheckpointInnoMinimumFileBytes mode=$modeLabel U=$($diskSpace.U) Extra=$($diskSpace.Extra) UninstReserve=$($diskSpace.UninstReserve)"
+        [void]$script:CheckpointInnoDiskSpaceCompileLog.Add([ordered]@{
+                Mode                  = $modeLabel
+                Version               = $Version
+                U                     = "$($diskSpace.U)"
+                Extra                 = "$($diskSpace.Extra)"
+                UninstReserve         = "$($diskSpace.UninstReserve)"
+                EstimatedMinimumSpace = "$($diskSpace.EstimatedMinimumSpace)"
+            })
     }
     Write-Host "ci-installer: iscc $IssPath AppVersion=$Version"
     $compileLog = & $realIscc $defines $IssPath 2>&1 | Out-String
@@ -336,6 +383,19 @@ function Invoke-IsccCompile {
 $serverIss = Join-Path $root "installer/server/CheckpointServer.iss"
 $kioskIss = Join-Path $root "installer/kiosk/CheckpointKiosk.iss"
 
+$legacyRoot = Join-Path $root "artifacts/installer/legacy-main"
+if (Test-Path -LiteralPath $legacyRoot) { Remove-Item -LiteralPath $legacyRoot -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $legacyRoot | Out-Null
+& git -C $root archive 7c3d1e3742d0eeda2d8d2a8e7e75e0425e58b142 installer docs/install/server-install.fa.md | tar -x -C $legacyRoot
+if ($LASTEXITCODE -ne 0) { throw "ci-installer: git archive of main legacy installer failed" }
+foreach ($rel in @("artifacts/installer/stage-server", "artifacts/installer/stage-shell", "artifacts/installer/stage-pg-trimmed", "artifacts/installer/stage-webview2")) {
+    $src = Join-Path $root $rel
+    $dst = Join-Path $legacyRoot $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null
+    Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+}
+$legacyIss = Join-Path $legacyRoot "installer/server/CheckpointServer.iss"
+$serverLegacy = Invoke-IsccCompile -IssPath $legacyIss -Version $lowVersion
 $serverLow = Invoke-IsccCompile -IssPath $serverIss -Version $lowVersion
 $serverHigh = Invoke-IsccCompile -IssPath $serverIss -Version $appVersion
 $serverHigh2 = Invoke-IsccCompile -IssPath $serverIss -Version $high2Version
@@ -346,6 +406,13 @@ Invoke-StagedPayloadPs51Check -Label "hooks"
 $serverHighHooks = Invoke-IsccCompile -IssPath $serverIss -Version $appVersion -InternalTestHooks
 $kioskHighHooks = Invoke-IsccCompile -IssPath $kioskIss -Version $appVersion -InternalTestHooks
 Sync-InstallerStagedTools -Mode Release
+
+$diskSpaceManifestPath = Join-Path $root "artifacts/installer/checkpoint-inno-disk-space.json"
+@{
+    MinimumSpaceBytes = "$CheckpointMinimumSpaceBytes"
+    Compiles          = $script:CheckpointInnoDiskSpaceCompileLog.ToArray()
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $diskSpaceManifestPath -Encoding UTF8
+Write-Host "ci-installer: wrote $diskSpaceManifestPath"
 
 foreach ($outPath in @($serverLow, $serverHigh, $serverHigh2, $serverHighHooks, $kioskLow, $kioskHigh, $kioskHighHooks)) {
     $len = (Get-Item -LiteralPath $outPath).Length
@@ -363,6 +430,7 @@ New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
     ServerHigh     = $serverHigh
     ServerHigh2    = $serverHigh2
     ServerHighHooks = $serverHighHooks
+    ServerLegacy   = $serverLegacy
     KioskLow       = $kioskLow
     KioskHigh      = $kioskHigh
     KioskHighHooks = $kioskHighHooks

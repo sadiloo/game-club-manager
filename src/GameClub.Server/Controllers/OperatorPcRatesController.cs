@@ -54,18 +54,18 @@ public sealed class OperatorPcRatesController(
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
         }
 
-        var onlineDay = ParseRequiredPcRate(onlineDayEl);
-        var onlineNight = ParseRequiredPcRate(onlineNightEl);
+        var onlineDay = OperatorStrictMoneyJson.ParseRequiredPcRate(onlineDayEl);
+        var onlineNight = OperatorStrictMoneyJson.ParseRequiredPcRate(onlineNightEl);
         long? offlineDay = null;
         long? offlineNight = null;
         if (body.TryGetProperty("offlineDay", out var offDayEl))
         {
-            offlineDay = GameRateTomanParser.ParseOptional(offDayEl, "عدد معتبر وارد کنید.");
+            offlineDay = OperatorStrictMoneyJson.ParseOptionalPcRate(offDayEl);
         }
 
         if (body.TryGetProperty("offlineNight", out var offNightEl))
         {
-            offlineNight = GameRateTomanParser.ParseOptional(offNightEl, "عدد معتبر وارد کنید.");
+            offlineNight = OperatorStrictMoneyJson.ParseOptionalPcRate(offNightEl);
         }
 
         if (offlineDay.HasValue != offlineNight.HasValue)
@@ -78,8 +78,6 @@ public sealed class OperatorPcRatesController(
         await UpsertLineAsync(groupId, PlayMode.Online, null, true, onlineNight, ct);
         if (offlineDay is long offDay && offlineNight is long offNight)
         {
-            ValidatePcRate(offDay);
-            ValidatePcRate(offNight);
             await UpsertLineAsync(groupId, PlayMode.Offline, 1, false, offDay, ct);
             await UpsertLineAsync(groupId, PlayMode.Offline, 1, true, offNight, ct);
         }
@@ -89,21 +87,6 @@ public sealed class OperatorPcRatesController(
         await audit.AppendAsync("rate.change", new { groupId, before, after, actor = context.UserId }, ct);
         await db.SaveChangesAsync(ct);
         return Ok(after);
-    }
-
-    private static long ParseRequiredPcRate(JsonElement value)
-    {
-        var toman = GameRateTomanParser.ParseRequired(value, "عدد معتبر وارد کنید.");
-        ValidatePcRate(toman);
-        return toman;
-    }
-
-    private static void ValidatePcRate(long toman)
-    {
-        if (toman > OperatorMoneyValidation.MaxToman)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_rate", "عدد معتبر وارد کنید.");
-        }
     }
 
     private void RequireManager()

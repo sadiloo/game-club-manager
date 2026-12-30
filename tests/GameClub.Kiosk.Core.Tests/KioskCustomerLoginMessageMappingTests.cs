@@ -143,8 +143,7 @@ public sealed class KioskCustomerLoginMessageMappingTests
             signalRAutoReconnecting: false,
             pairingJustFailed: false,
             consecutiveHeartbeatFailures: 2,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             lastErrorDetail: null);
         var error = KioskLoginUserMessages.DisplayText(KioskLoginUserMessages.Keys.Timeout);
         var first = KioskStatusPresentationBuilder.Build(lockState, error, null).ToCombinedText();

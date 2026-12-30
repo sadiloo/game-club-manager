@@ -1,0 +1,35 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="784a4504-88cc-40ea-a203-0652867e5211" name="@cursor 2026-12-08 01:10:54" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-08T01:10:54.6256100+00:00" queuing="2026-12-08T01:10:54.6256100+00:00" start="2026-12-08T01:10:54.0532644+00:00" finish="2026-12-08T01:10:54.6296218+00:00" />
+  <TestSettings name="default" id="832b1032-21e9-4a0e-a985-2b26e72813d7">
+    <Deployment runDeploymentRoot="_cursor_2026-12-08_01_10_54" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="905def5f-9dab-4356-8dd6-abc2e5c4abaf" testId="50dd1af3-5bdb-949a-5c11-1913033af079" testName="GameClub.Shell.Tests.ShellBlankRaceArtifactReporterTests.archive_failure_without_prior_test_failure_writes_infra_marker_without_throw" computerName="cursor" duration="00:00:00.0029004" startTime="2026-12-08T01:10:54.5376620+00:00" endTime="2026-12-08T01:10:54.5376781+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="905def5f-9dab-4356-8dd6-abc2e5c4abaf" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="GameClub.Shell.Tests.ShellBlankRaceArtifactReporterTests.archive_failure_without_prior_test_failure_writes_infra_marker_without_throw" storage="/agent/repos/game-club-manager/tests/gameclub.shell.tests/bin/release/net10.0/gameclub.shell.tests.dll" id="50dd1af3-5bdb-949a-5c11-1913033af079">
+      <Execution id="905def5f-9dab-4356-8dd6-abc2e5c4abaf" />
+      <TestMethod codeBase="/agent/repos/game-club-manager/tests/GameClub.Shell.Tests/bin/Release/net10.0/GameClub.Shell.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="GameClub.Shell.Tests.ShellBlankRaceArtifactReporterTests" name="archive_failure_without_prior_test_failure_writes_infra_marker_without_throw" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="50dd1af3-5bdb-949a-5c11-1913033af079" executionId="905def5f-9dab-4356-8dd6-abc2e5c4abaf" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.07]   Discovering: GameClub.Shell.Tests
+[xUnit.net 00:00:00.13]   Discovered:  GameClub.Shell.Tests
+[xUnit.net 00:00:00.13]   Starting:    GameClub.Shell.Tests
+[xUnit.net 00:00:00.17]   Finished:    GameClub.Shell.Tests
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>
+

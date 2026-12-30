@@ -1,10 +1,14 @@
 ﻿# Apply default-pin replacements during upgrade (OQ-2); pins never logged.
 param(
     [Parameter(Mandatory)][string]$PinsFile,
-    [string]$ServerExe = "C:\Program Files\Checkpoint\Server\GameClub.Server.exe"
+    [string]$ServerExe = ""
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($ServerExe)) {
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $ServerExe = Join-Path (Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot).ServerDir "GameClub.Server.exe"
+}
 if (-not (Test-Path -LiteralPath $PinsFile)) {
     throw "PinsFile missing: $PinsFile"
 }

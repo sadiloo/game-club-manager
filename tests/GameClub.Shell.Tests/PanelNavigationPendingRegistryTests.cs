@@ -14,25 +14,27 @@ public sealed class PanelNavigationPendingRegistryTests
     public void oldest_pending_loopback_panel_navigation_tracks_age_by_start_time()
     {
         var registry = new PanelNavigationPendingRegistry();
-        var t0 = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
-        registry.RecordNavigationStarting(1, "data:text/html,offline", t0);
-        registry.RecordNavigationStarting(2, "http://127.0.0.1:5000/operator/", t0.AddSeconds(-12));
-        registry.RecordNavigationStarting(3, "http://127.0.0.1:5000/operator/other", t0.AddSeconds(-5));
+        var clock = new FakeMonotonicClock { NowMs = 12_000 };
+        registry.RecordNavigationStarting(1, "data:text/html,offline", 12_000);
+        registry.RecordNavigationStarting(2, "http://127.0.0.1:5000/operator/", 0);
+        registry.RecordNavigationStarting(3, "http://127.0.0.1:5000/operator/other", 7_000);
 
         Assert.True(registry.TryGetOldestPendingLoopbackPanelNavigation(
             IsLoopbackPanel,
-            t0,
+            clock,
+            clock.NowMs,
             out var age,
             out var id));
         Assert.Equal(2ul, id);
         Assert.Equal(TimeSpan.FromSeconds(12), age);
     }
+
     [Fact]
     public void orphan_navigation_id_completion_is_ignored_and_does_not_remove_other_entries()
     {
         var registry = new PanelNavigationPendingRegistry();
-        registry.RecordNavigationStarting(1, "http://127.0.0.1:5000/operator/", DateTime.UtcNow);
-        registry.RecordNavigationStarting(2, "http://127.0.0.1:5000/operator/other", DateTime.UtcNow);
+        registry.RecordNavigationStarting(1, "http://127.0.0.1:5000/operator/", 0);
+        registry.RecordNavigationStarting(2, "http://127.0.0.1:5000/operator/other", 0);
 
         Assert.False(registry.TryTakeNavigationCompleted(99, out _));
         Assert.Equal(2, registry.PendingCount);
@@ -49,8 +51,8 @@ public sealed class PanelNavigationPendingRegistryTests
     public void shared_operator_prefix_navigations_match_by_navigation_id_not_prefix()
     {
         var registry = new PanelNavigationPendingRegistry();
-        registry.RecordNavigationStarting(10, "http://127.0.0.1:5000/operator/index.html", DateTime.UtcNow);
-        registry.RecordNavigationStarting(11, "http://127.0.0.1:5000/operator/second", DateTime.UtcNow);
+        registry.RecordNavigationStarting(10, "http://127.0.0.1:5000/operator/index.html", 0);
+        registry.RecordNavigationStarting(11, "http://127.0.0.1:5000/operator/second", 0);
 
         Assert.True(registry.TryTakeNavigationCompleted(10, out var first));
         Assert.True(registry.TryTakeNavigationCompleted(11, out var second));
@@ -63,15 +65,15 @@ public sealed class PanelNavigationPendingRegistryTests
     public void missing_navigation_completed_ages_out_at_deadline_so_new_panel_nav_is_not_deferred()
     {
         var registry = new PanelNavigationPendingRegistry();
-        var t0 = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
-        registry.RecordNavigationStarting(7, "http://127.0.0.1:5000/operator/", t0);
+        var clock = new FakeMonotonicClock();
+        registry.RecordNavigationStarting(7, "http://127.0.0.1:5000/operator/", 0);
         var deadline = TimeSpan.FromSeconds(10);
-        var tExpire = t0.AddSeconds(10).AddMilliseconds(1);
 
-        var tMid = t0.AddSeconds(5);
+        clock.NowMs = 5_000;
         Assert.True(registry.TryGetOldestPendingLoopbackPanelNavigation(
             IsLoopbackPanel,
-            tMid,
+            clock,
+            clock.NowMs,
             out var youngAge,
             out _));
         Assert.True(
@@ -80,9 +82,11 @@ public sealed class PanelNavigationPendingRegistryTests
                 oldestPendingAge: youngAge,
                 pendingDeadline: deadline));
 
+        clock.NowMs = 10_001;
         Assert.True(registry.TryGetOldestPendingLoopbackPanelNavigation(
             IsLoopbackPanel,
-            tExpire,
+            clock,
+            clock.NowMs,
             out var age,
             out _));
         Assert.True(age >= deadline);
@@ -95,7 +99,8 @@ public sealed class PanelNavigationPendingRegistryTests
         Assert.True(registry.TryRemovePendingLoopbackNavigation(7));
         Assert.False(registry.TryGetOldestPendingLoopbackPanelNavigation(
             IsLoopbackPanel,
-            tExpire,
+            clock,
+            clock.NowMs,
             out _,
             out _));
         Assert.False(
@@ -111,7 +116,7 @@ public sealed class PanelNavigationPendingRegistryTests
         var registry = new PanelNavigationPendingRegistry();
         for (ulong id = 1; id <= 20; id++)
         {
-            registry.RecordNavigationStarting(id, $"http://127.0.0.1:5000/operator/{id}", DateTime.UtcNow);
+            registry.RecordNavigationStarting(id, $"http://127.0.0.1:5000/operator/{id}", 0);
         }
 
         Assert.Equal(20, registry.PendingCount);
@@ -122,5 +127,23 @@ public sealed class PanelNavigationPendingRegistryTests
 
         Assert.Equal(0, registry.PendingCount);
         Assert.False(registry.TryTakeNavigationCompleted(5, out _));
+    }
+
+    [Fact]
+    public void oldest_pending_selects_minimum_start_timestamp_not_newest()
+    {
+        var registry = new PanelNavigationPendingRegistry();
+        var clock = new FakeMonotonicClock { NowMs = 5_000 };
+        registry.RecordNavigationStarting(1, "http://127.0.0.1:5000/operator/a", 0);
+        registry.RecordNavigationStarting(2, "http://127.0.0.1:5000/operator/b", 2_000);
+
+        Assert.True(registry.TryGetOldestPendingLoopbackPanelNavigation(
+            IsLoopbackPanel,
+            clock,
+            clock.NowMs,
+            out var age,
+            out var id));
+        Assert.Equal(1ul, id);
+        Assert.Equal(TimeSpan.FromSeconds(5), age);
     }
 }

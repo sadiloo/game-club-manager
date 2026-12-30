@@ -9,11 +9,11 @@ namespace GameClub.Shell.Tests;
 /// <summary>
 /// Pins for the loopback panel-nav deadline timer (CI 1131: DispatcherTimer ticked at 9.985 s, the tick found the
 /// navigation "not due" and the deadline was dropped). Virtual clock + manual one-shot scheduler; no real time.
-/// The confirm step mirrors MainWindow.TryConfirmTimedOutLoopbackPanelNavigation with the real registry and policy.
+/// The confirm step mirrors LoopbackPanelNavTimeoutCoordinator.TryConfirmDue with the real registry and policy.
 /// </summary>
 public sealed class LoopbackPanelNavTimeoutTimerTests
 {
-    private static readonly DateTime T0 = new(2026, 11, 26, 5, 57, 51, DateTimeKind.Utc);
+    private const long T0Ms = 0;
     private const ulong NavId = 2;
     private const string PanelUri = "http://127.0.0.1:5000/operator/";
 
@@ -21,17 +21,17 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
     {
         public sealed class Entry : IDisposable
         {
-            public required DateTime ScheduledAt { get; init; }
+            public required long ScheduledAtMs { get; init; }
             public required TimeSpan DueIn { get; init; }
             public required Action OnFire { get; init; }
             public bool Disposed { get; private set; }
-            public DateTime DueAt => ScheduledAt + DueIn;
+            public long DueAtMs => ScheduledAtMs + (long)DueIn.TotalMilliseconds;
             public void Dispose() => Disposed = true;
         }
 
-        private readonly Func<DateTime> _now;
+        private readonly FakeMonotonicClock _clock;
 
-        public ManualScheduler(Func<DateTime> now) => _now = now;
+        public ManualScheduler(FakeMonotonicClock clock) => _clock = clock;
 
         public List<Entry> Entries { get; } = new();
 
@@ -39,7 +39,7 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
 
         public IDisposable Schedule(TimeSpan dueIn, Action onFire)
         {
-            var entry = new Entry { ScheduledAt = _now(), DueIn = dueIn, OnFire = onFire };
+            var entry = new Entry { ScheduledAtMs = _clock.NowMs, DueIn = dueIn, OnFire = onFire };
             Entries.Add(entry);
             return entry;
         }
@@ -47,7 +47,7 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
 
     private sealed class Harness
     {
-        public DateTime Now = T0;
+        public readonly FakeMonotonicClock Clock = new() { NowMs = T0Ms };
         public readonly PanelNavigationPendingRegistry Registry = new();
         public readonly HashSet<ulong> TimedOutIds = new();
         public readonly List<string> Log = new();
@@ -55,29 +55,28 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
         public readonly LoopbackPanelNavTimeoutTimer Timer;
         public bool Closed;
         public bool CycleConsumed;
-        public DateTime? OfflineShownAt;
+        public long? OfflineShownAtMs;
 
         public Harness()
         {
-            Scheduler = new ManualScheduler(() => Now);
+            Scheduler = new ManualScheduler(Clock);
             Timer = new LoopbackPanelNavTimeoutTimer(
                 Scheduler,
-                () => Now,
+                () => Clock.NowMs,
                 () => Closed,
-                () => CycleConsumed,
+                id => CycleConsumed || TimedOutIds.Contains(id),
                 TryConfirmTimedOut,
-                (DateTime utcNow, out TimeSpan age, out ulong id) =>
-                    Registry.TryGetOldestPendingLoopbackPanelNavigation(IsLoopback, utcNow, out age, out id),
+                (long now, out TimeSpan age, out ulong id) =>
+                    Registry.TryGetOldestPendingLoopbackPanelNavigation(IsLoopback, Clock, now, out age, out id),
                 (branch, reason) => Log.Add($"branch={branch} reason={reason}"));
         }
 
         private static bool IsLoopback(string uri) => uri.Contains("127.0.0.1", StringComparison.Ordinal);
 
-        // Same decision as MainWindow.TryConfirmTimedOutLoopbackPanelNavigation (fromTimer: true).
-        private bool TryConfirmTimedOut(DateTime utcNow)
+        private bool TryConfirmTimedOut(long now)
         {
             var deadline = PendingLoopbackPanelNavigationTimeoutPolicy.Deadline;
-            if (!Registry.TryGetOldestPendingLoopbackPanelNavigation(IsLoopback, utcNow, out var age, out var id)
+            if (!Registry.TryGetOldestPendingLoopbackPanelNavigation(IsLoopback, Clock, now, out var age, out var id)
                 || !PendingLoopbackPanelNavigationExpiryPolicy.HasReachedDeadline(age, deadline)
                 || !TimedOutIds.Add(id))
             {
@@ -85,25 +84,24 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
             }
 
             Registry.TryRemovePendingLoopbackNavigation(id);
-            CycleConsumed = true;
-            OfflineShownAt = utcNow; // HandleRunningPanelNavigationFailure -> panel-unavailable offline page
+            OfflineShownAtMs = now;
             return true;
         }
 
         public void StartNavigation()
         {
-            Registry.RecordNavigationStarting(NavId, PanelUri, Now);
+            Registry.RecordNavigationStarting(NavId, PanelUri, Clock.NowMs);
             CycleConsumed = false;
             Timer.Arm(NavId);
         }
 
-        /// <summary>Fires the single live timer at <paramref name="at"/> (default: exactly its due time).</summary>
-        public ManualScheduler.Entry Fire(DateTime? at = null)
+        /// <summary>Fires the single live timer at <paramref name="atMs"/> (default: exactly its due time).</summary>
+        public ManualScheduler.Entry Fire(long? atMs = null)
         {
             var live = Scheduler.Live.ToList();
             Assert.Single(live);
             var entry = live[0];
-            Now = at ?? entry.DueAt;
+            Clock.NowMs = atMs ?? entry.DueAtMs;
             entry.OnFire();
             return entry;
         }
@@ -117,9 +115,9 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
         var first = Assert.Single(h.Scheduler.Live);
         Assert.Equal(PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, first.DueIn);
 
-        h.Fire(T0 + TimeSpan.FromMilliseconds(9_985)); // DispatcherTimer 15 ms early (CI 1131)
+        h.Fire(T0Ms + 9_985); // DispatcherTimer 15 ms early (CI 1131)
 
-        Assert.Null(h.OfflineShownAt);
+        Assert.Null(h.OfflineShownAtMs);
         var rearmed = Assert.Single(h.Scheduler.Live);
         Assert.NotSame(first, rearmed);
         Assert.Equal(TimeSpan.FromMilliseconds(15), rearmed.DueIn);
@@ -128,7 +126,7 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
 
         h.Fire();
 
-        Assert.Equal(T0 + PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, h.OfflineShownAt);
+        Assert.Equal(T0Ms + (long)PendingLoopbackPanelNavigationTimeoutPolicy.Deadline.TotalMilliseconds, h.OfflineShownAtMs);
         Assert.Contains(NavId, h.TimedOutIds);
         Assert.Empty(h.Scheduler.Live);
     }
@@ -141,7 +139,7 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
 
         h.Fire();
 
-        Assert.Equal(T0 + PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, h.OfflineShownAt);
+        Assert.Equal(T0Ms + (long)PendingLoopbackPanelNavigationTimeoutPolicy.Deadline.TotalMilliseconds, h.OfflineShownAtMs);
         Assert.Single(h.Scheduler.Entries);
         Assert.Empty(h.Scheduler.Live);
         Assert.DoesNotContain(h.Log, l => l.Contains("not-due", StringComparison.Ordinal));
@@ -153,14 +151,14 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
         var h = new Harness();
         h.StartNavigation();
 
-        h.Fire(T0 + TimeSpan.FromMilliseconds(9_985));
-        h.Fire(T0 + TimeSpan.FromMilliseconds(9_999)); // re-armed tick also early
-        Assert.Null(h.OfflineShownAt);
+        h.Fire(T0Ms + 9_985);
+        h.Fire(T0Ms + 9_999); // re-armed tick also early
+        Assert.Null(h.OfflineShownAtMs);
         Assert.Equal(TimeSpan.FromMilliseconds(1), Assert.Single(h.Scheduler.Live).DueIn);
 
         h.Fire();
 
-        Assert.Equal(T0 + PendingLoopbackPanelNavigationTimeoutPolicy.Deadline, h.OfflineShownAt);
+        Assert.Equal(T0Ms + (long)PendingLoopbackPanelNavigationTimeoutPolicy.Deadline.TotalMilliseconds, h.OfflineShownAtMs);
         Assert.Empty(h.Scheduler.Live);
     }
 
@@ -171,9 +169,9 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
         h.StartNavigation();
         Assert.True(h.Registry.TryTakeNavigationCompleted(NavId, out _));
 
-        h.Fire(T0 + TimeSpan.FromMilliseconds(9_985));
+        h.Fire(T0Ms + 9_985);
 
-        Assert.Null(h.OfflineShownAt);
+        Assert.Null(h.OfflineShownAtMs);
         Assert.Empty(h.Scheduler.Live);
         Assert.Contains(h.Log, l => l.Contains("reason=no-pending", StringComparison.Ordinal));
     }
@@ -184,14 +182,14 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
         var closed = new Harness();
         closed.StartNavigation();
         closed.Closed = true;
-        closed.Fire(T0 + TimeSpan.FromMilliseconds(9_985));
+        closed.Fire(T0Ms + 9_985);
         Assert.Empty(closed.Scheduler.Live);
         Assert.Contains(closed.Log, l => l.Contains("reason=closed", StringComparison.Ordinal));
 
         var consumed = new Harness();
         consumed.StartNavigation();
         consumed.CycleConsumed = true;
-        consumed.Fire(T0 + TimeSpan.FromMilliseconds(9_985));
+        consumed.Fire(T0Ms + 9_985);
         Assert.Empty(consumed.Scheduler.Live);
         Assert.Contains(consumed.Log, l => l.Contains("reason=cycleConsumed", StringComparison.Ordinal));
     }
@@ -207,4 +205,15 @@ public sealed class LoopbackPanelNavTimeoutTimerTests
             LoopbackPanelNavTimeoutTimer.RemainingUntilDeadline(
                 TimeSpan.FromMilliseconds(ageMs),
                 PendingLoopbackPanelNavigationTimeoutPolicy.Deadline));
+
+    [Fact]
+    public void arm_twice_cancels_first_handle_so_only_one_live()
+    {
+        var h = new Harness();
+        h.StartNavigation();
+        var first = Assert.Single(h.Scheduler.Live);
+        h.Timer.Arm(NavId);
+        Assert.True(first.Disposed);
+        Assert.Single(h.Scheduler.Live);
+    }
 }

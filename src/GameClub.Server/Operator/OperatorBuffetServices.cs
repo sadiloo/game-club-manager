@@ -110,10 +110,10 @@ public sealed class CatalogSeed
 
 public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, OperatorContext context)
 {
-    public async Task<IReadOnlyList<object>> ListCatalogAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<object>> ListCatalogAsync(bool includeInactive, CancellationToken ct)
     {
         var categories = await db.CatalogCategories.AsNoTracking()
-            .Include(c => c.Items.Where(i => i.IsActive))
+            .Include(c => c.Items.Where(i => includeInactive || i.IsActive))
             .OrderBy(c => c.SortOrder)
             .ToListAsync(ct);
         return categories.Select(c => new
@@ -129,6 +129,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
                 stockQuantity = i.StockQuantity,
                 lowStockWarningThreshold = i.LowStockWarningThreshold,
                 lowStockWarning = i.StockQuantity is int q && i.LowStockWarningThreshold is int t && q <= t,
+                isActive = i.IsActive,
             }),
         }).Cast<object>().ToList();
     }
@@ -159,7 +160,28 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         string Kind,
         long UnitPriceToman,
         int? StockQuantity,
-        int? LowStockWarningThreshold);
+        int? LowStockWarningThreshold,
+        bool? Reactivate = null);
+
+    public Task<CatalogItemEntity> UpsertItemAsync(
+        string id,
+        string categoryId,
+        string name,
+        string kind,
+        System.Text.Json.JsonElement unitPriceTomanEl,
+        int? stockQuantity,
+        int? lowStockWarningThreshold,
+        CancellationToken ct)
+        => UpsertItemAsync(
+            new CatalogItemInput(
+                id,
+                categoryId,
+                name,
+                kind,
+                OperatorStrictMoneyJson.ParseMoney(unitPriceTomanEl),
+                stockQuantity,
+                lowStockWarningThreshold),
+            ct);
 
     public async Task<CatalogItemEntity> UpsertItemAsync(CatalogItemInput input, CancellationToken ct)
     {
@@ -201,10 +223,38 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         existing.UnitPriceToman = input.UnitPriceToman;
         existing.StockQuantity = kind == CatalogProductKind.Stocked ? input.StockQuantity : null;
         existing.LowStockWarningThreshold = kind == CatalogProductKind.Stocked ? input.LowStockWarningThreshold : null;
-        existing.IsActive = true;
+        if (db.Entry(existing).State == EntityState.Added)
+        {
+            existing.IsActive = true;
+        }
+        else if (input.Reactivate == true)
+        {
+            existing.IsActive = true;
+        }
+
         await audit.AppendAsync("catalog.item_upsert", new { input.Id, before, after = input }, ct);
         await db.SaveChangesAsync(ct);
         return existing;
+    }
+
+    public async Task DeactivateItemAsync(string itemId, CancellationToken ct)
+    {
+        EnsureMayEditCatalog();
+        if (string.Equals(itemId, CatalogSeed.CustomServiceId, StringComparison.Ordinal))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "not_eligible", "Item cannot be deactivated.");
+        }
+
+        var item = await db.CatalogItems.FirstOrDefaultAsync(i => i.Id == itemId, ct)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Catalog item not found.");
+        if (!item.IsActive)
+        {
+            return;
+        }
+
+        item.IsActive = false;
+        await audit.AppendAsync("catalog.item_deactivate", new { itemId }, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task AdjustStockAsync(string itemId, int delta, string? reason, CancellationToken ct)
@@ -263,7 +313,8 @@ public sealed class OperatorBuffetSaleService(
     BillCalculator calculator,
     SessionCloser closer,
     OperatorBillService bills,
-    OperatorPolicies policies)
+    OperatorPolicies policies,
+    RoundingSettingsService roundingSettings)
 {
     public async Task<OpenSaleEntity> GetOrCreateForSessionAsync(PlaySessionEntity session, CancellationToken ct)
     {
@@ -307,6 +358,18 @@ public sealed class OperatorBuffetSaleService(
         }
 
         return MapSale(sale, session?.Customer);
+    }
+
+    public Task<object> AddLineToSessionAsync(
+        Guid sessionId,
+        string catalogItemId,
+        System.Text.Json.JsonElement? customAmountTomanEl,
+        CancellationToken ct)
+    {
+        long? customAmountToman = customAmountTomanEl is { } el
+            ? OperatorStrictMoneyJson.ParseOptionalMoney(el)
+            : null;
+        return AddLineToSessionAsync(sessionId, catalogItemId, customAmountToman, ct);
     }
 
     public async Task<object> AddLineToSessionAsync(Guid sessionId, string catalogItemId, long? customAmountToman, CancellationToken ct)
@@ -357,6 +420,18 @@ public sealed class OperatorBuffetSaleService(
         return sale;
     }
 
+    public Task<object> AddLineToOpenSaleAsync(
+        Guid openSaleId,
+        string catalogItemId,
+        System.Text.Json.JsonElement? customAmountTomanEl,
+        CancellationToken ct)
+    {
+        long? customAmountToman = customAmountTomanEl is { } el
+            ? OperatorStrictMoneyJson.ParseOptionalMoney(el)
+            : null;
+        return AddLineToOpenSaleAsync(openSaleId, catalogItemId, customAmountToman, ct);
+    }
+
     public async Task<object> AddLineToOpenSaleAsync(Guid openSaleId, string catalogItemId, long? customAmountToman, CancellationToken ct)
     {
         return await WithOpenSaleLockAsync(openSaleId, async (sale, innerCt) =>
@@ -403,7 +478,7 @@ public sealed class OperatorBuffetSaleService(
             }
 
             var frozenAt = clock.UtcNow.UtcDateTime;
-            var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, innerCt);
+            var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, null, innerCt);
             var bill = new PendingBillEntity
             {
                 Id = Guid.NewGuid(),
@@ -425,9 +500,31 @@ public sealed class OperatorBuffetSaleService(
         }, ct);
     }
 
-    public async Task<InvoiceEntity> ConfirmBuffetOnlyAsync(
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentWire> wires,
+        CancellationToken ct)
+        => ConfirmBuffetOnlyAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), null, false, ct);
+
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentWire> wires,
+        string? previewToken,
+        bool settleShortRemainderAsDebt,
+        CancellationToken ct)
+        => ConfirmBuffetOnlyAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), previewToken, settleShortRemainderAsDebt, ct);
+
+    public Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
         Guid openSaleId,
         IReadOnlyList<OperatorBillService.PaymentInput> payments,
+        CancellationToken ct)
+        => ConfirmBuffetOnlyAsync(openSaleId, payments, null, false, ct);
+
+    public async Task<(InvoiceEntity Invoice, long ChangeToman)> ConfirmBuffetOnlyAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentInput> payments,
+        string? previewToken,
+        bool settleShortRemainderAsDebt,
         CancellationToken ct)
     {
         return await WithOpenSaleLockAsync(openSaleId, async (sale, innerCt) =>
@@ -436,21 +533,58 @@ public sealed class OperatorBuffetSaleService(
                 ?? await db.PendingBills.FirstOrDefaultAsync(b => b.OpenSaleId == sale.Id, innerCt)
                 ?? throw new ApiException(StatusCodes.Status409Conflict, "no_bill", "No bill awaiting confirmation.");
             await bills.LockMemberWalletRowIfNeededAsync(sale.CustomerId, payments, innerCt);
+            var live = await roundingSettings.GetLiveAsync(innerCt);
             var tenders = payments.Select(p => new Tender(
                 OperatorPaymentMethods.Parse(p.Method),
                 p.AmountToman,
                 OperatorPaymentMethods.Parse(p.Method) == PaymentMethod.Wallet ? sale.CustomerId?.ToString() : null)).ToList();
-            var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, tenders, innerCt);
+            var amounts = await calculator.ComputeBuffetOnlyAsync(
+                sale.Lines,
+                sale.CustomerId,
+                tenders,
+                settleShortRemainderAsDebt,
+                live,
+                innerCt);
+            var writeOffSettings = await db.BranchMemberSettings.AsNoTracking().FirstOrDefaultAsync(innerCt);
+            var currentToken = RoundingSettingsService.ComputePreviewToken(
+                live,
+                "buffet",
+                bill.Id,
+                bill.FrozenAtUtc,
+                amounts.UnroundedPayableToman,
+                writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
+                writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
+            if (previewToken is not null
+                && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
+            {
+                throw OperatorBillService.StalePreviewException(amounts, currentToken);
+            }
+
+            WalletShortRemainderSupport.RejectSettleDebtIfForbidden(
+                settleShortRemainderAsDebt,
+                live.AllowWalletShortBalanceDebt,
+                amounts);
+            bills.ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, sale.CustomerId, amounts);
             bill.UnroundedPayableToman = amounts.UnroundedPayableToman;
             bill.RoundingToman = amounts.RoundingToman;
             bill.CollectibleToman = amounts.CollectibleToman;
-            bills.ValidatePayments(amounts.CollectibleToman, payments, amounts.Detail, sale.CustomerId);
             await db.Entry(sale).Collection(o => o.Lines).Query().Include(l => l.CatalogItem).LoadAsync(innerCt);
+            var changeToman = OperatorBillService.ResolveChangeToman(
+                amounts.Detail?.Allocation,
+                amounts.CollectibleToman,
+                payments,
+                sale.CustomerId);
             var invoice = await closer.FinalizeBuffetOnlyAsync(sale, bill, payments, amounts, innerCt);
             await audit.AppendAsync("buffet_only.confirm", new { openSaleId, invoice.Number, invoice.CollectibleToman }, innerCt);
-            return invoice;
+            return (invoice, changeToman);
         }, ct);
     }
+
+    public Task<object> PreviewBuffetOnlyBillAsync(
+        Guid openSaleId,
+        IReadOnlyList<OperatorBillService.PaymentWire> wires,
+        CancellationToken ct)
+        => PreviewBuffetOnlyBillAsync(openSaleId, OperatorBillService.ParsePaymentWires(wires), ct);
 
     public async Task<object> PreviewBuffetOnlyBillAsync(
         Guid openSaleId,
@@ -465,11 +599,22 @@ public sealed class OperatorBuffetSaleService(
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Buffet-only sale not found.");
         var bill = sale.PendingBill
             ?? throw new ApiException(StatusCodes.Status409Conflict, "no_bill", "No bill for this sale.");
+        var live = await roundingSettings.GetLiveAsync(ct);
         var tenders = payments.Select(p => new Tender(
             OperatorPaymentMethods.Parse(p.Method),
             p.AmountToman,
             OperatorPaymentMethods.Parse(p.Method) == PaymentMethod.Wallet ? sale.CustomerId?.ToString() : null)).ToList();
-        var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, tenders, ct);
+        var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, tenders, false, live, ct);
+        var writeOffSettings = await db.BranchMemberSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+        var previewToken = RoundingSettingsService.ComputePreviewToken(
+            live,
+            "buffet",
+            bill.Id,
+            bill.FrozenAtUtc,
+            amounts.UnroundedPayableToman,
+            writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
+            writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
+        var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         return new
         {
             openSaleId = sale.Id,
@@ -480,6 +625,14 @@ public sealed class OperatorBuffetSaleService(
                 unroundedPayableToman = amounts.UnroundedPayableToman,
                 roundingToman = amounts.RoundingToman,
                 collectibleToman = amounts.CollectibleToman,
+                changeToman = OperatorBillService.ResolveChangeToman(
+                    amounts.Detail?.Allocation,
+                    amounts.CollectibleToman,
+                    payments,
+                    sale.CustomerId),
+                previewToken,
+                shortRemainderToman,
+                allowWalletShortBalanceDebt = live.AllowWalletShortBalanceDebt,
                 timeGrossToman = amounts.TimeGrossToman,
                 buffetGrossToman = amounts.BuffetGrossToman,
                 servicesGrossToman = amounts.ServicesGrossToman,
@@ -496,19 +649,22 @@ public sealed class OperatorBuffetSaleService(
             .FirstOrDefaultAsync(o => o.Id == openSaleId && o.IsBuffetOnly, ct)
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Buffet-only sale not found.");
         var bill = sale.PendingBill;
+        BillAmounts? amounts = bill is null
+            ? null
+            : await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, null, ct);
         return new
         {
             openSaleId = sale.Id,
             lines = OpenSaleMapper.ToDtos(sale.Lines),
             linkedCustomer = CustomerMapper.ToLinkedChip(sale.Customer),
-            bill = bill is null ? null : new
+            bill = amounts is null ? null : new
             {
-                bill.UnroundedPayableToman,
-                bill.RoundingToman,
-                bill.CollectibleToman,
-                bill.TimeGrossToman,
-                bill.BuffetGrossToman,
-                bill.ServicesGrossToman,
+                unroundedPayableToman = amounts.UnroundedPayableToman,
+                roundingToman = amounts.RoundingToman,
+                collectibleToman = amounts.CollectibleToman,
+                timeGrossToman = amounts.TimeGrossToman,
+                buffetGrossToman = amounts.BuffetGrossToman,
+                servicesGrossToman = amounts.ServicesGrossToman,
             },
         };
     }
@@ -667,7 +823,7 @@ public sealed class OperatorBuffetSaleService(
         }
 
         await db.Entry(sale).Collection(o => o.Lines).Query().Include(l => l.CatalogItem).LoadAsync(ct);
-        var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, ct);
+        var amounts = await calculator.ComputeBuffetOnlyAsync(sale.Lines, sale.CustomerId, null, ct);
         ApplyAmounts(bill, amounts);
     }
 

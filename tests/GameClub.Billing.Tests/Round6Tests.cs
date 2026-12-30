@@ -283,14 +283,24 @@ public class Round6Tests
                 ValidFrom: validFrom,
                 ValidUntil: validUntil);
 
-            var expectedDiscount = IndependentOracleDiscount(session, charge, policy, spec);
+            var expectedFullDiscount = IndependentOracleDiscount(session, charge, policy, spec);
             var balance = balances[rng.Next(balances.Length)];
             var settled = AccountSettlement.Settle(
                 charge,
                 new PcAccount("m", balance),
                 billing: policy,
                 discount: spec);
-            Assert.Equal(expectedDiscount, settled.DiscountToman);
+            // Q3=A: when write-off occurs with a non-trivial discount, discount applies only to
+            // covered gross (may be strictly below the full-session independent oracle).
+            if (settled.WriteOffToman == 0 || IsTrivialDiscount(spec))
+            {
+                Assert.Equal(expectedFullDiscount, settled.DiscountToman);
+            }
+            else
+            {
+                Assert.True(settled.DiscountToman >= 0);
+                Assert.True(settled.DiscountToman <= expectedFullDiscount);
+            }
 
             var parts = settled.MoneyConsumedToman + settled.DiscountToman
                 + (settled.Grace?.WaivedToman ?? 0) + settled.WriteOffToman + settled.UncoveredToman + settled.OmittedToman;
@@ -468,6 +478,12 @@ public class Round6Tests
         var card = new RateCardBuilder().AddBase("ps", PlayMode.Offline, 1, 110_000).Build();
         return SessionPricer.Price(ConsolePauseSession(out _), card, stations: dir);
     }
+
+    private static bool IsTrivialDiscount(SessionDiscount spec)
+        => spec.LevelPercent == 0
+            && spec.BirthdayPercent == 0
+            && spec.CodePercent == 0
+            && spec.FixedToman == 0;
 
     private static long IndependentOracleDiscount(
         Session session,

@@ -45,12 +45,15 @@ public static class MemberSettingsMapper
     public static WalletSettings LoadWalletSettings(BranchMemberSettingsEntity row)
     {
         var debt = LoadDebtPolicy(row);
+        // ADJ-2: pass live branch cap (default Enabled=true, Cap=0). Billing null remains unlimited for pure callers.
         return new WalletSettings(
             WalletMode.Shared,
             row.AllowPcWhileInDebt,
             debt,
             row.GraceMinuteEnabled,
-            row.ApplyDiscountsToPc);
+            row.ApplyDiscountsToPc,
+            row.PcOvershootWriteOffEnabled,
+            row.PcOvershootWriteOffCapToman);
     }
 
     public sealed record CustomerLevelDto(string Name, long MinimumLifetimeHours, int DiscountPercent);

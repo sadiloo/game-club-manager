@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.ServiceProcess;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace GameClub.Shell.Shell;
@@ -284,6 +285,34 @@ public static class ShellSeams
     public static Func<ShellMessageBoxRequest, DialogResult>? MessageBoxHandler { get; set; }
     public static ShellMessageBoxRequest? LastMessageBoxRequest { get; set; }
     public static Action? BeforeBuildSnapshot { get; set; }
+
+    /// <summary>
+    /// Test seam: awaited immediately after EnsureCoreWebView2Async returns, before the _closed abort.
+    /// Must be async (not a blocking Action) so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterEnsureCoreWebView2Async { get; set; }
+
+    /// <summary>
+    /// Test seam: awaited immediately after ShowInitialLoadingPlaceholderAsync returns, before the _closed abort.
+    /// Must be async (not a blocking Action) so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterShowInitialLoadingPlaceholderAsync { get; set; }
+
+    /// <summary>
+    /// Test seam: awaited in <c>RecreatePanelWebViewAsync</c> immediately after
+    /// <c>CoreWebView2Environment.CreateAsync</c> returns, before the post-create <c>_closed</c> abort
+    /// and before re-subscribing <c>BrowserProcessExited</c>.
+    /// Must be async so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterRecreateCreateEnvironmentAsync { get; set; }
+
+    /// <summary>
+    /// Test seam: awaited in <c>RecreatePanelWebViewAsync</c> after <c>EnsureCoreWebView2Async</c>
+    /// and the null-core check, before the post-ensure <c>_closed</c> abort and Wire.
+    /// Must be async so the STA dispatcher can run Close while the gate is held.
+    /// </summary>
+    public static Func<Task>? AfterRecreateEnsureCoreWebView2Async { get; set; }
+
     public static Action? OnTickEntered { get; set; }
     public static Action? OnTickSkippedReentrant { get; set; }
 

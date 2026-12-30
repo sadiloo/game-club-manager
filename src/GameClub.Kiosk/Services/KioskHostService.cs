@@ -58,7 +58,6 @@ public sealed class KioskHostService : IAsyncDisposable
     private KioskDisplayDto? _lastDisplay;
     private bool _runCatalogOnFirstConnected;
     private bool _pairingJustFailed;
-    private DateTime? _lastHeartbeatAckUtc;
     private Guid _operatorFreeUseId;
     private string _operatorFreeUseMessage = "";
     private readonly KioskFreeUseIdleMonitor _freeUseIdleMonitor = new(DateTime.UtcNow);
@@ -114,6 +113,7 @@ public sealed class KioskHostService : IAsyncDisposable
         _runtime = new KioskRuntime(() => CreateHttpClient());
         _runtime.HeartbeatAcknowledged += OnHeartbeatAcknowledged;
         _runtime.HeartbeatTransportFailed += OnHeartbeatTransportFailed;
+        _runtime.HeartbeatFailureRecorded += OnHeartbeatFailureRecorded;
         _runtime.ConnectionStatusChanged += OnRuntimeConnectionStatus;
         _http.DefaultRequestHeaders.Add("User-Agent", "CheckpointKiosk/1.0");
         _uiTick.Tick += (_, _) => OnUiTick();
@@ -485,7 +485,6 @@ public sealed class KioskHostService : IAsyncDisposable
 
     private void OnHeartbeatAcknowledged(KioskHeartbeatAck ack)
     {
-        _lastHeartbeatAckUtc = DateTime.UtcNow;
         if (ack.CredentialsVersion > 0 && ack.CredentialsVersion != _credentialsVersion)
         {
             _credentialsVersion = ack.CredentialsVersion;
@@ -696,6 +695,29 @@ public sealed class KioskHostService : IAsyncDisposable
         _orchestrator.EnqueuePoweredSegmentOnDisconnect(_sessionId, _runtime.ClientMonotonicMs);
     }
 
+    private void OnHeartbeatFailureRecorded(int consecutiveFailures)
+    {
+        _ = consecutiveFailures;
+        try
+        {
+            _shell.Dispatcher.Invoke(() =>
+            {
+                try
+                {
+                    RefreshStationStatusText();
+                }
+                catch
+                {
+                    // UI status subscribers must not break the heartbeat loop.
+                }
+            });
+        }
+        catch
+        {
+            // Dispatcher may be shutting down/disposed during teardown.
+        }
+    }
+
     private void OnRuntimeConnectionStatus(KioskTransportPhase phase, string detail)
     {
         _shell.Dispatcher.Invoke(() =>
@@ -788,8 +810,7 @@ public sealed class KioskHostService : IAsyncDisposable
                 _runtime.SignalRAutoReconnecting,
                 _pairingJustFailed,
                 _runtime.ConsecutiveHeartbeatFailures,
-                _lastHeartbeatAckUtc,
-                DateTime.UtcNow,
+                _runtime.AgeSinceLastSuccessfulHeartbeatAck,
                 _runtime.LastTransportErrorDetail);
             PresentStatusLine(lockState);
             return;
@@ -803,8 +824,7 @@ public sealed class KioskHostService : IAsyncDisposable
             _pairingJustFailed,
             _sessionId != Guid.Empty,
             _runtime.ConsecutiveHeartbeatFailures,
-            _lastHeartbeatAckUtc,
-            DateTime.UtcNow,
+            _runtime.AgeSinceLastSuccessfulHeartbeatAck,
             _lastDisplay?.EstimatedRemainingSeconds,
             _runtime.LastTransportErrorDetail);
         PresentStatusLine(resolveState);

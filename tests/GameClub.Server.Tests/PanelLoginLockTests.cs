@@ -245,10 +245,10 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     {
         await S3TestHelpers.ResetAsync(factory);
         var owner = await factory.CreateOperatorClientAsync("owner", "5678");
-        await owner.PostAsJsonAsync("/api/operator/users", new { username = "mgr2", pin = "3333", role = "Manager" });
+        await owner.PostAsJsonAsync("/api/operator/users", new { username = "mgr2", pin = "2468", role = "Manager" });
         var client = factory.CreateClient();
         await LockUserAsync(client, "manager");
-        var mgr2 = await factory.CreateOperatorClientAsync("mgr2", "3333");
+        var mgr2 = await factory.CreateOperatorClientAsync("mgr2", "2468");
         var managerId = await FindUserIdAsync("manager");
         (await mgr2.PostAsync($"/api/operator/users/{managerId}/unlock", null)).EnsureSuccessStatusCode();
         (await PostLoginAsync(factory.CreateClient(), "manager", "1234")).EnsureSuccessStatusCode();
@@ -719,7 +719,8 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     {
         await S3TestHelpers.ResetAsync(factory);
         var manager = await factory.CreateOperatorClientAsync("manager", "1234");
-        var username = await CreateUserAsync(manager);
+        // AC-9: intent is "issued cookie survives a later lock", not "Operator may list users".
+        var username = await CreateUserAsync(manager, role: "Manager");
         var login = await PostLoginAsync(factory.CreateClient(), username, GoodPin);
         login.EnsureSuccessStatusCode();
         var cookie = login.Headers.GetValues("Set-Cookie").First().Split(';')[0];
@@ -2225,10 +2226,10 @@ public sealed class PanelLoginLockTests(GameClubWebApplicationFactory factory)
     private static Task<HttpResponseMessage> PostLoginOnFactoryAsync(GameClubWebApplicationFactory f, string username, string pin)
         => PostLoginAsync(f.CreateClient(), username, pin);
 
-    private async Task<string> CreateUserAsync(HttpClient manager, string? username = null)
+    private async Task<string> CreateUserAsync(HttpClient manager, string? username = null, string role = "Operator")
     {
         username ??= $"pll-{Guid.NewGuid():N}"[..16];
-        var res = await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role = "Operator" });
+        var res = await manager.PostAsJsonAsync("/api/operator/users", new { username, pin = GoodPin, role });
         res.EnsureSuccessStatusCode();
         return username;
     }

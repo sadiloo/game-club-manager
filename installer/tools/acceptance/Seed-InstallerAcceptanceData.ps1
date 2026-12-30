@@ -45,7 +45,8 @@ if ($WithOpenSessions) {
 } else {
     $s = Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/sessions" -Body @{ stationId = "PS5-B2"; playerCount = 1 }
     $sid = ($s.Content | ConvertFrom-Json).id
-    Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/sessions/$sid/stop" -Body @{} | Out-Null
+    # Console play ends on the operator bill path; machine-key /stop is 403 machine_console_stop_forbidden.
+    Invoke-InstallerApiJson -Method Post -Uri "http://127.0.0.1:5000/api/operator/sessions/$sid/bill/open" -Session $opSession | Out-Null
 }
 
 Write-Host "Seed-InstallerAcceptanceData: ok WithOpenSessions=$WithOpenSessions customerId=$customerId"

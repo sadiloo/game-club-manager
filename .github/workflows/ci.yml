@@ -20,15 +20,15 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: gameclub_test
         ports:
-          - 5432:5432
+          - 55432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
-      GAMECLUB_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
-      GAMECLUB_TEST_DATABASE: Host=localhost;Port=5432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
+      GAMECLUB_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
+      GAMECLUB_TEST_DATABASE: Host=localhost;Port=55432;Database=gameclub_test_${{ github.run_id }}_${{ github.run_attempt }}_linux;Username=postgres;Password=postgres
       GAMECLUB_API_KEY: ci-test-key
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +42,7 @@ jobs:
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           for t in pg_dump pg_restore psql; do /usr/lib/postgresql/16/bin/$t --version; done
           client_major=$(/usr/lib/postgresql/16/bin/pg_dump --version | awk '{print $3}' | cut -d. -f1)
-          server_num=$(PGPASSWORD=postgres /usr/lib/postgresql/16/bin/psql -h localhost -U postgres -d gameclub_test -tAc "SHOW server_version_num")
+          server_num=$(PGPASSWORD=postgres /usr/lib/postgresql/16/bin/psql -h localhost -p 55432 -U postgres -d gameclub_test -tAc "SHOW server_version_num")
           echo "PG_CLIENT_PIN client_major=${client_major} server_version_num=${server_num}"
           test "${client_major}" = "16"
           test "$((server_num / 10000))" = "16"
@@ -57,6 +57,32 @@ jobs:
             sudo apt-get install -y -q --no-install-recommends python3-yaml
           fi
           python3 -c 'import yaml'
+      - name: validate scratch-ci allow-list
+        run: |
+          set -euo pipefail
+          # AC-9 / OC-3 / ADJ-1: validator + unittest; refuse zero-test fake green.
+          python3 scripts/agent/validate-scratch-ci.py
+          out="$(mktemp)"
+          set +e
+          python3 -m unittest discover -s scripts/agent -p 'test_validate_scratch_ci.py' -v >"$out" 2>&1
+          rc=$?
+          set -e
+          cat "$out"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::scratch-ci unittest failed exit=$rc"
+            exit "$rc"
+          fi
+          if grep -q 'NO TESTS RAN' "$out"; then
+            echo "::error::scratch-ci unittest ran zero tests"
+            exit 1
+          fi
+          ran="$(grep -E '^Ran [0-9]+ tests?' "$out" | tail -n1 | awk '{print $2}')"
+          min=20
+          if [ -z "${ran}" ] || [ "${ran}" -lt "${min}" ]; then
+            echo "::error::scratch-ci unittest count ${ran:-0} < minimum ${min} (ADJ-1)"
+            exit 1
+          fi
+          echo "SCRATCH_CI_UNITTEST_OK ran=${ran} min=${min}"
       - name: win harness pester self-tests
         shell: pwsh
         run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 182
@@ -76,7 +102,12 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
+          # ADJ-2 / OC-1 / OC-5 / OC-6: durable per-process precleanup markers (not shared temp).
+          SERVER_MARK="tests/GameClub.Server.Tests/bin/Release/net10.0/LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt"
+          KIOSK_MARK="tests/GameClub.Kiosk.Windows.IntegrationTests/bin/Release/net10.0/LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt"
+          rm -f "$SERVER_MARK" "$KIOSK_MARK"
+          # Keep both: ShellBlankRaceCiMetadataProbe (shell-blank) and MutantRed (S51-k1 from main).
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
           rc=${PIPESTATUS[0]}
           shell_line=$(grep -E 'GameClub\.Shell\.Tests\.dll' /tmp/linux-net10-test.log | grep -E 'Failed:|Passed!' | tail -1 || true)
           if [ -n "$shell_line" ]; then
@@ -86,6 +117,31 @@ jobs:
             echo "GAMECLUB_SHELL_TESTS_COUNT passed=${passed:-?} failed=${failed:-?} total=${total:-?}"
           else
             echo "GAMECLUB_SHELL_TESTS_COUNT missing"
+            rc=1
+          fi
+          marker_rc=0
+          for mark in "$SERVER_MARK" "$KIOSK_MARK"; do
+            if [ ! -r "$mark" ]; then
+              echo "LEFTOVER_MARKER_MISSING path=$mark"
+              marker_rc=1
+              continue
+            fi
+            line=$(head -n 1 "$mark" | tr -d '\r')
+            echo "LEFTOVER_MARKER path=$mark line=$line"
+            # B-2: any note= (no_template, scan_error, …) fails closed — clean markers have no note=.
+            case "$line" in
+              *note=*)
+                echo "LEFTOVER_MARKER_NOTE path=$mark line=$line"
+                marker_rc=1
+                ;;
+            esac
+            count=$(echo "$line" | sed -n 's/.*count=\([0-9][0-9]*\).*/\1/p')
+            if [ -z "$count" ] || [ "$count" -gt 0 ]; then
+              echo "LEFTOVER_MARKER_NONEMPTY path=$mark count=${count:-?}"
+              marker_rc=1
+            fi
+          done
+          if [ "$marker_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
             rc=1
           fi
           exit $rc
@@ -139,8 +195,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          rows=$(psql -h localhost -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'gameclub_test' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
-          echo "non_idle_pg_writers=$rows"
+          set -euo pipefail
+          # Count non-idle backends on minted DBs (gameclub_test_<12hex>), not the unused env Database= label.
+          rows=$(psql -h localhost -p 55432 -U postgres -d gameclub_test -tA -c "SELECT count(*) FROM pg_stat_activity WHERE datname ~ '^gameclub_test_[0-9a-f]{12}$' AND pid <> pg_backend_pid() AND state <> 'idle' AND query NOT ILIKE '%pg_stat_activity%';")
+          echo "non_idle_pg_writers=$rows port=55432 pattern=^gameclub_test_[0-9a-f]{12}$"
           test "$rows" = "0"
 
   windows:
@@ -320,6 +378,8 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403

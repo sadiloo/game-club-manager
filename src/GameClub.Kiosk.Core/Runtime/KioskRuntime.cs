@@ -27,6 +27,7 @@ public sealed class KioskRuntime : IAsyncDisposable
     private HubConnection? _hub;
     private IOfflineEventQueue? _queue;
     private CancellationTokenSource? _heartbeatCts;
+    private CancellationTokenSource? _heartbeatIntervalCts;
     private CancellationTokenSource? _lifecycleCts;
     private KioskHubLifecycle? _lifecycle;
     private Task? _heartbeatSupervisor;
@@ -35,7 +36,11 @@ public sealed class KioskRuntime : IAsyncDisposable
     private bool _monotonicArmedForStart;
     private bool _monotonicRestartedForInstance;
     private bool _disposed;
+    private bool _stopped;
     private int _consecutiveHeartbeatFailures;
+    private long? _lastSuccessfulHeartbeatAckMonotonicMs;
+    private int _heartbeatInvokeInFlight;
+    private int _heartbeatKickPending;
     private readonly GuardInternetClient _guardInternet = new();
     private readonly InternetOfferMonotonicGate _internetOfferGate = new();
     private readonly object _internetApplyGate = new();
@@ -66,6 +71,9 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     public event Action? HeartbeatTransportFailed;
 
+    /// <summary>Raised after each consecutive heartbeat failure increment (disconnected or Invoke error).</summary>
+    public event Action<int>? HeartbeatFailureRecorded;
+
     public event Action<KioskTransportPhase, string>? ConnectionStatusChanged;
 
     public long ClientMonotonicMs => _monotonic.ElapsedMilliseconds;
@@ -82,6 +90,21 @@ public sealed class KioskRuntime : IAsyncDisposable
 
     public DateTime? LastSuccessfulHeartbeatAckUtc { get; private set; }
 
+    /// <summary>Monotonic age since last successful heartbeat ack (null if never acked).</summary>
+    public TimeSpan? AgeSinceLastSuccessfulHeartbeatAck
+    {
+        get
+        {
+            if (_lastSuccessfulHeartbeatAckMonotonicMs is not long ackMs)
+            {
+                return null;
+            }
+
+            var ageMs = _monotonic.ElapsedMilliseconds - ackMs;
+            return TimeSpan.FromMilliseconds(ageMs < 0 ? 0 : ageMs);
+        }
+    }
+
     public string LastTransportErrorDetail { get; private set; } = "";
 
     public bool LastTransportUnreachable { get; private set; }
@@ -91,6 +114,15 @@ public sealed class KioskRuntime : IAsyncDisposable
     private long _lastTransportFailedSignalMs;
 
     internal Func<TimeSpan, CancellationToken, Task>? TestDelayAsync { get; set; }
+
+    /// <summary>Optional test seam for the heartbeat interval delay only (not lifecycle backoff).</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? TestHeartbeatIntervalDelayAsync { get; set; }
+
+    /// <summary>Test seam: invoked after Invoke ends, before the interval CTS is published. Null by default.</summary>
+    internal Action? TestHeartbeatDelayBeforePublishHook { get; set; }
+
+    /// <summary>Test seam: invoked after latch set / CTS read, before Cancel. Null by default.</summary>
+    internal Action<CancellationTokenSource?>? TestHeartbeatKickBeforeCancelHook { get; set; }
 
     internal Func<int, TimeSpan>? TestBackoffPolicy { get; set; }
 
@@ -240,6 +272,7 @@ public sealed class KioskRuntime : IAsyncDisposable
         {
             LastTransportUnreachable = false;
             LastTransportTimeout = false;
+            RequestHeartbeatKick();
         }
 
         if (phase == KioskTransportPhase.LastError)
@@ -252,6 +285,35 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         ConnectionStatusChanged?.Invoke(phase, detail);
     }
+
+    /// <summary>Wake the existing heartbeat loop for one prompt attempt (no second concurrent loop).</summary>
+    private void RequestHeartbeatKick()
+    {
+        if (_disposed || _stopped || _heartbeatCts is null || _heartbeatCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (Volatile.Read(ref _heartbeatInvokeInFlight) != 0)
+        {
+            return;
+        }
+
+        // Dekker half: latch first, then read/cancel (S51-K3 FU-1).
+        Interlocked.Exchange(ref _heartbeatKickPending, 1);
+        var cts = Volatile.Read(ref _heartbeatIntervalCts);
+        TestHeartbeatKickBeforeCancelHook?.Invoke(cts);
+        try
+        {
+            cts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    internal void TestRaiseConnectionStatusForTests(KioskTransportPhase phase, string detail = "")
+        => ForwardConnectionStatus(phase, detail);
 
     public async Task StartAsync(CancellationToken ct)
     {
@@ -271,7 +333,12 @@ public sealed class KioskRuntime : IAsyncDisposable
         await _lifecycle.BeginAsync(_lifecycleCts.Token).ConfigureAwait(false);
         _heartbeatCts?.Cancel();
         _heartbeatCts?.Dispose();
+        _heartbeatIntervalCts?.Cancel();
+        _heartbeatIntervalCts?.Dispose();
+        _heartbeatIntervalCts = null;
+        Interlocked.Exchange(ref _heartbeatKickPending, 0);
         _heartbeatCts = new CancellationTokenSource();
+        _stopped = false;
         _internetApplyCts?.Cancel();
         _internetApplyCts?.Dispose();
         _internetApplyCts = null;
@@ -287,6 +354,36 @@ public sealed class KioskRuntime : IAsyncDisposable
 
         _heartbeatSupervisor = RunHeartbeatSupervisorAsync(_heartbeatCts.Token);
         State = _sessionId == Guid.Empty ? KioskRuntimeState.Locked : KioskRuntimeState.Playing;
+    }
+
+    /// <summary>Stops heartbeat supervisor/kick without disposing the transport (AC-8).</summary>
+    public async Task StopAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _stopped = true;
+        try
+        {
+            _heartbeatIntervalCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _heartbeatCts?.Cancel();
+        if (_heartbeatSupervisor is not null)
+        {
+            try
+            {
+                await _heartbeatSupervisor.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
     }
 
     public Task WaitForTransportConnectedAsync(TimeSpan timeout, CancellationToken ct)
@@ -373,30 +470,42 @@ public sealed class KioskRuntime : IAsyncDisposable
             {
                 if (_transport?.State == HubConnectionState.Connected)
                 {
-                    var ack = await _transport.InvokeAsync<KioskHeartbeatAck>(
-                        "Heartbeat",
-                        new KioskHeartbeatRequest
-                        {
-                            SessionId = _sessionId == Guid.Empty ? null : _sessionId,
-                            ClientMonotonicMs = _monotonic.ElapsedMilliseconds,
-                            InternetApplied = Volatile.Read(ref _lastInternetReport),
-                        },
-                        ct);
-                    OfferInternetCommand(ack.Internet);
-                    ApplyAcknowledgement(ack);
-                    _consecutiveHeartbeatFailures = 0;
-                    LastSuccessfulHeartbeatAckUtc = DateTime.UtcNow;
-                    HeartbeatAcknowledged?.Invoke(ack);
+                    Interlocked.Exchange(ref _heartbeatInvokeInFlight, 1);
+                    try
+                    {
+                        var ack = await _transport.InvokeAsync<KioskHeartbeatAck>(
+                            "Heartbeat",
+                            new KioskHeartbeatRequest
+                            {
+                                SessionId = _sessionId == Guid.Empty ? null : _sessionId,
+                                ClientMonotonicMs = _monotonic.ElapsedMilliseconds,
+                                InternetApplied = Volatile.Read(ref _lastInternetReport),
+                            },
+                            ct);
+                        OfferInternetCommand(ack.Internet);
+                        ApplyAcknowledgement(ack);
+                        _consecutiveHeartbeatFailures = 0;
+                        LastSuccessfulHeartbeatAckUtc = DateTime.UtcNow;
+                        _lastSuccessfulHeartbeatAckMonotonicMs = _monotonic.ElapsedMilliseconds;
+                        HeartbeatAcknowledged?.Invoke(ack);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _heartbeatInvokeInFlight, 0);
+                    }
                 }
                 else
                 {
                     _consecutiveHeartbeatFailures++;
+                    HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                     SignalTransportDownIfNeeded();
                 }
             }
             catch (Exception ex)
             {
+                Interlocked.Exchange(ref _heartbeatInvokeInFlight, 0);
                 _consecutiveHeartbeatFailures++;
+                HeartbeatFailureRecorded?.Invoke(_consecutiveHeartbeatFailures);
                 try
                 {
                     await _queue!.EnqueueAsync(Guid.NewGuid(), "heartbeat_error", ex.Message, DateTime.UtcNow, ct);
@@ -413,9 +522,53 @@ public sealed class KioskRuntime : IAsyncDisposable
                 return;
             }
 
-            await Task.Delay(TestHeartbeatInterval, ct);
+            await DelayHeartbeatIntervalAsync(ct).ConfigureAwait(false);
         }
     }
+
+    private async Task DelayHeartbeatIntervalAsync(CancellationToken ct)
+    {
+        TestHeartbeatDelayBeforePublishHook?.Invoke();
+
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var previous = Interlocked.Exchange(ref _heartbeatIntervalCts, linked);
+        previous?.Dispose();
+        var intervalToken = linked.Token;
+        try
+        {
+            // Dekker half: publish CTS, then consume latch (fast path skips delay).
+            if (Interlocked.Exchange(ref _heartbeatKickPending, 0) != 0)
+            {
+                // Non-capturing yield: never resume on DispatcherSynchronizationContext (WPF).
+                await Task.Run(() => { }).ConfigureAwait(false);
+                return;
+            }
+
+            // Do not reuse TestDelayAsync (lifecycle backoff); CompletedTask there must not spin the heartbeat loop.
+            var delay = TestHeartbeatIntervalDelayAsync ?? DefaultHeartbeatDelayAsync;
+            await delay(TestHeartbeatInterval, intervalToken).ConfigureAwait(false);
+
+            // Kick-cancel may be swallowed by a test delay seam; still clear so the same kick cannot spin.
+            if (intervalToken.IsCancellationRequested)
+            {
+                Interlocked.Exchange(ref _heartbeatKickPending, 0);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && intervalToken.IsCancellationRequested)
+        {
+            // Connected kick cancelled the interval — continue promptly; clear latch so the same kick cannot spin.
+            Interlocked.Exchange(ref _heartbeatKickPending, 0);
+        }
+        finally
+        {
+            // ADJ-4: dispose only this call's CTS; clear field only if it still holds that instance.
+            linked.Dispose();
+            Interlocked.CompareExchange(ref _heartbeatIntervalCts, null, linked);
+        }
+    }
+
+    private static Task DefaultHeartbeatDelayAsync(TimeSpan delay, CancellationToken ct)
+        => Task.Delay(delay, ct);
 
     public void SignalTransportDownIfNeeded()
     {
@@ -785,7 +938,16 @@ public sealed class KioskRuntime : IAsyncDisposable
         }
 
         _disposed = true;
+        _stopped = true;
         _lifecycleCts?.Cancel();
+        try
+        {
+            _heartbeatIntervalCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         _heartbeatCts?.Cancel();
         _internetApplyCts?.Cancel();
         if (_internetApplyWorker is not null)
@@ -827,6 +989,7 @@ public sealed class KioskRuntime : IAsyncDisposable
         }
 
         _internetApplyCts?.Dispose();
+        _heartbeatIntervalCts?.Dispose();
         _heartbeatCts?.Dispose();
         _lifecycleCts?.Dispose();
     }

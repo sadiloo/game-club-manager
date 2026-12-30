@@ -16,8 +16,7 @@ public sealed class KioskLoginErrorDisplayStateTests
             signalRAutoReconnecting: false,
             pairingJustFailed: false,
             consecutiveHeartbeatFailures: 0,
-            lastHeartbeatAckUtc: DateTime.UtcNow,
-            utcNow: DateTime.UtcNow,
+            ageSinceLastSuccessfulAck: TimeSpan.Zero,
             lastErrorDetail: null);
         var error = KioskLoginUserMessages.DisplayText(KioskLoginUserMessages.Keys.InvalidLogin);
 

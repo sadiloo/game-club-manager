@@ -5,11 +5,13 @@ param(
     [string] $LowSetup,
     [string] $LowVersion,
     [string] $HighVersion,
-    [string] $LogsDir = "C:\ProgramData\Checkpoint\logs"
+    [string] $LogsDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
+if ([string]::IsNullOrWhiteSpace($LogsDir)) { $LogsDir = Ensure-AcceptanceCiLogDir }
+New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
 Write-Host "R8f-1 fresh: postinstall fail hook (start phase, hooks artifact)"
 & (Join-Path $PSScriptRoot "Reset-InstallerAcceptanceMachine.ps1")

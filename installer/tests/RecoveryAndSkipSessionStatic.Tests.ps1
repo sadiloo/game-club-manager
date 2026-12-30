@@ -23,11 +23,11 @@ $m = [regex]::Match($inc, '(?s)procedure RestoreCheckpointUpgradeAfterPostinstal
 if (-not $m.Success -or $m.Value -notmatch "Log\('CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command=' \+ CheckpointRecoveryCommandLine\);\s*\r?\n\s*Exit;") {
     $errors += "Inno: the LEFT_STOPPED branch must log recovery_command= right before Exit"
 }
-if ($run -notmatch [regex]::Escape("' -SetupExe `"' + ExpandConstant('{srcexe}') + '`"'")) { $errors += "Inno: RunServerPostinstallExec must pass -SetupExe {srcexe}" }
+if ($run -notmatch [regex]::Escape("' -InstallDir `"' + ExpandConstant('{app}') + '`" -SetupExe `"' + ExpandConstant('{srcexe}') + '`"'")) { $errors += "Inno: RunServerPostinstallExec must pass -InstallDir {app} before -SetupExe {srcexe}" }
 if ($ps -notmatch [regex]::Escape('Write-Host "CHECKPOINT_POSTINSTALL_UPGRADE_LEFT_STOPPED recovery_command=$(Get-CheckpointRecoveryCommandLine)"')) {
     $errors += "PowerShell: LEFT_STOPPED must print recovery_command="
 }
-if ($ps -notmatch [regex]::Escape('/SKIPSESSIONCHECK=1 /LOG=`"C:\ProgramData\Checkpoint\logs\setup-recovery.log`"')) { $errors += "PowerShell: recovery command text drifted from Inno" }
+if ($ps -notmatch [regex]::Escape('/SKIPSESSIONCHECK=1 /LOG=`"$logsDir\setup-recovery.log`"')) { $errors += "PowerShell: recovery command text drifted from Inno" }
 
 # item 12: SKIPSESSIONCHECK only via the logging function
 $reads = [regex]::Matches($inc, [regex]::Escape("{param:SKIPSESSIONCHECK|}")).Count

@@ -1,4 +1,5 @@
 ﻿# Parse Checkpoint server.json ConnectionStrings:Default into pg/libpq arguments (DEF-5/6).
+Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
 function Read-CheckpointServerJsonConfig {
     param(
         [Parameter(Mandatory)][string]$ServerJsonPath
@@ -46,12 +47,18 @@ function Get-CheckpointPgExecutable {
         [Parameter(Mandatory)][string]$Name
     )
 
-    $installed = Join-Path "C:\Program Files\Checkpoint\PostgreSQL" "bin\$Name.exe"
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $layout = Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot
+    $installed = Join-Path $layout.PgRoot "bin\$Name.exe"
     if (Test-Path -LiteralPath $installed) {
         return $installed
     }
 
-    return $Name
+    if ($env:OS -ne "Windows_NT") {
+        return $Name
+    }
+
+    throw "PostgreSQL executable not found: $installed"
 }
 
 function Test-PostgresDumpReadable {
@@ -126,7 +133,11 @@ function Invoke-CheckpointPgDumpNewFile {
     }
     if ($exists) {
         $ownFailedOutput = $OutFile
-        Remove-Item -LiteralPath $ownFailedOutput -Force
+        try {
+            Remove-Item -LiteralPath $ownFailedOutput -Force
+        } catch {
+        }
+        Remove-CheckpointFileSafe -Path $ownFailedOutput
         & $Log "CHECKPOINT_PGDUMP_FAILED label=$Label $reason output=$OutFile bytes=$bytes action=removed_own_failed_output"
     } else {
         & $Log "CHECKPOINT_PGDUMP_FAILED label=$Label $reason output=$OutFile action=no_output_written"

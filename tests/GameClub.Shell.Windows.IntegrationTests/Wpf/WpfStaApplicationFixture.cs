@@ -77,7 +77,8 @@ public sealed class WpfStaApplicationFixture : IDisposable
                 if (!task.Wait(timeout))
                 {
                     CloseAllWindows();
-                    throw new TimeoutException($"WPF test body did not complete within {timeout}.");
+                    throw new TimeoutException(
+                        $"CLOSE_ABORT_TIMEOUT_WPF_STA WPF test body did not complete within {timeout} (test={testName}).");
                 }
             }
             catch

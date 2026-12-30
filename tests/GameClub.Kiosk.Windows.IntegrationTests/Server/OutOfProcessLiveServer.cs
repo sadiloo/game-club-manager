@@ -56,8 +56,14 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
 
     public void Stop()
     {
-        if (_process is null || _process.HasExited)
+        if (_process is null)
         {
+            return;
+        }
+
+        if (_process.HasExited)
+        {
+            KioskLiveServerRegistry.Unregister(_process.Id);
             return;
         }
 
@@ -66,13 +72,19 @@ internal sealed class OutOfProcessLiveServer : IAsyncDisposable
         try
         {
             _process.Kill(entireProcessTree: true);
-            _process.WaitForExit(15_000);
+            if (!_process.WaitForExit(15_000))
+            {
+                // Keep tracked so factory/assembly teardown can still see the orphan.
+                KioskLiveServerRegistry.LogServerKill(pid, "out_of_process_live_server_stop_still_alive");
+                return;
+            }
         }
         catch
         {
             // process may already be gone
         }
-        finally
+
+        if (_process.HasExited)
         {
             KioskLiveServerRegistry.Unregister(pid);
         }

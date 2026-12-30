@@ -184,6 +184,15 @@ public sealed class RateConfigService(
             .AddBand(GameTimerReference.SpecialHours)
             .AddBand(PcSpecialBandHarness.ResolvePcNormalBand(pcSpecialBandHarness))
             .AddBand(PcSpecialBandHarness.ResolvePcVipBand(pcSpecialBandHarness));
+        if (lines.Any(l => l.IsSpecialBand && l.GroupId == PilotSeed.ConsoleGroupId))
+        {
+            builder.AddBand(PilotSeed.ConsoleSpecialHours);
+        }
+
+        if (lines.Any(l => l.IsSpecialBand && l.GroupId == PilotSeed.TableGroupId))
+        {
+            builder.AddBand(PilotSeed.TableSpecialHours);
+        }
 
         foreach (var line in lines.Where(l => !l.IsSpecialBand))
         {
@@ -207,6 +216,24 @@ public sealed class RateConfigService(
             {
                 builder.AddBandRate(
                     GameTimerReference.SpecialBandId,
+                    line.GroupId,
+                    mode,
+                    line.PlayerCount,
+                    line.HourlyToman);
+            }
+            else if (line.GroupId == PilotSeed.ConsoleGroupId)
+            {
+                builder.AddBandRate(
+                    PilotSeed.ConsoleSpecialBandId,
+                    line.GroupId,
+                    mode,
+                    line.PlayerCount,
+                    line.HourlyToman);
+            }
+            else if (line.GroupId == PilotSeed.TableGroupId)
+            {
+                builder.AddBandRate(
+                    PilotSeed.TableSpecialBandId,
                     line.GroupId,
                     mode,
                     line.PlayerCount,

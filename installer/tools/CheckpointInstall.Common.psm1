@@ -5,6 +5,82 @@ function Get-CheckpointUtf8NoBomEncoding {
     return New-Object System.Text.UTF8Encoding $false
 }
 
+function Get-CheckpointFullPath {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $Path }
+    try {
+        return [System.IO.Path]::GetFullPath($Path)
+    } catch {
+        return $Path
+    }
+}
+
+function Test-CheckpointFileExists {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        if ([System.IO.File]::Exists($Path)) { return $true }
+        $full = Get-CheckpointFullPath $Path
+        return [System.IO.File]::Exists($full)
+    } catch {
+        return $false
+    }
+}
+
+function Test-CheckpointDirectoryExists {
+    param([string] $Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    try {
+        if ([System.IO.Directory]::Exists($Path)) { return $true }
+        $full = Get-CheckpointFullPath $Path
+        return [System.IO.Directory]::Exists($full)
+    } catch {
+        return $false
+    }
+}
+
+function Remove-CheckpointFileSafe {
+    param([Parameter(Mandatory)][string] $Path)
+    # PS 5.1 Remove-Item -LiteralPath fails on 8.3 short names (USER~1) and can
+    # mis-handle '[' ']' paths. System.IO.File handles both; cleanup must not throw.
+    try {
+        if ([System.IO.File]::Exists($Path)) {
+            [System.IO.File]::Delete($Path)
+            return
+        }
+        $full = Get-CheckpointFullPath $Path
+        if ($full -and [System.IO.File]::Exists($full)) {
+            [System.IO.File]::Delete($full)
+        }
+    } catch {
+        try {
+            $full = Get-CheckpointFullPath $Path
+            if ($full -and [System.IO.File]::Exists($full)) {
+                [System.IO.File]::Delete($full)
+            }
+        } catch {
+        }
+    }
+}
+
+function Move-CheckpointDirectorySafe {
+    param(
+        [Parameter(Mandatory)][string] $Source,
+        [Parameter(Mandatory)][string] $Destination
+    )
+    $src = $Source
+    $dst = $Destination
+    if (-not [System.IO.Directory]::Exists($src)) {
+        $src = Get-CheckpointFullPath $Source
+    }
+    try {
+        $dstFull = Get-CheckpointFullPath $Destination
+        if ($dstFull) { $dst = $dstFull }
+    } catch {
+    }
+    [System.IO.Directory]::Move($src, $dst)
+}
+
 function Set-CheckpointUtf8NoBomFile {
     param(
         [Parameter(Mandatory)][string] $Path,
@@ -155,16 +231,106 @@ function Test-CheckpointKioskPasswordLocked {
     return $changeBlocked -and $neverExpires
 }
 
+# Module-scoped byte-stream seam for deterministic tests (ADJ-3). Default unset = live CSPRNG.
+$script:CheckpointRandomPasswordByteStream = $null
+$script:CheckpointRandomPasswordByteOffset = 0
+
+function Set-CheckpointRandomPasswordByteStream {
+    param(
+        [byte[]] $Bytes,
+        [string] $Hex
+    )
+    if (-not [string]::IsNullOrWhiteSpace($Hex)) {
+        $hexClean = ($Hex -replace '\s', '')
+        if (($hexClean.Length % 2) -ne 0) {
+            throw "Set-CheckpointRandomPasswordByteStream: Hex length must be even"
+        }
+        $list = New-Object 'System.Collections.Generic.List[System.Byte]'
+        for ($i = 0; $i -lt $hexClean.Length; $i += 2) {
+            $list.Add([Convert]::ToByte($hexClean.Substring($i, 2), 16))
+        }
+        $Bytes = $list.ToArray()
+    }
+    if ($null -eq $Bytes) {
+        throw "Set-CheckpointRandomPasswordByteStream: Bytes or Hex required"
+    }
+    $script:CheckpointRandomPasswordByteStream = $Bytes
+    $script:CheckpointRandomPasswordByteOffset = 0
+}
+
+function Clear-CheckpointRandomPasswordByteStream {
+    $script:CheckpointRandomPasswordByteStream = $null
+    $script:CheckpointRandomPasswordByteOffset = 0
+}
+
+function Get-CheckpointPasswordRandomByte {
+    if ($null -ne $script:CheckpointRandomPasswordByteStream) {
+        if ($script:CheckpointRandomPasswordByteOffset -ge $script:CheckpointRandomPasswordByteStream.Length) {
+            throw ("CheckpointRandomPasswordByteStream exhausted (offset={0} len={1})" -f $script:CheckpointRandomPasswordByteOffset, $script:CheckpointRandomPasswordByteStream.Length)
+        }
+        $b = $script:CheckpointRandomPasswordByteStream[$script:CheckpointRandomPasswordByteOffset]
+        $script:CheckpointRandomPasswordByteOffset++
+        return [byte]$b
+    }
+    $buf = New-Object byte[] 1
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($buf)
+    } finally {
+        $rng.Dispose()
+    }
+    return [byte]$buf[0]
+}
+
+function Get-CheckpointUnbiasedIndex {
+    param([Parameter(Mandatory)][int] $Modulus)
+    if ($Modulus -le 0) {
+        throw "Get-CheckpointUnbiasedIndex: Modulus must be > 0"
+    }
+    if ($Modulus -eq 1) {
+        return 0
+    }
+    # Rejection sampling: accept b in [0, limit) where limit = floor(256/N)*N (ADJ-3 / M-07).
+    $limit = [int]([Math]::Floor(256.0 / $Modulus) * $Modulus)
+    while ($true) {
+        $b = Get-CheckpointPasswordRandomByte
+        if ($b -lt $limit) {
+            return [int]($b % $Modulus)
+        }
+    }
+}
+
 function New-CheckpointRandomPassword {
     param([int] $Length = 24)
-    $chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#"
-    $bytes = New-Object byte[] $Length
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $sb = New-Object System.Text.StringBuilder
-    foreach ($b in $bytes) {
-        [void]$sb.Append($chars[$b % $chars.Length])
+    if ($Length -lt 14) {
+        throw "New-CheckpointRandomPassword: Length must be >= 14 (got $Length)"
     }
-    return $sb.ToString()
+
+    $upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    $lower = "abcdefghijkmnopqrstuvwxyz"
+    $digits = "23456789"
+    $symbols = "!@#"
+    $combined = $upper + $lower + $digits + $symbols
+
+    $chars = New-Object char[] $Length
+    # Guaranteed class placements (positions randomized by Fisher-Yates below).
+    $chars[0] = $upper[(Get-CheckpointUnbiasedIndex -Modulus $upper.Length)]
+    $chars[1] = $lower[(Get-CheckpointUnbiasedIndex -Modulus $lower.Length)]
+    $chars[2] = $digits[(Get-CheckpointUnbiasedIndex -Modulus $digits.Length)]
+    $chars[3] = $symbols[(Get-CheckpointUnbiasedIndex -Modulus $symbols.Length)]
+    for ($i = 4; $i -lt $Length; $i++) {
+        $chars[$i] = $combined[(Get-CheckpointUnbiasedIndex -Modulus $combined.Length)]
+    }
+
+    # Unbiased Fisher-Yates: j drawn uniformly from [0, i] inclusive.
+    for ($i = $Length - 1; $i -ge 1; $i--) {
+        $j = Get-CheckpointUnbiasedIndex -Modulus ($i + 1)
+        $tmp = $chars[$i]
+        $chars[$i] = $chars[$j]
+        $chars[$j] = $tmp
+    }
+
+    return (-join $chars)
 }
 
 function Invoke-CheckpointNative {
@@ -216,7 +382,7 @@ function Set-CheckpointServerJsonAcl {
     if (-not (Test-Path -LiteralPath $ConfigPath)) {
         throw "server.json not found at $ConfigPath"
     }
-    icacls $ConfigPath /inheritance:r /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
+    icacls "$ConfigPath" /inheritance:r /grant:r "Administrators:(F)" "SYSTEM:(F)" | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "icacls failed for server.json"
     }
@@ -281,14 +447,204 @@ function Get-CheckpointDailyBackupStartBoundaryUtc {
     return [System.TimeZoneInfo]::ConvertTimeToUtc($localNine, $tehran).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
 }
 
+function Get-CheckpointInstallLayout {
+    param(
+        [string] $ToolsRoot = $PSScriptRoot,
+        [string] $InstallDir = ""
+    )
+
+    $legacyData = if ($env:ProgramData) { Join-Path $env:ProgramData "Checkpoint" } else { "C:\ProgramData\Checkpoint" }
+    $legacyServer = "C:\Program Files\Checkpoint\Server"
+    $legacyPg = "C:\Program Files\Checkpoint\PostgreSQL"
+
+    function Read-Marker([string] $MarkerPath) {
+        if (-not (Test-Path -LiteralPath $MarkerPath)) { return $null }
+        try {
+            return Get-Content -LiteralPath $MarkerPath -Raw | ConvertFrom-Json
+        } catch {
+            return $null
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($InstallDir)) {
+        $root = $InstallDir.TrimEnd('\')
+        $unifiedMarker = Join-Path $root "config\install-layout.json"
+        $marker = Read-Marker $unifiedMarker
+        if ($marker -and [string]$marker.layout -eq "unified") {
+            return [pscustomobject]@{
+                Layout     = "unified"
+                InstallRoot = [string]$marker.installRoot
+                ServerDir  = [string]$marker.serverDir
+                PgRoot     = [string]$marker.pgRoot
+                DataRoot   = [string]$marker.dataRoot
+                ToolsDir   = Join-Path ([string]$marker.installRoot) "tools"
+                DocsDir    = Join-Path ([string]$marker.installRoot) "docs"
+            }
+        }
+        if (Test-Path -LiteralPath (Join-Path $root "GameClub.Server.exe")) {
+            return [pscustomobject]@{
+                Layout      = "legacy"
+                InstallRoot = $root
+                ServerDir   = $root
+                PgRoot      = $legacyPg
+                DataRoot    = $legacyData
+                ToolsDir    = Join-Path $root "tools"
+                DocsDir     = Join-Path $root "docs"
+            }
+        }
+        return [pscustomobject]@{
+            Layout      = "unified"
+            InstallRoot = $root
+            ServerDir   = Join-Path $root "Server"
+            PgRoot      = Join-Path $root "PostgreSQL"
+            DataRoot    = $root
+            ToolsDir    = Join-Path $root "tools"
+            DocsDir     = Join-Path $root "docs"
+        }
+    }
+
+    $tools = $ToolsRoot
+    if ([string]::IsNullOrWhiteSpace($tools)) { $tools = $PSScriptRoot }
+    $parent = Split-Path -Parent $tools
+    $unifiedMarker = Join-Path $parent "config\install-layout.json"
+    $marker = Read-Marker $unifiedMarker
+    if ($marker -and [string]$marker.layout -eq "unified") {
+        return [pscustomobject]@{
+            Layout      = "unified"
+            InstallRoot = [string]$marker.installRoot
+            ServerDir   = [string]$marker.serverDir
+            PgRoot      = [string]$marker.pgRoot
+            DataRoot    = [string]$marker.dataRoot
+            ToolsDir    = $tools
+            DocsDir     = Join-Path ([string]$marker.installRoot) "docs"
+        }
+    }
+
+    $legacyMarker = Join-Path $legacyData "config\install-layout.json"
+    $legacyMarked = Read-Marker $legacyMarker
+    if ($legacyMarked -and [string]$legacyMarked.layout -eq "legacy") {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = [string]$legacyMarked.installRoot
+            ServerDir   = [string]$legacyMarked.serverDir
+            PgRoot      = [string]$legacyMarked.pgRoot
+            DataRoot    = [string]$legacyMarked.dataRoot
+            ToolsDir    = $tools
+            DocsDir     = Join-Path ([string]$legacyMarked.serverDir) "docs"
+        }
+    }
+
+    if ((Split-Path -Leaf $parent) -eq "Server") {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = $parent
+            ServerDir   = $parent
+            PgRoot      = $legacyPg
+            DataRoot    = $legacyData
+            ToolsDir    = $tools
+            DocsDir     = Join-Path $parent "docs"
+        }
+    }
+
+    if (Test-Path -LiteralPath (Join-Path $legacyData "config\server.json")) {
+        return [pscustomobject]@{
+            Layout      = "legacy"
+            InstallRoot = $legacyServer
+            ServerDir   = $legacyServer
+            PgRoot      = $legacyPg
+            DataRoot    = $legacyData
+            ToolsDir    = Join-Path $legacyServer "tools"
+            DocsDir     = Join-Path $legacyServer "docs"
+        }
+    }
+
+    return [pscustomobject]@{
+        Layout      = "legacy"
+        InstallRoot = $legacyServer
+        ServerDir   = $legacyServer
+        PgRoot      = $legacyPg
+        DataRoot    = $legacyData
+        ToolsDir    = Join-Path $legacyServer "tools"
+        DocsDir     = Join-Path $legacyServer "docs"
+    }
+}
+
+function Write-CheckpointInstallLayoutMarker {
+    param(
+        [Parameter(Mandatory)][string] $Layout,
+        [Parameter(Mandatory)][string] $InstallRoot,
+        [Parameter(Mandatory)][string] $ServerDir,
+        [Parameter(Mandatory)][string] $PgRoot,
+        [Parameter(Mandatory)][string] $DataRoot
+    )
+    $configDir = Join-Path $DataRoot "config"
+    if (-not (Test-Path -LiteralPath $configDir)) {
+        New-Item -ItemType Directory -Force -Path $configDir | Out-Null
+    }
+    $marker = [ordered]@{
+        layout      = $Layout
+        installRoot = $InstallRoot
+        serverDir   = $ServerDir
+        pgRoot      = $PgRoot
+        dataRoot    = $DataRoot
+    }
+    $json = $marker | ConvertTo-Json
+    Set-Content -LiteralPath (Join-Path $configDir "install-layout.json") -Value $json -Encoding UTF8
+}
+
+function Set-CheckpointInstallAcl {
+    param([Parameter(Mandatory)][string] $InstallRoot, [string] $Layout = "unified")
+    $root = $InstallRoot.TrimEnd('\')
+    $children = @()
+    if ($Layout -eq "unified") {
+        $children = @("Server", "PostgreSQL", "tools", "docs", "_thirdparty", "config", "pgdata", "backups", "logs")
+    } else {
+        $children = @("tools", "docs", "_thirdparty")
+    }
+
+    function Invoke-Icacls([string] $Path, [string[]] $AclArgs) {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        $all = @($Path) + $AclArgs
+        & icacls.exe @all | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path" }
+    }
+
+    Invoke-Icacls $root @("/setowner", "Administrators")
+    Invoke-Icacls $root @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)RX")
+    foreach ($name in $children) {
+        $path = Join-Path $root $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        Invoke-Icacls $path @("/setowner", "Administrators")
+        if ($name -in @("config", "pgdata", "backups")) {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F")
+        } elseif ($name -eq "logs") {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)R")
+        } else {
+            Invoke-Icacls $path @("/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F", "Users:(OI)(CI)RX")
+        }
+    }
+}
+
 function Get-CheckpointSetupFailureIniPath {
-    return Join-Path $env:ProgramData "Checkpoint\logs\checkpoint-setup-failure.ini"
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    if (-not [string]::IsNullOrWhiteSpace($LogsDir)) {
+        return (Join-Path $LogsDir "checkpoint-setup-failure.ini")
+    }
+    $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
+    return Join-Path $layout.DataRoot "logs\checkpoint-setup-failure.ini"
 }
 
 function Clear-CheckpointSetupFailureRecord {
-    $path = Get-CheckpointSetupFailureIniPath
-    if (Test-Path -LiteralPath $path) {
-        Remove-Item -LiteralPath $path -Force
+    param(
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
+    )
+    $path = Get-CheckpointSetupFailureIniPath -InstallDir $InstallDir -LogsDir $LogsDir
+    if ((Test-CheckpointFileExists $path) -or (Test-Path -LiteralPath $path)) {
+        Remove-CheckpointFileSafe -Path $path
     }
 }
 
@@ -296,11 +652,16 @@ function Write-CheckpointSetupFailureRecord {
     param(
         [Parameter(Mandatory)][string] $Phase,
         [Parameter(Mandatory)][int] $InstallerExitCode,
-        [string] $Message = ""
+        [string] $Message = "",
+        [string] $InstallDir = "",
+        [string] $LogsDir = ""
     )
-    $logsDir = Join-Path $env:ProgramData "Checkpoint\logs"
-    New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
-    $path = Get-CheckpointSetupFailureIniPath
+    if ([string]::IsNullOrWhiteSpace($LogsDir)) {
+        $layout = Get-CheckpointInstallLayout -InstallDir $InstallDir
+        $LogsDir = Join-Path $layout.DataRoot "logs"
+    }
+    New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
+    $path = Get-CheckpointSetupFailureIniPath -LogsDir $LogsDir
     $lines = @(
         "installerExitCode=$InstallerExitCode",
         "phase=$Phase",
@@ -349,10 +710,149 @@ function Wait-CheckpointGuardRunning {
     }
 }
 
+function Test-CheckpointGuardMarkedForDeletion {
+    <#
+    Issue #84 / ADJ-2: detect SCM delete-pending via real signals (DeleteFlag=1 and/or Win32 1072),
+    not status-text parsing. -Probe is injectable so box Pester can drive it deterministically.
+    #>
+    param(
+        [string] $ServiceName = "CheckpointGuard",
+        [scriptblock] $Probe = $null
+    )
+    if ($null -ne $Probe) {
+        return [bool](& $Probe)
+    }
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+    if (Test-Path -LiteralPath $key) {
+        try {
+            $flag = (Get-ItemProperty -LiteralPath $key -Name DeleteFlag -ErrorAction SilentlyContinue).DeleteFlag
+            if ([int]$flag -eq 1) { return $true }
+        } catch { }
+    }
+    # ERROR_SERVICE_MARKED_FOR_DELETE = 1072: sc config against a delete-pending service.
+    # BLOCKER-2: use start= auto (idempotent for CheckpointGuard Automatic) — never start= demand.
+    $prev = $global:LASTEXITCODE
+    try {
+        $null = & sc.exe config $ServiceName start= auto 2>&1
+        if ($LASTEXITCODE -eq 1072) { return $true }
+    } finally {
+        if ($null -ne $prev) { $global:LASTEXITCODE = $prev } else { $global:LASTEXITCODE = 0 }
+    }
+    return $false
+}
+
+function Wait-CheckpointGuardServiceDeleted {
+    <#
+    Issue #84 AC-1: after sc stop/delete, poll until CheckpointGuard is fully gone (Missing and not
+    marked-for-delete). Bounded deadline; injectable GetStatus / TestMarked / Sleep (no fixed-sleep fix).
+    Returns @{ Ok; Reason; Status; MarkedForDeletion; ElapsedMs }.
+    #>
+    param(
+        [int] $TimeoutSeconds = 60,
+        [int] $PollMilliseconds = 250,
+        [scriptblock] $GetStatus = { $s = Get-Service CheckpointGuard -ErrorAction SilentlyContinue; if ($s) { [string]$s.Status } else { "Missing" } },
+        [scriptblock] $TestMarked = { Test-CheckpointGuardMarkedForDeletion },
+        [scriptblock] $Sleep = { param([int] $Ms) Start-Sleep -Milliseconds $Ms }
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $status = "Unknown"
+    $marked = $false
+    while ($true) {
+        $status = [string](& $GetStatus)
+        $marked = [bool](& $TestMarked)
+        $now = [int]$clock.ElapsedMilliseconds
+        # M-03: Missing alone is not enough while DeleteFlag/1072 still says pending.
+        if ($status -eq "Missing" -and -not $marked) {
+            return @{ Ok = $true; Reason = "deleted"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        }
+        if ($now -ge ($TimeoutSeconds * 1000)) {
+            return @{
+                Ok                 = $false
+                Reason             = "guard_not_deleted_within_${TimeoutSeconds}s"
+                Status             = $status
+                MarkedForDeletion  = $marked
+                ElapsedMs          = $now
+            }
+        }
+        & $Sleep $PollMilliseconds
+    }
+}
+
+function Wait-CheckpointGuardReadyForRegister {
+    <#
+    Issue #84 AC-2/AC-8 / ADJ-2/ADJ-6: wait until Gone (New-Service) or Reusable (exists, not delete-pending;
+    Running is reusable in-place for B-7). Abort on deadline while still marked/transitional.
+    Returns @{ Outcome = Gone|Reusable|Abort; Ok; Reason; Status; MarkedForDeletion; ElapsedMs }.
+    #>
+    param(
+        [int] $TimeoutSeconds = 60,
+        [int] $PollMilliseconds = 250,
+        [scriptblock] $GetStatus = { $s = Get-Service CheckpointGuard -ErrorAction SilentlyContinue; if ($s) { [string]$s.Status } else { "Missing" } },
+        [scriptblock] $TestMarked = { Test-CheckpointGuardMarkedForDeletion },
+        [scriptblock] $Sleep = { param([int] $Ms) Start-Sleep -Milliseconds $Ms }
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $status = "Unknown"
+    $marked = $false
+    while ($true) {
+        $status = [string](& $GetStatus)
+        $marked = [bool](& $TestMarked)
+        $now = [int]$clock.ElapsedMilliseconds
+        if ($marked) {
+            # Stay in wait; never treat Missing+marked as ready (M-03).
+        } elseif ($status -eq "Missing") {
+            return @{ Outcome = "Gone"; Ok = $true; Reason = "gone"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        } elseif ($status -eq "Running" -or $status -eq "Stopped") {
+            # ADJ-6: Running (B-7 upgrade) is reusable without stopping.
+            return @{ Outcome = "Reusable"; Ok = $true; Reason = "reusable"; Status = $status; MarkedForDeletion = $false; ElapsedMs = $now }
+        }
+        # StopPending / StartPending / other transitional without DeleteFlag: keep polling.
+        if ($now -ge ($TimeoutSeconds * 1000)) {
+            return @{
+                Outcome            = "Abort"
+                Ok                 = $false
+                Reason             = "guard_not_ready_for_register_within_${TimeoutSeconds}s"
+                Status             = $status
+                MarkedForDeletion  = $marked
+                ElapsedMs          = $now
+            }
+        }
+        & $Sleep $PollMilliseconds
+    }
+}
+
+function Set-CheckpointGuardServiceConfig {
+    <#
+    Issue #84 AC-3: reapply binary path, start type, failure actions, and SDDL on every install
+    (fresh New-Service and reuse / Running upgrade path).
+    #>
+    param(
+        [Parameter(Mandatory)][string] $BinaryPath,
+        [Parameter(Mandatory)][string] $Sddl,
+        [string] $ServiceName = "CheckpointGuard",
+        [scriptblock] $InvokeSc = {
+            param([string[]] $ScArgs)
+            & sc.exe @ScArgs | Out-Null
+            return [int]$LASTEXITCODE
+        }
+    )
+    $cfg = & $InvokeSc @("config", $ServiceName, "binPath=", $BinaryPath, "start=", "auto")
+    if ($cfg -ne 0) { throw "sc.exe config $ServiceName failed exit $cfg" }
+    $fail = & $InvokeSc @("failure", $ServiceName, "reset=", "86400", "actions=", "restart/60000/restart/60000/restart/60000")
+    if ($fail -ne 0) { throw "sc.exe failure $ServiceName failed exit $fail" }
+    $sd = & $InvokeSc @("sdset", $ServiceName, $Sddl)
+    if ($sd -ne 0) { throw "sc.exe sdset $ServiceName failed exit $sd" }
+}
+
 Export-ModuleMember -Function @(
     "Get-CheckpointUtf8NoBomEncoding",
     "Set-CheckpointUtf8NoBomFile",
     "Add-CheckpointUtf8NoBomLine",
+    "Get-CheckpointFullPath",
+    "Test-CheckpointFileExists",
+    "Test-CheckpointDirectoryExists",
+    "Remove-CheckpointFileSafe",
+    "Move-CheckpointDirectorySafe",
     "New-CheckpointPlainSecureString",
     "Test-CheckpointKioskPasswordLocked",
     "Set-CheckpointWinlogonAutoLogonPassword",
@@ -360,16 +860,25 @@ Export-ModuleMember -Function @(
     "Get-CheckpointAppVersion",
     "New-CheckpointRandomSecret",
     "New-CheckpointRandomPassword",
+    "Set-CheckpointRandomPasswordByteStream",
+    "Clear-CheckpointRandomPasswordByteStream",
     "Invoke-CheckpointNative",
     "Get-CheckpointThirdPartyManifest",
     "Save-FileSha256",
     "Assert-FileSha256",
     "Set-CheckpointServerJsonAcl",
+    "Get-CheckpointInstallLayout",
+    "Write-CheckpointInstallLayoutMarker",
+    "Set-CheckpointInstallAcl",
     "Set-KioskTrustFileAcl",
     "Get-CheckpointDailyBackupStartBoundaryUtc",
     "Get-CheckpointIranTimeZone",
     "Get-CheckpointSetupFailureIniPath",
     "Clear-CheckpointSetupFailureRecord",
     "Write-CheckpointSetupFailureRecord",
-    "Wait-CheckpointGuardRunning"
+    "Wait-CheckpointGuardRunning",
+    "Test-CheckpointGuardMarkedForDeletion",
+    "Wait-CheckpointGuardServiceDeleted",
+    "Wait-CheckpointGuardReadyForRegister",
+    "Set-CheckpointGuardServiceConfig"
 )

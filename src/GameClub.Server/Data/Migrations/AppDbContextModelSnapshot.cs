@@ -34,6 +34,10 @@ namespace GameClub.Server.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ActorKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid?>("ActorUserId")
                         .HasColumnType("uuid");
 
@@ -47,6 +51,24 @@ namespace GameClub.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("audit_log", (string)null);
+                });
+
+            modelBuilder.Entity("GameClub.Server.Data.Entities.BranchBackupSettingsEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("SecondaryBackupDir")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("branch_backup_settings", (string)null);
                 });
 
             modelBuilder.Entity("GameClub.Server.Data.Entities.BranchCafeSettingsEntity", b =>
@@ -64,6 +86,9 @@ namespace GameClub.Server.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("ShiftsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShowErrorCode")
                         .HasColumnType("boolean");
 
                     b.HasKey("Id");
@@ -115,6 +140,12 @@ namespace GameClub.Server.Data.Migrations
                     b.Property<long>("OperatorGiftMaxToman")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("PcOvershootWriteOffCapToman")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("PcOvershootWriteOffEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<long?>("WalletDebtFloorToman")
                         .HasColumnType("bigint");
 
@@ -131,11 +162,23 @@ namespace GameClub.Server.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowWalletShortBalanceDebt")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ApplyToWallet")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Direction")
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("StepToman")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WalletMinBillToman")
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");

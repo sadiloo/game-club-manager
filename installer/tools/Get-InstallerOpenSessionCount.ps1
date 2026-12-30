@@ -1,10 +1,14 @@
 ﻿# §2.2α: query GET /api/local/open-sessions (existing server API). stdout: COUNT=<n>, UNKNOWN, or NOKEY.
 param(
-    [string] $ServerJsonPath = "C:\ProgramData\Checkpoint\config\server.json",
+    [string] $ServerJsonPath = "",
     [string] $BaseUrl = "http://127.0.0.1:5000"
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($ServerJsonPath)) {
+    Import-Module (Join-Path $PSScriptRoot "CheckpointInstall.Common.psm1") -Force
+    $ServerJsonPath = Join-Path (Get-CheckpointInstallLayout -ToolsRoot $PSScriptRoot).DataRoot "config\server.json"
+}
 if (-not (Test-Path -LiteralPath $ServerJsonPath)) {
     Write-Output "UNKNOWN"
     exit 2

@@ -7,6 +7,13 @@ public enum ShiftStatus
 }
 
 /// <summary>Branch-wide shift and multi-operator settings (singleton row id = 1).</summary>
+public sealed class BranchBackupSettingsEntity
+{
+    public int Id { get; set; } = 1;
+
+    public string SecondaryBackupDir { get; set; } = "";
+}
+
 public sealed class BranchCafeSettingsEntity
 {
     public int Id { get; set; } = 1;
@@ -16,6 +23,9 @@ public sealed class BranchCafeSettingsEntity
     public bool MultiOperatorEnabled { get; set; }
 
     public int KioskFreeUseIdleMinutes { get; set; } = 5;
+
+    /// <summary>When true, operator panel shows server error code next to Persian message. Default OFF.</summary>
+    public bool ShowErrorCode { get; set; }
 }
 
 public sealed class ShiftEntity

@@ -114,7 +114,24 @@ public sealed partial class OperatorMemberWalletService(
         };
     }
 
-    public async Task<object> TopUpAsync(
+    public Task<object> TopUpAsync(
+        Guid customerId,
+        string methodRaw,
+        JsonElement amountTomanEl,
+        JsonElement giftTomanEl,
+        string? destinationCardId,
+        string? reference,
+        Guid? commandId,
+        CancellationToken ct)
+    {
+        var amountToman = OperatorStrictMoneyJson.ParseMoney(amountTomanEl);
+        var giftToman = giftTomanEl.ValueKind == JsonValueKind.Undefined
+            ? 0L
+            : OperatorStrictMoneyJson.ParseMoney(giftTomanEl);
+        return TopUpCoreAsync(customerId, methodRaw, amountToman, giftToman, destinationCardId, reference, commandId, ct);
+    }
+
+    private async Task<object> TopUpCoreAsync(
         Guid customerId,
         string methodRaw,
         long amountToman,
@@ -418,7 +435,13 @@ public sealed partial class OperatorMemberWalletService(
         }
     }
 
-    public async Task IssueGiftAsync(Guid customerId, long giftToman, CancellationToken ct)
+    public Task IssueGiftAsync(Guid customerId, JsonElement giftTomanEl, CancellationToken ct)
+    {
+        var giftToman = OperatorStrictMoneyJson.ParseMoney(giftTomanEl);
+        return IssueGiftCoreAsync(customerId, giftToman, ct);
+    }
+
+    private async Task IssueGiftCoreAsync(Guid customerId, long giftToman, CancellationToken ct)
     {
         EnsureManager();
         if (giftToman < 0)
@@ -480,9 +503,9 @@ public sealed partial class OperatorMemberWalletService(
     }
 
     public sealed record OpeningBalanceRequest(
-        long? RealToman,
-        long? GiftToman,
-        long? DebtToman,
+        JsonElement? RealToman,
+        JsonElement? GiftToman,
+        JsonElement? DebtToman,
         long? LifetimeHours,
         string? LevelName);
 
@@ -491,26 +514,19 @@ public sealed partial class OperatorMemberWalletService(
         EnsureManager();
         await members.EnsureMemberAsync(customerId, ct);
 
-        if (body.GiftToman is < 0)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_gift", "Opening gift cannot be negative.");
-        }
+        long? realToman = ParseOptionalOpeningMoney(body.RealToman);
+        long? giftToman = ParseOptionalOpeningMoney(body.GiftToman);
+        long? debtToman = ParseOptionalOpeningMoney(body.DebtToman);
 
-        if (body.LifetimeHours is not null && body.LevelName is not null)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter play hours or level, not both.");
-        }
+        OpeningBalanceMath.ValidateRequestShape(
+            realToman,
+            giftToman,
+            debtToman,
+            body.LifetimeHours,
+            body.LevelName);
+        var plan = OpeningBalanceMath.ResolveMoneyPlan(realToman, giftToman, debtToman);
 
-        if (body.RealToman is > 0 && body.DebtToman is > 0)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Opening cannot include both real money and debt.");
-        }
-
-        var hasMoneyFields = body.RealToman is not null || body.GiftToman is not null || body.DebtToman is not null;
-        if (!hasMoneyFields && body.LifetimeHours is null && body.LevelName is null)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_opening", "Enter opening amounts or play hours.");
-        }
+        var hasMoneyFields = realToman is not null || giftToman is not null || debtToman is not null;
 
         await WithMemberWriteLockAsync(customerId, async (_, member, innerCt) =>
         {
@@ -546,43 +562,22 @@ public sealed partial class OperatorMemberWalletService(
                 member.LifetimePlayMinutes = row.MinimumLifetimeHours * 60;
             }
 
-            var realBefore = member.RealToman;
-            var giftBefore = member.GiftToman;
-            long ledgerReal;
-            long ledgerGift = body.GiftToman ?? 0;
-            if (body.DebtToman is long debt && debt > 0)
-            {
-                member.RealToman = MoneyMath.CheckedAdd(realBefore, -debt);
-                ledgerReal = -debt;
-            }
-            else if (body.RealToman is long real)
-            {
-                member.RealToman = MoneyMath.CheckedAdd(realBefore, real);
-                ledgerReal = real;
-            }
-            else
-            {
-                ledgerReal = 0;
-            }
-
-            if (body.GiftToman is long gift)
-            {
-                member.GiftToman = MoneyMath.CheckedAdd(giftBefore, gift);
-            }
+            member.RealToman = MoneyMath.CheckedAdd(member.RealToman, plan.RealDeltaToman);
+            member.GiftToman = MoneyMath.CheckedAdd(member.GiftToman, plan.GiftDeltaToman);
 
             var pocket = MemberWalletMapper.RefreshSpendBasis(MemberWalletMapper.ToPocket(member));
             MemberWalletMapper.ApplyPocket(member, pocket);
             member.HasOpeningBalance = true;
 
-            if (ledgerReal != 0 || ledgerGift != 0)
+            if (plan.WriteLedger)
             {
                 db.WalletLedger.Add(new WalletLedgerEntryEntity
                 {
                     CustomerId = customerId,
                     AtUtc = clock.UtcNow.UtcDateTime,
                     Kind = WalletLedgerKind.OpeningBalance,
-                    RealDeltaToman = ledgerReal,
-                    GiftDeltaToman = ledgerGift,
+                    RealDeltaToman = plan.RealDeltaToman,
+                    GiftDeltaToman = plan.GiftDeltaToman,
                     Label = "مانده‌ی افتتاحیه",
                     ActorUserId = op.UserId,
                 });
@@ -608,6 +603,16 @@ public sealed partial class OperatorMemberWalletService(
             };
             await audit.AppendAsync("member.opening_balance", new { customerId, before, after, body }, innerCt);
         }, ct);
+    }
+
+    private static long? ParseOptionalOpeningMoney(JsonElement? el)
+    {
+        if (el is null)
+        {
+            return null;
+        }
+
+        return OperatorStrictMoneyJson.ParseOptionalMoney(el.Value);
     }
 
     private async Task WithMemberWriteLockAsync(
@@ -646,9 +651,12 @@ public sealed partial class OperatorMemberWalletService(
         }
     }
 
-    public async Task SetDebtFloorAsync(long? floorToman, CancellationToken ct)
+    public async Task SetDebtFloorAsync(JsonElement? floorTomanEl, CancellationToken ct)
     {
         EnsureManager();
+        long? floorToman = floorTomanEl is null
+            ? null
+            : OperatorStrictMoneyJson.ParseOptionalMoney(floorTomanEl.Value);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         if (floorToman is > 0)
         {
@@ -670,26 +678,31 @@ public sealed partial class OperatorMemberWalletService(
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateBirthdaySettingsAsync(int percent, string windowKind, int windowDays, string anchor, CancellationToken ct)
+    public async Task UpdateBirthdaySettingsAsync(
+        JsonElement percentEl,
+        string? windowKind,
+        JsonElement windowDaysEl,
+        string anchor,
+        CancellationToken ct)
     {
         EnsureManager();
+        var percent = OperatorStrictMoneyJson.ParseBirthdayPercent(percentEl);
+        var kind = OperatorStrictMoneyJson.RequireBirthdayWindowKind(windowKind);
+        var windowDays = OperatorStrictMoneyJson.ParseBirthdayWindowDays(windowDaysEl);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         settings.BirthdayPercent = percent;
-        settings.BirthdayWindowKind = windowKind;
+        settings.BirthdayWindowKind = kind;
         settings.BirthdayWindowDays = windowDays;
         settings.BirthdayWindowAnchor = anchor;
-        await audit.AppendAsync("settings.birthday", new { percent, windowKind }, ct);
+        await audit.AppendAsync("settings.birthday", new { percent, windowKind = kind }, ct);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateCombinedDiscountCapAsync(int maxCombinedPercent, CancellationToken ct)
+    public async Task UpdateCombinedDiscountCapAsync(JsonElement maxCombinedPercentEl, CancellationToken ct)
     {
         EnsureManager();
-        if (maxCombinedPercent is < 0 or > 100)
-        {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_cap", "Combined discount cap must be between 0 and 100.");
-        }
-
+        // N3 / C8: reuse strict 0..100 integer parser; code stays "invalid_cap".
+        var maxCombinedPercent = OperatorStrictMoneyJson.ParseBirthdayPercent(maxCombinedPercentEl);
         var settings = await db.BranchMemberSettings.FirstAsync(ct);
         settings.MaxCombinedDiscountPercent = maxCombinedPercent;
         await audit.AppendAsync("settings.discount_cap", new { maxCombinedPercent }, ct);
@@ -698,8 +711,72 @@ public sealed partial class OperatorMemberWalletService(
 
     public async Task<object> GetCombinedDiscountCapAsync(CancellationToken ct)
     {
+        EnsureManager();
         var settings = await members.LoadSettingsAsync(ct);
         return new { maxCombinedPercent = settings.MaxCombinedDiscountPercent };
+    }
+
+    public async Task<object> GetPcOvershootWriteOffCapAsync(CancellationToken ct)
+    {
+        EnsureManager();
+        var settings = await members.LoadSettingsAsync(ct);
+        return new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+    }
+
+    public async Task UpdatePcOvershootWriteOffCapAsync(JsonElement body, CancellationToken ct)
+    {
+        EnsureManager();
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+        }
+
+        if (!body.TryGetProperty("enabled", out var enabledEl))
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+        }
+
+        var enabled = OperatorStrictMoneyJson.ParseStrictBool(enabledEl);
+        var settings = await db.BranchMemberSettings.FirstAsync(ct);
+        var before = new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+
+        long capToman = settings.PcOvershootWriteOffCapToman;
+        if (enabled)
+        {
+            if (!body.TryGetProperty("capToman", out var capEl))
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+            }
+
+            capToman = OperatorStrictMoneyJson.ParseMoney(capEl);
+            if (capToman < 0)
+            {
+                throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", OperatorStrictMoneyJson.InvalidMoneyMessage);
+            }
+        }
+        // AC-6 / MI-11: when enabled=false, skip cap validation and preserve stored capToman.
+
+        settings.PcOvershootWriteOffEnabled = enabled;
+        if (enabled)
+        {
+            settings.PcOvershootWriteOffCapToman = capToman;
+        }
+
+        var after = new
+        {
+            enabled = settings.PcOvershootWriteOffEnabled,
+            capToman = settings.PcOvershootWriteOffCapToman,
+        };
+        await audit.AppendAsync("settings.pc_writeoff_cap", new { before, after }, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task SetCustomerBirthdayAsync(Guid customerId, int year, int month, int day, CancellationToken ct)

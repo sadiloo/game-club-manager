@@ -1,14 +1,15 @@
 param(
     [string] $ServerSetup,
     [string] $AccountsFile,
-    [string] $LogsDir = "C:\ProgramData\Checkpoint\logs"
+    [string] $LogsDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Invoke-AcceptanceCommon.ps1")
+if ([string]::IsNullOrWhiteSpace($LogsDir)) { $LogsDir = Ensure-AcceptanceCiLogDir }
 
 function Get-PgDataTreeHash {
-    $pg = "C:\ProgramData\Checkpoint\pgdata"
+    $pg = (Join-Path (Get-AcceptanceInstallLayout).DataRoot "pgdata")
     if (-not (Test-Path -LiteralPath $pg)) { return $null }
     $parts = @(Get-ChildItem -LiteralPath $pg -Recurse -File -ErrorAction SilentlyContinue |
         Sort-Object FullName |
@@ -38,12 +39,12 @@ $seedArgs = @(
 Start-CheckpointServerSetup -LegLabel "r8f-b-seed" -Exe $ServerSetup -ArgumentList $seedArgs `
     -TimeoutSeconds 2700 -LogPath $r8fBSeedLog | Out-Null
 
-$unins = Get-ChildItem "C:\Program Files\Checkpoint\Server\unins*.exe" | Select-Object -First 1
+$unins = Get-ChildItem (Join-Path (Get-AcceptanceInstallLayout).InstallRoot "unins*.exe") | Select-Object -First 1
 if (-not $unins) { throw "R8f-b: uninstaller missing" }
 $proc = Start-Process -FilePath $unins.FullName -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -Wait -PassThru
 if ($proc.ExitCode -ne 0) { throw "R8f-b: uninstall exit $($proc.ExitCode)" }
 
-$pgVer = Join-Path "C:\ProgramData\Checkpoint\pgdata" "PG_VERSION"
+$pgVer = Join-Path (Join-Path (Get-AcceptanceInstallLayout).DataRoot "pgdata") "PG_VERSION"
 Set-Content -LiteralPath $pgVer -Value "99" -NoNewline -Encoding ASCII
 $beforeHash = Get-PgDataTreeHash
 if (-not $beforeHash) { throw "R8f-b: pgdata hash missing after junk" }

@@ -38,9 +38,16 @@ jobs:
           $suite = 'scripts/windows/shell-close-abort-mutant-suite.ps1'
           if (Test-Path -LiteralPath $suite) {
             Write-Host "SCRATCH_PREFLIGHT running $suite -PreflightOnly"
-            & ./scripts/windows/shell-close-abort-mutant-suite.ps1 -PreflightOnly
-            if ($LASTEXITCODE -ne 0) {
-              throw "SCRATCH_PREFLIGHT failed exit=$LASTEXITCODE"
+            # ADJ-7 / AC-12 / OC-1: reset exit code; capture ALL streams (Write-Host is
+            # information stream 6 — plain assignment / Tee-Object miss the needle).
+            $LASTEXITCODE = 0
+            $out = & ./scripts/windows/shell-close-abort-mutant-suite.ps1 -PreflightOnly *>&1
+            $text = ($out | ForEach-Object { "$_" }) -join [Environment]::NewLine
+            if ($out) { $out | ForEach-Object { Write-Host "$_" } }
+            $okExit = ($LASTEXITCODE -eq 0)
+            $okNeedle = $text -match 'NEEDLE PREFLIGHT PASS'
+            if (-not ($okExit -and $okNeedle)) {
+              throw "SCRATCH_PREFLIGHT failed exit=$LASTEXITCODE needle=$okNeedle"
             }
           } else {
             Write-Host '::notice::SCRATCH_PREFLIGHT_NA suite script not on this branch'
@@ -77,16 +84,20 @@ jobs:
       - name: job summary
         if: always()
         shell: bash
+        env:
+          SCRATCH_REF: ${{ github.ref }}
+          SCRATCH_SHA: ${{ github.sha }}
+          SCRATCH_JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           end=$(date +%s)
           start="${SCRATCH_FAST_START_EPOCH:-$end}"
           elapsed=$((end - start))
-          result="${{ job.status }}"
+          result="${SCRATCH_JOB_STATUS}"
           {
             echo "## scratch-ci fast"
-            echo "- sha: \`${{ github.sha }}\`"
-            echo "- ref: \`${{ github.ref }}\`"
+            echo "- sha: \`${SCRATCH_SHA}\`"
+            echo "- ref: \`${SCRATCH_REF}\`"
             echo "- result: \`${result}\`"
             echo "- elapsed_seconds: \`${elapsed}\`"
           } >> "$GITHUB_STEP_SUMMARY"

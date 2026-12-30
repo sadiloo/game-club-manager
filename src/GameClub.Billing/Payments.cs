@@ -78,7 +78,8 @@ public sealed record SplitPayment(
     IReadOnlyList<PaymentError> Errors,
     IReadOnlyList<MethodTotal> MethodTotals,
     IReadOnlyList<TenderResult> Tenders,
-    IReadOnlyList<MemberWallet> RemainingWallets);
+    IReadOnlyList<MemberWallet> RemainingWallets,
+    long ChangeToman = 0);
 
 public static class PaymentSplitter
 {
@@ -172,11 +173,31 @@ public static class PaymentSplitter
         }
 
         var difference = tendered - payableToman;
-        if (difference != 0)
+        long changeToman = 0;
+        if (errors.Count == 0)
         {
-            errors.Add(new PaymentError(
-                PaymentErrors.SumMismatch,
-                $"Tendered {tendered} toman against payable {payableToman} (difference {difference})."));
+            var resolved = CashChange.Resolve(payableToman, results);
+            if (!resolved.IsValid)
+            {
+                errors.Add(new PaymentError(
+                    PaymentErrors.SumMismatch,
+                    $"Tendered {tendered} toman against payable {payableToman} (difference {difference})."));
+            }
+            else
+            {
+                changeToman = resolved.ChangeToman;
+                if (changeToman > 0)
+                {
+                    for (var i = 0; i < results.Count; i++)
+                    {
+                        var r = results[i];
+                        if (r.Method == PaymentMethod.Cash && resolved.EffectiveCashByIndex.TryGetValue(r.Index, out var effective))
+                        {
+                            results[i] = r with { AmountToman = effective };
+                        }
+                    }
+                }
+            }
         }
 
         var totals = results
@@ -193,7 +214,172 @@ public static class PaymentSplitter
 
         remaining.Sort((left, right) => string.CompareOrdinal(left.MemberId, right.MemberId));
 
-        return new SplitPayment(errors.Count == 0, payableToman, tendered, difference, errors, totals, results, remaining);
+        return new SplitPayment(
+            errors.Count == 0,
+            payableToman,
+            tendered,
+            difference,
+            errors,
+            totals,
+            results,
+            remaining,
+            changeToman);
+    }
+}
+
+/// <summary>
+/// O34 / Q1 cash over-tender resolution. Non-cash above payable is rejected; cash excess becomes change
+/// with effective cash capped to payable − nonCash. Q1 rejects cash when non-cash already equals payable.
+/// </summary>
+internal static class CashChange
+{
+    internal readonly record struct Resolution(
+        bool IsValid,
+        long ChangeToman,
+        IReadOnlyDictionary<int, long> EffectiveCashByIndex);
+
+    internal static Resolution Resolve(long payableToman, IReadOnlyList<TenderResult> results)
+    {
+        long cash = 0;
+        long nonCash = 0;
+        var cashIndexes = new List<int>();
+        foreach (var result in results)
+        {
+            if (!result.Accepted || result.AmountToman <= 0)
+            {
+                continue;
+            }
+
+            if (result.Method == PaymentMethod.Cash)
+            {
+                cash = MoneyMath.CheckedAdd(cash, result.AmountToman);
+                cashIndexes.Add(result.Index);
+            }
+            else
+            {
+                nonCash = MoneyMath.CheckedAdd(nonCash, result.AmountToman);
+            }
+        }
+
+        var tendered = MoneyMath.CheckedAdd(cash, nonCash);
+        if (tendered == payableToman)
+        {
+            return new Resolution(true, 0, new Dictionary<int, long>());
+        }
+
+        if (tendered < payableToman)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        if (nonCash > payableToman)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        if (nonCash == payableToman && cash > 0)
+        {
+            // Q1=A: redundant cash when non-cash already covers 100%.
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var excess = tendered - payableToman;
+        if (cash < excess)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var effectiveCashTotal = payableToman - nonCash;
+        if (effectiveCashTotal <= 0)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var effectiveByIndex = TrimCashFromEnd(results, cashIndexes, effectiveCashTotal);
+        return new Resolution(true, excess, effectiveByIndex);
+    }
+
+    /// <summary>Counter remainder form used by unified Allocate (wallet already applied).</summary>
+    internal static Resolution ResolveCounter(
+        long counterDue,
+        IReadOnlyList<TenderResult> results)
+    {
+        long cash = 0;
+        long nonCashCounter = 0;
+        var cashIndexes = new List<int>();
+        foreach (var result in results)
+        {
+            if (result is null || !result.Accepted || result.AmountToman <= 0)
+            {
+                continue;
+            }
+
+            if (result.Method == PaymentMethod.Cash)
+            {
+                cash = MoneyMath.CheckedAdd(cash, result.AmountToman);
+                cashIndexes.Add(result.Index);
+            }
+            else if (result.Method is PaymentMethod.CardReader or PaymentMethod.CardToCard)
+            {
+                nonCashCounter = MoneyMath.CheckedAdd(nonCashCounter, result.AmountToman);
+            }
+        }
+
+        var counterTendered = MoneyMath.CheckedAdd(cash, nonCashCounter);
+        if (counterTendered == counterDue)
+        {
+            return new Resolution(true, 0, new Dictionary<int, long>());
+        }
+
+        if (counterTendered < counterDue)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        if (nonCashCounter > counterDue)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        if (counterDue == 0 && cash > 0)
+        {
+            // Q1 when balance already covered payable.
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var excess = counterTendered - counterDue;
+        if (cash < excess)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var effectiveCashTotal = counterDue - nonCashCounter;
+        if (effectiveCashTotal <= 0)
+        {
+            return new Resolution(false, 0, new Dictionary<int, long>());
+        }
+
+        var effectiveByIndex = TrimCashFromEnd(results, cashIndexes, effectiveCashTotal);
+        return new Resolution(true, excess, effectiveByIndex);
+    }
+
+    private static Dictionary<int, long> TrimCashFromEnd(
+        IReadOnlyList<TenderResult> results,
+        List<int> cashIndexes,
+        long effectiveCashTotal)
+    {
+        var map = new Dictionary<int, long>();
+        long remaining = effectiveCashTotal;
+        for (var i = cashIndexes.Count - 1; i >= 0; i--)
+        {
+            var index = cashIndexes[i];
+            var raw = results[index].AmountToman;
+            var take = raw < remaining ? raw : remaining;
+            map[index] = take;
+            remaining -= take;
+        }
+
+        return map;
     }
 }
 
@@ -396,7 +582,10 @@ public sealed record AllocationResult(
     IReadOnlyList<LineShare> Shares,
     IReadOnlyList<TenderResult> Tenders,
     IReadOnlyList<PaymentError> Errors,
-    IReadOnlyList<MemberWallet> RemainingWallets);
+    IReadOnlyList<MemberWallet> RemainingWallets,
+    long ShortRemainderToman = 0,
+    long LiftedTenderToman = 0,
+    long ChangeToman = 0);
 
 /// <summary>
 /// Pipeline after the invoice net is known: PC balance, then wallet, each pro rata by largest remainder
@@ -678,7 +867,556 @@ public static class PaymentAllocator
             shares,
             tenderList,
             errors,
-            remainingWallets);
+            remainingWallets,
+            ShortRemainderToman: 0,
+            LiftedTenderToman: 0);
+    }
+
+    /// <summary>
+    /// Unified whole-bill payment allocation (S51-10). Rounds the payable once, then
+    /// applies balance and counter tenders against RoundedPayable (never rounds the cash remainder alone).
+    /// </summary>
+    public static AllocationResult Allocate(
+        IReadOnlyList<PayableLine> lines,
+        IReadOnlyList<Tender> tenders,
+        PaymentRoundingPolicy rounding,
+        IReadOnlyList<MemberWallet>? wallets = null,
+        DebtPolicy? walletDebt = null,
+        WalletPocket? pcBalance = null)
+    {
+        if (lines is null)
+        {
+            throw new BillingException(BillingErrors.InvalidInvoice, "Invoice lines are required.");
+        }
+
+        if (tenders is null)
+        {
+            throw new BillingException(BillingErrors.InvalidPayment, "Tenders are required.");
+        }
+
+        if (rounding is null)
+        {
+            throw new BillingException(BillingErrors.InvalidPolicy, "Rounding policy is required.");
+        }
+
+        walletDebt ??= DebtPolicy.None;
+        var remaining = new long[lines.Count];
+        long exact = 0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].NetToman < 0)
+            {
+                throw new BillingException(BillingErrors.InvalidMoney, "A line net cannot be negative.");
+            }
+
+            remaining[i] = lines[i].NetToman;
+            exact = MoneyMath.CheckedAdd(exact, lines[i].NetToman);
+        }
+
+        var mode = PaymentRounding.ClassifyMode(tenders);
+        var round = PaymentRounding.Round(exact, rounding, mode);
+        var roundedPayable = round.RoundedPayableToman;
+        var roundingDelta = round.RoundingDeltaToman;
+
+        var pockets = new Dictionary<string, WalletPocket>(StringComparer.Ordinal);
+        foreach (var wallet in wallets ?? Array.Empty<MemberWallet>())
+        {
+            if (string.IsNullOrWhiteSpace(wallet.MemberId))
+            {
+                throw new BillingException(BillingErrors.InvalidPayment, "Wallet member id is required.");
+            }
+
+            if (wallet.GiftCreditToman < 0)
+            {
+                throw new BillingException(BillingErrors.InvalidMoney, $"Wallet '{wallet.MemberId}' has negative gift credit.");
+            }
+
+            if (!Bcl.TryAdd(pockets, wallet.MemberId, wallet.ToPocket()))
+            {
+                throw new BillingException(BillingErrors.InvalidPayment, $"Duplicate wallet '{wallet.MemberId}'.");
+            }
+        }
+
+        var hasPosWallet = false;
+        var hasPosPc = false;
+        var hasPosCounter = false;
+        for (var i = 0; i < tenders.Count; i++)
+        {
+            if (tenders[i].AmountToman <= 0)
+            {
+                continue;
+            }
+
+            switch (tenders[i].Method)
+            {
+                case PaymentMethod.Wallet:
+                    hasPosWallet = true;
+                    break;
+                case PaymentMethod.PcBalance:
+                    hasPosPc = true;
+                    break;
+                case PaymentMethod.Cash:
+                case PaymentMethod.CardReader:
+                case PaymentMethod.CardToCard:
+                    hasPosCounter = true;
+                    break;
+            }
+        }
+
+        var walletOnly = hasPosWallet && !hasPosPc && !hasPosCounter;
+        long liftedTenderToman = 0;
+        long shortRemainderToman = 0;
+        long balanceApplied = 0;
+
+        var shares = new List<LineShare>();
+        var results = new TenderResult[tenders.Count];
+        var errors = new List<PaymentError>();
+        var order = BalanceFirst(tenders);
+        foreach (var index in order)
+        {
+            var tender = tenders[index];
+            if (tender.AmountToman < 0)
+            {
+                errors.Add(new PaymentError(PaymentErrors.NegativeAmount, $"Tender {index} is negative."));
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, tender.MemberId, 0, 0, false);
+                continue;
+            }
+
+            if (tender.Method is PaymentMethod.Cash or PaymentMethod.CardReader or PaymentMethod.CardToCard)
+            {
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, tender.MemberId, 0, 0, true);
+                continue;
+            }
+
+            // Mixed (BA-1 B): wallet/PC draws against unrounded exact; counter absorbs rounding delta.
+            // BalanceOnly / CounterOnly: budget against rounded payable (BalanceOnly is always exact).
+            var balanceCap = mode == PaymentRoundingMode.Mixed ? exact : roundedPayable;
+            var budgetLeft = balanceCap - balanceApplied;
+            if (budgetLeft < 0)
+            {
+                budgetLeft = 0;
+            }
+
+            if (tender.Method == PaymentMethod.PcBalance)
+            {
+                var hasPcLine = false;
+                for (var li = 0; li < lines.Count; li++)
+                {
+                    if (PcTimeOnly(lines[li]))
+                    {
+                        hasPcLine = true;
+                        break;
+                    }
+                }
+
+                if (!hasPcLine && tender.AmountToman > 0)
+                {
+                    errors.Add(new PaymentError(PaymentErrors.PcBalanceNoPcLine, "PC balance cannot pay an invoice with no PC time line."));
+                    results[index] = new TenderResult(index, tender.Method, 0, tender.MemberId, 0, 0, false);
+                    continue;
+                }
+
+                var pcPocket = pcBalance ?? new WalletPocket(tender.AmountToman, 0);
+                var pcRoom = pcPocket.SpendRoom(DebtPolicy.None);
+                var pcLineCap = Coverable(lines, remaining, PcTimeOnly);
+                var allPcTime = true;
+                for (var li = 0; li < lines.Count; li++)
+                {
+                    if (!PcTimeOnly(lines[li]))
+                    {
+                        allPcTime = false;
+                        break;
+                    }
+                }
+
+                var pcCap = pcLineCap;
+                if (allPcTime && roundingDelta > 0)
+                {
+                    pcCap = MoneyMath.CheckedAdd(pcCap, roundingDelta);
+                }
+
+                var pcWant = tender.AmountToman < budgetLeft ? tender.AmountToman : budgetLeft;
+                if (pcWant > pcRoom)
+                {
+                    pcWant = pcRoom;
+                }
+
+                if (pcWant > pcCap)
+                {
+                    pcWant = pcCap;
+                }
+
+                if (pcWant < 0)
+                {
+                    pcWant = 0;
+                }
+
+                long pcGift = 0;
+                long pcReal = 0;
+                var pcDraw = pcWant;
+                if (pcDraw > 0)
+                {
+                    if (!pcPocket.TrySpend(pcDraw, DebtPolicy.None, out var pcUpdated, out pcGift, out pcReal))
+                    {
+                        pcDraw = 0;
+                        pcGift = 0;
+                        pcReal = 0;
+                    }
+                    else
+                    {
+                        pcBalance = pcUpdated;
+                        var pcToLines = pcDraw < pcLineCap ? pcDraw : pcLineCap;
+                        if (pcToLines > 0)
+                        {
+                            AllocateProRata(lines, remaining, index, tender.Method, pcToLines, PcTimeOnly, shares);
+                        }
+                    }
+                }
+
+                if (pcDraw > 0)
+                {
+                    balanceApplied = MoneyMath.CheckedAdd(balanceApplied, pcDraw);
+                }
+
+                results[index] = new TenderResult(index, tender.Method, pcDraw, tender.MemberId, pcGift, pcReal, pcDraw > 0 || tender.AmountToman == 0);
+                continue;
+            }
+
+            if (tender.Method != PaymentMethod.Wallet)
+            {
+                errors.Add(new PaymentError(PaymentErrors.UnknownMethod, $"Tender {index} has an unknown method."));
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, tender.MemberId, 0, 0, false);
+                continue;
+            }
+
+            if (tender.MemberId is not string memberId || string.IsNullOrWhiteSpace(memberId))
+            {
+                errors.Add(new PaymentError(PaymentErrors.WalletMissingMember, $"Tender {index} is a wallet payment without a member."));
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, tender.MemberId, 0, 0, false);
+                continue;
+            }
+
+            if (!pockets.TryGetValue(memberId, out var pocket))
+            {
+                errors.Add(new PaymentError(PaymentErrors.UnknownWallet, $"No wallet for member '{memberId}'."));
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, memberId, 0, 0, false);
+                continue;
+            }
+
+            var spendRoom = pocket.SpendRoom(walletDebt);
+            long want;
+            var po3Band = walletOnly && roundedPayable > exact && tender.AmountToman >= exact;
+            if (po3Band)
+            {
+                if (spendRoom >= roundedPayable)
+                {
+                    want = budgetLeft;
+                    if (want > spendRoom)
+                    {
+                        want = spendRoom;
+                    }
+
+                    liftedTenderToman = tender.AmountToman < roundedPayable ? roundedPayable : 0;
+                }
+                else
+                {
+                    want = spendRoom < budgetLeft ? spendRoom : budgetLeft;
+                    shortRemainderToman = roundedPayable - want;
+                    if (shortRemainderToman < 0)
+                    {
+                        shortRemainderToman = 0;
+                    }
+
+                    errors.Add(new PaymentError(
+                        PaymentErrors.InsufficientWallet,
+                        $"Wallet '{memberId}' short of rounded payable by {shortRemainderToman} toman."));
+                }
+            }
+            else
+            {
+                want = tender.AmountToman < budgetLeft ? tender.AmountToman : budgetLeft;
+                if (want > spendRoom)
+                {
+                    want = spendRoom;
+                }
+            }
+
+            if (want < 0)
+            {
+                want = 0;
+            }
+
+            if (want == 0)
+            {
+                results[index] = new TenderResult(index, tender.Method, 0, memberId, 0, 0, tender.AmountToman == 0);
+                continue;
+            }
+
+            // Positive wallet balance may cover any line (+ rounding). Debt covers !IsPcTime only
+            // (+ rounding only when no PC time remains), restoring the legacy PA-8 split (B-2 / R2_6).
+            var positive = pocket.TotalToman > 0 ? pocket.TotalToman : 0;
+            var allCoverable = Coverable(lines, remaining, _ => true);
+            var roundingLeft = budgetLeft - allCoverable;
+            if (roundingLeft < 0)
+            {
+                roundingLeft = 0;
+            }
+
+            var positiveCap = MoneyMath.CheckedAdd(allCoverable, roundingLeft);
+            var positiveDraw = want < positive ? want : positive;
+            if (positiveDraw > positiveCap)
+            {
+                positiveDraw = positiveCap;
+            }
+
+            var simulated = (long[])remaining.Clone();
+            var positiveToLines = positiveDraw < allCoverable ? positiveDraw : allCoverable;
+            if (positiveToLines > 0)
+            {
+                AllocateProRata(lines, simulated, index, tender.Method, positiveToLines, _ => true, []);
+            }
+
+            long nonPcLeft = 0;
+            long pcLeft = 0;
+            for (var line = 0; line < lines.Count; line++)
+            {
+                if (lines[line].IsPcTime)
+                {
+                    pcLeft = MoneyMath.CheckedAdd(pcLeft, simulated[line]);
+                }
+                else
+                {
+                    nonPcLeft = MoneyMath.CheckedAdd(nonPcLeft, simulated[line]);
+                }
+            }
+
+            var debtWant = want - positiveDraw;
+            var debtRoom = spendRoom == long.MaxValue ? debtWant : spendRoom - positiveDraw;
+            if (debtRoom < 0)
+            {
+                debtRoom = 0;
+            }
+
+            var debtCap = nonPcLeft;
+            if (pcLeft == 0)
+            {
+                var debtRounding = debtWant - nonPcLeft;
+                if (debtRounding > 0)
+                {
+                    debtCap = MoneyMath.CheckedAdd(debtCap, debtRounding);
+                }
+            }
+
+            var debtDraw = debtWant < debtCap ? debtWant : debtCap;
+            if (debtDraw > debtRoom)
+            {
+                debtDraw = debtRoom;
+            }
+
+            if (debtDraw < 0)
+            {
+                debtDraw = 0;
+            }
+
+            var draw = MoneyMath.CheckedAdd(positiveDraw, debtDraw);
+            if (draw == 0)
+            {
+                results[index] = new TenderResult(index, tender.Method, 0, memberId, 0, 0, tender.AmountToman == 0);
+                continue;
+            }
+
+            if (!pocket.TrySpend(draw, walletDebt, out var updated, out var gift, out var real))
+            {
+                errors.Add(new PaymentError(PaymentErrors.InsufficientWallet, $"Wallet '{memberId}' cannot cover {draw} toman."));
+                results[index] = new TenderResult(index, tender.Method, tender.AmountToman, memberId, 0, 0, false);
+                continue;
+            }
+
+            pockets[memberId] = updated;
+            if (positiveDraw > 0)
+            {
+                var toLines = positiveDraw < allCoverable ? positiveDraw : allCoverable;
+                if (toLines > 0)
+                {
+                    AllocateProRata(lines, remaining, index, tender.Method, toLines, _ => true, shares);
+                }
+            }
+
+            if (debtDraw > 0)
+            {
+                var debtToLines = debtDraw < nonPcLeft ? debtDraw : nonPcLeft;
+                if (debtToLines > 0)
+                {
+                    AllocateProRata(lines, remaining, index, tender.Method, debtToLines, line => !line.IsPcTime, shares);
+                }
+            }
+
+            balanceApplied = MoneyMath.CheckedAdd(balanceApplied, draw);
+            results[index] = new TenderResult(index, tender.Method, draw, memberId, gift, real, true);
+        }
+
+        long counterTime = 0;
+        long counterOther = 0;
+        var counterByLine = new long[lines.Count];
+        for (var i = 0; i < lines.Count; i++)
+        {
+            counterByLine[i] = remaining[i];
+            if (lines[i].IsTimeCharge)
+            {
+                counterTime = MoneyMath.CheckedAdd(counterTime, remaining[i]);
+            }
+            else
+            {
+                counterOther = MoneyMath.CheckedAdd(counterOther, remaining[i]);
+            }
+        }
+
+        var counterExact = MoneyMath.CheckedAdd(counterTime, counterOther);
+        // ADJ-3 / BA-1 B: when whole-bill Direction=Down yields roundedWhole < walletExact, clamp
+        // counter at 0 and lift PayableToman to walletExact (never alter the wallet draw).
+        // Also covers wallet-only confirm after a Mixed Down preview (ClassifyMode → BalanceOnly).
+        var payableOut = roundedPayable;
+        var roundingOut = roundingDelta;
+        // R1-B3 / ADJ-3: Down clamp is Mixed-only (never forgive short BalanceOnly wallet).
+        if (mode == PaymentRoundingMode.Mixed
+            && balanceApplied > 0
+            && rounding.Enabled
+            && rounding.Direction == RoundingDirection.Down)
+        {
+            var wholeBillDown = PaymentRounding.Round(exact, rounding, PaymentRoundingMode.Mixed);
+            if (balanceApplied > wholeBillDown.RoundedPayableToman)
+            {
+                payableOut = balanceApplied;
+                roundingOut = balanceApplied - exact;
+            }
+        }
+        else if (mode == PaymentRoundingMode.Mixed && balanceApplied > roundedPayable)
+        {
+            payableOut = balanceApplied;
+            roundingOut = balanceApplied - exact;
+        }
+
+        var counterDue = payableOut - balanceApplied;
+        if (counterDue < 0)
+        {
+            counterDue = 0;
+        }
+
+        long counterTendered = 0;
+        foreach (var result in results)
+        {
+            if (result is null || !result.Accepted)
+            {
+                continue;
+            }
+
+            if (result.Method is PaymentMethod.Cash or PaymentMethod.CardReader or PaymentMethod.CardToCard)
+            {
+                counterTendered = MoneyMath.CheckedAdd(counterTendered, result.AmountToman);
+            }
+        }
+
+        long changeToman = 0;
+        if (errors.Count == 0)
+        {
+            var resolved = CashChange.ResolveCounter(counterDue, results);
+            if (!resolved.IsValid)
+            {
+                // Wallet-only above rounded payable (no counter) also lands here when draw < tender.
+                errors.Add(new PaymentError(
+                    PaymentErrors.SumMismatch,
+                    $"Counter tenders {counterTendered} toman against rounded remainder {counterDue}."));
+            }
+            else
+            {
+                changeToman = resolved.ChangeToman;
+                if (changeToman > 0)
+                {
+                    foreach (var pair in resolved.EffectiveCashByIndex)
+                    {
+                        var r = results[pair.Key];
+                        if (r is not null)
+                        {
+                            results[pair.Key] = r with { AmountToman = pair.Value };
+                        }
+                    }
+                }
+            }
+        }
+        else if (counterTendered != counterDue)
+        {
+            errors.Add(new PaymentError(
+                PaymentErrors.SumMismatch,
+                $"Counter tenders {counterTendered} toman against rounded remainder {counterDue}."));
+        }
+
+        if (walletOnly && payableOut > exact)
+        {
+            for (var i = 0; i < tenders.Count; i++)
+            {
+                if (tenders[i].Method == PaymentMethod.Wallet && tenders[i].AmountToman > 0 && tenders[i].AmountToman < exact)
+                {
+                    liftedTenderToman = 0;
+                    shortRemainderToman = 0;
+                    break;
+                }
+            }
+        }
+
+        // Wallet-only tender strictly above rounded payable: reject (E7).
+        if (errors.Count == 0 && walletOnly)
+        {
+            long walletTendered = 0;
+            foreach (var t in tenders)
+            {
+                if (t.Method == PaymentMethod.Wallet && t.AmountToman > 0)
+                {
+                    walletTendered = MoneyMath.CheckedAdd(walletTendered, t.AmountToman);
+                }
+            }
+
+            // E7: wallet-only above payable (and above unrounded) is over-tender — reject.
+            // Direction.Down can leave tender==exact while roundedPayable < exact; that stays valid.
+            // ADJ-3 clamp may raise payableOut to walletExact above roundedPayable.
+            if (walletTendered > payableOut && walletTendered > exact && liftedTenderToman == 0)
+            {
+                errors.Add(new PaymentError(
+                    PaymentErrors.SumMismatch,
+                    $"Wallet tender {walletTendered} exceeds payable {payableOut}."));
+            }
+        }
+
+        var remainingWallets = new List<MemberWallet>();
+        foreach (var pair in pockets)
+        {
+            remainingWallets.Add(MemberWallet.FromPocket(pair.Key, pair.Value));
+        }
+
+        remainingWallets.Sort((left, right) => string.CompareOrdinal(left.MemberId, right.MemberId));
+        var tenderList = new List<TenderResult>();
+        foreach (var result in results)
+        {
+            if (result is not null)
+            {
+                tenderList.Add(result);
+            }
+        }
+
+        return new AllocationResult(
+            errors.Count == 0,
+            exact,
+            balanceApplied,
+            counterExact,
+            roundingOut,
+            payableOut,
+            counterByLine,
+            shares,
+            tenderList,
+            errors,
+            remainingWallets,
+            shortRemainderToman,
+            liftedTenderToman,
+            changeToman);
     }
 
     private static List<int> BalanceFirst(IReadOnlyList<Tender> tenders)

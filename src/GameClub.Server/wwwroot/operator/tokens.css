@@ -1,0 +1,150 @@
+/* Variant C — 48 design tokens per theme (spec 00 §5) + radius scale + legacy remap */
+html[data-theme="light"],
+html:not([data-theme]) {
+  --cp-canvas: #F4F6F7;
+  --cp-surface: #FFFFFF;
+  --cp-surface2: #EAEFF1;
+  --cp-elevated: #FFFFFF;
+  --cp-sidebar: #F9FAFB;
+  --cp-text: #10171B;
+  --cp-muted: #4A565D;
+  --cp-subtle: #5C6970;
+  --cp-border: #D8E0E4;
+  --cp-border-strong: #78868E;
+  --cp-primary: #0B5E70;
+  --cp-primary-hover: #084B59;
+  --cp-primary-soft: #E0F4F7;
+  --cp-primary-soft-text: #084B59;
+  --cp-on-primary: #FFFFFF;
+  --cp-secondary: #283740;
+  --cp-secondary-hover: #1B272E;
+  --cp-on-secondary: #FFFFFF;
+  --cp-ghost-hover: #E8EEF0;
+  --cp-accent: #6144D1;
+  --cp-accent-soft: #F0ECFF;
+  --cp-accent-soft-text: #4D33B5;
+  --cp-on-accent: #FFFFFF;
+  --cp-focus: #0B5E70;
+  --cp-disabled-bg: #E9EEF0;
+  --cp-disabled-text: #69767D;
+  --cp-disabled-border: #CFD8DC;
+  --cp-success-fg: #14723C;
+  --cp-success-bg: #E4F6EC;
+  --cp-success-dot: #1A914D;
+  --cp-info-fg: #2250CC;
+  --cp-info-bg: #E8EFFF;
+  --cp-info-dot: #3164EB;
+  --cp-warning-fg: #8C5500;
+  --cp-warning-bg: #FCF3DA;
+  --cp-warning-dot: #B57100;
+  --cp-error-fg: #BD1A40;
+  --cp-error-bg: #FDEBF0;
+  --cp-error-dot: #D9234D;
+  --cp-offline-fg: #52575C;
+  --cp-offline-bg: #ECEEF0;
+  --cp-offline-dot: #757B82;
+  --cp-chart-1: #0B5E70;
+  --cp-chart-2: #6144D1;
+  --cp-chart-3: #2250CC;
+  --cp-chart-4: #1A914D;
+  --cp-chart-5: #B57100;
+  --cp-chart-6: #D9234D;
+}
+
+html[data-theme="dark"] {
+  --cp-canvas: #0B0F12;
+  --cp-surface: #12181C;
+  --cp-surface2: #192127;
+  --cp-elevated: #212B32;
+  --cp-sidebar: #0E1317;
+  --cp-text: #F0F4F6;
+  --cp-muted: #A2B0B8;
+  --cp-subtle: #87969F;
+  --cp-border: #26323A;
+  --cp-border-strong: #6D7E89;
+  --cp-primary: #36C5D6;
+  --cp-primary-hover: #58D4E3;
+  --cp-primary-soft: #10313A;
+  --cp-primary-soft-text: #7CE2EE;
+  --cp-on-primary: #041418;
+  --cp-secondary: #C4D0D7;
+  --cp-secondary-hover: #DAE3E8;
+  --cp-on-secondary: #0B0F12;
+  --cp-ghost-hover: #1B242A;
+  --cp-accent: #A692FF;
+  --cp-accent-soft: #221D42;
+  --cp-accent-soft-text: #C9BCFF;
+  --cp-on-accent: #0D0921;
+  --cp-focus: #58D4E3;
+  --cp-disabled-bg: #171F24;
+  --cp-disabled-text: #6D7C85;
+  --cp-disabled-border: #26323A;
+  --cp-success-fg: #4ADE80;
+  --cp-success-bg: #0D2B1B;
+  --cp-success-dot: #22C55E;
+  --cp-info-fg: #78ACFF;
+  --cp-info-bg: #122544;
+  --cp-info-dot: #4F91FF;
+  --cp-warning-fg: #F7C443;
+  --cp-warning-bg: #2E250C;
+  --cp-warning-dot: #E5AF22;
+  --cp-error-fg: #FB7185;
+  --cp-error-bg: #34141E;
+  --cp-error-dot: #F43F5E;
+  --cp-offline-fg: #9BA2A8;
+  --cp-offline-bg: #1C2429;
+  --cp-offline-dot: #7F8890;
+  --cp-chart-1: #36C5D6;
+  --cp-chart-2: #A692FF;
+  --cp-chart-3: #78ACFF;
+  --cp-chart-4: #4ADE80;
+  --cp-chart-5: #F7C443;
+  --cp-chart-6: #FB7185;
+}
+
+html {
+  --cp-scrim: color-mix(in srgb, var(--cp-canvas) 28%, transparent);
+  --cp-radius-xs: 0.25rem;
+  --cp-radius-sm: 0.375rem;
+  --cp-radius-md: 0.5rem;
+  --cp-radius-lg: 0.75rem;
+  --cp-radius-pill: 9999px;
+  /* Legacy → Version C (plan §3.1) */
+  --cp-bg: var(--cp-canvas);
+  --cp-surface-raised: var(--cp-surface2);
+  --cp-border-input: var(--cp-border-strong);
+  --cp-text-2: var(--cp-muted);
+  --cp-danger: var(--cp-error-fg);
+  --cp-danger-soft: var(--cp-error-bg);
+  --cp-warning-soft: var(--cp-warning-bg);
+  --cp-success-soft: var(--cp-success-bg);
+}
+
+@font-face {
+  font-family: Vazirmatn;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/operator/fonts/Vazirmatn-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: Vazirmatn;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/operator/fonts/Vazirmatn-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: Vazirmatn;
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/operator/fonts/Vazirmatn-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: Vazirmatn;
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url("/operator/fonts/Vazirmatn-Black.woff2") format("woff2");
+}

@@ -9,7 +9,11 @@ public sealed class KioskDeviceAuthMiddleware(RequestDelegate next)
     public const string DeviceIdHeader = "X-Device-Id";
     public const string DeviceKeyHeader = "X-Device-Key";
 
-    public async Task InvokeAsync(HttpContext context, AppDbContext db, IClock clock)
+    public async Task InvokeAsync(
+        HttpContext context,
+        AppDbContext db,
+        IClock clock,
+        IKioskServerProcessStartClock processStart)
     {
         if (!context.Request.Path.StartsWithSegments("/api/kiosk")
             && !context.Request.Path.StartsWithSegments("/hubs/kiosk"))
@@ -54,7 +58,10 @@ public sealed class KioskDeviceAuthMiddleware(RequestDelegate next)
 
         var contactUtc = clock.UtcNow.UtcDateTime;
         var lastSeen = device.LastSeenUtc;
-        if (lastSeen is null || (contactUtc - lastSeen.Value).TotalSeconds >= 30)
+        var processStartedUtc = processStart.ProcessStartedUtc;
+        if (lastSeen is null
+            || (contactUtc - lastSeen.Value).TotalSeconds >= 30
+            || lastSeen.Value < processStartedUtc)
         {
             await db.KioskDevices
                 .Where(d => d.Id == deviceId)

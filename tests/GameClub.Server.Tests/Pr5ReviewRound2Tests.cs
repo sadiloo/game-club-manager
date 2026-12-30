@@ -57,8 +57,13 @@ public sealed class Pr5ReviewRound2Tests(GameClubWebApplicationFactory factory)
         factory.Clock.SetTehran(2026, 6, 3, 16, 0);
         var sessionId = await S3TestHelpers.StartSession(_api, "PS5-Z2");
         var stop = await _api.PostAsync($"/api/sessions/{sessionId}/stop", null);
-        stop.EnsureSuccessStatusCode();
-        var body = await stop.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.Forbidden, stop.StatusCode);
+        var refused = await stop.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("machine_console_stop_forbidden", refused.GetProperty("code").GetString());
+
+        var open = await op.PostAsync($"/api/operator/sessions/{sessionId}/bill/open", null);
+        open.EnsureSuccessStatusCode();
+        var body = await open.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, body.GetProperty("collectibleToman").GetInt64());
 
         (await op.PostAsJsonAsync(

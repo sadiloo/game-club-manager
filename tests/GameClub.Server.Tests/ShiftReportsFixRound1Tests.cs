@@ -64,8 +64,8 @@ public sealed class ShiftReportsFixRound1Tests(GameClubWebApplicationFactory fac
         var op = await OpAsync();
         await manager.PutAsJsonAsync("/api/operator/shift/settings", new { multiOperatorEnabled = true });
         await S3TestHelpers.EnableShiftsAsync(manager, true);
-        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2222", role = "Operator" });
-        var op2 = await factory.CreateOperatorClientAsync("op2", "2222");
+        await manager.PostAsJsonAsync("/api/operator/users", new { username = "op2", pin = "2468", role = "Operator" });
+        var op2 = await factory.CreateOperatorClientAsync("op2", "2468");
         await S3TestHelpers.RegisterConsole(_api, op, "PS5-O1", 1);
         await S3TestHelpers.RegisterConsole(_api, op2, "PS5-O2", 1);
         await S3TestHelpers.OpenShiftAsync(op, 0);

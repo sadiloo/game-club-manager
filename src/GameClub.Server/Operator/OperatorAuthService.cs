@@ -9,6 +9,7 @@ using GameClub.Server.Data.Entities;
 using GameClub.Server.Time;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace GameClub.Server.Operator;
 
@@ -17,7 +18,9 @@ public sealed class OperatorAuthService(
     OperatorContext context,
     LoginAttemptTracker tracker,
     IClock clock,
-    AuditService audit)
+    AuditService audit,
+    IConfiguration config,
+    OperatorSessionRevocationStore revocation)
 {
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
     private static readonly OperatorUserEntity DummyUser = new() { Id = Guid.Empty, Username = "__dummy__" };
@@ -229,35 +232,124 @@ public sealed class OperatorAuthService(
 
     public static string HashPin(OperatorUserEntity user, string pin) => Hasher.HashPassword(user, pin);
 
-    public static string CreateSessionToken(Guid userId, string secret)
+    internal static TimeSpan DefaultSessionLifetime => TimeSpan.FromHours(12);
+
+    internal static TimeSpan ResolveSessionLifetime(string? configured)
     {
-        var payload = userId.ToString("N");
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return DefaultSessionLifetime;
+        }
+
+        if (!TimeSpan.TryParse(configured, System.Globalization.CultureInfo.InvariantCulture, out var lifetime)
+            || lifetime <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("OperatorSessionLifetime must be a positive TimeSpan.");
+        }
+
+        return lifetime;
+    }
+
+    internal static string ResolveSessionSecret(IConfiguration configuration)
+        => configuration["OperatorSessionSecret"] ?? "dev-operator-secret";
+
+    internal static string CreateSessionToken(Guid userId, string secret, DateTimeOffset now, TimeSpan lifetime, Guid jti)
+    {
+        var expUnix = now.Add(lifetime).ToUnixTimeSeconds();
+        var payload = $"{userId:N}.{expUnix}.{jti:N}";
         var sig = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
         return $"{payload}.{sig}";
     }
 
-    public static Guid? ParseSessionToken(string? token, string secret)
+    internal static bool TryParseSessionToken(
+        string? token,
+        string secret,
+        DateTimeOffset now,
+        out OperatorSessionTicket ticket)
     {
+        if (!TryReadSessionTicket(token, secret, out ticket))
+        {
+            return false;
+        }
+
+        return now < ticket.ExpiresAtUtc;
+    }
+
+    internal static bool TryReadSessionTicket(string? token, string secret, out OperatorSessionTicket ticket)
+    {
+        ticket = default;
         if (string.IsNullOrWhiteSpace(token))
         {
-            return null;
+            return false;
         }
 
         var parts = token.Split('.');
-        if (parts.Length != 2)
+        if (parts.Length != 4)
         {
-            return null;
+            return false;
         }
 
-        var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(parts[0])));
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(parts[1])))
+        if (!Guid.TryParseExact(parts[0], "N", out var userId)
+            || !long.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var expUnix)
+            || !Guid.TryParseExact(parts[2], "N", out var jti))
         {
-            return null;
+            return false;
         }
 
-        return Guid.TryParseExact(parts[0], "N", out var id) ? id : null;
+        var payload = $"{parts[0]}.{parts[1]}.{parts[2]}";
+        var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(payload)));
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(parts[3]);
+        if (expectedBytes.Length != actualBytes.Length
+            || !CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+        {
+            return false;
+        }
+
+        ticket = new OperatorSessionTicket(userId, DateTimeOffset.FromUnixTimeSeconds(expUnix), jti);
+        return true;
+    }
+
+    internal OperatorIssuedSession IssueSession(Guid userId)
+    {
+        var secret = ResolveSessionSecret(config);
+        var lifetime = ResolveSessionLifetime(config["OperatorSessionLifetime"]);
+        var now = clock.UtcNow;
+        var token = CreateSessionToken(userId, secret, now, lifetime, Guid.NewGuid());
+        return new OperatorIssuedSession(token, now.Add(lifetime), lifetime);
+    }
+
+    internal bool TryAuthenticate(string? token, out Guid userId)
+    {
+        userId = default;
+        var secret = ResolveSessionSecret(config);
+        if (!TryParseSessionToken(token, secret, clock.UtcNow, out var ticket))
+        {
+            return false;
+        }
+
+        if (revocation.IsRevoked(ticket.Jti, clock.UtcNow))
+        {
+            return false;
+        }
+
+        userId = ticket.UserId;
+        return true;
+    }
+
+    internal void RevokePresentedToken(string? token)
+    {
+        var secret = ResolveSessionSecret(config);
+        if (TryReadSessionTicket(token, secret, out var ticket))
+        {
+            revocation.Revoke(ticket.Jti, ticket.ExpiresAtUtc);
+        }
     }
 }
+
+internal readonly record struct OperatorSessionTicket(Guid UserId, DateTimeOffset ExpiresAtUtc, Guid Jti);
+
+internal readonly record struct OperatorIssuedSession(string Token, DateTimeOffset ExpiresAtUtc, TimeSpan Lifetime);
 
 public sealed class OperatorUserService(
     AppDbContext db,
@@ -267,7 +359,10 @@ public sealed class OperatorUserService(
     IClock clock)
 {
     public async Task<IReadOnlyList<OperatorUserEntity>> ListAsync(CancellationToken ct)
-        => await db.OperatorUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
+    {
+        RequireManager();
+        return await db.OperatorUsers.AsNoTracking().OrderBy(u => u.Username).ToListAsync(ct);
+    }
 
     public IReadOnlyList<OperatorUserListRow> ListWithLockState(IReadOnlyList<OperatorUserEntity> users)
     {
@@ -286,18 +381,50 @@ public sealed class OperatorUserService(
         }).ToList();
     }
 
-    public async Task<OperatorUserEntity> CreateAsync(string username, string pin, UserRole role, CancellationToken ct)
+    public async Task<OperatorUserEntity> CreateAsync(string? username, string? pin, string? roleText, CancellationToken ct)
     {
         RequireManager();
+        if (!DatabaseSeed.TryParseRoleName(roleText, out var role))
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_role", "Invalid role.");
+        }
+
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(pin))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_user", "Username and PIN are required.");
         }
 
-        var user = new OperatorUserEntity { Id = Guid.NewGuid(), Username = username.Trim(), Role = role };
+        var normalizedPin = OperatorPinPolicy.Normalize(pin);
+        if (!OperatorPinPolicy.TryValidateNormalized(normalizedPin, out var pinCode))
+        {
+            throw pinCode switch
+            {
+                "pin_required" => new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage),
+                "pin_length" => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_weak" => new ApiException(StatusCodes.Status400BadRequest, "pin_weak", OperatorPinPolicy.PinWeakMessage),
+                _ => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+            };
+        }
+
+        pin = normalizedPin;
+        var trimmedUsername = username.Trim();
+        if (await db.OperatorUsers.AnyAsync(u => u.Username == trimmedUsername, ct))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "duplicate_username", "Username already exists.");
+        }
+
+        var user = new OperatorUserEntity { Id = Guid.NewGuid(), Username = trimmedUsername, Role = role };
         user.PinHash = OperatorAuthService.HashPin(user, pin);
         db.OperatorUsers.Add(user);
-        await audit.AppendAsync("operator.user_create", new { userId = user.Id, username, role = role.ToString() }, ct);
+        try
+        {
+            await audit.AppendAsync("operator.user_create", new { userId = user.Id, username, role = role.ToString() }, ct);
+        }
+        catch (DbUpdateException ex) when (PostgresErrors.IsOperatorUsernameUniqueViolation(ex))
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "duplicate_username", "Username already exists.");
+        }
+
         await db.SaveChangesAsync(ct);
         return user;
     }

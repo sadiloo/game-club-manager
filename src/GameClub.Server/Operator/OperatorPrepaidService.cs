@@ -44,7 +44,13 @@ public sealed class OperatorPrepaidService(
         return await GetStatusAsync(sessionId, ct);
     }
 
-    public async Task<object> StartAmountAsync(Guid sessionId, long amountToman, CancellationToken ct)
+    public Task<object> StartAmountAsync(Guid sessionId, System.Text.Json.JsonElement amountTomanEl, CancellationToken ct)
+    {
+        var amountToman = OperatorStrictMoneyJson.ParseMoney(amountTomanEl);
+        return StartAmountCoreAsync(sessionId, amountToman, ct);
+    }
+
+    private async Task<object> StartAmountCoreAsync(Guid sessionId, long amountToman, CancellationToken ct)
     {
         if (amountToman <= 0)
         {

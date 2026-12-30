@@ -23,12 +23,32 @@ namespace GameClub.Server.Tests;
 
 public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 {
+    private static int _nextFactoryId;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, GameClubWebApplicationFactory> LiveFactories = new();
+    private static readonly object ProcessTemplateGate = new();
+    private static string? ProcessLevelTemplateGameClubTestDatabase;
+    private static bool ProcessLevelTemplateCaptured;
+
+    private readonly int _factoryId = System.Threading.Interlocked.Increment(ref _nextFactoryId);
     private readonly GameClubPrefixedTestDatabase _ownedDatabase = new();
     private bool _hostStorageInitialized;
+    private bool _removedFromLive;
+    private bool _restoredGameClubTestDatabaseEnv;
+
+    public GameClubWebApplicationFactory()
+    {
+        // Default MinValue so non-restart tests are never fenced by real wall-clock process start
+        // (tests that need a restart fence set ProcessStartedUtc explicitly).
+        ProcessStartClock = new MutableKioskServerProcessStartClock(DateTime.MinValue);
+        LiveFactories[_factoryId] = this;
+    }
 
     public TestMutableClock Clock { get; } = new(DateTimeOffset.UtcNow);
 
-  /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
+    /// <summary>Process-start fence for LastSeen connectivity (mutable for restart tests).</summary>
+    public MutableKioskServerProcessStartClock ProcessStartClock { get; }
+
+    /// <summary>When set, registers harness PC special-band times on the test host only.</summary>
     public PcSpecialBandHarnessOptions? HarnessPcSpecialBand { get; set; }
 
     /// <summary>When set, all requests appear to come from this remote address (loopback tests).</summary>
@@ -82,6 +102,20 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    /// <summary>
+    /// ADJ-1 helper: Manager cookie client from the most recent live factory (RegisterConsole defaults PATCH).
+    /// </summary>
+    internal static async Task<HttpClient> CreateLiveManagerClientAsync()
+    {
+        if (LiveFactories.IsEmpty)
+        {
+            throw new InvalidOperationException("No live GameClubWebApplicationFactory for RegisterConsole defaults PATCH.");
+        }
+
+        var factory = LiveFactories.OrderByDescending(kv => kv.Key).First().Value;
+        return await factory.CreateOperatorClientAsync("manager", "1234");
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         var dedicated = DedicatedConnectionString;
@@ -97,12 +131,23 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
         {
             ConnectionString = GameClubPrefixedTestDatabase.ResolveDedicatedConnectionStringOrCreate(_ownedDatabase);
         }
+
+        GameClubPrefixedTestDatabase.EnsureConnectionAllowed(ConnectionString);
+        // ServerApplication prefers GAMECLUB_TEST_DATABASE over ConnectionStrings:Default (src unchanged).
+        // Point the env at the minted DB so the host and factory use the same database.
+        // Capture the process-level admin/template first so Dispose can restore it — otherwise a late
+        // Migrate/TestHost against the rewritten env recreates the dropped minted DB (CI leftover race).
+        CaptureProcessLevelTemplateGameClubTestDatabase();
+        Environment.SetEnvironmentVariable("GAMECLUB_TEST_DATABASE", ConnectionString);
         Environment.SetEnvironmentVariable("GAMECLUB_API_KEY", "dev-key");
         Environment.SetEnvironmentVariable("DeadPc__SweepIntervalSeconds", "1");
 
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting($"{DeadPcSweepOptions.SectionName}:SweepIntervalSeconds", "1");
         builder.UseSetting("OperatorSessionSecret", "test-operator-secret");
+        // Existing HTTP tests jump IClock by days; keep those sessions alive.
+        // Expiry tests opt into the production 12h default or a short override.
+        builder.UseSetting("OperatorSessionLifetime", "3650.00:00:00");
         if (KioskLeaseBuildTrace)
         {
             builder.UseSetting($"{KioskOptions.SectionName}:LeaseBuildTrace", "true");
@@ -124,6 +169,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IClock>();
             services.AddSingleton<IClock>(Clock);
+            services.RemoveAll<IKioskServerProcessStartClock>();
+            services.AddSingleton<IKioskServerProcessStartClock>(ProcessStartClock);
             services.AddSingleton(_ => this);
             services.AddSingleton<IStartupFilter, KioskLoginStallStartupFilter>();
             services.RemoveAll<IHostedService>();
@@ -177,10 +224,172 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
     {
         if (disposing)
         {
-            _ownedDatabase.Dispose();
+            if (!_removedFromLive)
+            {
+                LiveFactories.TryRemove(_factoryId, out _);
+                _removedFromLive = true;
+            }
+
+            // Stop the host while the minted DB still exists (clean pool shutdown), restore the
+            // process template env, then DROP. Dropping before base.Dispose left GAMECLUB_TEST_DATABASE
+            // pointing at the dropped name; Migrator.Create (Exists → false) then recreated it —
+            // the Kiosk OOP / LiveDatabaseMigration leftover race seen on ubuntu net10.
+            try
+            {
+                base.Dispose(true);
+            }
+            finally
+            {
+                RestoreGameClubTestDatabaseEnvIfOwning();
+                _ownedDatabase.Dispose();
+            }
+
+            return;
         }
 
-        base.Dispose(disposing);
+        base.Dispose(false);
+    }
+
+    private static void CaptureProcessLevelTemplateGameClubTestDatabase()
+    {
+        lock (ProcessTemplateGate)
+        {
+            if (ProcessLevelTemplateCaptured)
+            {
+                return;
+            }
+
+            ProcessLevelTemplateCaptured = true;
+            var raw = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                ProcessLevelTemplateGameClubTestDatabase = raw;
+                return;
+            }
+
+            try
+            {
+                var db = new Npgsql.NpgsqlConnectionStringBuilder(raw).Database;
+                if (!GameClubPrefixedTestDatabase.IsMintedGameClubTestDatabaseName(db ?? ""))
+                {
+                    ProcessLevelTemplateGameClubTestDatabase = raw;
+                    return;
+                }
+
+                // Env already rewrote to a minted DB (nested factory): keep host/port as admin template.
+                var admin = new Npgsql.NpgsqlConnectionStringBuilder(raw) { Database = "postgres" };
+                ProcessLevelTemplateGameClubTestDatabase = admin.ConnectionString;
+            }
+            catch (ArgumentException)
+            {
+                ProcessLevelTemplateGameClubTestDatabase = raw;
+            }
+        }
+    }
+
+    private void RestoreGameClubTestDatabaseEnvIfOwning()
+    {
+        if (_restoredGameClubTestDatabaseEnv)
+        {
+            return;
+        }
+
+        _restoredGameClubTestDatabaseEnv = true;
+        if (string.IsNullOrEmpty(ConnectionString))
+        {
+            return;
+        }
+
+        var current = Environment.GetEnvironmentVariable("GAMECLUB_TEST_DATABASE");
+        if (!string.Equals(current, ConnectionString, StringComparison.Ordinal))
+        {
+            // A newer factory owns the env rewrite; do not clobber it.
+            return;
+        }
+
+        Environment.SetEnvironmentVariable(
+            "GAMECLUB_TEST_DATABASE",
+            ProcessLevelTemplateGameClubTestDatabase);
+    }
+
+    /// <summary>
+    /// ADJ-3/ADJ-4: database name from the captured process-level template connection string, if any.
+    /// Returns null when unset, unparsable, or Database=postgres (admin rewrite).
+    /// </summary>
+    internal static string? TryGetCapturedProcessLevelTemplateDatabaseName()
+    {
+        lock (ProcessTemplateGate)
+        {
+            if (string.IsNullOrWhiteSpace(ProcessLevelTemplateGameClubTestDatabase))
+            {
+                return null;
+            }
+
+            try
+            {
+                var db = new Npgsql.NpgsqlConnectionStringBuilder(ProcessLevelTemplateGameClubTestDatabase).Database;
+                if (string.IsNullOrEmpty(db)
+                    || string.Equals(db, "postgres", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                return db;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Drops DBs for factories that tests constructed but never disposed (allow-list cleanup).</summary>
+    internal static void DisposeLeakedFactoriesForSuiteTeardown()
+    {
+        // Snapshot: Dispose removes from LiveFactories mid-enumeration.
+        foreach (var factory in LiveFactories.Values.ToArray())
+        {
+            try
+            {
+                factory.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(
+                    "test-db: leaked factory dispose failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>True when a live (not yet disposed) factory still owns this minted database name.</summary>
+    internal static bool IsDatabaseOwnedByLiveFactory(string databaseName)
+    {
+        if (string.IsNullOrEmpty(databaseName))
+        {
+            return false;
+        }
+
+        foreach (var factory in LiveFactories.Values)
+        {
+            if (string.IsNullOrEmpty(factory.ConnectionString))
+            {
+                continue;
+            }
+
+            try
+            {
+                var owned = new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString).Database;
+                if (string.Equals(owned, databaseName, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        return false;
     }
 
     private static void SeedDatabase(IHost host)
@@ -195,8 +404,10 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
 internal static class S3TestHelpers
 {
+    internal static DateTimeOffset ResetUtc { get; } = TestTimes.T(2026, 6, 3, 14, 0).ToUniversalTime();
+
     public const string TruncateSql = """
-        TRUNCATE wallet_topup_corrections, invoice_member_effects, loyalty_hour_ledger, wallet_ledger, pending_wallet_topups, customer_members, branch_member_settings, branch_cafe_settings, close_records, shifts, invoice_catalog_lines, open_sale_lines, open_sales, catalog_items, catalog_categories RESTART IDENTITY CASCADE;
+        TRUNCATE wallet_topup_corrections, invoice_member_effects, loyalty_hour_ledger, wallet_ledger, pending_wallet_topups, customer_members, branch_member_settings, branch_cafe_settings, branch_rounding, close_records, shifts, invoice_catalog_lines, open_sale_lines, open_sales, catalog_items, catalog_categories RESTART IDENTITY CASCADE;
         TRUNCATE kiosk_free_uses, kiosk_heartbeats, kiosk_devices, kiosk_pairing_codes, kiosk_lease_signing_keys, customer_credentials, game_catalog_entries, game_catalog_categories, station_kiosk_profiles RESTART IDENTITY CASCADE;
         TRUNCATE game_rate_lines, game_titles RESTART IDENTITY CASCADE;
         DO $truncate$
@@ -226,10 +437,14 @@ internal static class S3TestHelpers
     {
         factory.SimulatedRemoteIpAddress = null;
         factory.DeadPcBackgroundSweepEnabled = false;
+        // Prevent ProcessStartedUtc leakage across tests that share a collection factory.
+        factory.ProcessStartClock.ProcessStartedUtc = DateTime.MinValue;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.ExecuteSqlRawAsync(TruncateSql);
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
+        await LiveDatabaseReset.RestorePs5ConsoleTableRateLinesAsync(db);
+        factory.Clock.SetUtc(ResetUtc);
         await EnsureCatalogCategoryTwoForTestsAsync(db);
         scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>().ClearAllForTests();
         scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Apply(PanelLoginClientIpThresholds.FromDefaults());
@@ -310,7 +525,13 @@ internal static class S3TestHelpers
     {
         var response = await client.PostAsJsonAsync("/api/stations", new { id, name = id, groupId = GameClub.Billing.GameTimerReference.Ps5GroupId });
         response.EnsureSuccessStatusCode();
-        await op.PatchAsJsonAsync($"/api/operator/stations/{id}/defaults", new { playerCount = defaultPlayers, mode = "Offline" });
+        // ADJ-1 / Issue #13: defaults PATCH is Manager/Owner-only — use a live factory manager client.
+        _ = op;
+        var mgr = await GameClubWebApplicationFactory.CreateLiveManagerClientAsync();
+        var patch = await mgr.PatchAsJsonAsync(
+            $"/api/operator/stations/{id}/defaults",
+            new { playerCount = defaultPlayers, mode = "Offline" });
+        patch.EnsureSuccessStatusCode();
     }
 
     public static async Task RegisterPc(HttpClient client, string id, string groupId)

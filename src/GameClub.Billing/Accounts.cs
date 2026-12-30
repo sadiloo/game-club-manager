@@ -42,6 +42,12 @@ public sealed record OperatorAlert(string Code, string Message, long AmountToman
 /// <summary>One shift or daily report row. <see cref="Kind"/> is <c>write_off</c> for PC overshoot.</summary>
 public sealed record DailyReportEntry(LocalDate Date, string Kind, long AmountToman, string? SegmentId);
 
+/// <summary>
+/// Optional PC overshoot write-off cap (Lane 1).
+/// Pass <see langword="null"/> into <see cref="AccountSettlement.Settle"/> for unlimited (legacy) write-off.
+/// </summary>
+public sealed record PcOvershootWriteOffCap(bool Enabled, long CapToman);
+
 public sealed record Settlement(
     long GrossToman,
     long MoneyConsumedToman,
@@ -54,7 +60,8 @@ public sealed record Settlement(
     OperatorAlert? Alert = null,
     DailyReportEntry? ReportEntry = null,
     long OmittedToman = 0,
-    long InvoicedTimeToman = 0)
+    long InvoicedTimeToman = 0,
+    long BilledOvershootExcessToman = 0)
 {
     /// <summary>
     /// Time lines the customer still owes, at gross (paid + grace + discount), so a later grace
@@ -381,7 +388,8 @@ public static class AccountSettlement
         BillingPolicy? billing = null,
         bool graceMinuteEnabled = true,
         SessionDiscount? discount = null,
-        bool shortfallIsUncovered = false)
+        bool shortfallIsUncovered = false,
+        PcOvershootWriteOffCap? pcOvershootWriteOff = null)
     {
         billing ??= BillingPolicy.Default;
         billing.EnsureValid();
@@ -396,6 +404,19 @@ public static class AccountSettlement
                 charge.TotalAmountToman,
                 account,
                 []);
+        }
+
+        // ADJ-2: null = unlimited legacy write-off. Non-null applies branch cap / BA-2 A.
+        if (pcOvershootWriteOff is not null)
+        {
+            return SettleWithPcOvershootWriteOffCap(
+                charge,
+                account,
+                billing,
+                graceMinuteEnabled,
+                discount,
+                shortfallIsUncovered,
+                pcOvershootWriteOff);
         }
 
         long moneyConsumed = 0;
@@ -455,7 +476,7 @@ public static class AccountSettlement
                 "Settlement parts do not add up to the session gross.");
         }
 
-        EnsureNonNegativeSettlement(moneyConsumed, discountToman, grace.Waived, writeOff, omitted, uncovered);
+        EnsureNonNegativeSettlement(moneyConsumed, discountToman, grace.Waived, writeOff, omitted, uncovered, 0);
 
         if (writeOff > 0)
         {
@@ -467,6 +488,10 @@ public static class AccountSettlement
             }
         }
 
+        // PcInvoice requires moneyGross - grace - discount - writeOff == moneyConsumed.
+        // O17 leaves write-off gross outside DiscountLedger.All; folding writeOff here keeps the identity.
+        // Do not add omitted: omitted minutes are not on the invoice time line (same as pricedDiscount.All).
+        var invoicedTimeToman = moneyConsumed + discountToman + grace.Waived + writeOff;
         return new Settlement(
             charge.TotalAmountToman,
             moneyConsumed,
@@ -479,7 +504,174 @@ public static class AccountSettlement
             alert,
             report,
             omitted,
-            pricedDiscount.All);
+            invoicedTimeToman);
+    }
+
+    /// <summary>
+    /// Cap-aware PC overshoot settle (AC-6..AC-9 / BA-2 A / R1-B2).
+    /// 1) Normal discounted unlimited settle first — if wallet covers discounted net, no write-off.
+    /// 2) Otherwise BA-2 A: cap write-off, discount post-write-off collectible per line Start/GroupId.
+    /// </summary>
+    private static Settlement SettleWithPcOvershootWriteOffCap(
+        SessionCharge charge,
+        PcAccount account,
+        BillingPolicy billing,
+        bool graceMinuteEnabled,
+        SessionDiscount? discount,
+        bool shortfallIsUncovered,
+        PcOvershootWriteOffCap cap)
+    {
+        if (cap.CapToman < 0)
+        {
+            throw new BillingException(BillingErrors.InvalidPolicy, "PC overshoot write-off cap cannot be negative.");
+        }
+
+        var initialBalance = account.MoneyBalanceToman > 0 ? account.MoneyBalanceToman : 0;
+
+        // R1-B2: if discounted net fits in wallet, keep normal per-line settlement (no spurious write-off).
+        var covered = Settle(
+            charge,
+            account,
+            billing,
+            graceMinuteEnabled,
+            discount,
+            shortfallIsUncovered,
+            pcOvershootWriteOff: null);
+        if (covered.WriteOffToman == 0)
+        {
+            return covered;
+        }
+
+        // Unlimited gross pass (no discount) → grace / omitted / uncovered / natural overshoot base.
+        var grossPass = Settle(
+            charge,
+            account,
+            billing,
+            graceMinuteEnabled,
+            discount: null,
+            shortfallIsUncovered,
+            pcOvershootWriteOff: null);
+
+        var gross = charge.TotalAmountToman;
+        var graceW = grossPass.Grace?.WaivedToman ?? 0;
+        var omitted = grossPass.OmittedToman;
+        var uncovered = grossPass.UncoveredToman;
+        var afterGrace = gross - omitted - uncovered - graceW;
+        if (afterGrace < 0)
+        {
+            afterGrace = 0;
+        }
+
+        var naturalOvershoot = afterGrace > initialBalance ? afterGrace - initialBalance : 0;
+        long writeOff;
+        if (!cap.Enabled || cap.CapToman == 0)
+        {
+            writeOff = 0;
+        }
+        else
+        {
+            writeOff = naturalOvershoot < cap.CapToman ? naturalOvershoot : cap.CapToman;
+        }
+
+        var collectibleGross = afterGrace - writeOff;
+        if (collectibleGross < 0)
+        {
+            collectibleGross = 0;
+        }
+
+        var ledger = new DiscountLedger(discount ?? SessionDiscount.Empty);
+        long discountToman = 0;
+        long net = collectibleGross;
+        if (collectibleGross > 0 && !ledger.IsTrivial && charge.Lines.Count > 0)
+        {
+            CommitCollectibleGrossAcrossLines(ledger, charge, collectibleGross, afterGrace);
+            discountToman = ledger.All - ledger.NetNow();
+            net = ledger.NetNow();
+        }
+
+        var moneyConsumed = initialBalance < net ? initialBalance : net;
+        var billedExcess = net - moneyConsumed;
+        EnsureNonNegativeSettlement(moneyConsumed, discountToman, graceW, writeOff, omitted, uncovered, billedExcess);
+
+        var settledParts = moneyConsumed + billedExcess + discountToman + graceW + writeOff + omitted + uncovered;
+        if (settledParts != gross)
+        {
+            throw new BillingException(
+                BillingErrors.InvalidMoney,
+                "Settlement parts do not add up to the session gross.");
+        }
+
+        OperatorAlert? alert = null;
+        DailyReportEntry? report = null;
+        if (writeOff > 0)
+        {
+            alert = new OperatorAlert("pc_overshoot", "PC time ran past the balance and was written off.", writeOff);
+            if (charge.Lines.Count > 0)
+            {
+                var when = charge.Lines[0].Start;
+                report = new DailyReportEntry(TehranTime.Date(when), "write_off", writeOff, charge.Lines[0].SegmentId);
+            }
+        }
+
+        var remainingBalance = initialBalance - moneyConsumed;
+        var invoicedTimeToman = moneyConsumed + billedExcess + discountToman + graceW + writeOff;
+        return new Settlement(
+            gross,
+            moneyConsumed,
+            uncovered,
+            new PcAccount(account.Id, remainingBalance),
+            grossPass.MoneyDraws,
+            graceW > 0 ? grossPass.Grace : null,
+            discountToman,
+            writeOff,
+            alert,
+            report,
+            omitted,
+            invoicedTimeToman,
+            billedExcess);
+    }
+
+
+    /// <summary>
+    /// R1-B2: apply BA-2 A discount across each session line's Start/GroupId (no collapse onto line 0).
+    /// </summary>
+    private static void CommitCollectibleGrossAcrossLines(
+        DiscountLedger ledger,
+        SessionCharge charge,
+        long collectibleGross,
+        long afterGrace)
+    {
+        if (collectibleGross <= 0 || charge.Lines.Count == 0)
+        {
+            return;
+        }
+
+        if (charge.Lines.Count == 1 || afterGrace <= 0)
+        {
+            ledger.Commit(collectibleGross, charge.Lines[0].Start, charge.Lines[0].GroupId);
+            return;
+        }
+
+        long assigned = 0;
+        for (var i = 0; i < charge.Lines.Count; i++)
+        {
+            var slice = charge.Lines[i];
+            long share;
+            if (i == charge.Lines.Count - 1)
+            {
+                share = collectibleGross - assigned;
+            }
+            else
+            {
+                share = MoneyMath.MulDiv(collectibleGross, slice.AmountToman, afterGrace);
+                assigned += share;
+            }
+
+            if (share > 0)
+            {
+                ledger.Commit(share, slice.Start, slice.GroupId);
+            }
+        }
     }
 
     private static void EnsureNonNegativeSettlement(
@@ -488,14 +680,16 @@ public static class AccountSettlement
         long graceWaived,
         long writeOff,
         long omitted,
-        long uncovered)
+        long uncovered,
+        long billedOvershootExcess)
     {
         if (moneyConsumed < 0
             || discountToman < 0
             || graceWaived < 0
             || writeOff < 0
             || omitted < 0
-            || uncovered < 0)
+            || uncovered < 0
+            || billedOvershootExcess < 0)
         {
             throw new BillingException(
                 BillingErrors.InvalidMoney,
@@ -889,13 +1083,106 @@ public static class AccountSettlement
             return addedGross;
         }
 
+        // O17 Q3=A: spend balance on covered gross only; write off the rest at gross (no DiscountLedger commit).
+        // Shared by the early (!grace) path and both GraceMinuteEnabled overshoot tails.
+        // Local copies: CS1628 forbids capturing ref parameters in a local function.
+        long o17Balance = balance;
+        long o17Consumed = consumed;
+        long o17WriteOff = writeOff;
+        long o17Drawn = drawnGross;
+        void ApplyCoveredGrossWriteOff(long fromLocal, long restCount)
+        {
+            if (restCount <= 0)
+            {
+                return;
+            }
+
+            if (discount.IsTrivial)
+            {
+                var restNet = NetOf(fromLocal, restCount);
+                var payRest = o17Balance > 0 ? Math.Min(o17Balance, restNet) : 0;
+                o17Balance -= payRest;
+                o17Consumed += payRest;
+                o17WriteOff += restNet - payRest;
+                o17Drawn += CommitRange(fromLocal, restCount);
+                return;
+            }
+
+            long local = fromLocal;
+            var endLocal = fromLocal + restCount;
+            while (local < endLocal && o17Balance > 0)
+            {
+                var oneGross = MinuteGross(minuteBase + local);
+                var oneNet = NetOf(local, 1);
+                if (o17Balance >= oneNet)
+                {
+                    o17Balance -= oneNet;
+                    o17Consumed += oneNet;
+                    o17Drawn += CommitRange(local, 1);
+                    local++;
+                    continue;
+                }
+
+                long lo = 0;
+                long hi = oneGross;
+                while (lo < hi)
+                {
+                    var mid = (lo + hi + 1) / 2;
+                    if (discount.Marginal(mid, Instant(minuteBase + local), groupId) <= o17Balance)
+                    {
+                        lo = mid;
+                    }
+                    else
+                    {
+                        hi = mid - 1;
+                    }
+                }
+
+                if (lo > 0)
+                {
+                    var partialNet = discount.Marginal(lo, Instant(minuteBase + local), groupId);
+                    discount.Commit(lo, Instant(minuteBase + local), groupId);
+                    o17Drawn += lo;
+                    o17Balance -= partialNet;
+                    o17Consumed += partialNet;
+                }
+
+                o17WriteOff += oneGross - lo;
+                local++;
+                break;
+            }
+
+            for (long i = local; i < endLocal; i++)
+            {
+                o17WriteOff += MinuteGross(minuteBase + i);
+            }
+        }
+
         if (unpaidMinutes <= 0 || !grace.Enabled || grace.Used || grace.Stopped || hourlyRate <= 0)
         {
             var netDue = unpaidMinutes > 0 ? NetOf(0, unpaidMinutes) : discount.Marginal(moneyDue, at, groupId);
             var pay = balance > 0 ? Math.Min(balance, netDue) : 0;
+            var shortfall = netDue - pay;
+            if (shortfall > 0
+                && activeSeconds > 0
+                && !grace.UncoveredShortfall
+                && unpaidMinutes > 0
+                && !discount.IsTrivial)
+            {
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(0, unpaidMinutes);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
+                return;
+            }
+
             balance -= pay;
             consumed += pay;
-            var shortfall = netDue - pay;
             if (grace.UncoveredShortfall)
             {
                 uncovered += shortfall;
@@ -995,14 +1282,17 @@ public static class AccountSettlement
             drawnGross += CommitRange(taken, 1);
             var covered = taken + 1;
             var restCount = unpaidMinutes - covered;
-            var restNet = NetOf(covered, restCount);
             if (activeSeconds > (playedBeforeMinutes + covered) * 60L && restCount > 0)
             {
-                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
-                balance -= pay;
-                consumed += pay;
-                writeOff += restNet - pay;
-                drawnGross += CommitRange(covered, restCount);
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(covered, restCount);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
             }
             else
             {
@@ -1052,14 +1342,17 @@ public static class AccountSettlement
         if (taken < unpaidMinutes)
         {
             var restCount = unpaidMinutes - taken;
-            var restNet = NetOf(taken, restCount);
             if (activeSeconds > (playedBeforeMinutes + taken) * 60L && restCount > 0)
             {
-                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
-                balance -= pay;
-                consumed += pay;
-                writeOff += restNet - pay;
-                drawnGross += CommitRange(taken, restCount);
+                o17Balance = balance;
+                o17Consumed = consumed;
+                o17WriteOff = writeOff;
+                o17Drawn = drawnGross;
+                ApplyCoveredGrossWriteOff(taken, restCount);
+                balance = o17Balance;
+                consumed = o17Consumed;
+                writeOff = o17WriteOff;
+                drawnGross = o17Drawn;
             }
             else
             {

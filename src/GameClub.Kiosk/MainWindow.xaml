@@ -19,6 +19,7 @@
     <Border x:Name="InternetOffLockNotice" Visibility="Collapsed" Background="#E0EEF1" CornerRadius="12" Padding="8,12" Margin="0,0,0,16">
       <TextBlock Text="اینترنت قطع است" Foreground="#00708A" FontSize="14" FontWeight="Medium" HorizontalAlignment="Center"/>
     </Border>
+    <Image x:Name="LockBrandMark" Width="64" Height="64" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,12" FlowDirection="LeftToRight"/>
     <TextBlock Text="Checkpoint PC Kiosk" Foreground="{DynamicResource Kiosk.TextBrush}" FontSize="28" HorizontalAlignment="Center" />
     <TextBlock x:Name="StatusText" FlowDirection="RightToLeft" Foreground="{DynamicResource Kiosk.MutedBrush}" FontSize="16" Margin="0,12,0,16" TextWrapping="Wrap" TextAlignment="Center" />
     <PasswordBox x:Name="AdminUrlPasswordBox" Height="32" Margin="0,8" ToolTip="Admin password to unlock server URL"/>
