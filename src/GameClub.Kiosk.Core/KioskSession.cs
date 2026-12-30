@@ -317,6 +317,13 @@ public static class KioskSessionMath
                 account.Settings.GraceMinuteEnabled)
             : null;
 
+        // The planner already charged the paid tail. Planning it a second time
+        // from the unused balance would discard all purchased minutes.
+        if (money is { IsUnlimited: false, FreeUntil: { } boundaryAt, PaidMinutesAfterFree: { } paidMinutes })
+        {
+            return new PlayCoverage(money.End, boundaryAt, paidMinutes * 60L, money.Grace?.At);
+        }
+
         if (money is { IsUnlimited: true } || estimate.RateIsFree)
         {
             var freeStart = money is { GrantedActiveSeconds: > 0 }
