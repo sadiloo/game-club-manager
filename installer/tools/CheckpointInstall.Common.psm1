@@ -523,7 +523,12 @@ function Write-CheckpointRegisterHostDiagnostic {
         [hashtable] $Fields
     )
     $parts = New-Object System.Collections.Generic.List[string]
-    foreach ($key in ($Fields.Keys | Sort-Object)) {
+    # Inno acceptance and support tooling consume the operation immediately after the prefix.
+    $keys = @($Fields.Keys | Sort-Object)
+    if ($Fields.ContainsKey('op')) {
+        $keys = @('op') + @($keys | Where-Object { $_ -ne 'op' })
+    }
+    foreach ($key in $keys) {
         $val = [string]$Fields[$key]
         if ($val -match '\s') { $val = $val -replace '\s+', '_' }
         $parts.Add("${key}=$val") | Out-Null
