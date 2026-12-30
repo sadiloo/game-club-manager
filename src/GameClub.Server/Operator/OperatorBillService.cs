@@ -1650,8 +1650,10 @@ public sealed class OperatorInvoiceService(
     {
         var rows = await db.PaymentLines.AsNoTracking()
             .Include(p => p.Invoice)
-            .Where(p => p.Method == PaymentMethod.CardToCard && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
-                && p.Invoice!.Status != "void")
+            .Where(p => p.Method == PaymentMethod.CardToCard
+                        && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                        && p.Invoice != null
+                        && p.Invoice.Status != "void")
             .OrderBy(p => p.Id)
             .Select(p => new PendingCardToCardRow(
                 p.Id,
@@ -1680,9 +1682,29 @@ public sealed class OperatorInvoiceService(
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var invoiceId = await db.PaymentLines.AsNoTracking()
+            .Where(p => p.Id == paymentLineId)
+            .Select(p => p.InvoiceId)
+            .FirstOrDefaultAsync(ct);
+        if (invoiceId == Guid.Empty)
+        {
+            throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Payment line not found.");
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "Id" FROM invoices WHERE "Id" = {0} FOR UPDATE""",
+            invoiceId);
+        var invoiceStatus = await db.Invoices.AsNoTracking()
+            .Where(i => i.Id == invoiceId)
+            .Select(i => i.Status)
+            .SingleAsync(ct);
+        if (invoiceStatus == "void")
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "invoice_voided", "Invoice is voided.");
+        }
+
         var updated = await db.PaymentLines
-            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
-                && p.Invoice!.Status != "void")
+            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.ConfirmationStatus, PaymentConfirmationStatus.Confirmed),
                 ct);
@@ -1709,9 +1731,29 @@ public sealed class OperatorInvoiceService(
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var invoiceId = await db.PaymentLines.AsNoTracking()
+            .Where(p => p.Id == paymentLineId)
+            .Select(p => p.InvoiceId)
+            .FirstOrDefaultAsync(ct);
+        if (invoiceId == Guid.Empty)
+        {
+            throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Payment line not found.");
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "Id" FROM invoices WHERE "Id" = {0} FOR UPDATE""",
+            invoiceId);
+        var invoiceStatus = await db.Invoices.AsNoTracking()
+            .Where(i => i.Id == invoiceId)
+            .Select(i => i.Status)
+            .SingleAsync(ct);
+        if (invoiceStatus == "void")
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "invoice_voided", "Invoice is voided.");
+        }
+
         var updated = await db.PaymentLines
-            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
-                && p.Invoice!.Status != "void")
+            .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.ConfirmationStatus, PaymentConfirmationStatus.Rejected),
                 ct);

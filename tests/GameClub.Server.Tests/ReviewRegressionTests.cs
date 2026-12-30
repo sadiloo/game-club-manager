@@ -138,8 +138,14 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var p=await db.PaymentLines.SingleAsync();
         (await manager.PostAsJsonAsync($"/api/operator/invoices/{inv.Number}/void",new {reason="test"})).EnsureSuccessStatusCode();
         var list=await op.GetStringAsync("/api/operator/payments/pending-card-to-card");
-        var reply=await op.PostAsync($"/api/operator/payments/{p.Id}/confirm",null);
-        Assert.True(list == "[]" && reply.StatusCode == HttpStatusCode.Conflict,$"status={(int)reply.StatusCode} pending={list}");
+        Assert.Equal("[]", list);
+        foreach (var action in new[] { "confirm", "reject" })
+        {
+            using var reply = await op.PostAsync($"/api/operator/payments/{p.Id}/{action}", null);
+            Assert.Equal(HttpStatusCode.Conflict, reply.StatusCode);
+            var error = await reply.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal("invoice_voided", error.GetProperty("code").GetString());
+        }
     }
 
     [Fact]

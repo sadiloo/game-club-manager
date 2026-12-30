@@ -963,52 +963,44 @@ public sealed class OperatorMemberBillingService(AppDbContext db, OperatorMember
         }
 
         var customerId = effect.CustomerId;
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "CustomerId" FROM customer_members WHERE "CustomerId" = {0} FOR UPDATE""",
+            customerId);
+        var member = await db.CustomerMembers.FirstOrDefaultAsync(m => m.CustomerId == customerId, ct)
+            ?? throw new ApiException(
+                StatusCodes.Status409Conflict,
+                "member_missing",
+                "Member row is missing.");
+        await db.Entry(member).ReloadAsync(ct);
+
+        member.LifetimePlayMinutes -= effect.LoyaltyMinutesPosted;
+        db.LoyaltyHourLedger.Add(new LoyaltyHourLedgerEntity
+        {
+            CustomerId = customerId,
+            AtUtc = DateTime.UtcNow,
+            DeltaMinutes = -effect.LoyaltyMinutesPosted,
+            InvoiceId = invoice.Id,
+            Reason = "invoice_void",
+        });
+
         var hasWallet = effect.WalletRealDrawnToman != 0 || effect.WalletGiftDrawnToman != 0;
-
-        if (hasWallet)
+        if (!hasWallet)
         {
-            var member = await members.ReloadMemberForUpdateAsync(customerId, ct);
-            member.LifetimePlayMinutes -= effect.LoyaltyMinutesPosted;
-            db.LoyaltyHourLedger.Add(new LoyaltyHourLedgerEntity
-            {
-                CustomerId = customerId,
-                AtUtc = DateTime.UtcNow,
-                DeltaMinutes = -effect.LoyaltyMinutesPosted,
-                InvoiceId = invoice.Id,
-                Reason = "invoice_void",
-            });
-            var pocket = MemberWalletMapper.ToPocket(member);
-            pocket = WalletPocketMath.Add(pocket, effect.WalletRealDrawnToman, effect.WalletGiftDrawnToman);
-            MemberWalletMapper.ApplyPocket(member, pocket);
-            db.WalletLedger.Add(new WalletLedgerEntryEntity
-            {
-                CustomerId = customerId,
-                AtUtc = DateTime.UtcNow,
-                Kind = WalletLedgerKind.InvoiceVoidReversal,
-                RealDeltaToman = effect.WalletRealDrawnToman,
-                GiftDeltaToman = effect.WalletGiftDrawnToman,
-                InvoiceId = invoice.Id,
-                Label = "void_reversal",
-            });
-        }
-        else
-        {
-            var member = await db.CustomerMembers.FirstOrDefaultAsync(m => m.CustomerId == customerId, ct);
-            if (member is null)
-            {
-                return;
-            }
-
-            member.LifetimePlayMinutes -= effect.LoyaltyMinutesPosted;
-            db.LoyaltyHourLedger.Add(new LoyaltyHourLedgerEntity
-            {
-                CustomerId = customerId,
-                AtUtc = DateTime.UtcNow,
-                DeltaMinutes = -effect.LoyaltyMinutesPosted,
-                InvoiceId = invoice.Id,
-                Reason = "invoice_void",
-            });
+            return;
         }
 
+        var pocket = MemberWalletMapper.ToPocket(member);
+        pocket = WalletPocketMath.Add(pocket, effect.WalletRealDrawnToman, effect.WalletGiftDrawnToman);
+        MemberWalletMapper.ApplyPocket(member, pocket);
+        db.WalletLedger.Add(new WalletLedgerEntryEntity
+        {
+            CustomerId = customerId,
+            AtUtc = DateTime.UtcNow,
+            Kind = WalletLedgerKind.InvoiceVoidReversal,
+            RealDeltaToman = effect.WalletRealDrawnToman,
+            GiftDeltaToman = effect.WalletGiftDrawnToman,
+            InvoiceId = invoice.Id,
+            Label = "void_reversal",
+        });
     }
 }
