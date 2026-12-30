@@ -92,4 +92,31 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         var member = await db.CustomerMembers.AsNoTracking().SingleAsync(m=>m.CustomerId==customer);
         Assert.True(state.Ledger == 300000 && state.Spendable == 300000 && member.LifetimePlayMinutes==0, $"statuses={string.Join(",",results.Select(r=>(int)r.StatusCode))}, spendable={state.Spendable}, ledger={state.Ledger}, loyalty={member.LifetimePlayMinutes}");
     }
+
+    [Fact]
+    public async Task ChangedCustomer()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op=await OpAsync();
+        var a=await CreateCustomerAsync(op,"09125151111");
+        var b=await CreateCustomerAsync(op,"09125151112");
+        foreach(var c in new[]{a,b}) (await op.PostAsJsonAsync($"/api/operator/members/customers/{c}/wallet/top-up",
+            new { method = "Cash", amountToman = 300_000L, commandId = Guid.NewGuid()})).EnsureSuccessStatusCode();
+        await S3TestHelpers.RegisterConsole(_api,op,"PS5-TEST",1);
+        factory.Clock.SetTehran(2026,6,3,14,0);
+        var sid=await S3TestHelpers.StartSession(_api,"PS5-TEST");
+        var path=$"/api/operator/sessions/{sid}";
+        (await op.PutAsJsonAsync(path+"/customer",new {customerId=a})).EnsureSuccessStatusCode();
+        factory.Clock.SetTehran(2026,6,3,14,30);
+        (await op.PostAsync(path+"/bill/open",null)).EnsureSuccessStatusCode();
+        var payments=new[]{new {method="Wallet",amountToman=55000L}};
+        var preview=(await op.PostAsJsonAsync(path+"/bill/preview",new {payments})).EnsureSuccessStatusCode();
+        var token=(await preview.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("previewToken").GetString();
+        Assert.False(string.IsNullOrEmpty(token));
+        (await op.PutAsJsonAsync(path+"/customer",new {customerId=b})).EnsureSuccessStatusCode();
+        var reply=await op.PostAsJsonAsync(path+"/bill/confirm",new {payments,previewToken=token});
+        var first=await WalletStateAsync(factory,a);
+        var second=await WalletStateAsync(factory,b);
+        Assert.True(reply.StatusCode == HttpStatusCode.Conflict && first.Spendable == 300000 && second.Spendable == 300000,$"status={(int)reply.StatusCode} A={first.Spendable} B={second.Spendable}");
+    }
 }
