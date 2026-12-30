@@ -1,35 +1,16 @@
-# Game Club Manager — billing engine
+# game-club-manager
 
-Pure pricing and session calculation for a PC and console gaming cafe (گیم‌نت) in Iran. This is the first technical spike: a dependency-free class library and xUnit tests. There is no UI, database, or web API.
+Gaming-cafe management. Agents start at [AGENTS.md](AGENTS.md).
 
-The repository had no application code, only a title, so this is a new solution rather than an extension of an existing layout.
+Until the rules move to [docs/CONTEXT.md](docs/CONTEXT.md), the business rules are the README sections from Domain through Still open. Those sections arrive when PR #1 and PR #2 merge. Nothing else in this file is a requirement.
 
-```text
-GameClub.slnx
-src/GameClub.Billing/          netstandard2.0 and net10.0 class library
-tests/GameClub.Billing.Tests/  xUnit
-```
+Feature specs: `docs/specs/`. Decisions: `docs/adr/`.
 
-```bash
-dotnet test
-```
-
-Money is a `long` in toman. Nothing in the library reads the clock, and nothing uses `double` or `decimal` for a charge.
-
-## خلاصه فارسی
-
-این کتابخانه فقط محاسبهٔ قیمت و زمان است. مبلغ‌ها تومان و عدد صحیح‌اند. ساعت را خودِ برنامه می‌دهد (از ساعت سیستم خوانده نمی‌شود) و همیشه به وقت تهران با اختلاف `+۰۳:۳۰` تفسیر می‌شود. ایران از ۲۰۲۲ ساعت تابستانی ندارد و این موتور هم تعویض ساعت را اعمال نمی‌کند.
-
-نرخ یک لحظه به این ترتیب انتخاب می‌شود: **روز خاصِ همان گروه > بازهٔ ساعتیِ همان گروه > روز هفته > نرخ پایه**. اگر روز خاص برای آن تعداد بازیکن نرخ نداشته باشد، به لایهٔ بعدی برمی‌گردد و فقط وقتی هیچ نرخی نیست خطا می‌دهد. هر گروه بازهٔ ساعتی خودش را دارد؛ بازهٔ PS5 روی گروه دیگر اثر نمی‌گذارد. اگر برای لایهٔ بالاتر نرخی تعریف نشده باشد، به لایهٔ بعدی برمی‌گردد. سانسِ طولانی، حتی اگر از نیمه‌شب یا از مرز «ساعات خاص» رد شود، خودش تکه‌تکه می‌شود.
-
-تولد، «کل ماه تولد»، پنجرهٔ تخفیف تولد، و روزهای خاص با تقویم شمسی (جلالی) و به وقت تهران حساب می‌شوند. مثلاً کل مهر، یا هر سال ۱ فروردین. تولد ۳۰ اسفند در سال غیرکبیسه روی ۲۹ اسفند دیده می‌شود.
-
-تخفیف سطح و تولد جمع می‌شوند (سقف پیش‌فرض ۱۰۰٪) و فقط روی زمان بازی‌اند. سطح‌ها را خود کافه می‌سازد (نام، حداقل ساعت کل، درصد). کد تخفیف محدودهٔ جدا دارد. اگر کد به یک گروه محدود باشد و بوفه یا خدمات را هم شامل شود، آن بخش فقط وقتی تخفیف می‌گیرد که حداقل یک سطر زمان از همان گروه در فاکتور باشد؛ وگرنه کد اعمال نمی‌شود.
-
-حالت کیف پول تنظیم شعبه است. در حالت مشترک یک موجودی برای PC و کنسول است. بدهی به‌طور پیش‌فرض خاموش است؛ کنسول موجودی را منفی نمی‌کند مگر شعبه سقف بدهی بگذارد. اگر موجودی منفی باشد، PC به‌طور پیش‌فرض بسته می‌شود. اگر `AllowPcWhileInDebt` روشن باشد، PC هنوز می‌تواند دقیقه‌های بسته را مصرف کند ولی پول را منفی‌تر نمی‌کند. در حالت جدا، موجودی PC هرگز منفی نمی‌شود و کیف پول کنسول/میز جداست؛ بدهی کنسول روی ورود PC اثر ندارد. شارژ باید بگوید کدام موجودی را پر می‌کند.
-
-فقط نرخ PS5 از Game Timer موجود است. گروه ناشناخته خطا می‌دهد و رایگان حساب نمی‌شود.
-
+- `src/GameClub.Server/` — ASP.NET Core API (.NET 10, not created yet)
+- `src/GameClub.Billing/` — pricing (netstandard2.0 and net10.0)
+- `src/GameClub.Kiosk.Core/` — kiosk logic tested on Linux
+- `src/GameClub.Kiosk/` — WPF shell, .NET Framework 4.8, compile-only on Linux
+- `src/GameClub.Kiosk.Guard/` — Windows service, .NET Framework 4.8, compile-only on Linux
 ## Domain
 
 | Type | Role |
@@ -54,7 +35,7 @@ A segment is what the caller already knows: the controller count changed, the me
 `SessionPricer.Price` takes the session, a rate card, a holiday calendar, and a `BillingPolicy`.
 
 1. Reject overlapping segments, a reversed interval, or a player count outside 1–4 for offline play. Any offset is rebuilt from its UTC instant at a fixed `+03:30`. A `DateTimeKind.Local` value is rejected so the machine offset is never used.
-2. Subtract pauses. A pause cuts every segment it overlaps. Time outside the session is ignored. Overlapping pauses are safe.
+2. Subtract pauses. A pause cuts every segment it overlaps. Time outside the session is ignored. Overlapping pauses are safe. A pause on a PC station is rejected (`pc_pause`): PC time stops only on logout. A console or table pause is allowed. The station kind comes from the segment or from the `StationDirectory` passed to `SessionPricer.Price`.
 3. Minutes and toman are separate rules. Minutes are the ceiling of played seconds (pauses excluded): 10 minutes 0 seconds is 10 minutes, and 10 minutes 20 seconds is 11. Minutes are never rounded half-up. Half-up applies only to toman, once per line: `hourly × minutes / 60`. Sixty PS5 minutes are exactly 110,000, not 60 × 1,833.
 4. Each minute is priced at the rate where that minute starts. A minute that crosses 08:30, midnight, or into a special day stays on the starting rate. Lines merge across a pause. They split only when the rate, the band, or the player count changes, so a paused session at one rate is one line and matches the same active time with no pause. Six hundred active seconds with three pauses is one line of 10 minutes, 18,333 toman. Forty active minutes with one pause is one line of 73,333, not two lines of 36,667.
 
@@ -265,7 +246,11 @@ Also read, and not a tariff: service `ABC_1` «خسارت انداختن دست�
 
 ## Owner answers already applied
 
-Live prices are PS5 only. Bands are per group. Every started minute is billed. Birthdays, birthday windows, and special days are Solar Hijri. Level and birthday discounts add, with a 100% cap, on time only. Levels are cafe-configurable. The Bronze…Titan list, with thresholds 0/30/80/150/300/500 hours, is the default ladder. A group-restricted code discounts buffet and services only when a matching time line is on the invoice. PC charges stop at zero. The branch chooses a shared wallet or separate PC and non-PC balances. Console debt blocks PC play only in the shared mode, and only while `AllowPcWhileInDebt` is off.
+Live prices are PS5 only. Bands are per group. Every started minute is billed: billed minutes are `ceil(active seconds / 60)`, and anything under a minute is one minute. Birthdays, birthday windows, and special days are Solar Hijri and are evaluated per minute on that minute's Tehran date. A same-rate line is not split at midnight; `PricedSlice.ByDate` carries the per-date minute counts for the daily report, and `TimeChargeLine.FromSession` emits one invoice line per date. Level and birthday discounts add, with a 100% cap, on time only. Levels are cafe-configurable. The Bronze…Titan list, with thresholds 0/30/80/150/300/500 hours, is the default ladder. A group-restricted code discounts buffet and services only when a matching time line is on the invoice. PC charges stop at zero. The branch chooses a shared wallet or separate PC and non-PC balances. Console debt blocks PC play only in the shared mode, and only while `AllowPcWhileInDebt` is off.
+
+Grace is one clock minute, including when the billing block is 5 or 15 minutes, and then the session ends. The rest of that block is not billed. The threshold is the marginal price of the next minute (`Price(prefix + 1) − Price(prefix)`), after PC discounts when `ApplyDiscountsToPc` is on. A positive balance that cannot buy the next unit still receives that minute. Time the balance did not cover is a written-off invoice line (`سوخت`), an operator alert (`pc_overshoot`), and a `write_off` report entry. It is never debt and it never makes the PC balance negative. Play that was refused because the wallet was already negative stays `Uncovered`. A free (0) band is unlimited only while it lasts: the planner sets `FreeUntil` and then the paid minutes. A rate that stays 0 for the whole horizon is `IsUnlimited`.
+
+Counter rounding uses one path (`InvoiceCalculator.Collect`): per-line nets after grace and discounts, then the allocator rounds only the counter remainder. `RoundingScope.WholeInvoice` is the zero value. A PC balance is never rounded, and wallet debt is not applied to PC lines.
 
 ## Still open
 

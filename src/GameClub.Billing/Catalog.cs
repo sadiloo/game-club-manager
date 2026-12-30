@@ -54,10 +54,11 @@ public sealed class StationDirectory
             }
         }
 
-        _stations = new Dictionary<string, Station>(StringComparer.Ordinal);
+        _stations = new Dictionary<string, Station>(StringComparer.OrdinalIgnoreCase);
         foreach (var station in stations)
         {
-            if (string.IsNullOrWhiteSpace(station.Id))
+            var id = StationId.Normalize(station.Id);
+            if (string.IsNullOrEmpty(id))
             {
                 throw new BillingException("invalid_tariff", "Station id is required.");
             }
@@ -67,21 +68,39 @@ public sealed class StationDirectory
                 throw new BillingException("invalid_tariff", $"Station '{station.Id}' references unknown group '{station.GroupId}'.");
             }
 
-            if (!Bcl.TryAdd(_stations, station.Id, station))
+            var normalized = id == station.Id ? station : station with { Id = id };
+            if (!Bcl.TryAdd(_stations, id, normalized))
             {
-                throw new BillingException("invalid_tariff", $"Duplicate station '{station.Id}'.");
+                throw new BillingException("invalid_tariff", $"Duplicate station '{id}'.");
             }
         }
     }
 
-    public StationGroup GroupOf(string stationId)
+    public bool TryGetGroup(string stationId, out StationGroup group)
     {
-        if (!_stations.TryGetValue(stationId, out var station))
+        if (string.IsNullOrWhiteSpace(stationId))
         {
-            throw new BillingException("invalid_session", $"Unknown station '{stationId}'.");
+            group = null!;
+            return false;
         }
 
-        return _groups[station.GroupId];
+        if (_stations.TryGetValue(StationId.Normalize(stationId), out var station) && _groups.TryGetValue(station.GroupId, out group!))
+        {
+            return true;
+        }
+
+        group = null!;
+        return false;
+    }
+
+    public StationGroup GroupOf(string stationId)
+    {
+        if (!TryGetGroup(stationId, out var group))
+        {
+            throw new BillingException(BillingErrors.InvalidSession, $"Unknown station '{stationId}'.");
+        }
+
+        return group;
     }
 
     public PlaySegment Segment(
@@ -93,7 +112,7 @@ public sealed class StationDirectory
         int playerCount)
     {
         var group = GroupOf(stationId);
-        return new PlaySegment(id, start, end, stationId, group.Id, mode, playerCount);
+        return new PlaySegment(id, start, end, stationId, group.Id, mode, playerCount, group.Kind);
     }
 }
 

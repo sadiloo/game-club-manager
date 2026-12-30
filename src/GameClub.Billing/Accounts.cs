@@ -68,6 +68,12 @@ public sealed record MoneyDraw(string SegmentId, DateTimeOffset SliceStart, long
 /// </summary>
 public sealed record GraceLine(long Minutes, long WaivedToman, DateTimeOffset At, string? SegmentId);
 
+/// <summary>Operator-visible notice. PC overshoot uses <c>pc_overshoot</c>. It is not a debt.</summary>
+public sealed record OperatorAlert(string Code, string Message, long AmountToman);
+
+/// <summary>One shift or daily report row. <see cref="Kind"/> is <c>write_off</c> for PC overshoot.</summary>
+public sealed record DailyReportEntry(LocalDate Date, string Kind, long AmountToman, string? SegmentId);
+
 public sealed record Settlement(
     long GrossToman,
     long PackageMinutesConsumed,
@@ -78,9 +84,17 @@ public sealed record Settlement(
     IReadOnlyList<PackageDraw> PackageDraws,
     IReadOnlyList<MoneyDraw> MoneyDraws,
     GraceLine? Grace = null,
-    long DiscountToman = 0)
+    long DiscountToman = 0,
+    long WriteOffToman = 0,
+    OperatorAlert? Alert = null,
+    DailyReportEntry? ReportEntry = null,
+    long OmittedToman = 0,
+    long InvoicedTimeToman = 0)
 {
-    /// <summary>Time lines the customer still owes, for an invoice that must not charge package minutes again.</summary>
+    /// <summary>
+    /// Time lines the customer still owes, at gross (paid + grace + discount), so a later grace
+    /// line waives that minute once. Package minutes are not included.
+    /// </summary>
     public IReadOnlyList<TimeChargeLine> MoneyTimeLines()
     {
         return MoneyDraws
@@ -113,6 +127,283 @@ public sealed record RemainingTimeEstimate(
     bool BlockedByDebt = false);
 
 /// <summary>
+/// Immutable PC discount spec. A percent is taken once on the running total and a fixed
+/// code once. Birthday, weekday, and validity windows use each minute's Tehran time.
+/// </summary>
+public sealed record SessionDiscount(
+    int LevelPercent = 0,
+    int BirthdayPercent = 0,
+    int CodePercent = 0,
+    long FixedToman = 0,
+    int Cap = 100,
+    JalaliDate? BirthDate = null,
+    BirthdayWindow? Birthday = null,
+    IReadOnlyCollection<DayOfWeek>? CodeWeekdays = null,
+    IReadOnlyCollection<string>? CodeGroups = null,
+    DateTimeOffset? ValidFrom = null,
+    DateTimeOffset? ValidUntil = null)
+{
+    public static SessionDiscount Empty { get; } = new();
+}
+
+internal sealed class DiscountLedger
+{
+    private readonly SessionDiscount _spec;
+    private readonly Dictionary<LocalDate, bool>? _birthOnCache;
+
+    public DiscountLedger(SessionDiscount spec)
+    {
+        _spec = spec;
+        _fixedLeft = spec.FixedToman;
+        if (spec.BirthdayPercent > 0 && spec.BirthDate is JalaliDate birth && !birth.IsEmpty)
+        {
+            _birthOnCache = new Dictionary<LocalDate, bool>();
+        }
+    }
+
+    internal readonly record struct LedgerState(
+        long All,
+        long Code,
+        long Birth,
+        long Net,
+        long PrevPercentTotal,
+        long PercentCarry,
+        long FixedLeft);
+
+    public long All { get; private set; }
+
+    public long CodeGross { get; private set; }
+
+    public long BirthGross { get; private set; }
+
+    private long _netAccum;
+
+    private long _prevPercentTotal;
+
+    private long _percentCarry;
+
+    private long _fixedLeft;
+
+    internal bool IsTrivial =>
+        _spec.LevelPercent == 0
+        && _spec.BirthdayPercent == 0
+        && _spec.CodePercent == 0
+        && _spec.FixedToman == 0;
+
+    public bool CodeOn(DateTimeOffset at, string? groupId)
+    {
+        if (_spec.CodePercent <= 0 && _spec.FixedToman <= 0)
+        {
+            return false;
+        }
+
+        if (_spec.ValidFrom is DateTimeOffset from && at < TehranTime.Ensure(from))
+        {
+            return false;
+        }
+
+        if (_spec.ValidUntil is DateTimeOffset until && at >= TehranTime.Ensure(until))
+        {
+            return false;
+        }
+
+        if (_spec.CodeGroups is { Count: > 0 } groups && (groupId is null || !groups.Contains(groupId)))
+        {
+            return false;
+        }
+
+        var date = TehranTime.Date(at);
+        return _spec.CodeWeekdays is not { Count: > 0 } days || days.Contains(date.DayOfWeek);
+    }
+
+    public bool BirthOn(DateTimeOffset at)
+    {
+        if (_spec.BirthdayPercent <= 0
+            || _spec.BirthDate is not JalaliDate birth
+            || birth.IsEmpty)
+        {
+            return false;
+        }
+
+        var date = TehranTime.Date(at);
+        if (_birthOnCache is not null)
+        {
+            if (_birthOnCache.TryGetValue(date, out var cached))
+            {
+                return cached;
+            }
+
+            cached = (_spec.Birthday ?? BirthdayWindow.ExactDay).Includes(birth, date);
+            _birthOnCache[date] = cached;
+            return cached;
+        }
+
+        return (_spec.Birthday ?? BirthdayWindow.ExactDay).Includes(birth, date);
+    }
+
+    public long NetNow() => _netAccum;
+
+    public LedgerState Snapshot()
+        => new(All, CodeGross, BirthGross, _netAccum, _prevPercentTotal, _percentCarry, _fixedLeft);
+
+    public long NetAt(LedgerState state) => state.Net;
+
+    public LedgerState Advance(LedgerState state, long gross, DateTimeOffset at, string? groupId)
+        => AdvanceState(state, gross, at, groupId);
+
+    public long NetOf(long gross, DateTimeOffset at, string? groupId) => Marginal(gross, at, groupId);
+
+    public long Marginal(long add, DateTimeOffset at, string? groupId)
+    {
+        if (add <= 0)
+        {
+            return 0;
+        }
+
+        if (IsTrivial)
+        {
+            return add;
+        }
+
+        var before = Snapshot();
+        var after = AdvanceState(before, add, at, groupId);
+        return after.Net - before.Net;
+    }
+
+    public void Commit(long add, DateTimeOffset at, string? groupId)
+    {
+        if (add <= 0)
+        {
+            return;
+        }
+
+        var next = AdvanceState(Snapshot(), add, at, groupId);
+        All = next.All;
+        CodeGross = next.Code;
+        BirthGross = next.Birth;
+        _netAccum = next.Net;
+        _prevPercentTotal = next.PrevPercentTotal;
+        _percentCarry = next.PercentCarry;
+        _fixedLeft = next.FixedLeft;
+    }
+
+    private LedgerState AdvanceState(LedgerState state, long gross, DateTimeOffset at, string? groupId)
+    {
+        if (gross <= 0)
+        {
+            return state;
+        }
+
+        if (IsTrivial)
+        {
+            var codeOn = CodeOn(at, groupId);
+            var birthOn = BirthOn(at);
+            return new LedgerState(
+                state.All + gross,
+                state.Code + (codeOn ? gross : 0),
+                state.Birth + (birthOn ? gross : 0),
+                state.Net + gross,
+                state.PrevPercentTotal,
+                state.PercentCarry,
+                state.FixedLeft);
+        }
+
+        var codeEligible = CodeOn(at, groupId);
+        var birthEligible = BirthOn(at);
+        var all = state.All + gross;
+        var code = state.Code + (codeEligible ? gross : 0);
+        var birth = state.Birth + (birthEligible ? gross : 0);
+        var percentTotal = PercentTotal(all, code, birth);
+        var share = percentTotal - state.PrevPercentTotal;
+        var combinedRate = (birthEligible
+            ? Math.Min(_spec.LevelPercent + _spec.BirthdayPercent, _spec.Cap)
+            : Math.Min(_spec.LevelPercent, _spec.Cap))
+            + (codeEligible ? _spec.CodePercent : 0);
+        long percentDisc;
+        if (combinedRate >= 100)
+        {
+            percentDisc = gross;
+        }
+        else
+        {
+            percentDisc = share;
+            if (percentDisc > gross)
+            {
+                percentDisc = gross;
+            }
+
+            if (percentDisc < 0)
+            {
+                percentDisc = 0;
+            }
+        }
+
+        var fixedLeft = state.FixedLeft;
+        long fixedUse = 0;
+        if (codeEligible && _spec.FixedToman > 0 && fixedLeft > 0)
+        {
+            var room = gross - percentDisc;
+            if (room < 0)
+            {
+                room = 0;
+            }
+
+            fixedUse = fixedLeft < room ? fixedLeft : room;
+            fixedLeft -= fixedUse;
+        }
+
+        var marginal = gross - percentDisc - fixedUse;
+        if (marginal < 0)
+        {
+            marginal = 0;
+        }
+
+        if (marginal > gross)
+        {
+            marginal = gross;
+        }
+
+        return new LedgerState(all, code, birth, state.Net + marginal, percentTotal, 0, fixedLeft);
+    }
+
+    private long PercentTotal(long all, long codeG, long birthG)
+    {
+        long levelOff;
+        long birthOff;
+        if (_spec.BirthdayPercent > 0 && birthG > 0)
+        {
+            var sum = _spec.LevelPercent + _spec.BirthdayPercent;
+            var rest = all - birthG;
+            if (rest < 0)
+            {
+                rest = 0;
+            }
+
+            if (sum <= _spec.Cap)
+            {
+                levelOff = MoneyMath.PercentOf(rest, Math.Min(_spec.LevelPercent, _spec.Cap)) + MoneyMath.PercentOf(birthG, _spec.LevelPercent);
+                birthOff = MoneyMath.PercentOf(birthG, _spec.BirthdayPercent);
+            }
+            else
+            {
+                var combined = MoneyMath.PercentOf(birthG, _spec.Cap);
+                var levelShare = sum == 0 ? 0 : MoneyMath.MulDiv(combined, _spec.LevelPercent, sum);
+                levelOff = MoneyMath.PercentOf(rest, Math.Min(_spec.LevelPercent, _spec.Cap)) + levelShare;
+                birthOff = combined - levelShare;
+            }
+        }
+        else
+        {
+            levelOff = MoneyMath.PercentOf(all, Math.Min(_spec.LevelPercent, _spec.Cap));
+            birthOff = 0;
+        }
+
+        var codeOff = MoneyMath.PercentOf(codeG, _spec.CodePercent);
+        return levelOff + birthOff + codeOff;
+    }
+}
+
+/// <summary>
 /// Applies a priced session to a PC account. The balance never goes negative: money
 /// still due after packages is uncovered and the station should log the client out.
 /// A balance that is already negative (console debt on the shared wallet) blocks the
@@ -125,7 +416,9 @@ public static class AccountSettlement
         PcAccount account,
         AccountPolicy? policy = null,
         BillingPolicy? billing = null,
-        bool graceMinuteEnabled = true)
+        bool graceMinuteEnabled = true,
+        SessionDiscount? discount = null,
+        bool shortfallIsUncovered = false)
     {
         policy ??= AccountPolicy.Default;
         billing ??= BillingPolicy.Default;
@@ -157,21 +450,82 @@ public static class AccountSettlement
         long packageCovered = 0;
         long moneyConsumed = 0;
         long uncovered = 0;
-        var grace = new GraceTracker { Enabled = graceMinuteEnabled };
+        long writeOff = 0;
+        long omitted = 0;
+        var pricedDiscount = new DiscountLedger(discount ?? SessionDiscount.Empty);
+        var grace = new GraceTracker { Enabled = graceMinuteEnabled && !shortfallIsUncovered, UncoveredShortfall = shortfallIsUncovered };
         var packageDraws = new List<PackageDraw>();
         var moneyDraws = new List<MoneyDraw>();
 
+        var pricingNet = BuildSessionPricingNet(charge, order, remaining, billing, discount ?? SessionDiscount.Empty);
+
+        long globalMinute = 0;
         foreach (var slice in charge.Lines)
         {
-                foreach (var part in Divide(slice, order, remaining))
+            var parts = Divide(slice, order, remaining);
+            long minuteBase = 0;
+            foreach (var part in parts)
             {
-                ApplyPart(part, order, remaining, policy, billing, grace, ref money, ref packageMinutes, ref packageCovered, ref moneyConsumed, ref uncovered, packageDraws, moneyDraws);
+                ApplyPart(
+                    part,
+                    slice.MinuteRuns,
+                    slice.Start,
+                    minuteBase,
+                    globalMinute,
+                    pricingNet,
+                    order,
+                    remaining,
+                    policy,
+                    billing,
+                    pricedDiscount,
+                    grace,
+                    ref money,
+                    ref packageMinutes,
+                    ref packageCovered,
+                    ref moneyConsumed,
+                    ref uncovered,
+                    ref writeOff,
+                    ref omitted,
+                    packageDraws,
+                    moneyDraws);
+                minuteBase += part.BilledMinutes;
+                globalMinute += part.BilledMinutes;
             }
         }
 
         var updatedPackages = account.Packages
             .Select(package => package with { RemainingMinutes = remaining[package.Id] })
             .ToArray();
+
+        OperatorAlert? alert = null;
+        DailyReportEntry? report = null;
+        var discountToman = pricedDiscount.All - pricedDiscount.NetNow();
+        var settledParts = packageCovered + moneyConsumed + discountToman + grace.Waived + writeOff + omitted + uncovered;
+        if (settledParts != charge.TotalAmountToman)
+        {
+            throw new BillingException(
+                BillingErrors.InvalidMoney,
+                "Settlement parts do not add up to the session gross.");
+        }
+
+        EnsureNonNegativeSettlement(
+            packageCovered,
+            moneyConsumed,
+            discountToman,
+            grace.Waived,
+            writeOff,
+            omitted,
+            uncovered);
+
+        if (writeOff > 0)
+        {
+            alert = new OperatorAlert("pc_overshoot", "PC time ran past the balance and was written off.", writeOff);
+            if (charge.Lines.Count > 0)
+            {
+                var when = charge.Lines[0].Start;
+                report = new DailyReportEntry(TehranTime.Date(when), "write_off", writeOff, charge.Lines[0].SegmentId);
+            }
+        }
 
         return new Settlement(
             charge.TotalAmountToman,
@@ -182,21 +536,58 @@ public static class AccountSettlement
             new PcAccount(account.Id, money, updatedPackages),
             packageDraws,
             moneyDraws,
-            grace.Waived > 0 ? new GraceLine(1, grace.Waived, grace.At, grace.SegmentId) : null);
+            grace.Waived > 0 ? new GraceLine(1, grace.Waived, grace.At, grace.SegmentId) : null,
+            discountToman,
+            writeOff,
+            alert,
+            report,
+            omitted,
+            pricedDiscount.All);
+    }
+
+    private static void EnsureNonNegativeSettlement(
+        long packageCovered,
+        long moneyConsumed,
+        long discountToman,
+        long graceWaived,
+        long writeOff,
+        long omitted,
+        long uncovered)
+    {
+        if (packageCovered < 0
+            || moneyConsumed < 0
+            || discountToman < 0
+            || graceWaived < 0
+            || writeOff < 0
+            || omitted < 0
+            || uncovered < 0)
+        {
+            throw new BillingException(
+                BillingErrors.InvalidMoney,
+                "Settlement parts cannot be negative.");
+        }
     }
 
     private static void ApplyPart(
         SlicePart part,
+        IReadOnlyList<ActiveMinuteRun>? minuteRuns,
+        DateTimeOffset lineStart,
+        long minuteBase,
+        long globalMinuteBase,
+        long[] pricingNet,
         IReadOnlyList<TimePackage> order,
         Dictionary<string, long> remaining,
         AccountPolicy policy,
         BillingPolicy billing,
+        DiscountLedger discount,
         GraceTracker grace,
         ref long money,
         ref long packageMinutes,
         ref long packageCovered,
         ref long moneyConsumed,
         ref long uncovered,
+        ref long writeOff,
+        ref long omitted,
         List<PackageDraw> packageDraws,
         List<MoneyDraw> moneyDraws)
     {
@@ -205,15 +596,18 @@ public static class AccountSettlement
             return;
         }
 
-        // Dust with no billed minute cannot be paid with a package minute.
         if (part.BilledMinutes == 0)
         {
             var before = moneyConsumed;
-            ChargeUpToZero(ref money, part.AmountToman, ref moneyConsumed, ref uncovered);
-            var dustPaid = moneyConsumed - before;
-            if (dustPaid > 0)
+            long gross = 0;
+            ApplyMoney(ref money, part.HourlyRateToman, 0, part.AmountToman, part.ActiveSeconds, 0, minuteBase, minuteRuns, lineStart, billing, discount, part.GroupId, grace, part.Start, part.SegmentId, ref moneyConsumed, ref uncovered, ref writeOff, ref omitted, ref gross);
+            if (gross > 0)
             {
-                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, 0, dustPaid));
+                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, 0, gross));
+            }
+            else if (moneyConsumed > before)
+            {
+                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, 0, moneyConsumed - before));
             }
 
             return;
@@ -221,7 +615,6 @@ public static class AccountSettlement
 
         if (part.AmountToman == 0)
         {
-            // Free time must not burn a package or the wallet.
             return;
         }
 
@@ -230,28 +623,105 @@ public static class AccountSettlement
             var taken = DrawPackages(part, part.BilledMinutes, order, remaining, packageDraws);
             var coveredValue = taken >= part.BilledMinutes
                 ? part.AmountToman
-                : part.AmountToman * taken / part.BilledMinutes;
+                : MoneyMath.MulDiv(part.AmountToman, taken, part.BilledMinutes);
             var moneyDue = part.AmountToman - coveredValue;
             packageMinutes += taken;
             packageCovered += coveredValue;
-            var before = moneyConsumed;
-            ApplyMoney(ref money, part.HourlyRateToman, part.BilledMinutes - taken, moneyDue, billing, grace, part.Start, part.SegmentId, ref moneyConsumed, ref uncovered);
-            var paid = moneyConsumed - before;
-            if (paid > 0)
+            long gross = 0;
+            var moneyActive = taken >= part.BilledMinutes ? 0 : part.ActiveSeconds;
+            ApplyMoney(ref money, part.HourlyRateToman, part.BilledMinutes - taken, moneyDue, moneyActive, taken, minuteBase + taken, minuteRuns, lineStart, billing, discount, part.GroupId, grace, part.Start, part.SegmentId, ref moneyConsumed, ref uncovered, ref writeOff, ref omitted, ref gross);
+            if (gross > 0)
             {
-                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, part.BilledMinutes - taken, paid));
+                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, part.BilledMinutes - taken, gross));
             }
         }
         else
         {
             var spendable = money > 0 ? money : 0;
-            var moneyMinutes = MaxMoneyMinutes(part.AmountToman, part.BilledMinutes, spendable);
-            var moneyShare = MoneyShare(part.AmountToman, moneyMinutes, part.BilledMinutes);
-            money -= moneyShare;
-            moneyConsumed += moneyShare;
-            if (moneyShare > 0)
+            var runPrefix = SessionPricer.BuildMinuteRunPrefix(minuteRuns);
+            var partRunCharge = MoneyMath.ChargeForMinutes(part.HourlyRateToman, part.BilledMinutes, billing.Remainder)
+                - MoneyMath.ChargeForMinutes(part.HourlyRateToman, 0, billing.Remainder);
+            var partClean = partRunCharge == part.AmountToman;
+            long PartMinuteGross(long i)
             {
-                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, moneyMinutes, moneyShare));
+                if (i < 0 || i >= part.BilledMinutes)
+                {
+                    return 0;
+                }
+
+                if (partClean)
+                {
+                    return MoneyMath.ChargeForMinutes(part.HourlyRateToman, i + 1, billing.Remainder)
+                        - MoneyMath.ChargeForMinutes(part.HourlyRateToman, i, billing.Remainder);
+                }
+
+                if (part.BilledMinutes <= 0)
+                {
+                    return 0;
+                }
+
+                var before = i == 0 ? 0 : MoneyMath.MulDiv(part.AmountToman, i, part.BilledMinutes);
+                var after = i + 1 >= part.BilledMinutes
+                    ? part.AmountToman
+                    : MoneyMath.MulDiv(part.AmountToman, i + 1, part.BilledMinutes);
+                return after - before;
+            }
+
+            long moneyMinutes = 0;
+            long moneyShare = 0;
+            var state = discount.Snapshot();
+            long prefixNet = 0;
+            for (long i = 0; i < part.BilledMinutes; i++)
+            {
+                var piece = PartMinuteGross(i);
+                var atMinute = SessionPricer.BilledMinuteStart(minuteRuns, runPrefix, lineStart, minuteBase + i);
+                long marginal;
+                if (pricingNet.Length > 0)
+                {
+                    marginal = pricingNet[globalMinuteBase + i + 1] - pricingNet[globalMinuteBase + i];
+                }
+                else
+                {
+                    var next = discount.Advance(state, piece, atMinute, part.GroupId);
+                    marginal = discount.NetAt(next) - discount.NetAt(state);
+                    state = next;
+                }
+
+                if (prefixNet + marginal > spendable)
+                {
+                    break;
+                }
+
+                prefixNet += marginal;
+                moneyShare += piece;
+                moneyMinutes++;
+            }
+
+            long prefixGross = 0;
+            ApplyMoney(
+                ref money,
+                part.HourlyRateToman,
+                moneyMinutes,
+                moneyShare,
+                part.ActiveSeconds,
+                0,
+                minuteBase,
+                minuteRuns,
+                lineStart,
+                billing,
+                discount,
+                part.GroupId,
+                grace,
+                part.Start,
+                part.SegmentId,
+                ref moneyConsumed,
+                ref uncovered,
+                ref writeOff,
+                ref omitted,
+                ref prefixGross);
+            if (prefixGross > 0)
+            {
+                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, moneyMinutes, prefixGross));
             }
 
             var tailMinutes = part.BilledMinutes - moneyMinutes;
@@ -266,34 +736,141 @@ public static class AccountSettlement
             }
             else
             {
-                coveredValue = tailMinutes == 0 ? 0 : tailAmount * taken / tailMinutes;
+                coveredValue = tailMinutes == 0 ? 0 : MoneyMath.MulDiv(tailAmount, taken, tailMinutes);
                 shortfall = tailAmount - coveredValue;
             }
 
             packageMinutes += taken;
             packageCovered += coveredValue;
-            var beforeDebt = moneyConsumed;
-            ApplyMoney(ref money, part.HourlyRateToman, tailMinutes - taken, shortfall, billing, grace, part.Start, part.SegmentId, ref moneyConsumed, ref uncovered);
-            var debtPaid = moneyConsumed - beforeDebt;
-            if (debtPaid > 0)
+            long gross = 0;
+            var playedBefore = moneyMinutes + taken;
+            var tailMinuteBase = minuteBase + playedBefore;
+            ApplyMoney(
+                ref money,
+                part.HourlyRateToman,
+                tailMinutes - taken,
+                shortfall,
+                part.ActiveSeconds,
+                playedBefore,
+                tailMinuteBase,
+                minuteRuns,
+                lineStart,
+                billing,
+                discount,
+                part.GroupId,
+                grace,
+                part.Start,
+                part.SegmentId,
+                ref moneyConsumed,
+                ref uncovered,
+                ref writeOff,
+                ref omitted,
+                ref gross);
+            if (gross > 0)
             {
-                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, tailMinutes - taken, debtPaid));
+                moneyDraws.Add(new MoneyDraw(part.SegmentId, part.Start, tailMinutes - taken, gross));
             }
         }
     }
 
-    /// <summary>PC money stops at zero. A non-positive balance pays nothing and leaves the remainder uncovered.</summary>
-    private static void ChargeUpToZero(ref long balance, long due, ref long consumed, ref long uncovered)
+    private static long[] SeedSessionPricingNet(
+        SessionCharge charge,
+        IReadOnlyList<TimePackage> order,
+        Dictionary<string, long> remaining,
+        BillingPolicy billing,
+        DiscountLedger pricing)
     {
-        if (due <= 0)
+        if (pricing.IsTrivial)
         {
-            return;
+            return [];
         }
 
-        var paid = balance > 0 ? Math.Min(balance, due) : 0;
-        balance -= paid;
-        consumed += paid;
-        uncovered += due - paid;
+        var total = charge.TotalBilledMinutes;
+        var cumulative = new long[total + 1];
+        long global = 0;
+        foreach (var slice in charge.Lines)
+        {
+            var parts = Divide(slice, order, remaining);
+            long minuteBase = 0;
+            foreach (var part in parts)
+            {
+                if (part.BilledMinutes > 0)
+                {
+                    AppendPricingNet(
+                        pricing,
+                        part,
+                        slice.MinuteRuns,
+                        slice.Start,
+                        minuteBase,
+                        part.BilledMinutes,
+                        billing,
+                        cumulative,
+                        ref global);
+                }
+
+                minuteBase += part.BilledMinutes;
+            }
+        }
+
+        return cumulative;
+    }
+
+    private static long[] BuildSessionPricingNet(
+        SessionCharge charge,
+        IReadOnlyList<TimePackage> order,
+        Dictionary<string, long> remaining,
+        BillingPolicy billing,
+        SessionDiscount spec)
+    {
+        if (spec.LevelPercent == 0
+            && spec.BirthdayPercent == 0
+            && spec.CodePercent == 0
+            && spec.FixedToman == 0)
+        {
+            return [];
+        }
+
+        var scratch = new DiscountLedger(spec);
+        return SeedSessionPricingNet(charge, order, remaining, billing, scratch);
+    }
+
+    private static void AppendPricingNet(
+        DiscountLedger pricing,
+        SlicePart part,
+        IReadOnlyList<ActiveMinuteRun>? minuteRuns,
+        DateTimeOffset lineStart,
+        long minuteBase,
+        long count,
+        BillingPolicy billing,
+        long[] cumulative,
+        ref long global)
+    {
+        var runPrefix = SessionPricer.BuildMinuteRunPrefix(minuteRuns);
+        var partRunCharge = MoneyMath.ChargeForMinutes(part.HourlyRateToman, part.BilledMinutes, billing.Remainder)
+            - MoneyMath.ChargeForMinutes(part.HourlyRateToman, 0, billing.Remainder);
+        var partClean = partRunCharge == part.AmountToman;
+        for (long i = 0; i < count; i++)
+        {
+            long gross;
+            if (partClean)
+            {
+                gross = MoneyMath.ChargeForMinutes(part.HourlyRateToman, i + 1, billing.Remainder)
+                    - MoneyMath.ChargeForMinutes(part.HourlyRateToman, i, billing.Remainder);
+            }
+            else
+            {
+                var before = i == 0 ? 0 : MoneyMath.MulDiv(part.AmountToman, i, part.BilledMinutes);
+                var after = i + 1 >= part.BilledMinutes
+                    ? part.AmountToman
+                    : MoneyMath.MulDiv(part.AmountToman, i + 1, part.BilledMinutes);
+                gross = after - before;
+            }
+
+            var at = SessionPricer.BilledMinuteStart(minuteRuns, runPrefix, lineStart, minuteBase + i);
+            pricing.Commit(gross, at, part.GroupId);
+            global++;
+            cumulative[global] = pricing.NetNow();
+        }
     }
 
     private static long DrawPackages(
@@ -394,7 +971,7 @@ public static class AccountSettlement
             return amount;
         }
 
-        return amount * minutes / billed;
+        return MoneyMath.MulDiv(amount, minutes, billed);
     }
 
     private static long MaxMoneyMinutes(long amount, long billed, long balance)
@@ -409,7 +986,7 @@ public static class AccountSettlement
             return billed;
         }
 
-        var minutes = balance * billed / amount;
+        var minutes = MoneyMath.MulDiv(balance, billed, amount);
         if (minutes > billed)
         {
             minutes = billed;
@@ -434,11 +1011,29 @@ public static class AccountSettlement
         Dictionary<string, long> remainingMinutes)
     {
         var marks = new SortedSet<DateTimeOffset> { slice.Start, slice.End };
-        var midnight = TehranTime.NextMidnight(slice.Start);
-        while (midnight < slice.End)
+        var splitsOnDate = false;
+        foreach (var package in packages)
         {
-            marks.Add(midnight);
-            midnight = TehranTime.NextMidnight(midnight);
+            if (!remainingMinutes.TryGetValue(package.Id, out var left) || left <= 0)
+            {
+                continue;
+            }
+
+            if (package.ValidThrough is not null || package.AllowedFrom is not null)
+            {
+                splitsOnDate = true;
+                break;
+            }
+        }
+
+        if (splitsOnDate)
+        {
+            var midnight = TehranTime.NextMidnight(slice.Start);
+            while (midnight < slice.End)
+            {
+                marks.Add(midnight);
+                midnight = TehranTime.NextMidnight(midnight);
+            }
         }
 
         var date = TehranTime.Date(slice.Start);
@@ -495,8 +1090,8 @@ public static class AccountSettlement
             }
             else
             {
-                minutes = slice.BilledMinutes * raw[i].Seconds / slice.ActiveSeconds;
-                amount = slice.AmountToman * raw[i].Seconds / slice.ActiveSeconds;
+                minutes = MoneyMath.MulDiv(slice.BilledMinutes, raw[i].Seconds, slice.ActiveSeconds);
+                amount = MoneyMath.MulDiv(slice.AmountToman, raw[i].Seconds, slice.ActiveSeconds);
                 usedMinutes += minutes;
                 usedAmount += amount;
             }
@@ -568,77 +1163,344 @@ public static class AccountSettlement
     {
         public bool Enabled;
         public bool Used;
+        public bool Stopped;
+        public bool UncoveredShortfall;
         public long Waived;
         public DateTimeOffset At;
         public string? SegmentId;
     }
 
     /// <summary>
-    /// Pays whole billing blocks the balance can afford. If money is still left and it is
-    /// below the price of one clock minute, that minute is granted. The shortfall is grace,
-    /// not debt, and it is one minute even when the billing block is 5 or 15 minutes.
-    /// A window split that makes <paramref name="moneyDue"/> differ from a clean minute charge
-    /// still uses that one-minute price.
+    /// Pays whole billing units the balance can afford at the session net price.
+    /// A minute block grants grace for the shortfall and spends the leftover.
+    /// A coarser block that does not fit grants that minute free and keeps the balance.
+    /// Minutes played past that end are written off. The unplayed rest of a block is omitted.
     /// </summary>
     private static void ApplyMoney(
         ref long balance,
         long hourlyRate,
         long unpaidMinutes,
         long moneyDue,
+        long activeSeconds,
+        long playedBeforeMinutes,
+        long minuteBase,
+        IReadOnlyList<ActiveMinuteRun>? minuteRuns,
+        DateTimeOffset lineStart,
         BillingPolicy billing,
+        DiscountLedger discount,
+        string? groupId,
         GraceTracker grace,
         DateTimeOffset at,
         string segmentId,
         ref long consumed,
-        ref long uncovered)
+        ref long uncovered,
+        ref long writeOff,
+        ref long omitted,
+        ref long drawnGross)
     {
-        if (moneyDue <= 0 || unpaidMinutes <= 0)
+        if (moneyDue <= 0)
         {
             return;
         }
 
-        if (!grace.Enabled || grace.Used || hourlyRate <= 0)
+        var remainder = billing.Remainder;
+        var runCharge = MoneyMath.ChargeForMinutes(hourlyRate, minuteBase + unpaidMinutes, remainder)
+            - MoneyMath.ChargeForMinutes(hourlyRate, minuteBase, remainder);
+        var clean = unpaidMinutes > 0 && runCharge == moneyDue;
+
+        long MinuteGross(long index)
         {
-            ChargeUpToZero(ref balance, moneyDue, ref consumed, ref uncovered);
-            return;
+            if (clean)
+            {
+                return MoneyMath.ChargeForMinutes(hourlyRate, index + 1, remainder)
+                    - MoneyMath.ChargeForMinutes(hourlyRate, index, remainder);
+            }
+
+            var local = index - minuteBase;
+            if (local < 0)
+            {
+                return 0;
+            }
+
+            if (unpaidMinutes <= 0)
+            {
+                return moneyDue;
+            }
+
+            var before = local == 0 ? 0 : MoneyMath.MulDiv(moneyDue, local, unpaidMinutes);
+            var after = local + 1 >= unpaidMinutes ? moneyDue : MoneyMath.MulDiv(moneyDue, local + 1, unpaidMinutes);
+            return after - before;
         }
 
-        var minuteCost = MoneyMath.ChargeForMinutes(hourlyRate, 1, billing.Remainder);
-        var affordable = MoneyMath.MaxAffordableMinutes(hourlyRate, balance > 0 ? balance : 0, billing);
-        if (affordable > unpaidMinutes)
+        var runPrefix = SessionPricer.BuildMinuteRunPrefix(minuteRuns);
+        DateTimeOffset Instant(long index) => SessionPricer.BilledMinuteStart(minuteRuns, runPrefix, lineStart, index);
+
+        long NetOf(long fromLocal, long count)
         {
-            affordable = unpaidMinutes;
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            if (discount.IsTrivial)
+            {
+                if (clean && fromLocal == 0 && count == unpaidMinutes)
+                {
+                    return moneyDue;
+                }
+
+                if (clean)
+                {
+                    var fromIndex = minuteBase + fromLocal;
+                    return MoneyMath.ChargeForMinutes(hourlyRate, fromIndex + count, remainder)
+                        - MoneyMath.ChargeForMinutes(hourlyRate, fromIndex, remainder);
+                }
+
+                long sum = 0;
+                for (long i = 0; i < count; i++)
+                {
+                    sum += MinuteGross(minuteBase + fromLocal + i);
+                }
+
+                return sum;
+            }
+
+            var state = discount.Snapshot();
+            var startNet = discount.NetAt(state);
+            for (long i = 0; i < count; i++)
+            {
+                var index = minuteBase + fromLocal + i;
+                state = discount.Advance(state, MinuteGross(index), Instant(index), groupId);
+            }
+
+            var net = discount.NetAt(state) - startNet;
+            return net;
         }
 
-        var paidFull = MoneyMath.ChargeForMinutes(hourlyRate, affordable, billing.Remainder);
-        if (paidFull > moneyDue)
+        long CommitRange(long fromLocal, long count)
         {
-            paidFull = moneyDue;
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            if (discount.IsTrivial)
+            {
+                long added;
+                if (clean)
+                {
+                    var fromIndex = minuteBase + fromLocal;
+                    added = MoneyMath.ChargeForMinutes(hourlyRate, fromIndex + count, remainder)
+                        - MoneyMath.ChargeForMinutes(hourlyRate, fromIndex, remainder);
+                }
+                else
+                {
+                    added = 0;
+                    for (long i = 0; i < count; i++)
+                    {
+                        added += MinuteGross(minuteBase + fromLocal + i);
+                    }
+                }
+
+                if (added > 0)
+                {
+                    discount.Commit(added, Instant(minuteBase + fromLocal), groupId);
+                }
+
+                return added;
+            }
+
+            long addedGross = 0;
+            for (long i = 0; i < count; i++)
+            {
+                var index = minuteBase + fromLocal + i;
+                var gross = MinuteGross(index);
+                if (gross <= 0)
+                {
+                    continue;
+                }
+
+                addedGross += gross;
+                discount.Commit(gross, Instant(index), groupId);
+            }
+
+            return addedGross;
         }
 
-        if (paidFull > balance)
+        if (unpaidMinutes <= 0 || !grace.Enabled || grace.Used || grace.Stopped || hourlyRate <= 0)
         {
-            paidFull = balance > 0 ? balance : 0;
-        }
-
-        balance -= paidFull;
-        consumed += paidFull;
-        var stillOwed = moneyDue - paidFull;
-        if (stillOwed >= minuteCost && balance > 0 && balance < minuteCost)
-        {
-            var cover = minuteCost < stillOwed ? minuteCost : stillOwed;
-            var pay = balance < cover ? balance : cover;
-            grace.Waived += cover - pay;
-            grace.Used = true;
-            grace.At = at;
-            grace.SegmentId = segmentId;
-            consumed += pay;
+            var netDue = unpaidMinutes > 0 ? NetOf(0, unpaidMinutes) : discount.Marginal(moneyDue, at, groupId);
+            var pay = balance > 0 ? Math.Min(balance, netDue) : 0;
             balance -= pay;
-            uncovered += stillOwed - cover;
+            consumed += pay;
+            var shortfall = netDue - pay;
+            if (grace.UncoveredShortfall)
+            {
+                uncovered += shortfall;
+            }
+            else if (activeSeconds > 0)
+            {
+                writeOff += shortfall;
+            }
+            else
+            {
+                omitted += shortfall;
+            }
+
+            if (unpaidMinutes > 0)
+            {
+                drawnGross += CommitRange(0, unpaidMinutes);
+            }
+            else if (moneyDue > 0)
+            {
+                drawnGross += moneyDue;
+                discount.Commit(moneyDue, at, groupId);
+            }
+
             return;
         }
 
-        ChargeUpToZero(ref balance, stillOwed, ref consumed, ref uncovered);
+        var step = billing.GranularityMinutes;
+        long taken = 0;
+        var allNet = NetOf(0, unpaidMinutes);
+        if (balance >= allNet)
+        {
+            balance -= allNet;
+            consumed += allNet;
+            drawnGross += CommitRange(0, unpaidMinutes);
+            return;
+        }
+
+        if (step > 1)
+        {
+            var offset = minuteBase % step;
+            if (offset > 0 && taken < unpaidMinutes)
+            {
+                var partial = step - offset;
+                if (partial > unpaidMinutes - taken)
+                {
+                    partial = unpaidMinutes - taken;
+                }
+
+                var netPartial = NetOf(taken, partial);
+                if (balance >= netPartial)
+                {
+                    balance -= netPartial;
+                    consumed += netPartial;
+                    drawnGross += CommitRange(taken, partial);
+                    taken += partial;
+                }
+            }
+        }
+
+        while (taken + step <= unpaidMinutes)
+        {
+            var netStep = NetOf(taken, step);
+            if (balance < netStep)
+            {
+                break;
+            }
+
+            balance -= netStep;
+            consumed += netStep;
+            drawnGross += CommitRange(taken, step);
+            taken += step;
+        }
+
+        if (taken >= unpaidMinutes)
+        {
+            return;
+        }
+
+        var remainingCount = unpaidMinutes - taken;
+        var remainingNet = NetOf(taken, remainingCount);
+        if (balance >= remainingNet)
+        {
+            balance -= remainingNet;
+            consumed += remainingNet;
+            drawnGross += CommitRange(taken, remainingCount);
+            return;
+        }
+
+        if (step > 1 && balance > 0)
+        {
+            var minuteNet = NetOf(taken, 1);
+            var waived = minuteNet;
+            grace.Waived += waived;
+            grace.Used = true;
+            grace.At = Instant(minuteBase + taken);
+            grace.SegmentId = segmentId;
+            drawnGross += CommitRange(taken, 1);
+            var covered = taken + 1;
+            var restCount = unpaidMinutes - covered;
+            var restNet = NetOf(covered, restCount);
+            if (activeSeconds > (playedBeforeMinutes + covered) * 60L && restCount > 0)
+            {
+                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
+                balance -= pay;
+                consumed += pay;
+                writeOff += restNet - pay;
+                drawnGross += CommitRange(covered, restCount);
+            }
+            else
+            {
+                long restGross = 0;
+                for (long i = 0; i < restCount; i++)
+                {
+                    restGross += MinuteGross(minuteBase + covered + i);
+                }
+
+                omitted += restGross;
+            }
+
+            grace.Stopped = true;
+            return;
+        }
+
+        if (balance > 0)
+        {
+            var minuteNet = NetOf(taken, 1);
+            if (balance < minuteNet)
+            {
+                var pay = balance;
+                var waived = minuteNet - pay;
+
+                grace.Waived += waived;
+                grace.Used = true;
+                grace.At = Instant(minuteBase + taken);
+                grace.SegmentId = segmentId;
+                consumed += pay;
+                balance = 0;
+                drawnGross += CommitRange(taken, 1);
+                taken += 1;
+            }
+        }
+
+        if (taken < unpaidMinutes)
+        {
+            var restCount = unpaidMinutes - taken;
+            var restNet = NetOf(taken, restCount);
+            if (activeSeconds > (playedBeforeMinutes + taken) * 60L && restCount > 0)
+            {
+                var pay = balance > 0 ? Math.Min(balance, restNet) : 0;
+                balance -= pay;
+                consumed += pay;
+                writeOff += restNet - pay;
+                drawnGross += CommitRange(taken, restCount);
+            }
+            else
+            {
+                long restGross = 0;
+                for (long i = 0; i < restCount; i++)
+                {
+                    restGross += MinuteGross(minuteBase + taken + i);
+                }
+
+                omitted += restGross;
+            }
+
+            grace.Stopped = true;
+        }
     }
 }
 
@@ -662,7 +1524,7 @@ public static class RemainingTimeEstimator
         SpecialDayCalendar? specialDays = null,
         BillingPolicy? policy = null,
         bool graceMinuteEnabled = true,
-        PcTimeDiscount? timeDiscount = null)
+        SessionDiscount? sessionDiscount = null)
     {
         specialDays ??= SpecialDayCalendar.Empty;
         policy ??= BillingPolicy.Default;
@@ -713,16 +1575,18 @@ public static class RemainingTimeEstimator
             packageMinutes += package.RemainingMinutes;
         }
 
-        var discount = timeDiscount ?? default;
+        var ledger = new DiscountLedger(sessionDiscount ?? SessionDiscount.Empty);
+        var discountedRate = sessionDiscount is not null
+            && (sessionDiscount.LevelPercent > 0 || sessionDiscount.BirthdayPercent > 0 || sessionDiscount.CodePercent > 0 || sessionDiscount.FixedToman > 0);
         var free = quote.HourlyRateToman == 0;
         long? moneyMinutes;
         if (free)
         {
             moneyMinutes = null;
         }
-        else if (!discount.IsNone && account.MoneyBalanceToman > 0)
+        else if (discountedRate && account.MoneyBalanceToman > 0)
         {
-            var discounted = DiscountedMinutes(quote.HourlyRateToman, account.MoneyBalanceToman, policy, discount);
+            var discounted = DiscountedMinutes(quote.HourlyRateToman, account.MoneyBalanceToman, policy, ledger, at, groupId);
             if (discounted < 0)
             {
                 free = true;
@@ -740,9 +1604,21 @@ public static class RemainingTimeEstimator
                 : MoneyMath.MaxAffordableMinutes(quote.HourlyRateToman, account.MoneyBalanceToman, policy);
         }
 
-        if (graceMinuteEnabled && moneyMinutes == 0 && account.MoneyBalanceToman > 0 && quote.HourlyRateToman > 0 && !free)
+        if (graceMinuteEnabled && !free && quote.HourlyRateToman > 0 && account.MoneyBalanceToman > 0 && moneyMinutes is long owned)
         {
-            moneyMinutes = 1;
+            var netOwned = ledger.NetOf(MoneyMath.ChargeForMinutes(quote.HourlyRateToman, owned, policy.Remainder), at, groupId);
+            var left = account.MoneyBalanceToman - netOwned;
+            if (left > 0)
+            {
+                var nextMinute = ledger.NetOf(MoneyMath.ChargeForMinutes(quote.HourlyRateToman, owned + 1, policy.Remainder), at, groupId) - netOwned;
+                var nextBlock = policy.GranularityMinutes <= 1
+                    ? nextMinute
+                    : ledger.NetOf(MoneyMath.ChargeForMinutes(quote.HourlyRateToman, owned + policy.GranularityMinutes, policy.Remainder), at, groupId) - netOwned;
+                if (nextBlock > left)
+                {
+                    moneyMinutes = owned + 1;
+                }
+            }
         }
 
         return new RemainingTimeEstimate(
@@ -759,10 +1635,10 @@ public static class RemainingTimeEstimator
             packageMinutes + (moneyMinutes ?? 0));
     }
 
-    private static long DiscountedMinutes(long hourly, long balance, BillingPolicy policy, PcTimeDiscount discount)
+    private static long DiscountedMinutes(long hourly, long balance, BillingPolicy policy, DiscountLedger ledger, DateTimeOffset at, string groupId)
     {
         var step = policy.GranularityMinutes;
-        var blockNet = discount.Net(MoneyMath.ChargeForMinutes(hourly, step, policy.Remainder));
+        var blockNet = ledger.NetOf(MoneyMath.ChargeForMinutes(hourly, step, policy.Remainder), at, groupId);
         if (blockNet <= 0)
         {
             return -1;
@@ -782,7 +1658,7 @@ public static class RemainingTimeEstimator
         {
             var mid = lo + ((hi - lo) / 2);
             var gross = MoneyMath.ChargeForMinutes(hourly, mid * step, policy.Remainder);
-            if (discount.Net(gross) <= balance)
+            if (ledger.NetOf(gross, at, groupId) <= balance)
             {
                 best = mid * step;
                 lo = mid + 1;
