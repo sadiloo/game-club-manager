@@ -77,13 +77,13 @@ class ValidateScratchCiTests(unittest.TestCase):
         """R-6 / AC-6: unmodified workflows → OK (also proves ADJ-2 on: key)."""
         self._ok(make_tree())
 
-    def test_ci_missing_branches_ignore_fails(self) -> None:
+    def test_ci_missing_main_push_branch_fails(self) -> None:
         ci = REAL_CI.read_text(encoding="utf-8")
         ci = ci.replace(
-            "  push:\n    branches-ignore:\n      - 'agent/scratch/**'\n",
+            "  push:\n    branches:\n      - main\n",
             "  push:\n",
         )
-        self._fail(make_tree(ci_text=ci), "branches-ignore")
+        self._fail(make_tree(ci_text=ci), "branches")
 
     # --- AC-1 triggers ---
 
