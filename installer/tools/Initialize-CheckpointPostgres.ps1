@@ -131,7 +131,12 @@ function Set-InitDirectoryAccess([switch] $Initializing) {
     }
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm($dacl, [System.Security.AccessControl.AccessControlSections]::Access)
-    Set-Acl -LiteralPath $PgData -AclObject $acl -ErrorAction Stop
+    # Avoid module autoload and wildcard expansion in Windows PowerShell 5.1.
+    if ($PSVersionTable.PSVersion.Major -le 5) {
+        [IO.Directory]::SetAccessControl($PgData, $acl)
+    } else {
+        [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($PgData), $acl)
+    }
 }
 
 function Invoke-InitDbCluster {
