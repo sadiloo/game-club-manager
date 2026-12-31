@@ -1,0 +1,25 @@
+name: Extract preview server installer
+on:
+  push:
+    branches: [codex/server-download-186]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify combined preview and extract only server setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/sadiloo/game-club-manager/actions/artifacts/18357487109/zip > preview.zip
+          echo '208243581a0d2675dda6802b16bc40f321fa2bab0b55e7047c17b61a7c64b850  preview.zip' | sha256sum -c -
+          unzip -j preview.zip installer/server/Output/CheckpointServerSetup-0.1.1.exe
+          sha256sum CheckpointServerSetup-0.1.1.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CheckpointServerSetup-0.1.1
+          path: CheckpointServerSetup-0.1.1.exe
+          compression-level: 0
+          if-no-files-found: error
