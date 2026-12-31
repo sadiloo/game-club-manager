@@ -23,7 +23,7 @@ public sealed class OperatorSecurityLogoutExpiryTests(GameClubWebApplicationFact
     }
 
     [Fact]
-    public async Task login_cookie_is_four_part_httponly_lax_path_with_max_age()
+    public async Task login_cookie_is_five_part_httponly_lax_path_with_max_age()
     {
         await using var lifetimeFactory = new DefaultLifetimeFactory();
         lifetimeFactory.Clock.SetUtc(new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero));
@@ -42,7 +42,7 @@ public sealed class OperatorSecurityLogoutExpiryTests(GameClubWebApplicationFact
 
         var token = CookieValue(setCookie);
         var parts = token.Split('.');
-        Assert.Equal(4, parts.Length);
+        Assert.Equal(5, parts.Length);
         var exp = DateTimeOffset.FromUnixTimeSeconds(long.Parse(parts[1], CultureInfo.InvariantCulture));
         Assert.Equal(lifetimeFactory.Clock.UtcNow.AddHours(12).ToUnixTimeSeconds(), exp.ToUnixTimeSeconds());
     }
@@ -106,19 +106,24 @@ public sealed class OperatorSecurityLogoutExpiryTests(GameClubWebApplicationFact
         var login = await LoginRawAsync();
         var token = CookieValue(Assert.Single(login.Headers.GetValues("Set-Cookie")));
         var parts = token.Split('.');
-        Assert.Equal(4, parts.Length);
+        Assert.Equal(5, parts.Length);
 
         await AssertUnauthorizedCookieAsync(FlipSig(parts));
-        await AssertUnauthorizedCookieAsync($"{parts[0]}.{long.Parse(parts[1], CultureInfo.InvariantCulture) + 3600}.{parts[2]}.{parts[3]}");
-        await AssertUnauthorizedCookieAsync($"{parts[0]}.{parts[1]}.{Guid.NewGuid():N}.{parts[3]}");
-        await AssertUnauthorizedCookieAsync($"{Guid.NewGuid():N}.{parts[1]}.{parts[2]}.{parts[3]}");
+        await AssertUnauthorizedCookieAsync($"{parts[0]}.{long.Parse(parts[1], CultureInfo.InvariantCulture) + 3600}.{parts[2]}.{parts[3]}.{parts[4]}");
+        await AssertUnauthorizedCookieAsync($"{parts[0]}.{parts[1]}.{parts[2]}.{Guid.NewGuid():N}.{parts[4]}");
+        await AssertUnauthorizedCookieAsync($"{Guid.NewGuid():N}.{parts[1]}.{parts[2]}.{parts[3]}.{parts[4]}");
 
-        var legacyPayload = parts[0];
+        var userId = parts[0];
+        var exp = parts[1];
+        var jti = Guid.NewGuid().ToString("N");
+        var legacyPayload = $"{userId}.{exp}.{jti}";
         var legacySig = Convert.ToHexString(
             System.Security.Cryptography.HMACSHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes("test-operator-secret"),
                 System.Text.Encoding.UTF8.GetBytes(legacyPayload)));
-        await AssertUnauthorizedCookieAsync($"{legacyPayload}.{legacySig}");
+        var legacyClient = factory.CreateClient();
+        legacyClient.DefaultRequestHeaders.Add("Cookie", $"{OperatorSessionMiddleware.CookieName}={legacyPayload}.{legacySig}");
+        Assert.Equal(HttpStatusCode.OK, (await legacyClient.GetAsync("/api/operator/grid")).StatusCode);
     }
 
     [Fact]
@@ -248,8 +253,8 @@ public sealed class OperatorSecurityLogoutExpiryTests(GameClubWebApplicationFact
 
     private static string FlipSig(string[] parts)
     {
-        var flipped = parts[3][0] == '0' ? '1' : '0';
-        return $"{parts[0]}.{parts[1]}.{parts[2]}.{flipped}{parts[3][1..]}";
+        var flipped = parts[4][0] == '0' ? '1' : '0';
+        return $"{parts[0]}.{parts[1]}.{parts[2]}.{parts[3]}.{flipped}{parts[4][1..]}";
     }
 
     private sealed class ShortLifetimeFactory : GameClubWebApplicationFactory

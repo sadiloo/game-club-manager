@@ -12,11 +12,11 @@ public sealed class OperatorSessionMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context, AppDbContext db, OperatorContext operatorContext, OperatorAuthService auth)
     {
         if (context.Request.Cookies.TryGetValue(CookieName, out var token)
-            && auth.TryAuthenticate(token, out var userId))
+            && auth.TryReadAuthenticatedTicket(token, out var ticket))
         {
             var user = await db.OperatorUsers.AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive);
-            if (user is not null)
+                .FirstOrDefaultAsync(u => u.Id == ticket.UserId && u.IsActive);
+            if (user is not null && ticket.Epoch >= (uint)user.AuthEpoch)
             {
                 operatorContext.UserId = user.Id;
                 operatorContext.Role = user.Role;
