@@ -1241,7 +1241,12 @@ public sealed class WindowsIntegrationApplicationFactory : GameClubWebApplicatio
 {
     public WindowsIntegrationApplicationFactory()
     {
-        HarnessPcSpecialBand = GameClub.Server.Testing.PcSpecialBandHarnessSchedule.OptionsForBand("day");
+        // The in-process server uses the reset clock, even when CI runs at night.
+        // Keep the entire backdated one-hour session in the day tariff.
+        var reset = S3TestHelpers.ResetUtc.UtcDateTime;
+        var dayBand = PcSpecialBandHarnessSchedule.BandAwayFromUtcWindow(
+            reset.AddMinutes(-71), reset, TimeSpan.FromHours(3));
+        HarnessPcSpecialBand = PcSpecialBandHarnessSchedule.ToOptions(dayBand);
     }
 
     protected override void Dispose(bool disposing)
