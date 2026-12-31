@@ -253,6 +253,12 @@ public sealed class KioskLeaseService(
             {
                 authorizedUntil = grace.At.UtcDateTime.AddMinutes(1);
             }
+            else if (estimate.RateIsFree && !debtPlay)
+            {
+                var boundary = KioskPlayEstimate.NextPaidBandStart(snapshot.Card, groupId, session.Mode, session.PlayerCount, at);
+                var deadline = lastCheckpoint.Add(DeadPcMonitor.Timeout);
+                authorizedUntil = boundary is { } paid && paid.UtcDateTime < deadline ? paid.UtcDateTime : deadline;
+            }
             else if (debtPlay && moneyMinutes <= 0)
             {
                 authorizedUntil = lastCheckpoint;
@@ -766,16 +772,16 @@ public sealed class KioskSessionService(
             throw new ApiException(StatusCodes.Status400BadRequest, "not_pc", "Guest start is for PC stations only.");
         }
 
-        if (prepaidKind == PrepaidSessionKind.Duration && minutes is int m)
+        if (prepaidKind == PrepaidSessionKind.Duration)
         {
-            if (m <= 0)
+            if (minutes is null or <= 0)
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_minutes", "Prepaid minutes must be positive.");
             }
         }
-        else if (prepaidKind == PrepaidSessionKind.Amount && amountToman is long a)
+        else if (prepaidKind == PrepaidSessionKind.Amount)
         {
-            if (a <= 0)
+            if (amountToman is not long a || a <= 0)
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "invalid_amount", "Prepaid amount must be positive.");
             }

@@ -554,7 +554,7 @@ public sealed class OperatorBuffetSaleService(
                 bill.FrozenAtUtc,
                 amounts.UnroundedPayableToman,
                 writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
-                writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
+                writeOffSettings?.PcOvershootWriteOffCapToman ?? 0, sale.CustomerId);
             if (previewToken is not null
                 && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
             {
@@ -614,7 +614,7 @@ public sealed class OperatorBuffetSaleService(
             bill.FrozenAtUtc,
             amounts.UnroundedPayableToman,
             writeOffSettings?.PcOvershootWriteOffEnabled ?? true,
-            writeOffSettings?.PcOvershootWriteOffCapToman ?? 0);
+            writeOffSettings?.PcOvershootWriteOffCapToman ?? 0, sale.CustomerId);
         var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         return new
         {
@@ -763,7 +763,7 @@ public sealed class OperatorBuffetSaleService(
         var merge = kind == SaleLineKind.Buffet
             ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Buffet && l.CatalogItemId == catalogItemId && l.UnitPriceToman == unitPrice)
             : item.Kind == CatalogProductKind.ServiceFixed
-                ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Service && l.CatalogItemId == catalogItemId)
+                ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Service && l.CatalogItemId == catalogItemId && l.UnitPriceToman == unitPrice)
                 : null;
         if (merge is not null)
         {
