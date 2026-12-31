@@ -198,6 +198,15 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
             }
         }
 
+        if (status == StatusCodes.Status429TooManyRequests
+            && extras is not null
+            && extras.TryGetValue("retryAfterSeconds", out var retryObj)
+            && retryObj is int retrySeconds
+            && retrySeconds > 0)
+        {
+            context.Response.Headers.RetryAfter = retrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
     }
 }

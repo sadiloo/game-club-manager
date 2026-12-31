@@ -1056,6 +1056,9 @@ namespace GameClub.Server.Data.Migrations
 
             modelBuilder.Entity("GameClub.Server.Data.Entities.OperatorUserEntity", b =>
                 {
+                    b.Property<int>("AuthEpoch")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
