@@ -9217,14 +9217,15 @@ async function w2OpenStartSession(tile) {
     return;
   }
   var isPc = tile.groupKind === "Pc";
-  var isConsole = ss14IsConsoleTile(tile);
+  // Tables also use player count and mode for the initial tariff.
+  var hasStartRates = ss14IsConsoleTile(tile) || tile.groupKind === "TimedTable";
   var quoteGen = 0;
   var quoteEl = null;
   var startDisabled = false;
   var sheetApi = null;
   var fields = [];
   var consoleStartDefer = null;
-  if (isConsole) {
+  if (hasStartRates) {
     fields.push({
       kind: "radios",
       name: "playerCount",
@@ -9262,7 +9263,7 @@ async function w2OpenStartSession(tile) {
       stationDisplayName(tile) +
       " · " +
       (tile.groupDisplayName || tile.groupId || "") +
-      (isConsole ? "\nتعداد دسته و حالت اتصال را انتخاب کنید." : ""),
+      (hasStartRates ? "\nتعداد دسته و حالت اتصال را انتخاب کنید." : ""),
     confirmLabel: "شروع جلسه",
     cancelLabel: "انصراف",
     fields: fields,
@@ -9275,7 +9276,7 @@ async function w2OpenStartSession(tile) {
         quoteEl.setAttribute("data-start-quote", "");
         host.appendChild(quoteEl);
       }
-      if (isConsole && sheetApi?.getValues) {
+      if (hasStartRates && sheetApi?.getValues) {
         void (async function () {
           var values = sheetApi.getValues();
           var gen = ++quoteGen;
@@ -9307,7 +9308,7 @@ async function w2OpenStartSession(tile) {
       }
     },
     onValuesChange: async function (values) {
-      if (!isConsole) return;
+      if (!hasStartRates) return;
       var gen = ++quoteGen;
       var pc = values.playerCount || String(tile.defaultPlayerCount || 1);
       var mode = values.mode || tile.defaultPlayMode || "Offline";
@@ -9344,7 +9345,7 @@ async function w2OpenStartSession(tile) {
     onSubmit: async function (values) {
       if (startDisabled) throw new Error(W2_MISSING_TARIFF_MSG);
       var body = {};
-      if (isConsole) {
+      if (hasStartRates) {
         body.playerCount = Number(values.playerCount || 1);
         body.mode = values.mode || "Offline";
       }

@@ -81,6 +81,7 @@ function defaultHandler(loginUser) {
     if (req.method === "GET" && /\/api\/operator\/catalog$/.test(req.url)) return jsonRes([]);
     if (req.method === "GET" && /\/invoices\/\d+$/.test(req.url)) {
       return jsonRes({
+        number: Number(req.url.split("/").pop()),
         timeGrossToman: 1000,
         buffetGrossToman: 0,
         servicesGrossToman: 0,
@@ -313,6 +314,7 @@ function findPollCallback() {
     "AC-9 Manager label must be exactly باطل (مدیر)",
   );
   win.document.getElementById("invoiceNumber").value = "123";
+  await win.document.getElementById("loadInvoiceBtn").onclick();
   const clickP = Promise.resolve(voidBtn(win).onclick()).catch(() => {});
   await until(() => layerOpen(win), "AC-4 Manager void sheet open");
   type(win, fieldInput(win, "دلیل باطل"), "  اشتباه  ");
@@ -338,6 +340,7 @@ function findPollCallback() {
     "AC-9 Owner label must be exactly باطل (مدیر)",
   );
   win.document.getElementById("invoiceNumber").value = "99";
+  await win.document.getElementById("loadInvoiceBtn").onclick();
   const clickP = Promise.resolve(voidBtn(win).onclick()).catch(() => {});
   await until(() => layerOpen(win), "AC-5 Owner void sheet open");
   type(win, fieldInput(win, "دلیل باطل"), "دلیل");
