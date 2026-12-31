@@ -376,9 +376,17 @@ public sealed class OperatorPanelController(
             .OrderBy(t => t.Id)
             .Select(t => new { t.Description, t.AmountToman, gameTitleName = t.GameTitleNameSnapshot })
             .ToListAsync(ct);
+        var catalogItemIds = await db.InvoiceCatalogLines.AsNoTracking()
+            .Where(l => l.InvoiceId == invoice.Id)
+            .Select(l => l.CatalogItemId)
+            .ToListAsync(ct);
+        var hasStockedBuffetLines = catalogItemIds.Count > 0 && await db.CatalogItems.AsNoTracking()
+            .AnyAsync(i => catalogItemIds.Contains(i.Id) && i.Kind == CatalogProductKind.Stocked, ct);
         return Ok(new
         {
             invoice.Number,
+            closeRecordId = invoice.CloseRecordId,
+            hasStockedBuffetLines,
             customerId = invoice.CustomerId,
             linkedCustomer = invoice.Customer is null
                 ? null
@@ -420,7 +428,7 @@ public sealed class OperatorPanelController(
     [HttpPost("invoices/{number:long}/void")]
     public async Task<IActionResult> VoidInvoice(long number, VoidRequest body, CancellationToken ct)
     {
-        await invoices.VoidAsync(number, body.Reason, ct);
+        await invoices.VoidAsync(number, body.Reason, body.RestockBuffet, ct);
         return NoContent();
     }
 
@@ -433,7 +441,7 @@ public sealed class OperatorPanelController(
         return NoContent();
     }
 
-    public sealed record VoidRequest(string? Reason);
+    public sealed record VoidRequest(string? Reason, bool? RestockBuffet);
 
     [HttpPost("payments/{paymentLineId:long}/confirm")]
     public async Task<IActionResult> ConfirmPayment(long paymentLineId, CancellationToken ct)
