@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Security;
 #if !NETFRAMEWORK
 using System.Runtime.Versioning;
 #endif
@@ -17,13 +19,61 @@ internal interface IAutostartStore
 
 internal static class AutostartRegistry
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal const string DefaultRunSubKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     internal static IAutostartStore Store { get; set; } = CreateDefaultStore();
 
     public static bool IsEnabled
     {
         get { return Store.GetRunValue() is string; }
+    }
+
+    /// <summary>False when the read failed (unknown — treat checkbox as unchecked).</summary>
+    internal static bool TryGetEnabledState(out bool isEnabled)
+    {
+        isEnabled = false;
+        try
+        {
+            isEnabled = Store.GetRunValue() is string;
+            return true;
+        }
+        catch (Exception ex) when (IsRegistryIoFault(ex))
+        {
+            LogReadFailed(ex);
+            return false;
+        }
+    }
+
+    internal static void TryEnsureDefaultOn()
+    {
+        TryEnsureDefaultOn(ResolveExePath());
+    }
+
+    internal static void TryEnsureDefaultOn(string exePath)
+    {
+        try
+        {
+            EnsureDefaultOn(exePath);
+        }
+        catch (Exception ex) when (IsRegistryIoFault(ex))
+        {
+            LogRegisterFailed(ex);
+        }
+    }
+
+    /// <summary>False when the mutation failed (caller shows balloon and refreshes checkbox).</summary>
+    internal static bool TrySetEnabled(bool enabled)
+    {
+        try
+        {
+            SetEnabled(enabled);
+            return true;
+        }
+        catch (Exception ex) when (IsRegistryIoFault(ex))
+        {
+            LogRegisterFailed(ex);
+            return false;
+        }
     }
 
     public static void EnsureDefaultOn()
@@ -69,8 +119,20 @@ internal static class AutostartRegistry
 
     internal static void ResetStoreForTests()
     {
+        RegistryAutostartStore.RunSubKeyPath = DefaultRunSubKeyPath;
         Store = CreateDefaultStore();
     }
+
+    private static bool IsRegistryIoFault(Exception ex) =>
+        ex is UnauthorizedAccessException or SecurityException or IOException;
+
+    private static void LogRegisterFailed(Exception ex) =>
+        ShellSeams.WriteShellLog(
+            $"autostart-register-failed hive=HKCU key=Run value=CheckpointShell exception={ex.GetType().Name}");
+
+    private static void LogReadFailed(Exception ex) =>
+        ShellSeams.WriteShellLog(
+            $"autostart-read-failed hive=HKCU key=Run value=CheckpointShell exception={ex.GetType().Name}");
 
     private static IAutostartStore CreateDefaultStore()
     {
@@ -116,31 +178,34 @@ internal static class AutostartRegistry
 #if !NETFRAMEWORK
     [SupportedOSPlatform("windows")]
 #endif
-    private sealed class RegistryAutostartStore : IAutostartStore
+    internal sealed class RegistryAutostartStore : IAutostartStore
     {
         private const string OptOutValueName = "CheckpointShellDisabled";
 
+        internal static string RunSubKeyPath { get; set; } = DefaultRunSubKeyPath;
+
         public string? GetRunValue()
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, false);
             return key?.GetValue(ShellPaths.AutostartValueName) as string;
         }
 
         public void SetRunValue(string value)
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true) ?? Registry.CurrentUser.CreateSubKey(RunKey);
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, true)
+                            ?? Registry.CurrentUser.CreateSubKey(RunSubKeyPath);
             key.SetValue(ShellPaths.AutostartValueName, value);
         }
 
         public void DeleteRunValue()
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, true);
             key?.DeleteValue(ShellPaths.AutostartValueName, false);
         }
 
         public bool IsOptedOut()
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, false);
             var raw = key?.GetValue(OptOutValueName);
             return raw is int i && i != 0
                    || raw is string s && (s == "1" || s.Equals("true", StringComparison.OrdinalIgnoreCase));
@@ -148,7 +213,8 @@ internal static class AutostartRegistry
 
         public void SetOptedOut(bool optedOut)
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true) ?? Registry.CurrentUser.CreateSubKey(RunKey);
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKeyPath, true)
+                            ?? Registry.CurrentUser.CreateSubKey(RunSubKeyPath);
             if (optedOut)
             {
                 key.SetValue(OptOutValueName, 1, RegistryValueKind.DWord);
