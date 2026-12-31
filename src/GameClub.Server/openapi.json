@@ -690,7 +690,7 @@
             "description": "Error codes: `current_pin_invalid`, `pin_*`, `pin_same_as_current`."
           },
           "401": {
-            "description": "Operator session required"
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`."
           },
           "403": {
             "description": "Error codes: `forbidden`."
