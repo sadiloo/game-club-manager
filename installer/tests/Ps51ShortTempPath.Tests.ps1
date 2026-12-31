@@ -400,9 +400,8 @@ function Invoke-Child {
 }
 
 function Assert-NoPwFile([string] $TempDir, [string] $Label) {
-    $pw = Join-Path $TempDir "checkpoint-initdb-pw.txt"
-    if ([System.IO.File]::Exists($pw)) {
-        Add-Fail "$Label left checkpoint-initdb-pw.txt in TEMP"
+    if ([System.IO.Directory]::GetFiles($TempDir, "checkpoint-initdb-*.txt").Length -gt 0) {
+        Add-Fail "$Label left an initdb password file in TEMP"
         return $false
     }
     return $true

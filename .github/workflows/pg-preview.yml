@@ -1,0 +1,71 @@
+name: Preview server database fix
+on:
+  push:
+    branches: [codex/fix-pg-init-135]
+permissions:
+  contents: read
+jobs:
+  windows-installer:
+    name: windows-2022 installer
+    timeout-minutes: 90
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet restore GameClub.slnx --locked-mode --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          Write-Host "NUGET_RESTORE_SECONDS=$([int]$sw.Elapsed.TotalSeconds) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
+      - name: pin Inno Setup 6.7.1
+        shell: pwsh
+        run: choco install innosetup --version=6.7.1 -y --no-progress --allow-downgrade
+      - name: PowerShell 5.1 parse installer scripts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem -Path installer -Recurse -Include *.ps1,*.psm1 -File
+          foreach ($f in $files) {
+            $tokens = $null
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              foreach ($e in $errors) { Write-Error "$($f.FullName): $($e.Message)" }
+              exit 1
+            }
+          }
+          $ciInstaller = Join-Path $PWD 'scripts/windows/ci-installer.ps1'
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($ciInstaller, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            foreach ($e in $errors) { Write-Error "${ciInstaller}: $($e.Message)" }
+            exit 1
+          }
+          Write-Host "PowerShell 5.1 parse: ok ($($files.Count) installer files + ci-installer.ps1)"
+      - name: installer build
+        shell: pwsh
+        run: ./scripts/windows/ci-installer.ps1 -Phase Build
+      - name: restricted data folder
+        shell: powershell
+        run: ./installer/tests/InitDbRestrictedDirectory.Tests.ps1
+      - name: installer acceptance
+        shell: pwsh
+        timeout-minutes: 50
+        run: ./scripts/windows/ci-installer.ps1 -Phase Acceptance
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CheckpointServerSetup-pgfix
+          path: installer/server/Output/CheckpointServerSetup-0.1.1.exe
+          if-no-files-found: error
+          compression-level: 0

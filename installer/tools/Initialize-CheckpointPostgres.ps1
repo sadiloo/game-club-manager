@@ -121,6 +121,63 @@ function Repair-PostgresSuperuserPassword([string] $NewPassword) {
     Write-InitLog "Repair-PostgresSuperuserPassword: ok"
 }
 
+function Set-InitDirectoryAccess([switch] $Initializing) {
+    # pg_ctl registers LocalSystem. initdb drops the Administrators SID on Windows.
+    # Limit the temporary grant to the actual launcher and the new cluster only.
+    $dacl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+    if ($Initializing) {
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $dacl += "(A;OICI;0x1301bf;;;$sid)"
+    }
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm($dacl, [System.Security.AccessControl.AccessControlSections]::Access)
+    Set-Acl -LiteralPath $PgData -AclObject $acl -ErrorAction Stop
+}
+
+function Invoke-InitDbCluster {
+    if (-not (Test-Path -LiteralPath $PgData)) {
+        New-Item -ItemType Directory -Path $PgData | Out-Null
+    }
+    if ((Get-Item -LiteralPath $PgData -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Refusing to initialize a redirected pgdata directory'
+    }
+    if (Get-ChildItem -LiteralPath $PgData -Force | Select-Object -First 1) {
+        Write-InitLog 'Nonempty pgdata without PG_VERSION, preserving contents before initialization'
+        $saved = Join-Path (Split-Path $PgData -Parent) ("pgdata-stale-init-" + [guid]::NewGuid().ToString("N"))
+        Move-CheckpointDirectorySafe -Source $PgData -Destination $saved
+        New-Item -ItemType Directory -Path $PgData | Out-Null
+    }
+    $windowsAcl = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+    $pwFile = Join-Path $env:TEMP ("checkpoint-initdb-" + [guid]::NewGuid().ToString("N") + ".txt")
+    try {
+        if ($windowsAcl) { Set-InitDirectoryAccess -Initializing }
+        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
+        $previous = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & $initdb -U postgres -A scram-sha-256 -E UTF8 -D $PgData "--pwfile=$pwFile" 2>&1
+            $initCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+        }
+        if ($initCode -ne 0) {
+            $detail = ($output | Out-String -Width 4096).Trim().Replace($pwFile, '[temporary file]')
+            if ($SuperPassword) { $detail = $detail.Replace($SuperPassword, '[redacted]') }
+            Write-InitLog "initdb exit $initCode - $detail"
+            if ($detail -match 'permission denied|access is denied') {
+                throw 'initdb access denied. See postgres-init.log'
+            }
+        }
+        return $initCode
+    } finally {
+        try {
+            if ($windowsAcl -and (Test-Path -LiteralPath $PgData)) { Set-InitDirectoryAccess }
+        } finally {
+            Remove-CheckpointFileSafe -Path $pwFile
+        }
+    }
+}
+
 function Initialize-FreshPgDataCluster {
     Write-InitLog "Initialize-FreshPgDataCluster: begin"
     $stopSvc = Get-Service CheckpointPostgres -ErrorAction SilentlyContinue
@@ -139,15 +196,7 @@ function Initialize-FreshPgDataCluster {
         Move-CheckpointDirectorySafe -Source $PgData -Destination $stalePath
         Write-InitLog "Initialize-FreshPgDataCluster: moved stale data to $stalePath"
     }
-    New-Item -ItemType Directory -Force -Path $PgData | Out-Null
-    $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    $initCode = 1
-    try {
-        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    } finally {
-        Remove-CheckpointFileSafe -Path $pwFile
-    }
+    $initCode = Invoke-InitDbCluster
     if ($initCode -ne 0) {
         throw "initdb failed after stale pgdata rename"
     }
@@ -225,21 +274,6 @@ if ($ReinstallKeptCluster) {
     Write-InitLog "Initialize-CheckpointPostgres: ok (reinstall-kept)"
     exit 0
 }
-function Invoke-InitDbCluster {
-    if (-not (Test-Path -LiteralPath $PgData)) {
-        New-Item -ItemType Directory -Force -Path $PgData | Out-Null
-    }
-    $pwFile = Join-Path $env:TEMP "checkpoint-initdb-pw.txt"
-    $initCode = 1
-    try {
-        Set-Content -LiteralPath $pwFile -Value $SuperPassword -NoNewline -Encoding ASCII
-        $initCode = Invoke-PostgresNative -FilePath $initdb -ArgumentList @("-U", "postgres", "-A", "scram-sha-256", "-E", "UTF8", "-D", $PgData, "--pwfile=$pwFile")
-    } finally {
-        Remove-CheckpointFileSafe -Path $pwFile
-    }
-    return $initCode
-}
-
 $createdNewCluster = $false
 if (-not (Test-Path -LiteralPath $pgVersionFile)) {
     $initCode = Invoke-InitDbCluster
