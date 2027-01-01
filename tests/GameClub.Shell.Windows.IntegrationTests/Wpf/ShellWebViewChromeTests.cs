@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using GameClub.Shell;
+using GameClub.Shell.Shell;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
 
@@ -37,17 +38,22 @@ public sealed class ShellWebViewChromeTests
             var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             const string url = "http://127.0.0.1:5000/operator/";
             var name = "cache_probe_" + Guid.NewGuid().ToString("N");
-            var previous = GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async;
+            var previous = ShellSeams.AfterEnsureCoreWebView2Async;
+            var previousPlaceholder = ShellSeams.AfterShowInitialLoadingPlaceholderAsync;
             try
             {
                 var view = (Microsoft.Web.WebView2.Wpf.WebView2)window.FindName("PanelWebView");
-                GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async = async () =>
+                ShellSeams.AfterEnsureCoreWebView2Async = async () =>
                 {
                     var manager = view.CoreWebView2.CookieManager;
                     manager.AddOrUpdateCookie(manager.CreateCookie(name, "keep", "127.0.0.1", "/"));
                     await manager.GetCookiesAsync(url);
                 };
-                window.AfterWirePanelWebViewForTests = _ => ready.TrySetResult(window.PanelDiskCacheCleared);
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
+                {
+                    ready.TrySetResult(window.PanelDiskCacheCleared);
+                    return Task.CompletedTask;
+                };
                 window.Show();
                 Assert.Same(ready.Task, await Task.WhenAny(ready.Task, Task.Delay(20000)));
                 Assert.True(await ready.Task);
@@ -57,7 +63,8 @@ public sealed class ShellWebViewChromeTests
             }
             finally
             {
-                GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async = previous;
+                ShellSeams.AfterEnsureCoreWebView2Async = previous;
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = previousPlaceholder;
                 window.Close();
             }
         }, TimeSpan.FromSeconds(45));

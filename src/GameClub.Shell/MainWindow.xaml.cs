@@ -261,6 +261,8 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Panel WebView2 core is null after EnsureCoreWebView2Async");
             }
 
+            WirePanelWebView(PanelWebView.CoreWebView2);
+
             // Older servers allowed WebView2 to reuse panel assets across upgrades.
             // Do this before the first navigation, while the poller still sees !_webViewReady.
             await RefreshPanelCacheAsync(PanelWebView.CoreWebView2);
@@ -268,8 +270,6 @@ public partial class MainWindow : Window
             {
                 return;
             }
-
-            WirePanelWebView(PanelWebView.CoreWebView2);
 
             PanelWebView.Visibility = Visibility.Visible;
             NativeHost.Visibility = Visibility.Collapsed;
