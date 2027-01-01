@@ -29,6 +29,41 @@ public sealed class ShellWebViewChromeTests
     }
 
     [Fact]
+    public void startup_clears_old_panel_disk_cache_before_navigation_and_keeps_cookies()
+    {
+        _fixture.RunAsync(async () =>
+        {
+            var window = new MainWindow();
+            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            const string url = "http://127.0.0.1:5000/operator/";
+            var name = "cache_probe_" + Guid.NewGuid().ToString("N");
+            var previous = GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async;
+            try
+            {
+                var view = (Microsoft.Web.WebView2.Wpf.WebView2)window.FindName("PanelWebView");
+                GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async = async () =>
+                {
+                    var manager = view.CoreWebView2.CookieManager;
+                    manager.AddOrUpdateCookie(manager.CreateCookie(name, "keep", "127.0.0.1", "/"));
+                    await manager.GetCookiesAsync(url);
+                };
+                window.AfterWirePanelWebViewForTests = _ => ready.TrySetResult(window.PanelDiskCacheCleared);
+                window.Show();
+                Assert.Same(ready.Task, await Task.WhenAny(ready.Task, Task.Delay(20000)));
+                Assert.True(await ready.Task);
+                var cookies = view.CoreWebView2.CookieManager;
+                Assert.Contains(await cookies.GetCookiesAsync(url), c => c.Name == name && c.Value == "keep");
+                cookies.DeleteCookies(name, url);
+            }
+            finally
+            {
+                GameClub.Shell.Shell.ShellSeams.AfterEnsureCoreWebView2Async = previous;
+                window.Close();
+            }
+        }, TimeSpan.FromSeconds(45));
+    }
+
+    [Fact]
     public void shell_webview_settings_disable_context_menu_devtools_and_browser_accelerators()
     {
         if (!WebView2RuntimePresent())

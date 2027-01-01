@@ -99,7 +99,17 @@ public static class ServerApplication
         app.UseMiddleware<KioskDeviceAuthMiddleware>();
         app.UseMiddleware<ApiKeyMiddleware>();
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = file =>
+            {
+                // The panel uses stable URLs across upgrades, including same-version repairs.
+                if (file.Context.Request.Path.StartsWithSegments("/operator"))
+                {
+                    file.Context.Response.Headers.CacheControl = "no-store";
+                }
+            },
+        });
         app.UseSwagger();
         app.MapControllers();
         app.MapHub<OperatorHub>("/hubs/operator");

@@ -261,6 +261,14 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Panel WebView2 core is null after EnsureCoreWebView2Async");
             }
 
+            // Older servers allowed WebView2 to reuse panel assets across upgrades.
+            // Do this before the first navigation, while the poller still sees !_webViewReady.
+            await RefreshPanelCacheAsync(PanelWebView.CoreWebView2);
+            if (_closed)
+            {
+                return;
+            }
+
             WirePanelWebView(PanelWebView.CoreWebView2);
 
             PanelWebView.Visibility = Visibility.Visible;
@@ -435,6 +443,30 @@ public partial class MainWindow : Window
             {
                 _allowOfflineDataNav = false;
             }
+        }
+    }
+
+    internal bool PanelDiskCacheCleared { get; private set; }
+
+    private async Task RefreshPanelCacheAsync(CoreWebView2 core)
+    {
+        try
+        {
+            // Preserve login cookies, local storage, theme and other profile settings.
+            var clear = core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+            if (await Task.WhenAny(clear, Task.Delay(5000)) != clear)
+            {
+                LogOfflineTrace("panel-disk-cache", "timeout");
+                return;
+            }
+
+            await clear;
+            PanelDiskCacheCleared = true;
+        }
+        catch (Exception ex)
+        {
+            // An older runtime or a busy profile must not block access to the panel.
+            LogOfflineTrace("panel-disk-cache", ex.GetType().Name);
         }
     }
 
