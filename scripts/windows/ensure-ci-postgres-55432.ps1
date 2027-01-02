@@ -18,7 +18,8 @@ if (Test-CiPostgresPortListening -Port $port) {
 else {
     New-Item -ItemType Directory -Force -Path $data | Out-Null
     $initdb = Join-Path $bin "initdb.exe"
-    $pgCtl = Join-Path $bin "pg_ctl.exe"
+    # RED demo (TASK-2026-CI-D): invalid pg_ctl forces fast failure with diagnostics.
+    $pgCtl = Join-Path $bin "pg_ctl-red-demo-missing.exe"
     if (-not (Test-Path $initdb)) { throw "CI_POSTGRES_55432 initdb not found at $initdb" }
     if (-not (Test-Path (Join-Path $data "PG_VERSION"))) {
         $pwFile = Join-Path $env:TEMP "pg55432_pw.txt"
