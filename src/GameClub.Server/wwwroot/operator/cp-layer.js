@@ -1120,7 +1120,10 @@
       neg.appendChild(textNode("\u2212"));
       row.appendChild(neg);
     }
-    if (input) row.appendChild(input);
+    if (input) {
+      if (required) input.setAttribute("aria-required", "true");
+      row.appendChild(input);
+    }
     var suffix = kind === "money" ? (f.suffix != null ? f.suffix : "تومان") : f.suffix;
     if (suffix) {
       var sfx = el("span", "cp-suffix");

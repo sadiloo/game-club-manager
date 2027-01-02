@@ -146,6 +146,18 @@ public sealed class SessionTransferAcceptanceTests(GameClubWebApplicationFactory
         (await S3TestHelpers.TransferAsync(op, sessionId, "PS5-5", markSourceBroken: true)).EnsureSuccessStatusCode();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var broken = await db.Stations.SingleAsync(s => s.Id == "PS5-3");
+        Assert.Equal(StationOperationalState.Broken, broken.OperationalState);
+
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        foreach (var client in new[] { op, manager })
+        {
+            var start = await client.PostAsJsonAsync("/api/operator/stations/PS5-3/start", new { });
+            Assert.Equal(HttpStatusCode.Conflict, start.StatusCode);
+            Assert.Equal("target_unavailable", (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+
+        Assert.False(await db.Sessions.AnyAsync(s => s.StationId == "PS5-3" && s.Status != SessionStatus.Closed));
         Assert.Equal(StationOperationalState.Broken, (await db.Stations.SingleAsync(s => s.Id == "PS5-3")).OperationalState);
     }
 

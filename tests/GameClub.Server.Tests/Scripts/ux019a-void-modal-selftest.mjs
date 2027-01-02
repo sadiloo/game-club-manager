@@ -149,6 +149,33 @@ async function main() {
     assert(btn.disabled && !el("invoiceDetail").textContent, "edits clear snapshot");
   }
   {
+    let release41b;
+    const hold41b = new Promise((r) => {
+      release41b = r;
+    });
+    const win = boot(() => ({}));
+    const baseFetch = win.fetch;
+    win.fetch = async (url, o = {}) => {
+      const entry = { url: String(url), method: (o.method || "GET").toUpperCase(), body: o.body || null };
+      requests.push(entry);
+      if (entry.method === "GET" && /\/invoices\/41$/.test(entry.url)) {
+        const payload = await hold41b;
+        return jsonRes({ number: 41, ...payload });
+      }
+      return baseFetch(url, o);
+    };
+    await win.__login("Manager");
+    const input = win.document.getElementById("invoiceNumber");
+    const btn = win.document.getElementById("voidInvoiceBtn");
+    input.value = "41";
+    void win.document.getElementById("loadInvoiceBtn").onclick();
+    input.value = "42";
+    input.dispatchEvent(new win.Event("input"));
+    release41b({ status: "issued", collectibleToman: 1, timeGrossToman: 1, buffetGrossToman: 0, servicesGrossToman: 0, unroundedPayableToman: 1, roundingToman: 0 });
+    await settle(50);
+    assert(btn.disabled && win.voidInvoiceLoaded == null && !win.document.getElementById("invoiceDetail").textContent, "stale invoice load ignored");
+  }
+  {
     const win = boot(() => ({}));
     win.refreshPrepaidStatus = async () => {};
     for (const groupKind of ["Console", "TimedTable", "Pc"]) {
@@ -183,10 +210,17 @@ async function main() {
     save();
     assert(!puts().length, "missing stock rejected");
     query('input[value="ServiceFixed"]').click();
-    for (const price of ["", "0", "abc"]) {
+    assert(!win.document.querySelector(".cp-radio-id"), "buffet kind radios hide raw ids");
+    const priceErr = () => win.document.querySelector('[data-cp-field="unitPriceToman"] .cp-field-error');
+    for (const [price, want] of [
+      ["", "قیمت را وارد کنید."],
+      ["0", "قیمت باید بیشتر از صفر باشد."],
+      ["abc", "مبلغ درست نیست؛ فقط رقم بنویسید."],
+    ]) {
       fill("unitPriceToman", price);
       save();
       assert(!puts().length, "invalid price rejected");
+      assert(priceErr()?.textContent === want, "catalog price error text");
     }
     fill("unitPriceToman", "100");
     save();
@@ -194,6 +228,30 @@ async function main() {
     assert(puts().length === 1, "fixed service saved");
     const body = JSON.parse(puts()[0].body);
     assert(body.kind === "ServiceFixed" && body.unitPriceToman === 100 && !("stockQuantity" in body), "service contract");
+  }
+  {
+    const catalogFixture = [
+      {
+        name: "food",
+        items: [
+          { id: "legacy-zero", name: "کیک", kind: "Stocked", unitPriceToman: 0 },
+          { id: "ok-stock", name: "آب", kind: "Stocked", unitPriceToman: 1000 },
+          { id: "custom", name: "دلخواه", kind: "ServiceCustom", unitPriceToman: null },
+        ],
+      },
+    ];
+    const win = boot(() => ({}));
+    const baseFetch = win.fetch;
+    win.fetch = async (url, o) => (/\/catalog/.test(String(url)) && (o?.method || "GET") === "GET"
+      ? jsonRes(catalogFixture)
+      : baseFetch(url, o));
+    await win.loadCatalog();
+    win.renderBuffetCategories();
+  const btns = [...win.document.querySelectorAll("#buffetCategories button.cat-item")];
+    assert(btns.length === 3, "buffet category buttons");
+    assert(btns[0].disabled === true, "zero-price stocked disabled");
+    assert(btns[1].disabled === false, "positive stocked enabled");
+    assert(btns[2].disabled === false, "custom service enabled");
   }
   for (const kind of ["ServiceCustom", "Unstocked"]) {
     const win = boot(() => ({}));

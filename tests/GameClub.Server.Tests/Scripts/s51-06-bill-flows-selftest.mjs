@@ -42,6 +42,7 @@ function errRes(status, message) {
 const LINKED = { id: "cust-1", name: "علی", mobile: "0912", membershipCode: "M1" };
 const CARDS = [{ id: "card-A", label: "Label A" }, { id: "card-B", label: "Label B" }];
 const MONEY_ZERO = "مبلغ باید عدد صحیح مثبت باشد.";
+const CUSTOM_SALE_ZERO = "مبلغ باید بیشتر از صفر باشد.";
 
 function boot(handler, opts = {}) {
   requests = [];
@@ -183,7 +184,7 @@ function billHandler(extra) {
   type(win, fieldInput(win, "مبلغ (تومان)"), "0");
   click(win, '[data-cp="primary"]');
   await settle(20);
-  assert($(win, ".cp-field-error")?.textContent === MONEY_ZERO, "M-11 zero inline");
+  assert($(win, ".cp-field-error")?.textContent === CUSTOM_SALE_ZERO, "M-11 zero inline");
   assert(!requests.some((r) => r.method === "POST" && /\/lines$/.test(r.url)), "M-11 zero POST");
   await closeByCancel(win);
   await pOpen;

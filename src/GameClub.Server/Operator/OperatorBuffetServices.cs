@@ -210,7 +210,23 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
 
         var category = await db.CatalogCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == input.CategoryId, ct)
             ?? throw new ApiException(StatusCodes.Status400BadRequest, "unknown_category", "Category not found.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = await db.CatalogItems.FirstOrDefaultAsync(i => i.Id == input.Id, ct);
+        if (existing is not null)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("""SELECT "Id" FROM catalog_items WHERE "Id" = {0} FOR UPDATE""", input.Id);
+            }
+            catch (Exception ex) when (PostgresErrors.IsLockNotAvailable(ex))
+            {
+                throw new ApiException(StatusCodes.Status409Conflict, "catalog_busy", "Catalog item is locked.");
+            }
+
+            await db.Entry(existing).ReloadAsync(ct);
+        }
+
         var before = existing is null
             ? null
             : new { existing.Name, kind = existing.Kind.ToString(), existing.UnitPriceToman, existing.StockQuantity, existing.LowStockWarningThreshold };
@@ -240,6 +256,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
 
         await audit.AppendAsync("catalog.item_upsert", new { input.Id, before, after = input }, ct);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return existing;
     }
 

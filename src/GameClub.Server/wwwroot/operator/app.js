@@ -538,7 +538,15 @@ async function addCatalogLine(item) {
       item.name != null && String(item.name).trim() !== "" ? String(item.name) : "خدمت دلخواه";
     const amount = await cpPrompt({
       title,
-      field: { kind: "money", name: "customAmountToman", label: "مبلغ (تومان)", positive: true },
+      field: {
+        kind: "money",
+        name: "customAmountToman",
+        label: "مبلغ (تومان)",
+        positive: true,
+        required: true,
+        helper: "مبلغ باید بیشتر از صفر باشد.",
+        errorMessages: { zero: "مبلغ باید بیشتر از صفر باشد." },
+      },
       confirmLabel: "افزودن",
       cancelLabel: "انصراف",
       onSubmit: async (customAmountToman) => {
@@ -9043,13 +9051,22 @@ async function w2BuffetOpenForm(existing) {
         kind: "radios",
         name: "kind",
         label: "نوع",
+        hideId: true,
         items: [
           { id: existing?.kind === "Unstocked" ? "Unstocked" : "Stocked", title: "کالا" },
           { id: existing?.kind === "ServiceCustom" ? "ServiceCustom" : "ServiceFixed", title: "خدمت" },
         ],
         value: existing?.kind || "Stocked",
       },
-      { kind: "money", name: "unitPriceToman", label: "قیمت", positive: true, visibleWhen: v => v.kind !== "ServiceCustom", value: existing?.unitPriceToman ?? "" },
+      {
+        kind: "money",
+        name: "unitPriceToman",
+        label: "قیمت",
+        positive: true,
+        visibleWhen: v => v.kind !== "ServiceCustom",
+        value: existing?.unitPriceToman ?? "",
+        errorMessages: { empty: "قیمت را وارد کنید.", zero: "قیمت باید بیشتر از صفر باشد." },
+      },
       { kind: "number", name: "stockQuantity", label: "موجودی", min: 0, max: 2147483647, visibleWhen: v => v.kind === "Stocked", value: existing?.stockQuantity ?? "" },
       { kind: "number", name: "lowStockWarningThreshold", label: "آستانه کمبود", min: 0, max: 2147483647, visibleWhen: v => v.kind === "Stocked", value: existing?.lowStockWarningThreshold ?? "" },
     ],
@@ -9263,7 +9280,7 @@ async function w2OpenStartSession(tile) {
       stationDisplayName(tile) +
       " · " +
       (tile.groupDisplayName || tile.groupId || "") +
-      (hasStartRates ? "\nتعداد دسته و حالت اتصال را انتخاب کنید." : ""),
+      (hasStartRates ? "\nایستگاه، گروه نرخ و تعداد دسته را انتخاب کنید." : ""),
     confirmLabel: "شروع جلسه",
     cancelLabel: "انصراف",
     fields: fields,
