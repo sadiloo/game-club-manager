@@ -685,7 +685,7 @@ Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_removed" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $removedFilterMut -GreenHash $ciYamlOrigHash
 
 # R-A3 / T023: filter only in a shell comment (substring survivors). Must match exactly once vs main+r16 filter.
-$linuxDotnetTestLine = 'dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "' + $linuxProbeFilterExact + '" 2>&1 | tee /tmp/linux-net10-test.log'
+$linuxDotnetTestLine = 'dotnet test GameClub.linux.slnf -c Release -f net10.0 --no-restore --nologo -m:1 --filter "' + $linuxProbeFilterExact + '" 2>&1 | tee /tmp/linux-net10-test.log'
 if (([regex]::Matches($ciYamlOrig, [regex]::Escape($linuxDotnetTestLine))).Count -ne 1) {
     throw "z_probe_filter_in_comment_only preflight: linux test filter line matchCount!=1"
 }
@@ -693,7 +693,7 @@ $commentOnlyMut = $ciYamlOrig.Replace(
     $linuxDotnetTestLine,
     @"
 # Category!=ShellBlankRaceCiMetadataProbe (comment only; not on the command)
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "$linuxProbeFilterWithoutShellBlank" 2>&1 | tee /tmp/linux-net10-test.log
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --no-restore --nologo -m:1 --filter "$linuxProbeFilterWithoutShellBlank" 2>&1 | tee /tmp/linux-net10-test.log
 "@)
 Invoke-ShellBlankRaceProbePolicyMutant -Name "z_probe_filter_in_comment_only" `
     -TargetPath $ciYamlPath -OriginalText $ciYamlOrig -MutatedText $commentOnlyMut -GreenHash $ciYamlOrigHash
