@@ -27,6 +27,14 @@ public sealed class CiFwScratchLoopScriptShapeTests
         Assert.Contains("dotnet-test-pc-internet-firewall", integration, StringComparison.Ordinal);
         Assert.Contains("Stop-OrphanedGameClubTestHosts", integration, StringComparison.Ordinal);
         Assert.Contains("CI_PHASE_PROGRESS", integration, StringComparison.Ordinal);
+        Assert.Contains("CI_WATCHDOG_CONSOLE_STALL", integration, StringComparison.Ordinal);
+        Assert.Contains("WinHarnessDotNetWatchdog.ps1", integration, StringComparison.Ordinal);
+        var deadman = File.ReadAllText(FindRepoFile("scripts/windows/ci-integration-deadman.ps1"));
+        Assert.Contains("CI_DEADMAN_FW_CONSOLE_STALL", deadman, StringComparison.Ordinal);
+        var ciYaml = File.ReadAllText(FindRepoFile(".github/workflows/ci.yml"));
+        Assert.Contains("pc internet firewall integration", ciYaml, StringComparison.Ordinal);
+        Assert.Contains("if: always()", ciYaml, StringComparison.Ordinal);
+        Assert.Contains("WinHarnessDotNetWatchdog.ps1", deadman, StringComparison.Ordinal);
         var stopScript = File.ReadAllText(FindRepoFile("scripts/windows/ci-gameclub-testhost-stop.ps1"));
         Assert.Contains("CI_TESTHOST_ORPHAN_KILL", stopScript, StringComparison.Ordinal);
         var wpf = File.ReadAllText(FindRepoFile("scripts/windows/ci-integration-wpf-stability.ps1"));

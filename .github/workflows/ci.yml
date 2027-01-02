@@ -291,7 +291,7 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1
       - name: pc internet firewall integration
-        if: ${{ success() || failure() }}
+        if: always()
         timeout-minutes: 51
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1 -PcInternetFirewallOnly

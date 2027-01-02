@@ -17,6 +17,7 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDotNetWatchdog.ps1")
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -741,6 +742,9 @@ function Invoke-DotNetWithWatchdog {
     }
     if (-not [string]::IsNullOrWhiteSpace($StdOutLog)) {
         $startParams["RedirectStandardOutput"] = $StdOutLog
+        if ([string]::IsNullOrWhiteSpace($StdErrLog)) {
+            $StdErrLog = $StdOutLog + ".err"
+        }
     }
     if (-not [string]::IsNullOrWhiteSpace($StdErrLog)) {
         $startParams["RedirectStandardError"] = $StdErrLog
@@ -748,6 +752,11 @@ function Invoke-DotNetWithWatchdog {
     $proc = Start-Process @startParams
     $null = $proc.Handle
     $waitDeadline = (Get-Date).AddMilliseconds([double]$timeoutMs)
+    $stallThresholdMs = Get-CiHarnessVstestConsoleStallMs -PhaseName $PhaseName
+    $phaseWaitStartUtc = (Get-Date).ToUniversalTime()
+    $logState = Get-CiHarnessStdoutLogState -LogPath $StdOutLog
+    $lastLogActivityUtc = if ($logState.LastWriteUtc) { $logState.LastWriteUtc } else { $phaseWaitStartUtc }
+    $previousLogLength = $logState.Length
     $exited = $false
     while (-not $proc.HasExited -and (Get-Date) -lt $waitDeadline) {
         $sliceMs = [Math]::Min(30000, [int](($waitDeadline - (Get-Date)).TotalMilliseconds))
@@ -761,8 +770,42 @@ function Invoke-DotNetWithWatchdog {
                 Write-PhaseLog "CI_PHASE_PROGRESS phase=$PhaseName $progressLine"
             }
         }
+        $logState = Get-CiHarnessStdoutLogState -LogPath $StdOutLog
+        if ($logState.Length -gt $previousLogLength) {
+            $lastLogActivityUtc = $logState.LastWriteUtc
+            if (-not $lastLogActivityUtc) { $lastLogActivityUtc = (Get-Date).ToUniversalTime() }
+            $previousLogLength = $logState.Length
+        }
+        elseif ($logState.LastWriteUtc -and $logState.LastWriteUtc -gt $lastLogActivityUtc) {
+            $lastLogActivityUtc = $logState.LastWriteUtc
+        }
+        if (Test-CiHarnessDotNetConsoleLogStalled -StdoutLogPath $StdOutLog -PhaseWaitStartUtc $phaseWaitStartUtc `
+                -LastLogActivityUtc $lastLogActivityUtc -StallThresholdMs $stallThresholdMs `
+                -PreviousLength $previousLogLength -CurrentLength $logState.Length) {
+            $stallSec = [int]($stallThresholdMs / 1000)
+            $msg = "CI_WATCHDOG_CONSOLE_STALL $PhaseName after ${stallSec}s without stdout growth (log=$StdOutLog)"
+            Write-TimeoutLine $msg
+            Write-PhaseLog $msg
+            Write-ProcessTree -rootProcId $proc.Id
+            Stop-ProcessTree -rootProcId $proc.Id
+            Stop-LeftoverCiProcesses
+            Write-PhaseLog "END $PhaseName exit=124"
+            $script:FinalExitCode = 124
+            return 124
+        }
     }
     $exited = $proc.HasExited
+    if (Test-CiHarnessDotNetRootExitedWithOrphanVstest -RootProcessId $proc.Id -RootHasExited $exited) {
+        $msg = "CI_WATCHDOG_ORPHAN_VSTEST $PhaseName root_exited=true but GameClub testhost/vstest still running"
+        Write-TimeoutLine $msg
+        Write-PhaseLog $msg
+        Write-ProcessTree -rootProcId $proc.Id
+        Stop-ProcessTree -rootProcId $proc.Id
+        Stop-LeftoverCiProcesses
+        Write-PhaseLog "END $PhaseName exit=124"
+        $script:FinalExitCode = 124
+        return 124
+    }
     if (-not $exited) {
         $elapsedSec = [int]($timeoutMs / 1000)
         $msg = "CI_WATCHDOG_TIMEOUT $PhaseName after ${elapsedSec}s"
@@ -974,7 +1017,7 @@ function Invoke-PcInternetFirewallIntegrationPhase {
     )
     $fwTrxPath = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall.trx"
     $fwConsoleLog = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-console.log"
-    $fwPhaseCapMs = 18 * 60 * 1000
+    $fwPhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName "dotnet-test-pc-internet-firewall" -PhaseCapTable $script:CiPhaseCapTable -FallbackMs (18 * 60 * 1000)
     $fwEffectiveCapMs = Get-EffectiveTimeoutMs -phaseCapMs $fwPhaseCapMs
     $fwStepMin = (Get-CiHarnessStepSchedule -StepKey 'firewall').StepTimeoutMinutes
     Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"

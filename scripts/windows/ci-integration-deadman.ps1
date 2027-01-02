@@ -13,6 +13,7 @@ $ErrorActionPreference = "Continue"
 
 $deadmanRepoRoot = if ($RepoRoot) { $RepoRoot } else { (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path }
 . (Join-Path $deadmanRepoRoot "scripts/ci/WinHarnessWallDeadmanMessage.ps1")
+. (Join-Path $deadmanRepoRoot "scripts/ci/WinHarnessDotNetWatchdog.ps1")
 
 function Write-SupervisorLog([string]$message) {
     $line = "{0:u}  {1}" -f (Get-Date), $message
@@ -46,7 +47,7 @@ function Get-NewestVstestDiagLastLine([string]$dir) {
 
 function Get-LastVstestConsoleProgressLine([string]$repoRoot) {
     $artifactRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE } else { $repoRoot }
-    $consoleLog = Join-Path $artifactRoot "artifacts/kiosk-windows-pc-internet-firewall-console.log"
+    $consoleLog = Get-CiHarnessFirewallConsoleLogPath -RepoRoot $repoRoot
     if (-not (Test-Path $consoleLog)) { return "" }
     try {
         $lines = Get-Content -Path $consoleLog -Tail 40 -ErrorAction SilentlyContinue | Where-Object {
@@ -154,6 +155,36 @@ while ($true) {
             Write-CiEgressToLogs -FirewallLog $firewallLog -WritePhase { param($l) Add-Content -Path $PhaseLogPath -Value ("{0:u}  {1}" -f (Get-Date), $l) -Encoding UTF8 }
         } catch { }
         exit 124
+    }
+
+    $phaseText = ""
+    if (Test-Path $PhaseLogPath) {
+        $phaseText = [string]::Join("`n", @(Get-Content -Path $PhaseLogPath -Tail 200 -ErrorAction SilentlyContinue))
+    }
+    $fwOpen = ($phaseText -match 'START dotnet-test-pc-internet-firewall') -and ($phaseText -notmatch 'END dotnet-test-pc-internet-firewall')
+    if ($fwOpen) {
+        $consoleLog = Get-CiHarnessFirewallConsoleLogPath -RepoRoot $deadmanRepoRoot
+        $stallMs = Get-CiHarnessVstestConsoleStallMs -PhaseName "dotnet-test-pc-internet-firewall"
+        $logState = Get-CiHarnessStdoutLogState -LogPath $consoleLog
+        $fwStartUtc = Get-CiPhaseLogStartUtc -PhaseLogPath $PhaseLogPath -StartToken "START dotnet-test-pc-internet-firewall"
+        if (-not $fwStartUtc) {
+            $fwStartUtc = (Get-Date).ToUniversalTime()
+        }
+        $lastActivity = if ($logState.LastWriteUtc) { $logState.LastWriteUtc } else { $fwStartUtc }
+        if (Test-CiHarnessDotNetConsoleLogStalled -StdoutLogPath $consoleLog -PhaseWaitStartUtc $fwStartUtc `
+                -LastLogActivityUtc $lastActivity -StallThresholdMs $stallMs `
+                -PreviousLength $logState.Length -CurrentLength $logState.Length) {
+            $stallSec = [int]($stallMs / 1000)
+            $markerMsg = "CI_DEADMAN_FW_CONSOLE_STALL no_progress_${stallSec}s log=$consoleLog"
+            Write-SupervisorLog $markerMsg
+            try { Add-Content -Path $MarkerPath -Value $markerMsg -Encoding UTF8 } catch { }
+            try { Add-Content -Path $PhaseLogPath -Value $markerMsg -Encoding UTF8 } catch { }
+            Stop-CiDeadmanProcessTargets
+            try {
+                Invoke-CiDeadmanFirewallRestoreBounded -RepoRoot $deadmanRepoRoot -LogDir $LogDir -FirewallLog $firewallLog -TimeoutSec 120
+            } catch { }
+            exit 124
+        }
     }
 
     Write-HeartbeatLine
