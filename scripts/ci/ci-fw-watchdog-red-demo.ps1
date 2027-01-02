@@ -16,7 +16,8 @@ $consoleLog = Join-Path $logDir "simulated-vstest-console.log"
 "" | Set-Content -LiteralPath $consoleLog -Encoding UTF8
 
 Write-Host "CI_FW_WATCHDOG_RED_DEMO start stall_ms=$stallMs log=$consoleLog"
-$proc = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 99999") -PassThru -NoNewWindow `
+# R4: use cmd.exe (not pwsh) for the simulated hung child process.
+$proc = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "timeout /t 99999 /nobreak") -PassThru -NoNewWindow `
     -RedirectStandardOutput $consoleLog -RedirectStandardError ($consoleLog + ".err")
 $null = $proc.Handle
 

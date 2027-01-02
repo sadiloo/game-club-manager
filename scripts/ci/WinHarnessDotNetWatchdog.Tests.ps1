@@ -30,4 +30,15 @@ Describe "WinHarnessDotNetWatchdog stall helpers" {
         $p = Get-CiHarnessFirewallConsoleLogPath -RepoRoot $repoRoot
         $p | Should -Match 'artifacts[\\/]kiosk-windows-pc-internet-firewall-console\.log$'
     }
+    It "wires stall watchdog into integration, deadman, and firewall CI step" {
+        $integration = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration.ps1")
+        $integration | Should -Match 'CI_WATCHDOG_CONSOLE_STALL'
+        $integration | Should -Match 'WinHarnessDotNetWatchdog\.ps1'
+        $deadman = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "scripts/windows/ci-integration-deadman.ps1")
+        $deadman | Should -Match 'CI_DEADMAN_FW_CONSOLE_STALL'
+        $deadman | Should -Match 'WinHarnessDotNetWatchdog\.ps1'
+        $ciYaml = Get-Content -Raw -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml")
+        $ciYaml | Should -Match 'pc internet firewall integration'
+        $ciYaml | Should -Match 'if:\s*always\(\)'
+    }
 }
