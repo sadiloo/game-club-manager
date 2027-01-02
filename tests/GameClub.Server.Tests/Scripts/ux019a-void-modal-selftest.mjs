@@ -89,7 +89,7 @@ function boot(invoiceFactory) {
     }
     if (entry.method === "GET" && /\/invoices\/\d+$/.test(entry.url)) {
       const n = entry.url.replace(/.*\/invoices\//, "");
-      return jsonRes(invoiceFactory(n));
+      return jsonRes({ number: Number(n), ...invoiceFactory(n) });
     }
     if (entry.method === "POST" && /\/void$/.test(entry.url)) {
       return jsonRes({}, 204);
@@ -128,6 +128,145 @@ async function openVoidForm(win, invoiceNumber = "1001") {
 }
 
 async function main() {
+  {
+    const win = boot(n => ({ status: n === "42" ? "void" : "issued" }));
+    await win.__login("Manager");
+    const el = id => win.document.getElementById(id);
+    const input = el("invoiceNumber");
+    const btn = el("voidInvoiceBtn");
+    assert(btn.disabled, "void requires loaded invoice");
+    input.value = "41";
+    await el("loadInvoiceBtn").onclick();
+    assert(!btn.disabled, "issued invoice enables void");
+    input.value = "42";
+    await btn.onclick();
+    assert(btn.disabled && !voidSubmitBtn(win) && !voidPosts().length, "edited number cannot redirect void");
+    await el("loadInvoiceBtn").onclick();
+    assert(btn.disabled, "already void");
+    input.value = "41";
+    await el("loadInvoiceBtn").onclick();
+    input.dispatchEvent(new win.Event("input"));
+    assert(btn.disabled && !el("invoiceDetail").textContent, "edits clear snapshot");
+  }
+  {
+    let release41b;
+    const hold41b = new Promise((r) => {
+      release41b = r;
+    });
+    const win = boot(() => ({}));
+    const baseFetch = win.fetch;
+    win.fetch = async (url, o = {}) => {
+      const entry = { url: String(url), method: (o.method || "GET").toUpperCase(), body: o.body || null };
+      requests.push(entry);
+      if (entry.method === "GET" && /\/invoices\/41$/.test(entry.url)) {
+        const payload = await hold41b;
+        return jsonRes({ number: 41, ...payload });
+      }
+      return baseFetch(url, o);
+    };
+    await win.__login("Manager");
+    const input = win.document.getElementById("invoiceNumber");
+    const btn = win.document.getElementById("voidInvoiceBtn");
+    input.value = "41";
+    void win.document.getElementById("loadInvoiceBtn").onclick();
+    input.value = "42";
+    input.dispatchEvent(new win.Event("input"));
+    release41b({ status: "issued", collectibleToman: 1, timeGrossToman: 1, buffetGrossToman: 0, servicesGrossToman: 0, unroundedPayableToman: 1, roundingToman: 0 });
+    await settle(50);
+    assert(btn.disabled && win.voidInvoiceLoaded == null && !win.document.getElementById("invoiceDetail").textContent, "stale invoice load ignored");
+  }
+  {
+    const win = boot(() => ({}));
+    win.refreshPrepaidStatus = async () => {};
+    for (const groupKind of ["Console", "TimedTable", "Pc"]) {
+      await win.onTileClick({ id: "s", groupId: "pc-test", groupKind, status: "Playing", sessionId: "s1" });
+      for (const id of ["playerCountBtn", "prepaidDurationBtn", "prepaidAmountBtn"]) {
+        assert(win.document.getElementById(id).classList.contains("hidden") === (groupKind !== "Console"), groupKind + id);
+      }
+      assert(win.ss14EnsureSessionGameControls().btn.classList.contains("hidden") === (groupKind !== "Console"), groupKind + " picker");
+      if (groupKind === "TimedTable") assert(!win.document.getElementById("openBillBtn").classList.contains("hidden"), "table bill");
+    }
+  }
+  {
+    const win = boot(() => ({}));
+    const query = selector => win.document.querySelector(selector);
+    win.w2LoadBuffet = async () => {};
+    const fetch = win.fetch;
+    win.fetch = (url, opts) => opts?.method === "PUT"
+      ? (requests.push({ method: "PUT", body: opts.body }), Promise.resolve(jsonRes({})))
+      : fetch(url, opts);
+    void win.w2BuffetOpenForm(null);
+    await settle(30);
+    function fill(name, value) {
+      const field = query('[data-cp-field="' + name + '"] input');
+      field.value = value;
+      field.dispatchEvent(new win.Event("input", { bubbles: true }));
+    }
+    const save = () => query('[data-cp="primary"]').click();
+    const puts = () => requests.filter(r => r.method === "PUT");
+    fill("id", "sample");
+    fill("name", "sample");
+    fill("unitPriceToman", "100");
+    save();
+    assert(!puts().length, "missing stock rejected");
+    query('input[value="ServiceFixed"]').click();
+    assert(!win.document.querySelector(".cp-radio-id"), "buffet kind radios hide raw ids");
+    const priceErr = () => win.document.querySelector('[data-cp-field="unitPriceToman"] .cp-field-error');
+    for (const [price, want] of [
+      ["", "قیمت را وارد کنید."],
+      ["0", "قیمت باید بیشتر از صفر باشد."],
+      ["abc", "مبلغ درست نیست؛ فقط رقم بنویسید."],
+    ]) {
+      fill("unitPriceToman", price);
+      save();
+      assert(!puts().length, "invalid price rejected");
+      assert(priceErr()?.textContent === want, "catalog price error text");
+    }
+    fill("unitPriceToman", "100");
+    save();
+    await settle(30);
+    assert(puts().length === 1, "fixed service saved");
+    const body = JSON.parse(puts()[0].body);
+    assert(body.kind === "ServiceFixed" && body.unitPriceToman === 100 && !("stockQuantity" in body), "service contract");
+  }
+  {
+    const catalogFixture = [
+      {
+        name: "food",
+        items: [
+          { id: "legacy-zero", name: "کیک", kind: "Stocked", unitPriceToman: 0 },
+          { id: "ok-stock", name: "آب", kind: "Stocked", unitPriceToman: 1000 },
+          { id: "custom", name: "دلخواه", kind: "ServiceCustom", unitPriceToman: null },
+        ],
+      },
+    ];
+    const win = boot(() => ({}));
+    const baseFetch = win.fetch;
+    win.fetch = async (url, o) => (/\/catalog/.test(String(url)) && (o?.method || "GET") === "GET"
+      ? jsonRes(catalogFixture)
+      : baseFetch(url, o));
+    await win.loadCatalog();
+    win.renderBuffetCategories();
+  const btns = [...win.document.querySelectorAll("#buffetCategories button.cat-item")];
+    assert(btns.length === 3, "buffet category buttons");
+    assert(btns[0].disabled === true, "zero-price stocked disabled");
+    assert(btns[1].disabled === false, "positive stocked enabled");
+    assert(btns[2].disabled === false, "custom service enabled");
+  }
+  for (const kind of ["ServiceCustom", "Unstocked"]) {
+    const win = boot(() => ({}));
+    let payload;
+    win.w2LoadBuffet = async () => {};
+    win.fetch = async (_, options) => {
+      if (options?.method === "PUT") payload = JSON.parse(options.body);
+      return jsonRes({});
+    };
+    void win.w2BuffetOpenForm({ id: "old", name: "old", kind, unitPriceToman: kind === "Unstocked" ? 15 : null });
+    await settle(30);
+    win.document.querySelector('[data-cp="primary"]').click();
+    await settle(30);
+    assert(payload?.kind === kind && payload.unitPriceToman === (kind === "Unstocked" ? 15 : null), "preserve " + kind);
+  }
   for (const w of [390, 768]) {
     const win = boot(() => ({
       closeRecordId: null,

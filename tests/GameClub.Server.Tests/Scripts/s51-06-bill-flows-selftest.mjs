@@ -42,6 +42,7 @@ function errRes(status, message) {
 const LINKED = { id: "cust-1", name: "علی", mobile: "0912", membershipCode: "M1" };
 const CARDS = [{ id: "card-A", label: "Label A" }, { id: "card-B", label: "Label B" }];
 const MONEY_ZERO = "مبلغ باید عدد صحیح مثبت باشد.";
+const CUSTOM_SALE_ZERO = "مبلغ باید بیشتر از صفر باشد.";
 
 function boot(handler, opts = {}) {
   requests = [];
@@ -125,6 +126,7 @@ async function closeByCancel(win) {
 
 function billHandler(extra) {
   return (req) => {
+    if (req.method === "GET" && req.url === "/api/operator/invoices/123") return jsonRes({ number: 123 });
     if (extra) {
       const r = extra(req);
       if (r) return r;
@@ -182,7 +184,7 @@ function billHandler(extra) {
   type(win, fieldInput(win, "مبلغ (تومان)"), "0");
   click(win, '[data-cp="primary"]');
   await settle(20);
-  assert($(win, ".cp-field-error")?.textContent === MONEY_ZERO, "M-11 zero inline");
+  assert($(win, ".cp-field-error")?.textContent === CUSTOM_SALE_ZERO, "M-11 zero inline");
   assert(!requests.some((r) => r.method === "POST" && /\/lines$/.test(r.url)), "M-11 zero POST");
   await closeByCancel(win);
   await pOpen;
@@ -398,14 +400,17 @@ function billHandler(extra) {
 {
   const win = boot(billHandler());
   win.document.getElementById("invoiceNumber").value = "  ";
-  clickBtn(win, "voidInvoiceBtn");
+  assert(win.document.getElementById("voidInvoiceBtn").disabled, "void disabled before load");
+  clickBtn(win, "loadInvoiceBtn");
   await settle(30);
   assert(!layerOpen(win), "M-27 no sheet empty invoice");
   assert($(win, "#error").textContent === "شمارهٔ فاکتور را وارد کنید.", "M-27 error");
 }
 {
   const win = boot(billHandler());
+  win.__eval('currentRole = "Manager"');
   win.document.getElementById("invoiceNumber").value = "123";
+  await win.document.getElementById("loadInvoiceBtn").onclick();
   // AC-5 / FU-1 (ADJ-4): seed sentinel AND snapshot textContent + innerHTML before open.
   const invoiceDetail = win.document.getElementById("invoiceDetail");
   invoiceDetail.textContent = "قبلی";
@@ -433,12 +438,15 @@ function billHandler(extra) {
 }
 {
   const win = boot(billHandler());
+  win.__eval('currentRole = "Manager"');
   win.document.getElementById("invoiceNumber").value = "123";
-  clickBtn(win, "voidInvoiceBtn");
+  await win.document.getElementById("loadInvoiceBtn").onclick();
+  const submitVoid = clickBtn(win, "voidInvoiceBtn");
   await until(() => layerOpen(win), "F6 open2");
   type(win, fieldInput(win, "دلیل باطل"), "  اشتباه  ");
   click(win, '[data-cp="primary"]');
   await until(() => !layerOpen(win), "F6 closed");
+  await submitVoid;
   const post = requests.find((r) => r.method === "POST" && /\/invoices\/123\/void$/.test(r.url));
   assert(!!post && jsonBody(post).reason === "اشتباه", "M-31 trimmed reason");
   assert($(win, "#invoiceDetail").textContent === "باطل شد.", "M-31 success text");

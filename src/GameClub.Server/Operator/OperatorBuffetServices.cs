@@ -125,7 +125,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
                 i.Id,
                 i.Name,
                 kind = i.Kind.ToString(),
-                i.UnitPriceToman,
+                unitPriceToman = i.Kind == CatalogProductKind.ServiceCustom ? (long?)null : i.UnitPriceToman,
                 stockQuantity = i.StockQuantity,
                 lowStockWarningThreshold = i.LowStockWarningThreshold,
                 lowStockWarning = i.StockQuantity is int q && i.LowStockWarningThreshold is int t && q <= t,
@@ -158,10 +158,15 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
         string CategoryId,
         string Name,
         string Kind,
-        long UnitPriceToman,
+        long? UnitPriceToman,
         int? StockQuantity,
         int? LowStockWarningThreshold,
         bool? Reactivate = null);
+
+    internal static long? ParseCatalogPrice(System.Text.Json.JsonElement price)
+        => price.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined
+            ? null
+            : OperatorStrictMoneyJson.ParseMoney(price);
 
     public Task<CatalogItemEntity> UpsertItemAsync(
         string id,
@@ -178,7 +183,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
                 categoryId,
                 name,
                 kind,
-                OperatorStrictMoneyJson.ParseMoney(unitPriceTomanEl),
+                ParseCatalogPrice(unitPriceTomanEl),
                 stockQuantity,
                 lowStockWarningThreshold),
             ct);
@@ -191,20 +196,37 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_catalog", "Item id and name are required.");
         }
 
-        if (!Enum.TryParse<CatalogProductKind>(input.Kind, true, out var kind))
+        if (!Enum.TryParse<CatalogProductKind>(input.Kind, true, out var kind) ||
+            !Enum.IsDefined(kind) || !string.Equals(input.Kind, kind.ToString(), StringComparison.OrdinalIgnoreCase))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "invalid_catalog", "Unknown product kind.");
         }
 
         ValidateKind(kind, input.StockQuantity, input.LowStockWarningThreshold);
-        if (input.UnitPriceToman < 0)
+        if (kind == CatalogProductKind.ServiceCustom ? input.UnitPriceToman is not null : input.UnitPriceToman is null or <= 0)
         {
-            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", "Unit price cannot be negative.");
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", "Use a positive price for fixed items and no price for custom services.");
         }
 
         var category = await db.CatalogCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == input.CategoryId, ct)
             ?? throw new ApiException(StatusCodes.Status400BadRequest, "unknown_category", "Category not found.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var existing = await db.CatalogItems.FirstOrDefaultAsync(i => i.Id == input.Id, ct);
+        if (existing is not null)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("""SELECT "Id" FROM catalog_items WHERE "Id" = {0} FOR UPDATE""", input.Id);
+            }
+            catch (Exception ex) when (PostgresErrors.IsLockNotAvailable(ex))
+            {
+                throw new ApiException(StatusCodes.Status409Conflict, "catalog_busy", "Catalog item is locked.");
+            }
+
+            await db.Entry(existing).ReloadAsync(ct);
+        }
+
         var before = existing is null
             ? null
             : new { existing.Name, kind = existing.Kind.ToString(), existing.UnitPriceToman, existing.StockQuantity, existing.LowStockWarningThreshold };
@@ -220,7 +242,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
 
         existing.Name = input.Name.Trim();
         existing.Kind = kind;
-        existing.UnitPriceToman = input.UnitPriceToman;
+        existing.UnitPriceToman = input.UnitPriceToman ?? 0; // Custom service prices are supplied at sale time.
         existing.StockQuantity = kind == CatalogProductKind.Stocked ? input.StockQuantity : null;
         existing.LowStockWarningThreshold = kind == CatalogProductKind.Stocked ? input.LowStockWarningThreshold : null;
         if (db.Entry(existing).State == EntityState.Added)
@@ -234,6 +256,7 @@ public sealed class OperatorCatalogService(AppDbContext db, AuditService audit, 
 
         await audit.AppendAsync("catalog.item_upsert", new { input.Id, before, after = input }, ct);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return existing;
     }
 
@@ -723,6 +746,11 @@ public sealed class OperatorBuffetSaleService(
             ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Catalog item not found.");
         await db.Entry(sale).Collection(o => o.Lines).Query().Include(l => l.CatalogItem).LoadAsync(ct);
 
+        if (item.Kind != CatalogProductKind.ServiceCustom && item.UnitPriceToman <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_money", "Set a positive catalog price before selling this item.");
+        }
+
         long unitPrice;
         SaleLineKind kind;
         switch (item.Kind)
@@ -763,7 +791,7 @@ public sealed class OperatorBuffetSaleService(
         var merge = kind == SaleLineKind.Buffet
             ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Buffet && l.CatalogItemId == catalogItemId && l.UnitPriceToman == unitPrice)
             : item.Kind == CatalogProductKind.ServiceFixed
-                ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Service && l.CatalogItemId == catalogItemId)
+                ? sale.Lines.FirstOrDefault(l => l.Kind == SaleLineKind.Service && l.CatalogItemId == catalogItemId && l.UnitPriceToman == unitPrice)
                 : null;
         if (merge is not null)
         {

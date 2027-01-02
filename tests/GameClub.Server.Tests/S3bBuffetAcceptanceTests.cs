@@ -16,6 +16,64 @@ public sealed class S3bBuffetAcceptanceTests(GameClubWebApplicationFactory facto
     private readonly HttpClient _api = factory.CreateClientWithKey();
 
     [Fact]
+    public async Task zero_price_legacy_stock_cannot_be_sold_or_decremented()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await factory.CreateOperatorClientAsync();
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-1", 1);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-1", 1);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var item = await db.CatalogItems.SingleAsync(i => i.Id == CatalogSeed.SodaId);
+        item.UnitPriceToman = 0;
+        item.StockQuantity = 3;
+        await db.SaveChangesAsync();
+
+        var response = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/sale/lines", new { catalogItemId = item.Id });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await db.Entry(item).ReloadAsync();
+        Assert.Equal(3, item.StockQuantity);
+        Assert.True(item.IsActive);
+    }
+
+    [Fact]
+    public async Task catalog_requires_positive_fixed_price_and_explicit_stock_fields()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var manager = await factory.CreateOperatorClientAsync("manager", "1234");
+        Task<HttpResponseMessage> Save(string kind, object? unitPriceToman, int? stockQuantity = null, int? lowStockWarningThreshold = null)
+            => manager.PutAsJsonAsync("/api/operator/catalog/items/test-price", new
+            {
+                categoryId = CatalogSeed.FoodCategoryId, name = "قیمت", kind, unitPriceToman, stockQuantity, lowStockWarningThreshold,
+            });
+
+        foreach (var price in new object?[] { null, "", "bad", 0, -1, 1.5 })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await Save("ServiceFixed", price)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("Service", 10)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("0", 10)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("99", 10)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("Stocked", 10, 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("Stocked", 10, -1, 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save("ServiceCustom", 0)).StatusCode);
+        var customSave = await Save("ServiceCustom", null);
+        customSave.EnsureSuccessStatusCode();
+        var customBody = await customSave.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, customBody.GetProperty("unitPriceToman").ValueKind);
+
+        var catalog = await manager.GetFromJsonAsync<JsonElement>("/api/operator/catalog?includeInactive=true");
+        var customInList = catalog.EnumerateArray()
+            .SelectMany(c => c.GetProperty("items").EnumerateArray())
+            .First(i => i.GetProperty("id").GetString() == CatalogSeed.CustomServiceId);
+        Assert.Equal(JsonValueKind.Null, customInList.GetProperty("unitPriceToman").ValueKind);
+
+        (await Save("ServiceFixed", 10)).EnsureSuccessStatusCode();
+        (await Save("Stocked", 10, 0, 0)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task s3b_scenario_01_tile_add_during_play()
     {
         await S3TestHelpers.ResetAsync(factory);
@@ -142,6 +200,48 @@ public sealed class S3bBuffetAcceptanceTests(GameClubWebApplicationFactory facto
         var sale = await op.PostAsJsonAsync($"/api/operator/sessions/{sessionId}/sale/lines", new { catalogItemId = CatalogSeed.CustomServiceId, customAmountToman = 20_000 });
         var line = (await sale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lines").EnumerateArray().Single();
         Assert.Equal(20_000, line.GetProperty("lineTotalToman").GetInt64());
+    }
+
+    [Fact]
+    public async Task custom_amount_zero_negative_and_null_rejected_on_session_and_buffet_only_sales()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var op = await factory.CreateOperatorClientAsync();
+        await S3TestHelpers.RegisterConsole(_api, op, "PS5-1", 1);
+        var sessionId = await S3TestHelpers.StartSession(_api, "PS5-1", 1);
+        var openSaleId = (await (await op.PostAsync("/api/operator/buffet-only/start", null)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("openSaleId").GetGuid();
+
+        foreach (var bad in new object?[] { 0, -1, null })
+        {
+            var sessionRes = await op.PostAsJsonAsync(
+                $"/api/operator/sessions/{sessionId}/sale/lines",
+                new { catalogItemId = CatalogSeed.CustomServiceId, customAmountToman = bad });
+            Assert.Equal(HttpStatusCode.BadRequest, sessionRes.StatusCode);
+            Assert.Equal("invalid_money", (await sessionRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+            var buffetRes = await op.PostAsJsonAsync(
+                $"/api/operator/buffet-only/{openSaleId}/lines",
+                new { catalogItemId = CatalogSeed.CustomServiceId, customAmountToman = bad });
+            Assert.Equal(HttpStatusCode.BadRequest, buffetRes.StatusCode);
+            Assert.Equal("invalid_money", (await buffetRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, await db.OpenSaleLines.CountAsync(l => l.CatalogItemId == CatalogSeed.CustomServiceId));
+        }
+
+        (await op.PostAsJsonAsync(
+            $"/api/operator/sessions/{sessionId}/sale/lines",
+            new { catalogItemId = CatalogSeed.CustomServiceId, customAmountToman = 1 })).EnsureSuccessStatusCode();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var line = await db.OpenSaleLines.SingleAsync(l => l.CatalogItemId == CatalogSeed.CustomServiceId);
+            Assert.Equal(1, line.LineTotalToman);
+        }
     }
 
     [Fact]

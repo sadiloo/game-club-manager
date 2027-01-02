@@ -20,6 +20,44 @@ internal static class Ux019aPgLockWait
         throw new TimeoutException("Timed out waiting for a PostgreSQL lock waiter.");
     }
 
+    public static async Task WaitUntilUngrantedPeerLockWhileWorkPendingAsync(Task work, string connectionString, CancellationToken ct = default)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (work.IsCompleted)
+            {
+                throw new InvalidOperationException("Work completed while peer lock wait was expected in pg_locks.");
+            }
+
+            if (await HasUngrantedPeerLockAsync(connectionString, ct))
+            {
+                return;
+            }
+
+            await Task.Delay(15, ct);
+        }
+
+        throw new TimeoutException("Timed out waiting for an ungranted pg_locks row while work stayed pending.");
+    }
+
+    public static async Task<bool> HasUngrantedPeerLockAsync(string connectionString, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT EXISTS (
+              SELECT 1
+              FROM pg_locks
+              WHERE NOT granted
+                AND pid <> pg_backend_pid()
+            )
+            """,
+            conn);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
     public static async Task WaitUntilLockWaiterOrCompletedAsync(Task work, string connectionString, CancellationToken ct = default)
     {
         var deadline = DateTime.UtcNow.AddSeconds(8);
@@ -109,6 +147,30 @@ internal static class Ux019aPgLockWait
             """,
             conn);
         cmd.Parameters.AddWithValue("key", key);
+        return await cmd.ExecuteScalarAsync(ct) is true;
+    }
+
+    public static async Task<bool> HasCatalogItemRelationLockWaiterAsync(string connectionString, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT EXISTS (
+              SELECT 1
+              FROM pg_locks l
+              WHERE NOT l.granted
+                AND l.pid <> pg_backend_pid()
+                AND (
+                  l.locktype = 'tuple'
+                  OR (
+                    l.locktype = 'relation'
+                    AND l.relation = to_regclass('public.catalog_items')
+                  )
+                )
+            )
+            """,
+            conn);
         return await cmd.ExecuteScalarAsync(ct) is true;
     }
 
