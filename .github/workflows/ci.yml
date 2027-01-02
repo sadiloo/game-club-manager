@@ -474,14 +474,6 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: ./scripts/windows/Write-InstallerAcceptanceStepDiagnostics.ps1
-      - name: upload standalone preview server
-        if: success() && github.head_ref == 'codex/panel-cache-refresh'
-        uses: actions/upload-artifact@v4
-        with:
-          name: CheckpointServerSetup-panel-refresh
-          path: installer/server/Output/CheckpointServerSetup-0.1.1.exe
-          if-no-files-found: error
-          compression-level: 0
       - name: upload installer artifacts
         if: always()
         uses: actions/upload-artifact@v4

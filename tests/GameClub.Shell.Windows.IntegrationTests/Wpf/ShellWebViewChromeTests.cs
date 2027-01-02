@@ -1,8 +1,14 @@
 #if NET48
 using System;
+using System.Net;
+using System.ServiceProcess;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using GameClub.Shell;
 using GameClub.Shell.Shell;
+using GameClub.Shell.Windows.IntegrationTests.Seams;
+using GameClub.Shell.Windows.IntegrationTests.Shell;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
 
@@ -29,45 +35,292 @@ public sealed class ShellWebViewChromeTests
         }
     }
 
+    /// <summary>
+    /// Loopback stub that serves a long-cache panel script plus seed HTML under /operator/.
+    /// </summary>
+    private sealed class PanelCacheProbeHttpServer : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly CancellationTokenSource _cts = new();
+        private Task? _listenTask;
+        private int _cachedScriptRequestCount;
+        private volatile string _scriptBody;
+
+        public PanelCacheProbeHttpServer(int port, string scriptFileName, string initialScriptBody)
+        {
+            Port = port;
+            ScriptFileName = scriptFileName;
+            _scriptBody = initialScriptBody;
+            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        }
+
+        public int Port { get; }
+
+        public string ScriptFileName { get; }
+
+        public string PanelOrigin => $"http://127.0.0.1:{Port}";
+
+        public string OperatorUrl => PanelOrigin + "/operator/";
+
+        public string ProbeUrl => PanelOrigin + "/shell-probe/";
+
+        public string CachedScriptUrl => OperatorUrl + ScriptFileName;
+
+        public string CacheSeedUrl => OperatorUrl + "cache-seed.html";
+
+        public int CachedScriptRequestCount => _cachedScriptRequestCount;
+
+        public void UpgradeScriptBody(string upgradedBody) => _scriptBody = upgradedBody;
+
+        public void Start()
+        {
+            if (_listenTask is not null)
+            {
+                return;
+            }
+
+            _listener.Start();
+            _listenTask = Task.Run(() => ListenLoop(_cts.Token));
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            try
+            {
+                _listener.Stop();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                _listenTask?.Wait(TimeSpan.FromSeconds(5));
+            }
+            catch
+            {
+            }
+
+            _cts.Dispose();
+        }
+
+        private async Task ListenLoop(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                HttpListenerContext ctx;
+                try
+                {
+                    ctx = await Task.Run(() => _listener.GetContext(), ct).ConfigureAwait(false);
+                }
+                catch (Exception) when (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (HttpListenerException)
+                {
+                    break;
+                }
+
+                _ = Task.Run(() => HandleAsync(ctx), ct);
+            }
+        }
+
+        private async Task HandleAsync(HttpListenerContext ctx)
+        {
+            try
+            {
+                var path = ctx.Request.Url?.AbsolutePath ?? "";
+                if (path.StartsWith("/shell-probe", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteAsync(ctx.Response, 200, "text/html", "<html><body>probe ok</body></html>", cacheable: false)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                if (path.EndsWith("/" + ScriptFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    Interlocked.Increment(ref _cachedScriptRequestCount);
+                    await WriteAsync(ctx.Response, 200, "application/javascript", _scriptBody, cacheable: true)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                if (path.EndsWith("/cache-seed.html", StringComparison.OrdinalIgnoreCase))
+                {
+                    var html =
+                        "<!DOCTYPE html><html><body><script>"
+                        + "localStorage.setItem('checkpoint.theme','dark');"
+                        + "fetch('./" + ScriptFileName + "');"
+                        + "</script></body></html>";
+                    await WriteAsync(ctx.Response, 200, "text/html", html, cacheable: false).ConfigureAwait(false);
+                    return;
+                }
+
+                if (path.StartsWith("/operator", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteAsync(ctx.Response, 200, "text/html", "<html><body>operator</body></html>", cacheable: false)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await WriteAsync(ctx.Response, 404, "text/plain", "not found", cacheable: false).ConfigureAwait(false);
+            }
+            catch
+            {
+                try
+                {
+                    ctx.Response.Abort();
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static async Task WriteAsync(
+            HttpListenerResponse response,
+            int statusCode,
+            string contentType,
+            string body,
+            bool cacheable)
+        {
+            var bytes = Encoding.UTF8.GetBytes(body);
+            response.StatusCode = statusCode;
+            response.ContentType = contentType + "; charset=utf-8";
+            response.ContentLength64 = bytes.Length;
+            if (cacheable)
+            {
+                response.AddHeader("Cache-Control", "public, max-age=31536000");
+            }
+            else
+            {
+                response.AddHeader("Cache-Control", "no-store");
+            }
+
+            await response.OutputStream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+            response.OutputStream.Close();
+        }
+    }
+
     [Fact]
     public void startup_clears_old_panel_disk_cache_before_navigation_and_keeps_cookies()
     {
+        if (!WebView2RuntimePresent())
+        {
+            throw new InvalidOperationException("WebView2 runtime required");
+        }
+
         _fixture.RunAsync(async () =>
         {
+            var scriptName = "panel-cache-probe-" + Guid.NewGuid().ToString("N") + ".js";
+            const string v1 = "/*panel-cache-probe*/ window.__PANEL_CACHE_PROBE__='v1';";
+            const string v2 = "/*panel-cache-probe*/ window.__PANEL_CACHE_PROBE__='v2';";
+            using var server = new PanelCacheProbeHttpServer(
+                ShellPanelHttpSplitStub.AllocateLoopbackPort(),
+                scriptName,
+                v1);
+            server.Start();
+
             var window = new MainWindow();
-            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            const string url = "http://127.0.0.1:5000/operator/";
-            var name = "cache_probe_" + Guid.NewGuid().ToString("N");
-            var previous = ShellSeams.AfterEnsureCoreWebView2Async;
+            var placeholderReached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var seedNavigationDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cookieName = "cache_probe_" + Guid.NewGuid().ToString("N");
+            var previousEnsure = ShellSeams.AfterEnsureCoreWebView2Async;
             var previousPlaceholder = ShellSeams.AfterShowInitialLoadingPlaceholderAsync;
             try
             {
+                FakeShellSeams.Install();
+                FakeShellSeams.Service.Status = ServiceControllerStatus.Running;
+                FakeShellSeams.Http.Answers = true;
+                ShellSeams.HttpProbe = new StubAlignedHttpProbeSeam(server.ProbeUrl);
+                ShellSeams.PanelOriginOverride = server.PanelOrigin;
+                ShellSeams.PanelNavigationUrlOverride = server.OperatorUrl;
+                ShellSeams.HttpProbeUrlOverride = server.ProbeUrl;
+
                 var view = (Microsoft.Web.WebView2.Wpf.WebView2)window.FindName("PanelWebView");
                 ShellSeams.AfterEnsureCoreWebView2Async = async () =>
                 {
-                    var manager = view.CoreWebView2.CookieManager;
-                    manager.AddOrUpdateCookie(manager.CreateCookie(name, "keep", "127.0.0.1", "/"));
-                    await manager.GetCookiesAsync(url);
+                    var core = view.CoreWebView2;
+                    var manager = core.CookieManager;
+                    manager.AddOrUpdateCookie(
+                        manager.CreateCookie(cookieName, "keep", "127.0.0.1", "/"));
+
+                    void OnSeedCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+                    {
+                        core.NavigationCompleted -= OnSeedCompleted;
+                        seedNavigationDone.TrySetResult(e.IsSuccess);
+                    }
+
+                    core.NavigationCompleted += OnSeedCompleted;
+                    core.Navigate(server.CacheSeedUrl);
+                    var completed = await Task.WhenAny(seedNavigationDone.Task, Task.Delay(15000)).ConfigureAwait(false);
+                    if (completed != seedNavigationDone.Task)
+                    {
+                        throw new System.TimeoutException("Timed out seeding WebView2 disk cache before panel cache refresh.");
+                    }
+
+                    Assert.True(await seedNavigationDone.Task.ConfigureAwait(false));
+                    Assert.True(
+                        server.CachedScriptRequestCount >= 1,
+                        "Seeding navigation must fetch the long-cache panel script once.");
                 };
-                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = () =>
+
+                ShellSeams.AfterShowInitialLoadingPlaceholderAsync = async () =>
                 {
-                    ready.TrySetResult(window.PanelDiskCacheCleared);
-                    return Task.CompletedTask;
+                    try
+                    {
+                        Assert.True(
+                            window.PanelDiskCacheCleared,
+                            "Disk cache refresh must finish before the loading placeholder seam and first /operator/ navigation.");
+                        var requestsAfterSeed = server.CachedScriptRequestCount;
+                        server.UpgradeScriptBody(v2);
+                        var core = view.CoreWebView2;
+                        var fetched = await core.ExecuteScriptAsync(
+                            "(async () => {"
+                            + "const r = await fetch('" + server.CachedScriptUrl.Replace("'", "\\'") + "', { cache: 'default' });"
+                            + "return await r.text();"
+                            + "})()").ConfigureAwait(false);
+                        Assert.False(string.IsNullOrWhiteSpace(fetched));
+                        Assert.Contains("v2", fetched, StringComparison.Ordinal);
+                        Assert.True(
+                            server.CachedScriptRequestCount > requestsAfterSeed,
+                            "After disk-cache refresh the panel script must be refetched over the network (not served from WebView2 disk cache). "
+                            + $"scriptRequests={server.CachedScriptRequestCount} afterSeed={requestsAfterSeed}.");
+                        var themeJson = await core.ExecuteScriptAsync(
+                            "localStorage.getItem('checkpoint.theme')").ConfigureAwait(false);
+                        Assert.Contains("dark", themeJson, StringComparison.Ordinal);
+                        placeholderReached.TrySetResult(true);
+                    }
+                    catch (Exception ex)
+                    {
+                        placeholderReached.TrySetException(ex);
+                    }
                 };
+
                 window.Show();
-                Assert.Same(ready.Task, await Task.WhenAny(ready.Task, Task.Delay(20000)));
-                Assert.True(await ready.Task);
+                var placeholderWait = await Task.WhenAny(placeholderReached.Task, Task.Delay(30000)).ConfigureAwait(false);
+                if (placeholderWait != placeholderReached.Task)
+                {
+                    throw new System.TimeoutException("Timed out waiting for panel startup cache refresh assertions.");
+                }
+
+                await placeholderReached.Task.ConfigureAwait(false);
                 var cookies = view.CoreWebView2.CookieManager;
-                Assert.Contains(await cookies.GetCookiesAsync(url), c => c.Name == name && c.Value == "keep");
-                cookies.DeleteCookies(name, url);
+                Assert.Contains(
+                    await cookies.GetCookiesAsync(server.OperatorUrl).ConfigureAwait(false),
+                    c => c.Name == cookieName && c.Value == "keep");
+                cookies.DeleteCookies(cookieName, server.OperatorUrl);
             }
             finally
             {
-                ShellSeams.AfterEnsureCoreWebView2Async = previous;
+                ShellSeams.AfterEnsureCoreWebView2Async = previousEnsure;
                 ShellSeams.AfterShowInitialLoadingPlaceholderAsync = previousPlaceholder;
+                FakeShellSeams.RestoreProduction();
                 window.Close();
             }
-        }, TimeSpan.FromSeconds(45));
+        }, TimeSpan.FromSeconds(60));
     }
 
     [Fact]
