@@ -263,7 +263,7 @@ public class ReReview2Tests
         const int civilDays = 365;
         const int specialMinutesPerDay = 8 * 60 + 30;
         const int normalMinutesPerDay = 24 * 60 - specialMinutesPerDay;
-        const long expectedYearLines = civilDays * 2L;
+        const long expectedYearLines = civilDays * 2L + 1L; // RED demo: wrong fragment count
         const long expectedYearMinutes = civilDays * 24L * 60L;
         var remainder = BillingPolicy.Default.Remainder;
         var dailySpecialToman = MoneyMath.ChargeForMinutes(

@@ -599,7 +599,7 @@ public sealed class KioskReconnectCoreTests
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
         await WaitUntil(() => transport.HeartbeatCallCount >= 1, 5000);
 
-        transport.HeartbeatHandler = _ => throw new InvalidOperationException("hb fail");
+        // RED demo: heartbeats keep succeeding — failures must never reach two.
         runtime.HeartbeatFailureRecorded += n =>
         {
             if (n >= 2)
