@@ -10,17 +10,6 @@ internal static class OperatorChangePasswordCsrf
     /// </summary>
     internal static void EnsureAllowed(HttpRequest request)
     {
-        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.CsrfRejectAbsentOrigin
-            && string.IsNullOrEmpty(request.Headers.Origin))
-        {
-            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Cross-site request rejected.");
-        }
-
-        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.CsrfAcceptCrossSite)
-        {
-            return;
-        }
-
         var origin = request.Headers.Origin.ToString();
         var fetchSite = request.Headers["Sec-Fetch-Site"].ToString();
 
@@ -70,21 +59,4 @@ internal static class OperatorChangePasswordCsrf
 
         return originPort == requestPort;
     }
-}
-
-/// <summary>Test-only mutation switches (set from Server.Tests mutant killers).</summary>
-internal static class ChangePasswordTestMutations
-{
-    internal const string CsrfAcceptCrossSite = "csrf_accept_cross_site";
-    internal const string CsrfRejectAbsentOrigin = "csrf_reject_absent_origin";
-    internal const string SkipRoleCheck = "skip_role_check";
-    internal const string WrongCurrent401 = "wrong_current_401";
-    internal const string SkipEpochBump = "skip_epoch_bump";
-    internal const string PrivateRateTracker = "private_rate_tracker";
-    internal const string VerifyBeforeLock = "verify_before_lock";
-    internal const string SkipConflict409 = "skip_conflict_409";
-    internal const string PinInAudit = "pin_in_audit";
-    internal const string RejectLegacy4Part = "reject_legacy_4_part";
-
-    internal static string? ActiveMutant { get; set; }
 }

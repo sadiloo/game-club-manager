@@ -298,11 +298,6 @@ public sealed class OperatorAuthService(
             return false;
         }
 
-        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.RejectLegacy4Part && parts.Length == 4)
-        {
-            return false;
-        }
-
         if (!Guid.TryParseExact(parts[0], "N", out var userId)
             || !long.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var expUnix))
         {

@@ -18,7 +18,6 @@ public sealed class OperatorChangePasswordService(
     IHttpContextAccessor httpContextAccessor)
 {
     private static readonly PasswordHasher<OperatorUserEntity> Hasher = new();
-    private readonly Dictionary<string, int> _privateWrongCounts = new(StringComparer.Ordinal);
 
     internal async Task<OperatorIssuedSession> ChangeOwnPinAsync(string? currentPin, string? newPin, CancellationToken ct)
     {
@@ -27,10 +26,7 @@ public sealed class OperatorChangePasswordService(
 
         if (context.Role is not UserRole.Manager and not UserRole.Owner)
         {
-            if (ChangePasswordTestMutations.ActiveMutant != ChangePasswordTestMutations.SkipRoleCheck)
-            {
-                throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
-            }
+            throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Manager role required.");
         }
 
         var userId = context.UserId ?? throw new InvalidOperationException("UserId required.");
@@ -44,16 +40,8 @@ public sealed class OperatorChangePasswordService(
         using (await tracker.EnterLoginDecisionAsync(user.Username, now, ct).ConfigureAwait(false))
         {
             using var _ = await tracker.EnterClientIpDecisionAsync(remoteIp, now, ct).ConfigureAwait(false);
-            if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.VerifyBeforeLock)
-            {
-                await VerifyCurrentPinCoreAsync(user, currentPin, user.Username, remoteIp, now, ct).ConfigureAwait(false);
-                EnsureNotLockedOrThrow(user.Username, remoteIp, now);
-            }
-            else
-            {
-                EnsureNotLockedOrThrow(user.Username, remoteIp, now);
-                await VerifyCurrentPinCoreAsync(user, currentPin, user.Username, remoteIp, now, ct).ConfigureAwait(false);
-            }
+            EnsureNotLockedOrThrow(user.Username, remoteIp, now);
+            await VerifyCurrentPinCoreAsync(user, currentPin, user.Username, remoteIp, now, ct).ConfigureAwait(false);
 
             normalizedNew = ValidateNewPin(currentPin, newPin);
             tracker.RegisterSuccess(user.Username, now);
@@ -79,11 +67,6 @@ public sealed class OperatorChangePasswordService(
         var result = Hasher.VerifyHashedPassword(verifyUser, userSnapshot.PinHash, OperatorPinPolicy.Normalize(currentPin));
         if (result == PasswordVerificationResult.Failed)
         {
-            if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.WrongCurrent401)
-            {
-                throw new ApiException(StatusCodes.Status401Unauthorized, "invalid_login", "Invalid.");
-            }
-
             await RecordWrongCurrentAsync(userSnapshot, username, remoteIp, now, ct).ConfigureAwait(false);
             ThrowCurrentInvalid();
         }
@@ -96,18 +79,6 @@ public sealed class OperatorChangePasswordService(
         DateTimeOffset now,
         CancellationToken ct)
     {
-        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.PrivateRateTracker)
-        {
-            _privateWrongCounts.TryGetValue(username, out var count);
-            _privateWrongCounts[username] = count + 1;
-            if (_privateWrongCounts[username] >= PanelLoginLockPolicy.AccountWrongLimit)
-            {
-                ThrowPasswordChangeLocked(now, now.AddMinutes(LoginAttemptTracker.LockMinutes));
-            }
-
-            return;
-        }
-
         var userOutcome = tracker.RegisterFailure(username, now);
         var ipOutcome = tracker.RegisterClientIpFailure(remoteIp, now);
         if (userOutcome == LoginAttemptTracker.FailureResult.NewlyLocked
@@ -161,20 +132,14 @@ public sealed class OperatorChangePasswordService(
             if (!string.Equals(user.PinHash, expectedPinHash, StringComparison.Ordinal)
                 || user.AuthEpoch != expectedEpoch)
             {
-                if (ChangePasswordTestMutations.ActiveMutant != ChangePasswordTestMutations.SkipConflict409)
-                {
-                    throw new ApiException(
-                        StatusCodes.Status409Conflict,
-                        "password_change_conflict",
-                        "رمز این حساب هم‌زمان تغییر کرده است و این درخواست انجام نشد. رمز فعلی را دوباره وارد کنید.");
-                }
+                throw new ApiException(
+                    StatusCodes.Status409Conflict,
+                    "password_change_conflict",
+                    "رمز این حساب هم‌زمان تغییر کرده است و این درخواست انجام نشد. رمز فعلی را دوباره وارد کنید.");
             }
 
             user.PinHash = OperatorAuthService.HashPin(user, normalizedNewPin);
-            if (ChangePasswordTestMutations.ActiveMutant != ChangePasswordTestMutations.SkipEpochBump)
-            {
-                user.AuthEpoch++;
-            }
+            user.AuthEpoch++;
 
             await audit.AppendAsync("operator.change_password", BuildAuditPayload(user), ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -185,14 +150,7 @@ public sealed class OperatorChangePasswordService(
     }
 
     private static object BuildAuditPayload(OperatorUserEntity user)
-    {
-        if (ChangePasswordTestMutations.ActiveMutant == ChangePasswordTestMutations.PinInAudit)
-        {
-            return new { userId = user.Id, username = user.Username, pin = "leaked" };
-        }
-
-        return new { userId = user.Id, username = user.Username };
-    }
+        => new { userId = user.Id, username = user.Username };
 
     private void EnsureNotLockedOrThrow(string username, IPAddress? remoteIp, DateTimeOffset now)
     {
