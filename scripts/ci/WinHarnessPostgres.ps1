@@ -69,6 +69,177 @@ function Test-CiPostgresPortListening {
     }
 }
 
+function Get-CiHarnessPostgres55432ServiceName {
+    return 'gcm-ci-pg55432'
+}
+
+function Get-CiHarnessPostgres55432ServiceAccount {
+    return 'NT AUTHORITY\NETWORK SERVICE'
+}
+
+function Get-CiHarnessPostgres55432ServerLogPath {
+    param([string]$DataRoot)
+    return Join-Path $DataRoot 'server.log'
+}
+
+function Get-CiHarnessPostgres55432LogTailText {
+    param(
+        [string]$LogPath,
+        [int]$TailLines = 80
+    )
+    if ([string]::IsNullOrWhiteSpace($LogPath) -or -not (Test-Path -LiteralPath $LogPath)) {
+        return '(server.log missing or unreadable)'
+    }
+    try {
+        $lines = @(Get-Content -LiteralPath $LogPath -Tail $TailLines -ErrorAction Stop)
+        if ($lines.Count -eq 0) { return '(server.log empty)' }
+        return ($lines -join "`n")
+    } catch {
+        return "(server.log read failed: $($_.Exception.Message))"
+    }
+}
+
+function Write-CiHarnessPostgres55432FailureDiagnostics {
+    param(
+        [string]$DataRoot,
+        [string]$ServiceName = (Get-CiHarnessPostgres55432ServiceName),
+        [int]$LogTailLines = 80
+    )
+    Write-Host '--- CI_POSTGRES_55432 diagnostics ---'
+    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($svc) {
+        Write-Host "CI_POSTGRES_55432 service Name=$($svc.Name) Status=$($svc.Status) StartType=$($svc.StartType)"
+    } else {
+        Write-Host "CI_POSTGRES_55432 service Name=$ServiceName Status=(not registered)"
+    }
+    $logPath = Get-CiHarnessPostgres55432ServerLogPath -DataRoot $DataRoot
+    Write-Host "--- server.log tail path=$logPath ---"
+    Write-Host (Get-CiHarnessPostgres55432LogTailText -LogPath $logPath -TailLines $LogTailLines)
+    Write-Host '--- end CI_POSTGRES_55432 diagnostics ---'
+}
+
+function Wait-CiPostgresPortListening {
+    param(
+        [int]$Port = 55432,
+        [int]$TimeoutSeconds = 120,
+        [int]$PollIntervalSeconds = 1
+    )
+    if ($PollIntervalSeconds -lt 1) { $PollIntervalSeconds = 1 }
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        if (Test-CiPostgresPortListening -Port $Port) {
+            return $true
+        }
+        Start-Sleep -Seconds $PollIntervalSeconds
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+function Add-CiHarnessPostgres55432ClusterRuntimeConf {
+    param(
+        [string]$DataRoot,
+        [int]$Port
+    )
+    if ($Port -le 0) { $Port = Get-CiHarnessPostgresTestPort }
+    $confPath = Join-Path $DataRoot 'postgresql.conf'
+    $extra = @(
+        (Get-CiHarnessPostgresConfPortLine -Port $Port),
+        "listen_addresses = '127.0.0.1'",
+        'logging_collector = on',
+        "log_filename = 'server.log'",
+        "log_directory = ''"
+    )
+    Add-Content -LiteralPath $confPath -Value (($extra -join "`n") + "`n")
+}
+
+function Set-CiHarnessPostgres55432DataDirAcl {
+    param([string]$DataRoot)
+    if (-not (Test-Path -LiteralPath $DataRoot)) { return }
+    $account = Get-CiHarnessPostgres55432ServiceAccount
+    $null = & icacls $DataRoot /grant ("{0}:(OI)(CI)M" -f $account) 2>&1
+}
+
+function Test-CiHarnessPostgres55432ServiceRegistered {
+    param([string]$ServiceName = (Get-CiHarnessPostgres55432ServiceName))
+    return ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue))
+}
+
+function Invoke-CiHarnessPostgres55432NativePgCtl {
+    param(
+        [string]$PgCtlExecutable,
+        [string[]]$ArgumentList
+    )
+    $oldEa = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $null = & $PgCtlExecutable @ArgumentList 2>&1
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $oldEa
+    }
+}
+
+function Register-CiHarnessPostgres55432WindowsService {
+    param(
+        [string]$PgCtlExecutable,
+        [string]$DataRoot,
+        [int]$Port,
+        [string]$ServiceName = (Get-CiHarnessPostgres55432ServiceName)
+    )
+    if (Test-CiHarnessPostgres55432ServiceRegistered -ServiceName $ServiceName) {
+        return @{ Registered = $false; ExitCode = 0; Skipped = $true }
+    }
+    if ([string]::IsNullOrWhiteSpace($PgCtlExecutable)) {
+        throw 'CI_POSTGRES_55432 pg_ctl executable path required'
+    }
+    $pgPortOpt = Get-CiHarnessPostgresPgCtlPortOption -Port $Port
+    $account = Get-CiHarnessPostgres55432ServiceAccount
+    $code = Invoke-CiHarnessPostgres55432NativePgCtl -PgCtlExecutable $PgCtlExecutable -ArgumentList @(
+        'register', '-N', $ServiceName, '-D', $DataRoot, '-S', 'demand', '-U', $account, '-o', $pgPortOpt
+    )
+    return @{ Registered = ($code -eq 0); ExitCode = $code; Skipped = $false }
+}
+
+function Start-CiHarnessPostgres55432WindowsService {
+    param([string]$ServiceName = (Get-CiHarnessPostgres55432ServiceName))
+    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        return @{ Started = $false; Status = 'Missing'; Skipped = $false }
+    }
+    if ($svc.Status -eq 'Running') {
+        return @{ Started = $false; Status = 'Running'; Skipped = $true }
+    }
+    Start-Service -Name $ServiceName -ErrorAction Stop
+    $svc = Get-Service -Name $ServiceName
+    return @{ Started = $true; Status = [string]$svc.Status; Skipped = $false }
+}
+
+function Assert-CiHarnessPostgres55432ServiceReady {
+    param(
+        [string]$PgCtlExecutable,
+        [string]$DataRoot,
+        [int]$Port,
+        [int]$ReadyTimeoutSeconds = 120
+    )
+    $serviceName = Get-CiHarnessPostgres55432ServiceName
+    Set-CiHarnessPostgres55432DataDirAcl -DataRoot $DataRoot
+    $reg = Register-CiHarnessPostgres55432WindowsService -PgCtlExecutable $PgCtlExecutable -DataRoot $DataRoot -Port $Port -ServiceName $serviceName
+    if (-not $reg.Skipped -and $reg.ExitCode -ne 0) {
+        Write-CiHarnessPostgres55432FailureDiagnostics -DataRoot $DataRoot -ServiceName $serviceName
+        throw "CI_POSTGRES_55432_SERVICE_REGISTER_FAILED exit=$($reg.ExitCode) service=$serviceName data=$DataRoot"
+    }
+    try {
+        $start = Start-CiHarnessPostgres55432WindowsService -ServiceName $serviceName
+    } catch {
+        Write-CiHarnessPostgres55432FailureDiagnostics -DataRoot $DataRoot -ServiceName $serviceName
+        throw "CI_POSTGRES_55432_SERVICE_START_FAILED service=$serviceName reason=$($_.Exception.Message)"
+    }
+    if (-not (Wait-CiPostgresPortListening -Port $Port -TimeoutSeconds $ReadyTimeoutSeconds)) {
+        Write-CiHarnessPostgres55432FailureDiagnostics -DataRoot $DataRoot -ServiceName $serviceName
+        throw "CI_POSTGRES_55432 failed to start listener on port $Port (service status=$($start.Status))"
+    }
+}
+
 function Assert-CiPostgresHarnessPort {
     $port = Get-CiHarnessPostgresTestPort
     if (-not (Test-CiPostgresPortListening -Port $port)) {

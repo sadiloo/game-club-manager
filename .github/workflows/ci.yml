@@ -89,7 +89,7 @@ jobs:
           echo "SCRATCH_CI_UNITTEST_OK ran=${ran} min=${min}"
       - name: win harness pester self-tests
         shell: pwsh
-        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 182
+        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 189
       - name: ci integration entry smoke
         shell: pwsh
         run: ./scripts/ci/ps-entry-smoke.ps1
@@ -328,6 +328,13 @@ jobs:
       - name: ensure postgresql test port 55432
         shell: pwsh
         run: ./scripts/windows/ensure-ci-postgres-55432.ps1
+      - name: upload ci postgres 55432 server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiosk-ci-pg55432-server-log
+          if-no-files-found: ignore
+          path: C:\ProgramData\gcm-ci-pg55432\server.log
       - name: windows kiosk integration
         timeout-minutes: 88
         shell: pwsh
@@ -538,6 +545,13 @@ jobs:
       - name: ensure postgresql test port 55432
         shell: pwsh
         run: ./scripts/windows/ensure-ci-postgres-55432.ps1
+      - name: upload ci postgres 55432 server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-ci-pg55432-server-log
+          if-no-files-found: ignore
+          path: C:\ProgramData\gcm-ci-pg55432\server.log
       - name: windows shell integration
         timeout-minutes: 79
         shell: pwsh
