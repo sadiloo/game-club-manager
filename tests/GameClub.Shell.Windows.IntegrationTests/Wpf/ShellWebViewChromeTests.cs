@@ -68,6 +68,8 @@ public sealed class ShellWebViewChromeTests
 
         public string CacheSeedUrl => OperatorUrl + "cache-seed.html";
 
+        public string ThemeProbeUrl => OperatorUrl + "theme-probe.html";
+
         public int CachedScriptRequestCount => _cachedScriptRequestCount;
 
         public void UpgradeScriptBody(string upgradedBody) => _scriptBody = upgradedBody;
@@ -154,7 +156,17 @@ public sealed class ShellWebViewChromeTests
                         + "localStorage.setItem('checkpoint.theme','dark');"
                         + "fetch('./" + ScriptFileName + "');"
                         + "</script></body></html>";
-                    await WriteAsync(ctx.Response, 200, "text/html", html, cacheable: false).ConfigureAwait(false);
+                    await WriteAsync(ctx.Response, 200, "text/html", html, cacheable: false);
+                    return;
+                }
+
+                if (path.EndsWith("/theme-probe.html", StringComparison.OrdinalIgnoreCase))
+                {
+                    const string html =
+                        "<!DOCTYPE html><html><body><script>"
+                        + "document.body.textContent=localStorage.getItem('checkpoint.theme')||'';"
+                        + "</script></body></html>";
+                    await WriteAsync(ctx.Response, 200, "text/html", html, cacheable: false);
                     return;
                 }
 
@@ -255,13 +267,13 @@ public sealed class ShellWebViewChromeTests
 
                     core.NavigationCompleted += OnSeedCompleted;
                     core.Navigate(server.CacheSeedUrl);
-                    var completed = await Task.WhenAny(seedNavigationDone.Task, Task.Delay(15000)).ConfigureAwait(false);
+                    var completed = await Task.WhenAny(seedNavigationDone.Task, Task.Delay(15000));
                     if (completed != seedNavigationDone.Task)
                     {
                         throw new System.TimeoutException("Timed out seeding WebView2 disk cache before panel cache refresh.");
                     }
 
-                    Assert.True(await seedNavigationDone.Task.ConfigureAwait(false));
+                    Assert.True(await seedNavigationDone.Task);
                     Assert.True(
                         server.CachedScriptRequestCount >= 1,
                         "Seeding navigation must fetch the long-cache panel script once.");
@@ -281,15 +293,32 @@ public sealed class ShellWebViewChromeTests
                             "(async () => {"
                             + "const r = await fetch('" + server.CachedScriptUrl.Replace("'", "\\'") + "', { cache: 'default' });"
                             + "return await r.text();"
-                            + "})()").ConfigureAwait(false);
+                            + "})()");
                         Assert.False(string.IsNullOrWhiteSpace(fetched));
                         Assert.Contains("v2", fetched, StringComparison.Ordinal);
                         Assert.True(
                             server.CachedScriptRequestCount > requestsAfterSeed,
                             "After disk-cache refresh the panel script must be refetched over the network (not served from WebView2 disk cache). "
                             + $"scriptRequests={server.CachedScriptRequestCount} afterSeed={requestsAfterSeed}.");
-                        var themeJson = await core.ExecuteScriptAsync(
-                            "localStorage.getItem('checkpoint.theme')").ConfigureAwait(false);
+
+                        var themeNavigationDone = new TaskCompletionSource<bool>(
+                            TaskCreationOptions.RunContinuationsAsynchronously);
+                        void OnThemeProbeCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+                        {
+                            core.NavigationCompleted -= OnThemeProbeCompleted;
+                            themeNavigationDone.TrySetResult(e.IsSuccess);
+                        }
+
+                        core.NavigationCompleted += OnThemeProbeCompleted;
+                        core.Navigate(server.ThemeProbeUrl);
+                        var themeWait = await Task.WhenAny(themeNavigationDone.Task, Task.Delay(15000));
+                        if (themeWait != themeNavigationDone.Task)
+                        {
+                            throw new System.TimeoutException("Timed out reading theme localStorage from operator origin.");
+                        }
+
+                        Assert.True(await themeNavigationDone.Task);
+                        var themeJson = await core.ExecuteScriptAsync("document.body.textContent");
                         Assert.Contains("dark", themeJson, StringComparison.Ordinal);
                         placeholderReached.TrySetResult(true);
                     }
@@ -300,16 +329,16 @@ public sealed class ShellWebViewChromeTests
                 };
 
                 window.Show();
-                var placeholderWait = await Task.WhenAny(placeholderReached.Task, Task.Delay(30000)).ConfigureAwait(false);
+                var placeholderWait = await Task.WhenAny(placeholderReached.Task, Task.Delay(30000));
                 if (placeholderWait != placeholderReached.Task)
                 {
                     throw new System.TimeoutException("Timed out waiting for panel startup cache refresh assertions.");
                 }
 
-                await placeholderReached.Task.ConfigureAwait(false);
+                await placeholderReached.Task;
                 var cookies = view.CoreWebView2.CookieManager;
                 Assert.Contains(
-                    await cookies.GetCookiesAsync(server.OperatorUrl).ConfigureAwait(false),
+                    await cookies.GetCookiesAsync(server.OperatorUrl),
                     c => c.Name == cookieName && c.Value == "keep");
                 cookies.DeleteCookies(cookieName, server.OperatorUrl);
             }
