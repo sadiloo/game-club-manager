@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "../ci/WinHarnessPostgres.ps1")
 
 $orphanServers = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
     $_.CommandLine -and $_.CommandLine -like "*GameClub.Server.dll*"
@@ -41,6 +42,9 @@ WHERE datname = '$db'
 "@
 $rows = & $psql -h $hostName -p $port -U $user -d $db -c $query 2>&1
 if ($LASTEXITCODE -ne 0) {
+    if ($port -eq "$(Get-CiHarnessPostgresTestPort)") {
+        Write-CiHarnessPostgres55432FailureDiagnostics -DataRoot (Get-CiHarnessPostgres55432DataRoot)
+    }
     throw "pg_stat_activity probe failed: $rows"
 }
 

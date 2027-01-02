@@ -2,7 +2,7 @@
 # Runs Invoke in a child pwsh and independently checks a Pester result artifact
 # so Invoke's failure exit cannot mask a non-zero Assert process exit (R10-4).
 param(
-    [int]$ExpectedTotal = 182,
+    [int]$ExpectedTotal = 189,
     [string]$PesterModuleSearchPath
 )
 $ErrorActionPreference = "Stop"

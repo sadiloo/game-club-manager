@@ -89,7 +89,7 @@ jobs:
           echo "SCRATCH_CI_UNITTEST_OK ran=${ran} min=${min}"
       - name: win harness pester self-tests
         shell: pwsh
-        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 182
+        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 189
       - name: ci integration entry smoke
         shell: pwsh
         run: ./scripts/ci/ps-entry-smoke.ps1
@@ -102,6 +102,7 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
       - name: nuget restore (locked)
+        id: nuget_restore
         run: |
           set -euo pipefail
           start=$(date +%s)
@@ -115,6 +116,7 @@ jobs:
         working-directory: tests/GameClub.Server.Tests/Scripts
         run: npm ci
       - name: test net10
+        id: test_net10
         run: |
           set +e
           set -o pipefail
@@ -179,9 +181,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "drift capture pester gate failed" }
           if ($text -notmatch 'drift_pester_gate total=5') { throw "expected drift_pester_gate total=5 in output: $text" }
       - name: build GameClub.Server.TestHost for live kiosk tests
+        id: build_testhost
         run: dotnet build tests/GameClub.Server.TestHost/GameClub.Server.TestHost.csproj -c Release --no-restore --nologo
       - name: kiosk owned-server G2 and re-pair oracle
-        if: always()
+        if: ${{ !cancelled() && steps.nuget_restore.outcome == 'success' && steps.test_net10.outcome == 'success' && steps.build_testhost.outcome == 'success' }}
         timeout-minutes: 30
         run: |
           set -euo pipefail
@@ -328,6 +331,15 @@ jobs:
       - name: ensure postgresql test port 55432
         shell: pwsh
         run: ./scripts/windows/ensure-ci-postgres-55432.ps1
+      - name: upload ci postgres 55432 server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiosk-ci-pg55432-server-log
+          if-no-files-found: ignore
+          path: |
+            C:\ProgramData\gcm-ci-pg55432\server.log
+            C:\ProgramData\gcm-ci-pg55432\log\server.log
       - name: windows kiosk integration
         timeout-minutes: 88
         shell: pwsh
@@ -538,6 +550,15 @@ jobs:
       - name: ensure postgresql test port 55432
         shell: pwsh
         run: ./scripts/windows/ensure-ci-postgres-55432.ps1
+      - name: upload ci postgres 55432 server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-ci-pg55432-server-log
+          if-no-files-found: ignore
+          path: |
+            C:\ProgramData\gcm-ci-pg55432\server.log
+            C:\ProgramData\gcm-ci-pg55432\log\server.log
       - name: windows shell integration
         timeout-minutes: 79
         shell: pwsh

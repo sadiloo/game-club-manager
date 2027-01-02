@@ -9,7 +9,7 @@ $data = Get-CiHarnessPostgres55432DataRoot
 if (-not (Test-CiHarnessPostgresDataRootAllowed -DataRoot $data)) {
     throw "CI_POSTGRES_DATA_ROOT policy violation path=$data"
 }
-$log = Join-Path $data "server.log"
+$log = Get-CiHarnessPostgres55432ServerLogPath -DataRoot $data
 $psql = Join-Path $bin "psql.exe"
 
 if (Test-CiPostgresPortListening -Port $port) {
@@ -28,14 +28,10 @@ else {
             throw "CI_POSTGRES_55432 initdb failed rc=$LASTEXITCODE data=$data"
         }
         Remove-Item -LiteralPath $pwFile -Force -ErrorAction SilentlyContinue
-        Add-Content -LiteralPath (Join-Path $data "postgresql.conf") -Value (Get-CiHarnessPostgresConfPortLine -Port $port)
+        Add-CiHarnessPostgres55432ClusterRuntimeConf -DataRoot $data -Port $port
     }
-    $pgPortOpt = Get-CiHarnessPostgresPgCtlPortOption -Port $port
-    & $pgCtl -D $data -l $log -o $pgPortOpt start
-    if (-not (Test-CiPostgresPortListening -Port $port)) {
-        throw "CI_POSTGRES_55432 failed to start listener on port $port"
-    }
-    Write-Host "CI_POSTGRES_55432 started data=$data port=$port"
+    Assert-CiHarnessPostgres55432ServiceReady -PgCtlExecutable $pgCtl -DataRoot $data -Port $port
+    Write-Host "CI_POSTGRES_55432 started data=$data port=$port log=$log service=$(Get-CiHarnessPostgres55432ServiceName)"
 }
 
 $db = Get-CiHarnessDatabaseNameFromConnectionEnv
