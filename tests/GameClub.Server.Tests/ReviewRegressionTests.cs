@@ -396,9 +396,23 @@ public sealed class ReviewRegressionTests(GameClubWebApplicationFactory factory)
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-            Assert.Equal(SessionStatus.Closed, session.Status);
-            Assert.True(await db.Invoices.AnyAsync(i => i.SessionId == sessionId));
+            Assert.Equal(1, await db.Sessions.CountAsync());
+            Assert.Equal(1, await db.Invoices.CountAsync());
+            Assert.False(await db.PendingBills.AnyAsync());
+            var invoice = await db.Invoices
+                .AsNoTracking()
+                .Include(i => i.Session)!.ThenInclude(s => s!.Station)!.ThenInclude(st => st!.Group)
+                .Include(i => i.TimeLines)
+                .SingleAsync(i => i.SessionId == sessionId);
+            Assert.Equal("TBL-CS", invoice.Session!.StationId);
+            Assert.Equal(StationKind.TimedTable, invoice.Session.Station!.Group!.Kind);
+            Assert.Equal(SessionStatus.Closed, invoice.Session!.Status);
+            Assert.Equal(collect, invoice.CollectibleToman);
+            Assert.True(invoice.TimeGrossToman > 0);
+            Assert.NotEmpty(invoice.TimeLines);
+            Assert.False(
+                await db.AuditLog.AnyAsync(a => a.Action == "internet.auto_on"),
+                "TimedTable close-settle must use the console path; PC pending-bill close-settle writes internet.auto_on.");
         }
     }
 
