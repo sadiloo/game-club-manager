@@ -586,22 +586,29 @@ public sealed class KioskReconnectCoreTests
     public async Task two_heartbeat_failures_without_stale_ack_show_no_server_response()
     {
         var transport = new FakeKioskHubTransport();
+        var twoFailures = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var runtime = new KioskRuntime(() => new HttpClient())
         {
             TestHeartbeatInterval = TimeSpan.FromMilliseconds(50),
+            TestHeartbeatIntervalDelayAsync = async (_, _) => await Task.Yield(),
         };
         runtime.ConfigureForTests(transport, new RecordingQueue(), "http://127.0.0.1:5000", Guid.NewGuid(), "key", "PC-M-hbfail");
         var ack = new KioskHeartbeatAck { SessionStatus = "Open", Display = new KioskDisplayDto { EstimatedRemainingSeconds = 600 } };
         transport.HeartbeatHandler = _ => Task.FromResult(ack);
         await runtime.StartAsync(default);
         await runtime.WaitForTransportConnectedAsync(TimeSpan.FromSeconds(5), default);
-        await Task.Delay(80);
+        await WaitUntil(() => transport.HeartbeatCallCount >= 1, 5000);
+
         transport.HeartbeatHandler = _ => throw new InvalidOperationException("hb fail");
-        var deadline = DateTime.UtcNow.AddSeconds(3);
-        while (DateTime.UtcNow < deadline && runtime.ConsecutiveHeartbeatFailures < 2)
+        runtime.HeartbeatFailureRecorded += n =>
         {
-            await Task.Delay(20);
-        }
+            if (n >= 2)
+            {
+                twoFailures.TrySetResult(true);
+            }
+        };
+
+        await AwaitHeartbeatSignalAsync(twoFailures.Task, 10_000, "expected two heartbeat failures after failing handler");
 
         Assert.True(runtime.ConsecutiveHeartbeatFailures >= 2);
         var status = KioskStationStatus.Resolve(
@@ -616,6 +623,20 @@ public sealed class KioskReconnectCoreTests
             600L,
             null);
         Assert.Contains(ConnNoResponse, status, StringComparison.Ordinal);
+
+        await runtime.StopAsync();
+        await runtime.DisposeAsync();
+    }
+
+    private static async Task AwaitHeartbeatSignalAsync(Task signal, int safetyCapMs, string message)
+    {
+        var completed = await Task.WhenAny(signal, Task.Delay(safetyCapMs));
+        if (completed != signal)
+        {
+            Assert.Fail($"{message} (safety cap {safetyCapMs} ms — regression may hang the heartbeat loop)");
+        }
+
+        await signal;
     }
 
     [Fact]

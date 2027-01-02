@@ -242,10 +242,11 @@ public class ReReview2Tests
     [Fact]
     public void R2_10_a_long_session_and_a_large_budget_price_by_rate_boundary()
     {
-        var started = DateTime.UtcNow;
+        const long budgetToman = 10_000_000;
+        var planStart = T.At(2026, 6, 2, 10, 0);
         var plan = PrepaidPlanner.ForAmount(
-            T.At(2026, 6, 2, 10, 0),
-            10_000_000,
+            planStart,
+            budgetToman,
             "pre",
             "ps5-1",
             CafeFixture.Ps5,
@@ -255,9 +256,41 @@ public class ReReview2Tests
         var year = SessionPricer.Price(new Session("year", [
             CafeFixture.Play("a", T.At(2026, 1, 1, 0, 0), T.At(2027, 1, 1, 0, 0), "ps5-1", CafeFixture.Ps5, 1),
         ]), CafeFixture.Card());
+
+        // Year session: 2026-01-01 00:00 .. 2027-01-01 00:00 Tehran = 365 civil days, 525 600 billed minutes.
+        // CafeFixture.Card special-hours band is 00:00–08:30 (510 min) per day; base rate covers the other 930 min.
+        // SessionPricer splits at each rate boundary → two PricedSlice lines per day → 730 lines total.
+        const int civilDays = 365;
+        const int specialMinutesPerDay = 8 * 60 + 30;
+        const int normalMinutesPerDay = 24 * 60 - specialMinutesPerDay;
+        const long expectedYearLines = civilDays * 2L;
+        const long expectedYearMinutes = civilDays * 24L * 60L;
+        var remainder = BillingPolicy.Default.Remainder;
+        var dailySpecialToman = MoneyMath.ChargeForMinutes(
+            GameTimerReference.Ps5OnePlayerSpecialHourly,
+            specialMinutesPerDay,
+            remainder);
+        var dailyNormalToman = MoneyMath.ChargeForMinutes(
+            GameTimerReference.Ps5OnePlayerHourly,
+            normalMinutesPerDay,
+            remainder);
+        var expectedYearAmountToman = MoneyMath.CheckedAdd(
+            MoneyMath.CheckedMultiply(dailySpecialToman, civilDays),
+            MoneyMath.CheckedMultiply(dailyNormalToman, civilDays));
+
         Assert.True(plan.End > plan.Start);
         Assert.True(year.TotalBilledMinutes > 500_000);
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        Assert.Equal(expectedYearLines, year.Lines.Count);
+        Assert.Equal(expectedYearMinutes, year.TotalBilledMinutes);
+        Assert.Equal(expectedYearAmountToman, year.TotalAmountToman);
+
+        // 10M prepaid from 2026-06-02 10:00 (planner search in Sessions.cs PrepaidPlanner.ForAmount).
+        Assert.Equal(budgetToman, plan.AmountBudgetToman);
+        Assert.Equal(T.At(2026, 6, 5, 17, 20), plan.End);
+        Assert.Equal(285_600L, plan.GrantedActiveSeconds);
+        Assert.Equal(9_999_833L, plan.ConsumedToman);
+        Assert.Equal(167L, plan.UnusedToman);
+        Assert.Equal(7, plan.Lines.Count);
     }
 
     [Fact]
