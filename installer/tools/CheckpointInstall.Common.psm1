@@ -447,6 +447,426 @@ function Get-CheckpointDailyBackupStartBoundaryUtc {
     return [System.TimeZoneInfo]::ConvertTimeToUtc($localNine, $tehran).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
 }
 
+$script:CheckpointDailyBackupWarnPersian = [string]::new([char[]]@(0x0628, 0x06A9, 0x0627, 0x067E, 0x0020, 0x0631, 0x0648, 0x0632, 0x0627, 0x0646, 0x0647, 0x0020, 0x062B, 0x0628, 0x062A, 0x0020, 0x0646, 0x0634, 0x062F, 0x061B, 0x0020, 0x0646, 0x0635, 0x0627, 0x0628, 0x0020, 0x0631, 0x0627, 0x0020, 0x062F, 0x0648, 0x0628, 0x0627, 0x0631, 0x0647, 0x0020, 0x0627, 0x062C, 0x0631, 0x0627, 0x0020, 0x06A9, 0x0646, 0x06CC, 0x062F))
+
+function Get-CheckpointDailyBackupWarnPersianText {
+    return $script:CheckpointDailyBackupWarnPersian
+}
+
+function Write-CheckpointInstallDiagnosticSafe {
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [string] $Content = "",
+        [string] $Line = "",
+        [switch] $AppendLine
+    )
+    try {
+        if ($AppendLine -or (-not [string]::IsNullOrEmpty($Line))) {
+            Add-CheckpointUtf8NoBomLine -Path $Path -Line $Line
+        } else {
+            Set-CheckpointUtf8NoBomFile -Path $Path -Content $Content
+        }
+        return $true
+    } catch {
+        $leaf = [System.IO.Path]::GetFileName($Path)
+        if ([string]::IsNullOrEmpty($leaf)) { $leaf = $Path }
+        Write-Host "CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED file=$leaf error=$($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Get-CheckpointVolumeFreeBytes {
+    param([string] $Path)
+    try {
+        if ([string]::IsNullOrWhiteSpace($Path)) { return -1 }
+        $root = [System.IO.Path]::GetPathRoot((Get-CheckpointFullPath $Path))
+        if ([string]::IsNullOrWhiteSpace($root)) { return -1 }
+        $drive = $root.TrimEnd('\')
+        if ($drive.Length -eq 2 -and $drive[1] -eq ':') {
+            $di = [System.IO.DriveInfo]::new($drive)
+            return [int64]$di.AvailableFreeSpace
+        }
+    } catch {
+    }
+    return -1
+}
+
+function Test-CheckpointReparsePoint {
+    param([Parameter(Mandatory)][string] $Path)
+    if (-not (Test-CheckpointDirectoryExists $Path) -and -not (Test-CheckpointFileExists $Path)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0
+    } catch {
+        return $false
+    }
+}
+
+function Set-CheckpointTaskXmlStagingAcl {
+    param([Parameter(Mandatory)][string] $DirectoryPath)
+    if ($env:CHECKPOINT_HARNESS_SKIP_INSTALL_ACL -eq '1') { return }
+    if (-not (Test-CheckpointDirectoryExists $DirectoryPath)) {
+        New-Item -ItemType Directory -Force -Path $DirectoryPath | Out-Null
+    }
+    if (Test-CheckpointReparsePoint -Path $DirectoryPath) {
+        throw "Task XML staging path is a reparse point: $DirectoryPath"
+    }
+    & icacls.exe $DirectoryPath /setowner "Administrators" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls setowner failed for $DirectoryPath" }
+    & icacls.exe $DirectoryPath /inheritance:r /grant:r "SYSTEM:(OI)(CI)(F)" "Administrators:(OI)(CI)(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls grant failed for $DirectoryPath" }
+}
+
+function Write-CheckpointRegisterHostDiagnostic {
+    param(
+        [Parameter(Mandatory)][string] $Prefix,
+        [hashtable] $Fields
+    )
+    $parts = New-Object System.Collections.Generic.List[string]
+    # Inno acceptance and support tooling consume the operation immediately after the prefix.
+    $keys = @($Fields.Keys | Sort-Object)
+    if ($Fields.ContainsKey('op')) {
+        $keys = @('op') + @($keys | Where-Object { $_ -ne 'op' })
+    }
+    foreach ($key in $keys) {
+        $val = [string]$Fields[$key]
+        if ($val -match '\s') { $val = $val -replace '\s+', '_' }
+        $parts.Add("${key}=$val") | Out-Null
+    }
+    $line = "$Prefix $($parts -join ' ')"
+    # Stderr is captured by harness Start-Process redirects on PS 5.1 (Write-Host/Write-Output are not).
+    [Console]::Error.WriteLine($line)
+    try { [Console]::Error.Flush() } catch { }
+}
+
+function Remove-CheckpointRegisterProbeFile {
+    param([Parameter(Mandatory)][string] $DirectoryPath)
+    $probe = Join-Path $DirectoryPath ".checkpoint-register-probe.tmp"
+    Remove-CheckpointFileSafe -Path $probe
+}
+
+function Invoke-CheckpointRegisterPathProbe {
+    param(
+        [Parameter(Mandatory)][string] $DirectoryPath,
+        [Parameter(Mandatory)][string] $Label
+    )
+    if ($env:CHECKPOINT_REGISTER_PROBE_THROW -eq "1" -and $Label -eq "staging") {
+        throw "CHECKPOINT_REGISTER_PROBE_THROW harness-only throw label=$Label"
+    }
+    Remove-CheckpointRegisterProbeFile -DirectoryPath $DirectoryPath
+    $probe = Join-Path $DirectoryPath ".checkpoint-register-probe.tmp"
+    $freeBytes = Get-CheckpointVolumeFreeBytes -Path $probe
+    if ($env:CHECKPOINT_REGISTER_PROBE_BLOCK_STAGING -eq "1" -and $Label -eq "staging") {
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+            probe         = $Label
+            targetPath    = $probe
+            exceptionType = "System.UnauthorizedAccessException"
+            hresult       = "-2147024891"
+            freeBytes     = [string]$freeBytes
+            outcome       = "failed"
+        }
+        Remove-CheckpointRegisterProbeFile -DirectoryPath $DirectoryPath
+        return
+    }
+    if ($env:CHECKPOINT_REGISTER_PROBE_BLOCK_USERTEMP -eq "1" -and $Label -eq "userTemp") {
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+            probe         = $Label
+            targetPath    = $probe
+            exceptionType = "System.UnauthorizedAccessException"
+            hresult       = "-2147024891"
+            freeBytes     = [string]$freeBytes
+            outcome       = "failed"
+        }
+        Remove-CheckpointRegisterProbeFile -DirectoryPath $DirectoryPath
+        return
+    }
+    if ($env:CHECKPOINT_REGISTER_PROBE_SIMULATE_DISK_FULL -eq "1" -and $Label -eq "staging") {
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+            probe        = $Label
+            targetPath   = $probe
+            exceptionType = "IOException"
+            hresult      = "112"
+            freeBytes    = "0"
+            outcome      = "simulated_disk_full"
+        }
+        return
+    }
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes("probe")
+        [System.IO.File]::WriteAllBytes($probe, $bytes)
+        [System.IO.File]::Delete($probe)
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+            probe      = $Label
+            targetPath = $probe
+            outcome    = "ok"
+            freeBytes  = [string]$freeBytes
+        }
+    } catch {
+        $hr = $_.Exception.HResult
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+            probe         = $Label
+            targetPath    = $probe
+            exceptionType = $_.Exception.GetType().FullName
+            hresult       = [string]$hr
+            freeBytes     = [string]$freeBytes
+            outcome       = "failed"
+        }
+    } finally {
+        Remove-CheckpointRegisterProbeFile -DirectoryPath $DirectoryPath
+    }
+}
+
+function ConvertTo-CheckpointTaskXmlText {
+    param([string] $Value)
+    return ($Value -replace '&', '&amp;' -replace '<', '&lt;' -replace '>', '&gt;')
+}
+
+function Invoke-CheckpointRegisterDailyBackup {
+    param(
+        [Parameter(Mandatory)][string] $BackupScriptPath,
+        [string] $SecondaryBackupDir = "",
+        [Parameter(Mandatory)][string] $LogsDir,
+        [Parameter(Mandatory)][string] $InstallRoot,
+        [ValidateSet("Stop", "WarnUpgrade")][string] $FailureMode = "Stop",
+        [string] $InstallPhase = "",
+        [switch] $InternalTestPreflightThrow
+    )
+
+    $global:CheckpointRegisterDailyBackupSucceeded = $false
+    $taskName = "CheckpointDailyBackup"
+    $registerLog = Join-Path $LogsDir "checkpoint-daily-backup-register.log"
+    $upgradeLog = Join-Path $LogsDir "upgrade.log"
+    $warnFlag = Join-Path $LogsDir "backup-task-missing.flag"
+    $toolsTmp = Join-Path $InstallRoot "tools\tmp"
+    $stagingRoot = Join-Path $InstallRoot "tools"
+
+    $preflight = @{}
+    $tempXmlWriteFailed = $false
+    $lastExit = 0
+    $attempts = 0
+    $taskPresent = "unknown"
+    $regInvokeResult = $null
+    $regInvokeThrow = $null
+
+    function Write-RegLog([string] $Line) {
+        Write-CheckpointInstallDiagnosticSafe -Path $registerLog -AppendLine -Line $Line | Out-Null
+    }
+
+  try {
+    if ($InternalTestPreflightThrow) {
+        $preflight = @{
+            freeTempMB   = "unknown"
+            freeSystemMB = "unknown"
+            freeDataMB   = "unknown"
+        }
+        $pfLine = "checkpointDailyBackup=preflight freeTempMB=unknown freeSystemMB=unknown freeDataMB=unknown internalTestPreflightThrow=1"
+        Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $pfLine" | Out-Null
+    } else {
+    foreach ($pair in @(
+            @{ Key = "freeTempMB"; Path = { [System.IO.Path]::GetTempPath() }; Low = $true }
+            @{ Key = "freeSystemMB"; Path = { $env:SystemRoot }; Low = $true }
+            @{ Key = "freeDataMB"; Path = { $InstallRoot }; Low = $false }
+        )) {
+        try {
+            $path = & $pair.Path
+            $free = Get-CheckpointVolumeFreeBytes -Path $path
+            if ($env:CHECKPOINT_REGISTER_TEST_LOW_FREE_MB -eq "1" -and $pair.Low) {
+                $preflight[$pair.Key] = "1"
+            } elseif ($free -ge 0) {
+                $preflight[$pair.Key] = [string]([Math]::Floor($free / 1MB))
+            } else {
+                $preflight[$pair.Key] = "unknown"
+            }
+        } catch {
+            $preflight[$pair.Key] = "unknown"
+        }
+    }
+    $pfLine = "checkpointDailyBackup=preflight " + (($preflight.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join " ")
+    Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $pfLine" | Out-Null
+    }
+
+    foreach ($probePair in @(
+            @{ Path = $toolsTmp; Label = "staging" }
+            @{ Path = [System.IO.Path]::GetTempPath(); Label = "userTemp" }
+        )) {
+        try {
+            Invoke-CheckpointRegisterPathProbe -DirectoryPath $probePair.Path -Label $probePair.Label
+        } catch {
+            Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_REGISTER_PROBE" -Fields @{
+                probe         = $probePair.Label
+                targetPath    = $probePair.Path
+                exceptionType = $_.Exception.GetType().FullName
+                hresult       = [string]$_.Exception.HResult
+                freeBytes     = [string](Get-CheckpointVolumeFreeBytes -Path $probePair.Path)
+                outcome       = "failed"
+            }
+        }
+    }
+
+    $xmlPath = $null
+    try {
+        if (Test-CheckpointReparsePoint -Path $stagingRoot) {
+            throw "tools directory is a reparse point"
+        }
+        Set-CheckpointTaskXmlStagingAcl -DirectoryPath $toolsTmp
+        $xmlPath = Join-Path $toolsTmp "checkpoint-daily-backup-task.xml"
+        $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$BackupScriptPath`""
+        if (-not [string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
+            $argList += " -SecondaryBackupDir `"$SecondaryBackupDir`""
+        }
+        $argList = ConvertTo-CheckpointTaskXmlText $argList
+        $startBoundary = Get-CheckpointDailyBackupStartBoundaryUtc
+        $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\$taskName</URI></RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>$startBoundary</StartBoundary>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions>
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>$argList</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+        Set-Content -LiteralPath $xmlPath -Value $xml -Encoding Unicode -ErrorAction Stop
+        & icacls.exe $xmlPath /inheritance:r /grant:r "SYSTEM:(F)" "Administrators:(F)" | Out-Null
+    } catch {
+        $tempXmlWriteFailed = $true
+        Write-RegLog "$(Get-Date -Format o) tempXmlWriteFailed=1 error=$($_.Exception.Message)"
+        Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_SCHTASKS_DIAG" -Fields @{
+            exceptionType = $_.Exception.GetType().FullName
+            hresult       = [string]$_.Exception.HResult
+            targetPath    = [string]$xmlPath
+            freeBytes     = [string](Get-CheckpointVolumeFreeBytes -Path $toolsTmp)
+        }
+    }
+
+    # F-2 follow-up: per-call schtasks timeout is not enforced here; retries use Start-Sleep only (see plan F-2).
+    $failMode = $env:CHECKPOINT_SCHTASKS_CREATE_FAIL_MODE
+    if ([string]::IsNullOrWhiteSpace($failMode)) { $failMode = "off" }
+    $maxAttempts = 3
+    $registered = $false
+    if ($xmlPath -and (Test-CheckpointFileExists $xmlPath)) {
+        for ($i = 1; $i -le $maxAttempts; $i++) {
+            $attempts = $i
+            $shouldFail = ($failMode -eq "always") -or ($failMode -eq "once" -and $i -eq 1)
+            $waitSignal = $env:CHECKPOINT_SCHTASKS_CREATE_WAIT_SIGNAL
+            if (-not [string]::IsNullOrWhiteSpace($waitSignal)) {
+                $waitDeadline = [DateTime]::UtcNow.AddMinutes(2)
+                while (-not (Test-CheckpointFileExists $waitSignal) -and [DateTime]::UtcNow -lt $waitDeadline) {
+                    Start-Sleep -Milliseconds 50
+                }
+            }
+            $oldEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $createExit = 1
+            try {
+                $out = & schtasks.exe /Create /TN $taskName /XML $xmlPath /F 2>&1
+                $createExit = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $oldEap
+            }
+            $combined = ($out | Out-String).Trim()
+            if ($shouldFail -and $failMode -ne "off") {
+                if ($createExit -eq 0) { $createExit = -2147467259 }
+            }
+            $lastExit = $createExit
+            Write-RegLog "$(Get-Date -Format o) attempt=$i exit=$lastExit $combined"
+            Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_SCHTASKS" -Fields @{
+                op      = "Create"
+                attempt = [string]$i
+                exit    = [string]$lastExit
+            }
+            if ($combined) {
+                Write-CheckpointRegisterHostDiagnostic -Prefix "CHECKPOINT_SCHTASKS_OUTPUT" -Fields @{
+                    attempt = [string]$i
+                    text    = $(if ($combined.Length -gt 400) { $combined.Substring(0, 400) } else { $combined })
+                }
+            }
+            if ($createExit -eq 0) {
+                $registered = $true
+                break
+            }
+            if ($i -lt $maxAttempts) { Start-Sleep -Seconds 1 }
+        }
+        if (-not $registered -and $lastExit -eq 0) {
+            $registered = $true
+        }
+    } else {
+        $lastExit = -2147467259
+        Write-RegLog "$(Get-Date -Format o) attempt=0 exit=$lastExit error=xml_missing_or_write_failed"
+    }
+
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $queryExit = 1
+    try {
+        $q = & schtasks.exe /Query /TN $taskName /FO LIST 2>&1
+        $queryExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $oldEap
+    }
+    $taskPresent = if ($queryExit -eq 0) { "true" } else { "false" }
+    Write-RegLog "$(Get-Date -Format o) taskPresent=$taskPresent"
+    if (-not $registered -and $taskPresent -eq "true" -and $lastExit -eq 0) {
+        $registered = $true
+    }
+
+    if ($registered) {
+        $global:CheckpointRegisterDailyBackupSucceeded = $true
+        $regInvokeResult = @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+        $oldEapChange = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $null = & schtasks.exe /Change /TN $taskName /TZ "Iran Standard Time" 2>&1
+            # F-1: /Change /TZ failure is log-only; upgrade exit is unchanged.
+            $tzExit = $LASTEXITCODE
+            if ($tzExit -ne 0) {
+                Write-RegLog "$(Get-Date -Format o) changeTzExit=$tzExit"
+            }
+            if ((Test-CheckpointFileExists $warnFlag) -or (Test-Path -LiteralPath $warnFlag)) {
+                Remove-CheckpointFileSafe -Path $warnFlag
+            }
+        } finally {
+            $ErrorActionPreference = $oldEapChange
+        }
+    }
+    elseif ($FailureMode -eq "WarnUpgrade") {
+        $warnLine = "CHECKPOINT_DAILY_BACKUP_TASK_NOT_REGISTERED action=re-run_Setup_to_register_daily_backup freeTempMB=$($preflight['freeTempMB']) freeSystemMB=$($preflight['freeSystemMB']) freeDataMB=$($preflight['freeDataMB']) taskPresent=$taskPresent lastExit=$lastExit attempts=$attempts tempXmlWriteFailed=$([int]$tempXmlWriteFailed)"
+        Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $warnLine" | Out-Null
+        $persian = Get-CheckpointDailyBackupWarnPersianText
+        Write-CheckpointInstallDiagnosticSafe -Path $upgradeLog -AppendLine -Line "$(Get-Date -Format o) $persian" | Out-Null
+        Write-CheckpointInstallDiagnosticSafe -Path $warnFlag -Content "1" | Out-Null
+        $regInvokeResult = @{ Success = $false; Warn = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+    }
+    elseif ($lastExit -eq 0 -and $taskPresent -eq "true") {
+        $global:CheckpointRegisterDailyBackupSucceeded = $true
+        $regInvokeResult = @{ Success = $true; Attempts = $attempts; LastExit = $lastExit; TaskPresent = $taskPresent }
+    }
+    else {
+        $regInvokeThrow = "schtasks /Create failed for $taskName (exit $lastExit)"
+    }
+  } finally {
+    if ($xmlPath) {
+        Remove-CheckpointFileSafe -Path $xmlPath
+    }
+  }
+    if ($null -ne $regInvokeResult) { return $regInvokeResult }
+    if ($regInvokeThrow) { throw $regInvokeThrow }
+}
+
 function Get-CheckpointInstallLayout {
     param(
         [string] $ToolsRoot = $PSScriptRoot,
@@ -594,6 +1014,7 @@ function Write-CheckpointInstallLayoutMarker {
 
 function Set-CheckpointInstallAcl {
     param([Parameter(Mandatory)][string] $InstallRoot, [string] $Layout = "unified")
+    if ($env:CHECKPOINT_HARNESS_SKIP_INSTALL_ACL -eq '1') { return }
     $root = $InstallRoot.TrimEnd('\')
     $children = @()
     if ($Layout -eq "unified") {
@@ -872,6 +1293,9 @@ Export-ModuleMember -Function @(
     "Set-CheckpointInstallAcl",
     "Set-KioskTrustFileAcl",
     "Get-CheckpointDailyBackupStartBoundaryUtc",
+    "Get-CheckpointDailyBackupWarnPersianText",
+    "Write-CheckpointInstallDiagnosticSafe",
+    "Invoke-CheckpointRegisterDailyBackup",
     "Get-CheckpointIranTimeZone",
     "Get-CheckpointSetupFailureIniPath",
     "Clear-CheckpointSetupFailureRecord",

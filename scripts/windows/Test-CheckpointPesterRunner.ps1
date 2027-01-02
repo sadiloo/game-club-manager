@@ -31,15 +31,15 @@ foreach ($c in $cases) {
     }
 }
 
-# Part 2: the REAL dispatch loop of ci-installer.ps1 (extracted by AST, not re-typed) must fail when a Describe file
-# fails. It runs in a child process against a temp root, so the fixtures never become part of installer/tests.
-$ciInstaller = Join-Path $PSScriptRoot "ci-installer.ps1"
+# Part 2: the REAL dispatch loop of Invoke-CiInstallerStaticTests.ps1 (extracted by AST, not re-typed) must fail when a
+# Describe file fails. It runs in a child process against a temp root, so the fixtures never become installer/tests.
+$staticDriver = Join-Path $PSScriptRoot "Invoke-CiInstallerStaticTests.ps1"
 $tokens = $null; $parseErrors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($ciInstaller, [ref]$tokens, [ref]$parseErrors)
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($staticDriver, [ref]$tokens, [ref]$parseErrors)
 $loops = @($ast.FindAll({ param($n)
     $n -is [System.Management.Automation.Language.ForEachStatementAst] -and
     $n.Variable.VariablePath.UserPath -eq "name" -and $n.Condition.Extent.Text -eq '$staticTests' }, $true))
-if ($loops.Count -ne 1) { throw "pester self-check: expected exactly one 'foreach (`$name in `$staticTests)' loop in ci-installer.ps1; found $($loops.Count)" }
+if ($loops.Count -ne 1) { throw "pester self-check: expected exactly one 'foreach (`$name in `$staticTests)' loop in Invoke-CiInstallerStaticTests.ps1; found $($loops.Count)" }
 $loopText = $loops[0].Extent.Text
 foreach ($c in @(
         @{ Fixture = "AlwaysFails.Fixture.ps1"; ExpectZero = $false },

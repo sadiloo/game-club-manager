@@ -38,6 +38,19 @@ function Test-Phase([string[]] $Names) {
     return ($InstallPhase -eq "install-all") -or ($Names -contains $InstallPhase)
 }
 
+function Test-CheckpointUpgradeStartDiagnosticWrites {
+    return ($InstallMode -eq "upgrade") -and (Test-Phase @("upgrade-start"))
+}
+
+function Add-CheckpointPostinstallTraceLine {
+    param([Parameter(Mandatory)][string] $Line)
+    if (Test-CheckpointUpgradeStartDiagnosticWrites) {
+        Write-CheckpointInstallDiagnosticSafe -Path $phaseTrace -AppendLine -Line $Line | Out-Null
+    } else {
+        Add-CheckpointUtf8NoBomLine -Path $phaseTrace -Line $Line
+    }
+}
+
 function Get-CheckpointPreUpgradeDumpForThisRun {
     if (-not (Test-Path -LiteralPath $preUpgradeDumpMarker)) { return $null }
     $dump = ([string](Get-Content -LiteralPath $preUpgradeDumpMarker -Raw)).Trim()
@@ -90,8 +103,12 @@ function Exit-CheckpointPostinstallFailure {
     }
     Invoke-CheckpointPostinstallAbortCleanup
     Add-CheckpointUtf8NoBomLine -Path $phaseTrace -Line "phase=$Phase status=fail exit=$InstallerExitCode"
-    Write-CheckpointSetupFailureRecord -Phase $Phase -InstallerExitCode $InstallerExitCode -Message $Message -InstallDir $InstallDir -LogsDir $logsDir
-    exit $InstallerExitCode
+    try {
+        Write-CheckpointSetupFailureRecord -Phase $Phase -InstallerExitCode $InstallerExitCode -Message $Message -InstallDir $InstallDir -LogsDir $logsDir
+    } catch {
+        Write-Host "CHECKPOINT_SETUP_FAILURE write_failed error=$($_.Exception.Message)"
+    }
+    Stop-CheckpointPostinstallWithExit -ExitCode $InstallerExitCode
 }
 
 trap {
@@ -105,15 +122,28 @@ trap {
 New-Item -ItemType Directory -Force -Path $configDir, $logsDir, $backupsDir | Out-Null
 
 function Complete-CheckpointPostinstallPhase {
-    if ($InstallPhase -ne "install-all") {
-        Add-CheckpointUtf8NoBomLine -Path $phaseTrace -Line "phase=$InstallPhase status=ok"
+    if ($InstallPhase -eq "install-all") { return }
+    Add-CheckpointPostinstallTraceLine -Line "phase=$InstallPhase status=ok"
+  foreach ($frame in (Get-PSCallStack)) {
+        if ($frame.ScriptName -match 'postinstall-wrap\.ps1$') { return }
     }
     exit 0
 }
 
+function Stop-CheckpointPostinstallWithExit {
+    param([Parameter(Mandatory)][int] $ExitCode)
+    foreach ($frame in (Get-PSCallStack)) {
+        if ($frame.ScriptName -match 'postinstall-wrap\.ps1$') {
+            $global:CheckpointPostinstallHarnessExit = $ExitCode
+            return
+        }
+    }
+    exit $ExitCode
+}
+
 if ($InstallPhase -ne "install-all") {
     Write-Host "CHECKPOINT_POSTINSTALL_PHASE_BEGIN phase=$InstallPhase"
-    Add-CheckpointUtf8NoBomLine -Path $phaseTrace -Line "phase=$InstallPhase status=begin"
+    Add-CheckpointPostinstallTraceLine -Line "phase=$InstallPhase status=begin"
 }
 
 #region CHECKPOINT_INTERNAL_TEST_HOOKS_BEGIN
@@ -131,6 +161,10 @@ if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1") {
 if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1" -and $env:CHECKPOINT_TEST_FAIL_PHASE -eq $InstallPhase) {
     Write-Host "CHECKPOINT_POSTINSTALL_FAILED phase=$InstallPhase (internal test hook)"
     Exit-CheckpointPostinstallFailure -Phase $InstallPhase -Message "TESTFAILPHASE hook"
+}
+$script:CheckpointInternalTestPreflightThrow = $false
+if ($env:CHECKPOINT_INTERNAL_TEST_HOOKS -eq "1" -and (Test-Path -LiteralPath (Join-Path $configDir ".internal-test-preflight-fail"))) {
+    $script:CheckpointInternalTestPreflightThrow = $true
 }
 #endregion CHECKPOINT_INTERNAL_TEST_HOOKS_END
 
@@ -205,18 +239,43 @@ if ($InstallMode -eq "upgrade") {
                 if ($joined -match "<Arguments>([^<]*)</Arguments>") { $legacyArgs = [string]$Matches[1] }
             }
         } catch { $legacyArgs = "" }
-        & (Join-Path $PSScriptRoot "backup-daily.ps1") -MigrateFromTaskArguments $legacyArgs -ServerJsonPath $configPath -ResolveSecondaryOnly | Out-Null
-        & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
+        try {
+            & (Join-Path $PSScriptRoot "backup-daily.ps1") -MigrateFromTaskArguments $legacyArgs -ServerJsonPath $configPath -ResolveSecondaryOnly | Out-Null
+        } catch {
+            if (Test-CheckpointUpgradeStartDiagnosticWrites) {
+                Write-Host "CHECKPOINT_DAILY_BACKUP_WARN_WRITE_FAILED file=backup-settings.json error=$($_.Exception.Message)"
+            } else {
+                throw
+            }
+        }
+        $regArgs = @{
+            BackupScriptPath             = (Join-Path $PSScriptRoot "backup-daily.ps1")
+            FailureMode                  = "WarnUpgrade"
+            LogsDir                      = $logsDir
+            InstallDir                   = $layout.InstallRoot
+            InstallPhase                 = $InstallPhase
+            InternalTestPreflightThrow   = [bool]$script:CheckpointInternalTestPreflightThrow
+        }
+        & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") @regArgs
+        if ($global:CheckpointRegisterDailyBackupSucceeded -eq $true) {
+            Remove-CheckpointFileSafe -Path (Join-Path $logsDir "backup-task-missing.flag")
+        } elseif ([int]$global:CheckpointRegisterScriptExitCode -ne 0) {
+            Stop-CheckpointPostinstallWithExit -ExitCode ([int]$global:CheckpointRegisterScriptExitCode)
+        }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        Start-Service CheckpointServer -ErrorAction Stop
+        try {
+            Start-Service CheckpointServer -ErrorAction Stop
+        } catch {
+            Exit-CheckpointPostinstallFailure -Phase "upgrade-start" -InstallerExitCode $script:CheckpointSetupExitFailUpgradeStart -Message $_.Exception.Message
+        }
         $sw.Stop()
         $preDump = $env:CHECKPOINT_PREUPGRADE_DUMP
         if (-not $preDump) {
             $oldVer = if ($env:CHECKPOINT_UPGRADE_FROM) { $env:CHECKPOINT_UPGRADE_FROM } else { "unknown" }
             $preDump = (Get-ChildItem -LiteralPath $backupsDir -Filter "pre-upgrade-$oldVer-*.dump" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
         }
-        Add-Content -LiteralPath (Join-Path $logsDir "upgrade.log") -Value "$(Get-Date -Format o) downtimeSeconds=$([int]$sw.Elapsed.TotalSeconds) preDump=$preDump"
-        Complete-CheckpointPostinstallPhase
+        Write-CheckpointInstallDiagnosticSafe -Path (Join-Path $logsDir "upgrade.log") -AppendLine -Line "$(Get-Date -Format o) downtimeSeconds=$([int]$sw.Elapsed.TotalSeconds) preDump=$preDump" | Out-Null
+        if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
     }
 }
 
@@ -375,12 +434,21 @@ if (Test-Phase @("backup")) {
         New-Item -ItemType Directory -Force -Path $SecondaryBackupDir | Out-Null
     }
     if ([string]::IsNullOrWhiteSpace($SecondaryBackupDir)) {
-        Set-Content -LiteralPath (Join-Path $logsDir "backup-secondary-missing.flag") -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
+        $secFlag = Join-Path $logsDir "backup-secondary-missing.flag"
+        try {
+            Set-Content -LiteralPath $secFlag -Value "پوشهٔ دوم پشتیبان انتخاب نشده است."
+        } catch {
+            Write-Host "CHECKPOINT_BACKUP_SECONDARY_FLAG write_failed path=$secFlag error=$($_.Exception.Message)"
+        }
     } else {
         $flag = Join-Path $logsDir "backup-secondary-missing.flag"
         if ((Test-CheckpointFileExists $flag) -or (Test-Path -LiteralPath $flag)) { Remove-CheckpointFileSafe -Path $flag }
     }
-    & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1")
+    & (Join-Path $PSScriptRoot "Register-CheckpointDailyBackup.ps1") -BackupScriptPath (Join-Path $PSScriptRoot "backup-daily.ps1") -FailureMode Stop -LogsDir $logsDir -InstallDir $layout.InstallRoot -InstallPhase $InstallPhase
+    Write-Host "CHECKPOINT_TEST_BACKUP_REGISTER succeeded=$($global:CheckpointRegisterDailyBackupSucceeded) exit=$($global:CheckpointRegisterScriptExitCode)"
+    if ($global:CheckpointRegisterDailyBackupSucceeded -ne $true -and [int]$global:CheckpointRegisterScriptExitCode -ne 0) {
+        Exit-CheckpointPostinstallFailure -Phase $InstallPhase -InstallerExitCode ([int]$global:CheckpointRegisterScriptExitCode)
+    }
     if ($InstallPhase -ne "install-all") { Complete-CheckpointPostinstallPhase }
 }
 
