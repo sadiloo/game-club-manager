@@ -452,7 +452,8 @@ public sealed class OperatorUserService(
             throw pinCode switch
             {
                 "pin_required" => new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage),
-                "pin_length" => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_too_short" or "pin_too_long" or "pin_invalid_chars" or "pin_length" =>
+                    new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
                 "pin_weak" => new ApiException(StatusCodes.Status400BadRequest, "pin_weak", OperatorPinPolicy.PinWeakMessage),
                 _ => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
             };

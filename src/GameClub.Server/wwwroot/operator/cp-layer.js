@@ -99,6 +99,75 @@
     return { ok: true, value: n };
   }
 
+  var CHANGE_PIN_NEW_HELP =
+    "رمز جدید باید ۴ تا ۳۲ نویسه و فقط شامل حروف انگلیسی و اعداد باشد. تفاوت حروف بزرگ و کوچک مهم است. رمزهای ساده مثل ۱۲۳۴ یا تکرار یک نویسه پذیرفته نمی‌شوند.";
+
+  function cpNormalizeOperatorPin(value) {
+    if (value == null) return "";
+    var s = String(value);
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if ((c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || (c >= "a" && c <= "z")) {
+        out += c;
+      } else if (c >= "\u06F0" && c <= "\u06F9") {
+        out += String("۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+      } else if (c >= "\u0660" && c <= "\u0669") {
+        out += String("0123456789"[c.charCodeAt(0) - 0x0660]);
+      } else {
+        out += c;
+      }
+    }
+    return out;
+  }
+
+  function cpIsAllowedOperatorPinCharset(pin) {
+    for (var i = 0; i < pin.length; i++) {
+      var c = pin.charAt(i);
+      var ok = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9");
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  function cpIsWeakOperatorPin(pin) {
+    if (pin === "1234" || pin === "1111" || pin === "0000") return true;
+    if (!pin.length) return false;
+    var ch = pin.charAt(0);
+    for (var i = 1; i < pin.length; i++) {
+      if (pin.charAt(i) !== ch) return false;
+    }
+    return true;
+  }
+
+  function cpValidateChangePasswordNewPin(raw, currentRaw) {
+    if (raw == null || String(raw) === "") {
+      return { ok: false, message: "رمز جدید را وارد کنید." };
+    }
+    var normalized = cpNormalizeOperatorPin(raw);
+    if (!cpIsAllowedOperatorPinCharset(normalized)) {
+      return {
+        ok: false,
+        message:
+          "رمز جدید فقط می‌تواند شامل حروف انگلیسی و اعداد باشد. حرف فارسی، فاصله و علامت‌ها مجاز نیستند.",
+      };
+    }
+    if (normalized.length < 4) {
+      return { ok: false, message: "رمز جدید باید دست‌کم ۴ نویسه باشد." };
+    }
+    if (normalized.length > 32) {
+      return { ok: false, message: "رمز جدید نباید بیشتر از ۳۲ نویسه باشد." };
+    }
+    if (cpIsWeakOperatorPin(normalized)) {
+      return { ok: false, message: "این رمز ساده است و پذیرفته نمی‌شود." };
+    }
+    var cur = cpNormalizeOperatorPin(currentRaw == null ? "" : currentRaw);
+    if (cur.length && normalized === cur) {
+      return { ok: false, message: "رمز جدید باید با رمز فعلی متفاوت باشد." };
+    }
+    return { ok: true, value: normalized };
+  }
+
   function cpParseInt(raw) {
     if (raw == null) return { ok: false, reason: "empty" };
     var trimmed = String(raw).trim();
@@ -256,7 +325,9 @@
       root.appendChild(toastHost);
     }
     scrim.addEventListener("click", function () {
-      if (active && !active.busy && active.kind !== "confirm") closeActive("cancel");
+      if (!active || active.busy || active.kind === "confirm") return;
+      if (typeof active.requestClose === "function") active.requestClose("cancel");
+      else closeActive("cancel");
     });
     if (!keyListenerBound) {
       keyListenerBound = true;
@@ -340,7 +411,12 @@
     if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
-      closeActive("cancel");
+      if (active.discardConfirmActive) {
+        restoreFormFromSnapshot(active, active.formSnapshot, active.discardConfirmFocus);
+        return;
+      }
+      if (typeof active.requestClose === "function") active.requestClose("cancel");
+      else closeActive("cancel");
       return;
     }
     if (ev.key === "Enter") {
@@ -348,9 +424,13 @@
       var attr = t && typeof t.getAttribute === "function" ? function (n) { return t.getAttribute(n); } : function () { return null; };
       if (t && t.tagName === "TEXTAREA") return;
       // Enter on × / انصراف closes as cancel (never activates primary)
+      if (attr("data-cp") === "password-toggle") {
+        return;
+      }
       if (attr("data-cp") === "cancel" || attr("data-cp") === "close") {
         ev.preventDefault();
-        closeActive("cancel");
+        if (typeof active.requestClose === "function") active.requestClose("cancel");
+        else closeActive("cancel");
         return;
       }
       if (attr("data-cp") === "back") {
@@ -382,6 +462,10 @@
         return;
       }
       if (t && (t.tagName === "INPUT" || t.tagName === "BUTTON" || attr("role") === "radio")) {
+        if (ev.repeat || ev.isComposing) {
+          ev.preventDefault();
+          return;
+        }
         ev.preventDefault();
         activatePrimary();
       }
@@ -483,7 +567,8 @@
         return;
       }
       // User Back (or any navigation) away from the open layer entry
-      closeActive("cancel", { fromPop: true });
+      if (typeof active.requestClose === "function") active.requestClose("cancel", { fromPop: true });
+      else closeActive("cancel", { fromPop: true });
       return;
     }
 
@@ -590,15 +675,113 @@
     if (!active && queue.length === 0) unlockScroll();
   }
 
+  function clearFormControlValues(ctls) {
+    if (!ctls) return;
+    ctls.forEach(function (c) {
+      if (c.input && c.kind === "password") {
+        try {
+          c.input.value = "";
+        } catch (_) {}
+      }
+    });
+  }
+
+  function restoreFormFromSnapshot(layer, snap, focusEl) {
+    if (!snap) return;
+    layer.discardConfirmActive = false;
+    layer.discardConfirmFocus = null;
+    if (layer._repushAfterDiscardCancel) {
+      pushLayerHistory(layer.historyId);
+      layer._repushAfterDiscardCancel = false;
+    }
+    snap.options = snap.baseOptions;
+    snap.options.fields = (snap.baseOptions.fields || []).map(function (f) {
+      var copy = Object.assign({}, f);
+      var v = snap.values[f.name];
+      if (v != null) copy.value = v;
+      return copy;
+    });
+    var st = renderFormContent(layer, snap.options, snap.values, snap.ctx || null);
+    snap.st = st;
+    layer.formSnapshot = snap;
+    if (focusEl && typeof focusEl.focus === "function") {
+      try {
+        focusEl.focus();
+      } catch (_) {}
+    } else {
+      focusFormInitial(st);
+    }
+  }
+
+  function showDiscardConfirm(layer, reason, opts) {
+    opts = opts || {};
+    var snap = layer.formSnapshot;
+    if (!snap) {
+      closeActive(reason, opts);
+      return;
+    }
+    layer.discardConfirmActive = true;
+    layer.discardConfirmFocus = global.document.activeElement;
+    if (opts.fromPop) layer._repushAfterDiscardCancel = true;
+    clearPanel();
+    clearServerError();
+    panel.appendChild(
+      buildHeader("تغییرات ذخیره نشده است", function () {
+        restoreFormFromSnapshot(layer, snap, layer.discardConfirmFocus);
+      })
+    );
+    var body = el("p", "cp-body");
+    body.appendChild(textNode("رمزهایی که وارد کرده‌اید ذخیره نمی‌شوند. فرم بسته شود؟"));
+    panel.appendChild(body);
+    prependSheetHandleIfMobile();
+    var foot = buildFooter(
+      "ادامهٔ ویرایش",
+      "بستن بدون ذخیره",
+      function () {
+        restoreFormFromSnapshot(layer, snap, layer.discardConfirmFocus);
+      },
+      function () {
+        Object.keys(snap.values).forEach(function (k) {
+          delete snap.values[k];
+        });
+        clearFormControlValues(snap.st && snap.st.ctls);
+        layer.discardConfirmActive = false;
+        closeActive(reason, opts);
+      }
+    );
+    panel.appendChild(foot);
+    var focusTarget = foot.querySelector('[data-cp="primary"]');
+    if (focusTarget) focusTarget.focus();
+  }
+
+  function requestFormClose(reason, opts) {
+    opts = opts || {};
+    if (!active || active.busy) return;
+    var layer = active;
+    if (layer.discardConfirmActive) {
+      restoreFormFromSnapshot(layer, layer.formSnapshot, layer.discardConfirmFocus);
+      return;
+    }
+    if (typeof layer.guardDiscard === "function" && layer.formSnapshot && layer.guardDiscard(layer.formSnapshot.values)) {
+      showDiscardConfirm(layer, reason, opts);
+      return;
+    }
+    closeActive(reason, opts);
+  }
+
   function closeActive(reason, opts) {
     opts = opts || {};
     if (!active) return;
     var layer = active;
     if (layer.busy && !opts.force) return;
+    if (layer.formSnapshot && layer.formSnapshot.st) {
+      clearFormControlValues(layer.formSnapshot.st.ctls);
+    }
     active = null;
     var opener = layer.opener;
     var histId = layer.historyId;
     closedTokens[histId] = true;
+    if (layer.panelClass && panel) panel.classList.remove(layer.panelClass);
     hideChrome();
     var finish = function () {
       if (!opts.skipOpenerFocus && opener && typeof opener.focus === "function") {
@@ -636,6 +819,25 @@
     fn();
   }
 
+  function setPrimaryBusyLabel(primary, on, busyLabel) {
+    if (!primary) return;
+    if (on && busyLabel) {
+      if (!primary._cpLabelNodes) {
+        primary._cpLabelNodes = [];
+        while (primary.firstChild) primary.removeChild(primary.firstChild);
+        var spin = el("span", "cp-btn-spinner", { "aria-hidden": "true" });
+        primary.appendChild(spin);
+        primary.appendChild(textNode(busyLabel));
+        primary._cpLabelNodes.push(spin);
+      }
+    } else if (primary._cpSavedLabel != null) {
+      while (primary.firstChild) primary.removeChild(primary.firstChild);
+      primary.appendChild(textNode(primary._cpSavedLabel));
+      primary._cpLabelNodes = null;
+      primary._cpSavedLabel = null;
+    }
+  }
+
   function setBusy(layer, on) {
     layer.busy = !!on;
     var primary = panel.querySelector('[data-cp="primary"]');
@@ -643,17 +845,35 @@
       if (on) {
         primary.setAttribute("aria-busy", "true");
         primary.disabled = true;
+        if (layer.submitBusyLabel && primary._cpSavedLabel == null) {
+          primary._cpSavedLabel = primary.textContent;
+          setPrimaryBusyLabel(primary, true, layer.submitBusyLabel);
+        }
+        if (layer.focusPanelOnBusy) {
+          try {
+            panel.setAttribute("tabindex", "-1");
+            panel.focus();
+          } catch (_) {}
+        }
       } else {
         primary.removeAttribute("aria-busy");
-        // may stay disabled for other reasons
+        setPrimaryBusyLabel(primary, false);
         if (!primary.getAttribute("data-cp-keep-disabled")) primary.disabled = false;
       }
     }
     panel.querySelectorAll('[data-cp="cancel"], [data-cp="close"], [data-cp="back"]').forEach(function (b) {
       b.disabled = !!on;
     });
+    panel.querySelectorAll('[data-cp="password-toggle"]').forEach(function (b) {
+      b.disabled = !!on;
+    });
     panel.querySelectorAll("input, textarea, select").forEach(function (inp) {
-      inp.disabled = !!on;
+      if (layer.readonlyOnBusy) {
+        if (on) inp.setAttribute("readonly", "readonly");
+        else inp.removeAttribute("readonly");
+      } else {
+        inp.disabled = !!on;
+      }
     });
   }
 
@@ -711,7 +931,8 @@
             return Promise.reject(err);
           }
           setBusy(layer, false);
-          if (err && err.cpSilent) {
+          if (err && (err.cpSilent || err.cpField)) {
+            clearServerError();
             throw err;
           }
           var msg = err && err.message != null ? err.message : String(err || "");
@@ -1108,8 +1329,15 @@
         id: fid,
         type: "password",
         dir: "ltr",
-        autocomplete: "new-password",
+        autocomplete: f.autocomplete || "new-password",
+        autocapitalize: "off",
+        autocorrect: "off",
+        spellcheck: "false",
       });
+      if (f.required !== false) {
+        input.required = true;
+        input.setAttribute("aria-required", "true");
+      }
       if (f.value != null) input.value = String(f.value);
     } else {
       input = el("input", "cp-input", { id: fid, type: "text", dir: f.dir || "auto", autocomplete: "off" });
@@ -1120,7 +1348,23 @@
       neg.appendChild(textNode("\u2212"));
       row.appendChild(neg);
     }
+    var toggleBtn = null;
+    if (kind === "password" && f.passwordToggle) {
+      toggleBtn = el("button", "pin-eye-btn", {
+        type: "button",
+        "data-cp": "password-toggle",
+        "aria-pressed": "false",
+        "aria-label": f.toggleLabel || "نمایش رمز",
+        "aria-controls": fid,
+      });
+      toggleBtn.addEventListener("click", function () {
+        var show = input.type === "password";
+        input.type = show ? "text" : "password";
+        toggleBtn.setAttribute("aria-pressed", show ? "true" : "false");
+      });
+    }
     if (input) row.appendChild(input);
+    if (toggleBtn) row.appendChild(toggleBtn);
     var suffix = kind === "money" ? (f.suffix != null ? f.suffix : "تومان") : f.suffix;
     if (suffix) {
       var sfx = el("span", "cp-suffix");
@@ -1133,7 +1377,9 @@
     ctl.selectOnFocus = !!f.selectOnFocus;
 
     function describedByDefault() {
-      if (helper) input.setAttribute("aria-describedby", helpId);
+      var ids = [];
+      if (helper && f.keepHelpOnError !== false) ids.push(helpId);
+      if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
       else input.removeAttribute("aria-describedby");
     }
     describedByDefault();
@@ -1142,6 +1388,7 @@
       var old = wrap.querySelector(".cp-field-error");
       if (old) old.parentNode.removeChild(old);
       input.removeAttribute("aria-invalid");
+      if (input.style) input.style.borderColor = "";
       describedByDefault();
     };
     ctl.showError = function (msg) {
@@ -1150,7 +1397,10 @@
       box.appendChild(textNode(msg));
       wrap.appendChild(box);
       input.setAttribute("aria-invalid", "true");
-      input.setAttribute("aria-describedby", errId);
+      var ids = [];
+      if (helper && f.keepHelpOnError !== false) ids.push(helpId);
+      ids.push(errId);
+      input.setAttribute("aria-describedby", ids.join(" "));
     };
     ctl.validate = function () {
       var raw = input.value;
@@ -1178,16 +1428,38 @@
         if (required && sv === "") return { ok: false, message: pickMessage(f, null, "empty") };
         return { ok: true, value: sv };
       }
-      var v = String(raw == null ? "" : raw).trim();
+      var v = f.noTrim ? String(raw == null ? "" : raw) : String(raw == null ? "" : raw).trim();
       if (required && v === "") return { ok: false, message: pickMessage(f, null, "empty") };
       return { ok: true, value: v };
     };
+    ctl.setValue = function (val) {
+      input.value = val == null ? "" : String(val);
+    };
+    ctl.blurValidate = f.blurValidate;
     var onEdit = function () {
+      if (ctl._valuesRef && ctl.name != null) {
+        ctl._valuesRef[ctl.name] = f.noTrim ? input.value : String(input.value).trim();
+      }
       ctl.clearError();
       clearServerError();
+      if (typeof f.onValueChange === "function") f.onValueChange(input.value, ctl);
     };
     input.addEventListener("input", onEdit);
     input.addEventListener("change", onEdit);
+    if (f.blurValidate) {
+      input.addEventListener("blur", function () {
+        if (!ctl._allowBlurValidate) return;
+        var r = ctl.validate();
+        if (!r.ok) ctl.showError(r.message);
+        else if (typeof f.validateBlur === "function") {
+          var msg = f.validateBlur(input.value, ctl);
+          if (msg) ctl.showError(msg);
+        }
+      });
+    }
+    ctl.enableBlurValidate = function () {
+      ctl._allowBlurValidate = true;
+    };
     return ctl;
   }
 
@@ -1214,9 +1486,11 @@
   function renderFormContent(layer, options, values, ctx) {
     ctx = ctx || {};
     clearPanel();
-    panel.appendChild(buildHeader(options.title || "", function () {
-      closeActive("cancel");
-    }, ctx.onBack));
+    var onHeaderClose = function () {
+      if (typeof layer.requestClose === "function") layer.requestClose("cancel");
+      else closeActive("cancel");
+    };
+    panel.appendChild(buildHeader(options.title || "", onHeaderClose, ctx.onBack));
     if (options.body) {
       var body = el("p", "cp-body");
       body.appendChild(textNode(options.body));
@@ -1228,6 +1502,7 @@
       panel.appendChild(w);
     }
     var fieldsHost = el("div", "cp-fields");
+    if (typeof options.mountBeforeFields === "function") options.mountBeforeFields(fieldsHost);
     panel.appendChild(fieldsHost);
 
     var st = { fieldsHost: fieldsHost, primaryDisabled: false, emptyOnlyCancel: false };
@@ -1408,6 +1683,7 @@
         fieldsHost.appendChild(lab2);
       } else if (isInputKind(f.kind)) {
         var ctl = renderInputField(f, fieldsHost);
+        ctl._valuesRef = values;
         ctls.push(ctl);
         if (ctl.empty) st.primaryDisabled = true;
       }
@@ -1418,7 +1694,8 @@
     var foot;
     if (st.emptyOnlyCancel) {
       foot = buildFooter(null, options.cancelLabel || "انصراف", function () {}, function () {
-        closeActive("cancel");
+        if (typeof layer.requestClose === "function") layer.requestClose("cancel");
+        else closeActive("cancel");
       }, { cancelOnly: true });
     } else {
       foot = buildFooter(
@@ -1427,12 +1704,20 @@
         function () {
           var bad = validateFieldControls(ctls, values);
           if (bad) {
+            ctls.forEach(function (c) {
+              if (typeof c.enableBlurValidate === "function") c.enableBlurValidate();
+            });
+            if (typeof options.onValidateFailed === "function") options.onValidateFailed(ctls, values);
             try { bad.focus(); } catch (_) {}
             return;
           }
           if (typeof options.validate === "function") {
             var verr = options.validate(values);
             if (verr) {
+              ctls.forEach(function (c) {
+                if (typeof c.enableBlurValidate === "function") c.enableBlurValidate();
+              });
+              if (typeof options.onValidateFailed === "function") options.onValidateFailed(ctls, values);
               var firstBad = null;
               Object.keys(verr).forEach(function (k) {
                 if (k === "_form") return;
@@ -1456,21 +1741,41 @@
           if (typeof options.onSubmit === "function") {
             runWithBusy(layer, function () { return options.onSubmit(values); }).catch(function (err) {
               if (active !== layer || !err || !err.cpField) return;
+              clearServerError();
               var field = ctls.find(function (ctl) { return ctl.name === err.cpField; });
               if (!field || !field.showError) return setServerError(err.message);
-              setServerError("");
               field.showError(err.message);
-              field.input.focus();
+              if (typeof options.onFieldError === "function") options.onFieldError(err, field, values);
+              try {
+                field.input.focus();
+              } catch (_) {}
             });
           } else {
             closeActive("success");
           }
         },
-        function () { closeActive("cancel"); },
+        function () {
+          if (typeof layer.requestClose === "function") layer.requestClose("cancel");
+          else closeActive("cancel");
+        },
         { primaryDisabled: st.primaryDisabled, danger: layer.tone === "danger" }
       );
     }
     panel.appendChild(foot);
+    if (options.formNote) {
+      var note = el("p", "cp-field-helper change-pin-session-note", { id: options.formNoteId || "cpFormSessionNote" });
+      note.appendChild(textNode(options.formNote));
+      var footerEl = panel.querySelector(".cp-footer");
+      if (footerEl) panel.insertBefore(note, footerEl);
+      else panel.appendChild(note);
+      if (options.formNoteDescribedBy) {
+        var existing = panel.getAttribute("aria-describedby");
+        panel.setAttribute(
+          "aria-describedby",
+          existing ? existing + " " + note.id : note.id
+        );
+      }
+    }
     prependSheetHandleIfMobile();
     return st;
   }
@@ -1513,8 +1818,10 @@
         var tone = options.tone || "default";
         var opener = global.document.activeElement;
         showChrome("form", tone);
+        if (options.panelClass) panel.classList.add(options.panelClass);
         var values = {};
         var layer = {
+          panelClass: options.panelClass,
           kind: "form",
           tone: tone,
           historyId: id,
@@ -1522,18 +1829,35 @@
           busy: false,
           setServerError: setServerError,
           refreshFields: null,
+          submitBusyLabel: options.submitBusyLabel,
+          readonlyOnBusy: !!options.readonlyOnBusy,
+          focusPanelOnBusy: !!options.focusPanelOnBusy,
+          guardDiscard: options.guardDiscard,
+          discardConfirmActive: false,
+          requestClose: function (reason, ro) {
+            requestFormClose(reason, ro);
+          },
           onClosed: function (reason) {
+            if (layer.formSnapshot && layer.formSnapshot.st) {
+              clearFormControlValues(layer.formSnapshot.st.ctls);
+            }
             if (typeof options.onCloseValues === "function") options.onCloseValues(values);
             resolve(reason === "success" ? values : null);
           },
         };
         var st = renderFormContent(layer, options, values, null);
+        layer.formSnapshot = { baseOptions: options, options: options, values: values, st: st, ctx: null };
         active = layer;
         pushLayerHistory(id);
 
         if (typeof options.attachApi === "function") {
           options.attachApi({
             setServerError: setServerError,
+            setFieldValue: function (name, val) {
+              var ctl = st.ctls && st.ctls.find(function (c) { return c.name === name; });
+              if (ctl && typeof ctl.setValue === "function") ctl.setValue(val);
+              values[name] = val;
+            },
             rebuildRadios: function (fieldSpec) {
               // used by F4 target-error refresh
               var fieldsHost = st.fieldsHost;
@@ -1922,6 +2246,9 @@
     cpJalaliIsValidDate: cpJalaliIsValidDate,
     cpCurrentJalaliYear: cpCurrentJalaliYear,
     normalizeLayerError: normalizeLayerError,
+    cpNormalizeOperatorPin: cpNormalizeOperatorPin,
+    cpValidateChangePasswordNewPin: cpValidateChangePasswordNewPin,
+    CHANGE_PIN_NEW_HELP: CHANGE_PIN_NEW_HELP,
     closeAll: function () {
       queue.length = 0;
       if (active) closeActive("cancel", { force: true, skipOpenerFocus: true });

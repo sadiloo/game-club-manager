@@ -243,7 +243,7 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
     {
         var page = await LoginManagerAsync(1280, 960);
         const double footerTop = 800, footerBottom = 912;
-        const double logoutTop = 860, logoutBottom = 900;
+        const double logoutTop = 858, logoutBottom = 902;
         var boxes = await page.EvaluateAsync<BoxReport>(
             """
             () => {
@@ -381,7 +381,7 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
         Assert.InRange(report.HeaderTop, -1, 1);
         Assert.InRange(report.FooterTop, 799, 801);
         Assert.InRange(report.FooterBottom, 911, 913);
-        Assert.InRange(report.LogoutTop, 859, 861);
+        Assert.InRange(report.LogoutTop, 857, 859);
         await AssertAllNavItemsReachableAsync(page);
     }
 

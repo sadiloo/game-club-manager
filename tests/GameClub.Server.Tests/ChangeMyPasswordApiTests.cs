@@ -71,6 +71,35 @@ public sealed class ChangeMyPasswordApiTests(GameClubWebApplicationFactory facto
     }
 
     [Fact]
+    public async Task T_API_5a_pin_too_long_returns_pin_too_long_message()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var longPin = new string('a', 33);
+        var res = await PostChangePasswordAsync(mgr, "1234", longPin);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pin_too_long", body.GetProperty("code").GetString());
+        Assert.Equal("newPin", body.GetProperty("field").GetString());
+        Assert.Equal("رمز جدید نباید بیشتر از ۳۲ نویسه باشد.", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task T_API_5b_pin_invalid_chars_returns_pin_invalid_chars_message()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await PostChangePasswordAsync(mgr, "1234", "ab 12");
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pin_invalid_chars", body.GetProperty("code").GetString());
+        Assert.Equal("newPin", body.GetProperty("field").GetString());
+        Assert.Equal(
+            "رمز جدید فقط می‌تواند شامل حروف انگلیسی و اعداد باشد. حرف فارسی، فاصله و علامت‌ها مجاز نیستند.",
+            body.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task T_API_5_weak_new_pin_returns_400_with_new_pin_field()
     {
         await S3TestHelpers.ResetAsync(factory);

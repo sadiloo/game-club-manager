@@ -72,8 +72,7 @@ public sealed class OperatorChangePasswordService(
     {
         if (string.IsNullOrEmpty(currentPin))
         {
-            await RecordWrongCurrentAsync(userSnapshot, username, remoteIp, now, ct).ConfigureAwait(false);
-            ThrowCurrentInvalid();
+            throw FieldError("currentPin", "pin_required", "رمز فعلی را وارد کنید.");
         }
 
         var verifyUser = new OperatorUserEntity { Id = userSnapshot.Id, Username = userSnapshot.Username };
@@ -123,9 +122,9 @@ public sealed class OperatorChangePasswordService(
 
     private static string ValidateNewPin(string? currentPin, string? newPin)
     {
-        if (string.IsNullOrWhiteSpace(newPin))
+        if (string.IsNullOrEmpty(newPin))
         {
-            throw FieldError("newPin", "pin_required", OperatorPinPolicy.PinRequiredMessage);
+            throw FieldError("newPin", "pin_required", "رمز جدید را وارد کنید.");
         }
 
         var normalized = OperatorPinPolicy.Normalize(newPin);
@@ -234,8 +233,15 @@ public sealed class OperatorChangePasswordService(
     private static ApiException MapPinCode(string code, string field)
         => code switch
         {
+            "pin_required" when field == "currentPin" => FieldError(field, code, "رمز فعلی را وارد کنید."),
+            "pin_required" when field == "newPin" => FieldError(field, code, "رمز جدید را وارد کنید."),
+            "pin_too_short" => FieldError(field, code, "رمز جدید باید دست‌کم ۴ نویسه باشد."),
+            "pin_too_long" => FieldError(field, code, "رمز جدید نباید بیشتر از ۳۲ نویسه باشد."),
+            "pin_invalid_chars" => FieldError(
+                field,
+                code,
+                "رمز جدید فقط می‌تواند شامل حروف انگلیسی و اعداد باشد. حرف فارسی، فاصله و علامت‌ها مجاز نیستند."),
             "pin_weak" => FieldError(field, code, "این رمز ساده است و پذیرفته نمی‌شود."),
-            "pin_length" when field == "newPin" => FieldError(field, "pin_too_short", "رمز جدید باید دست‌کم ۴ نویسه باشد."),
             _ => FieldError(field, code, OperatorPinPolicy.PinLengthMessage),
         };
 }

@@ -64,9 +64,9 @@ public sealed class ChangeMyPasswordPlaywrightTests(GameClubWebApplicationFactor
         var page = await _panel!.LoginAsync("manager", "1234");
         await page.SetViewportSizeAsync(1280, 960);
         await page.ClickAsync("#changeMyPasswordBtn");
-        await page.GetByLabel("رمز فعلی").FillAsync("0000");
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("0000");
         await page.GetByLabel("رمز جدید", new() { Exact = true }).FillAsync("8590");
-        await page.GetByLabel("تکرار رمز جدید").FillAsync("8590");
+        await page.GetByLabel("تکرار رمز جدید", new() { Exact = true }).FillAsync("8590");
         await page.ClickAsync("button[data-cp=\"primary\"]");
         await page.WaitForSelectorAsync(".cp-panel .cp-field-error");
         var err = await page.Locator(".cp-panel .cp-field-error").First.TextContentAsync();
@@ -87,7 +87,7 @@ public sealed class ChangeMyPasswordPlaywrightTests(GameClubWebApplicationFactor
         if (!manager) return;
         Assert.Equal(1, await page.Locator("#changeMyPasswordMobileBtn + .cp-more-theme-row").CountAsync());
         await page.ClickAsync("#changeMyPasswordMobileBtn");
-        await page.GetByLabel("رمز فعلی").WaitForAsync();
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).WaitForAsync();
     }
 
     [Fact]
@@ -191,6 +191,117 @@ public sealed class ChangeMyPasswordPlaywrightTests(GameClubWebApplicationFactor
         for (int i = 0; i < before.Length; i++)
             Assert.InRange(Math.Abs(before[i] - after[i]), 0, 1);
         await PanelSidebarOverlapE2eTests.AssertAllNavItemsReachableAsync(page);
+    }
+
+    [Fact]
+    public async Task T_UI_12_empty_submit_shows_locked_field_empty_messages()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        await page.ClickAsync("#changeMyPasswordBtn");
+        await page.GetByRole(AriaRole.Button, new() { Name = "ذخیرهٔ رمز جدید", Exact = true }).ClickAsync();
+        var errors = await page.Locator(".cp-panel .cp-field-error").AllTextContentsAsync();
+        Assert.Contains(errors, e => e.Contains("رمز فعلی را وارد کنید."));
+        Assert.Contains(errors, e => e.Contains("رمز جدید را وارد کنید."));
+        Assert.Contains(errors, e => e.Contains("رمز جدید را دوباره وارد کنید."));
+        Assert.Equal(0, await page.Locator(".cp-server-error").CountAsync());
+    }
+
+    [Fact]
+    public async Task T_UI_13_wrong_current_shows_only_field_error_and_clears_current_pin()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        await page.ClickAsync("#changeMyPasswordBtn");
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("0000");
+        await page.GetByLabel("رمز جدید", new() { Exact = true }).FillAsync("8590");
+        await page.GetByLabel("تکرار رمز جدید", new() { Exact = true }).FillAsync("8590");
+        await page.GetByRole(AriaRole.Button, new() { Name = "ذخیرهٔ رمز جدید", Exact = true }).ClickAsync();
+        await page.WaitForSelectorAsync(".cp-panel .cp-field-error");
+        Assert.Equal(0, await page.Locator(".cp-server-error").CountAsync());
+        Assert.Equal("", await page.GetByLabel("رمز فعلی", new() { Exact = true }).InputValueAsync());
+    }
+
+    [Fact]
+    public async Task T_UI_14_client_blocks_short_new_pin_without_post()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        var posts = 0;
+        await page.RouteAsync("**/api/operator/auth/change-password", async route =>
+        {
+            posts++;
+            await route.ContinueAsync();
+        });
+        await page.ClickAsync("#changeMyPasswordBtn");
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("1234");
+        await page.GetByLabel("رمز جدید", new() { Exact = true }).FillAsync("Ab1");
+        await page.GetByLabel("تکرار رمز جدید", new() { Exact = true }).FillAsync("Ab1");
+        await page.GetByRole(AriaRole.Button, new() { Name = "ذخیرهٔ رمز جدید", Exact = true }).ClickAsync();
+        await page.WaitForSelectorAsync(".cp-panel .cp-field-error");
+        var err = await page.Locator(".cp-panel .cp-field-error").First.TextContentAsync();
+        Assert.Contains("۴ نویسه", err ?? "");
+        Assert.Equal(0, posts);
+    }
+
+    [Fact]
+    public async Task T_UI_15_escape_with_data_shows_discard_confirm()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        await page.ClickAsync("#changeMyPasswordBtn");
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("1234");
+        await page.Keyboard.PressAsync("Escape");
+        await page.WaitForSelectorAsync(".cp-title");
+        Assert.Equal("تغییرات ذخیره نشده است", (await page.Locator(".cp-title").TextContentAsync())?.Trim());
+        await page.GetByRole(AriaRole.Button, new() { Name = "ادامهٔ ویرایش", Exact = true }).ClickAsync();
+        Assert.Equal("1234", await page.GetByLabel("رمز فعلی", new() { Exact = true }).InputValueAsync());
+    }
+
+    [Fact]
+    public async Task T_UI_16_submit_busy_shows_saving_label_and_spinner()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        await page.RouteAsync("**/api/operator/auth/change-password", async route =>
+        {
+            await Task.Delay(400);
+            await route.ContinueAsync();
+        });
+        await page.ClickAsync("#changeMyPasswordBtn");
+        await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("1234");
+        await page.GetByLabel("رمز جدید", new() { Exact = true }).FillAsync("8590");
+        await page.GetByLabel("تکرار رمز جدید", new() { Exact = true }).FillAsync("8590");
+        await page.GetByRole(AriaRole.Button, new() { Name = "ذخیرهٔ رمز جدید", Exact = true }).ClickAsync();
+        var primary = page.Locator("button[data-cp=\"primary\"]");
+        await primary.WaitForAsync(new() { State = WaitForSelectorState.Visible });
+        Assert.Contains("در حال ذخیره", await primary.TextContentAsync() ?? "");
+        Assert.Equal(1, await primary.Locator(".cp-btn-spinner").CountAsync());
+    }
+
+    [Fact]
+    public async Task T_UI_17_sidebar_key_button_has_svg_without_mask_clip()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        Assert.Equal(1, await page.Locator("#changeMyPasswordBtn svg").CountAsync());
+        var mask = await page.Locator("#changeMyPasswordBtn").EvaluateAsync<string>(
+            "el => getComputedStyle(el).maskImage + '|' + getComputedStyle(el).webkitMaskImage");
+        Assert.DoesNotContain("url(", mask);
+    }
+
+    [Fact]
+    public async Task T_UI_18_form_includes_account_line_and_password_toggles()
+    {
+        var page = await _panel!.LoginAsync("manager", "1234");
+        await page.SetViewportSizeAsync(1280, 960);
+        await page.ClickAsync("#changeMyPasswordBtn");
+        Assert.Contains("حساب شما:", await page.Locator(".change-pin-account").TextContentAsync() ?? "");
+        Assert.Equal(1, await page.GetByRole(AriaRole.Button, new() { Name = "نمایش رمز فعلی" }).CountAsync());
+        Assert.Equal(1, await page.GetByRole(AriaRole.Button, new() { Name = "نمایش رمز جدید" }).CountAsync());
+        Assert.Equal(1, await page.GetByRole(AriaRole.Button, new() { Name = "نمایش تکرار رمز جدید" }).CountAsync());
+        Assert.Equal("current-password",
+            await page.GetByLabel("رمز فعلی", new() { Exact = true }).GetAttributeAsync("autocomplete"));
     }
 
     [Theory]
