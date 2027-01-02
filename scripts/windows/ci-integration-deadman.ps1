@@ -44,11 +44,39 @@ function Get-NewestVstestDiagLastLine([string]$dir) {
     }
 }
 
+function Get-LastVstestConsoleProgressLine([string]$repoRoot) {
+    $artifactRoot = if ($env:GITHUB_WORKSPACE) { $env:GITHUB_WORKSPACE } else { $repoRoot }
+    $consoleLog = Join-Path $artifactRoot "artifacts/kiosk-windows-pc-internet-firewall-console.log"
+    if (-not (Test-Path $consoleLog)) { return "" }
+    try {
+        $lines = Get-Content -Path $consoleLog -Tail 40 -ErrorAction SilentlyContinue | Where-Object {
+            $_ -match '\[(PASS|FAIL|SKIP)\]' -or $_ -match '^\s*Passed ' -or $_ -match 'CI_PHASE_PROGRESS'
+        }
+        if (-not $lines -or $lines.Count -eq 0) { return "" }
+        return [string]$lines[-1]
+    } catch {
+        return ""
+    }
+}
+
 function Write-HeartbeatLine {
     $utc = (Get-Date).ToUniversalTime().ToString("u")
     $phaseTail = Get-LastLineOfFile -path $PhaseLogPath
     $diagTail = Get-NewestVstestDiagLastLine -dir $LogDir
-    $line = "HEARTBEAT utc=$utc lastPhase=$phaseTail lastDiag=$diagTail"
+    $vstestTail = ""
+    $phaseText = ""
+    if (Test-Path $PhaseLogPath) {
+        $phaseText = [string]::Join("`n", @(Get-Content -Path $PhaseLogPath -Tail 200 -ErrorAction SilentlyContinue))
+    }
+    $fwOpen = ($phaseText -match 'START dotnet-test-pc-internet-firewall') -and ($phaseText -notmatch 'END dotnet-test-pc-internet-firewall')
+    if ($fwOpen) {
+        $vstestTail = Get-LastVstestConsoleProgressLine -repoRoot $deadmanRepoRoot
+    }
+    $line = if ([string]::IsNullOrWhiteSpace($vstestTail)) {
+        "HEARTBEAT utc=$utc lastPhase=$phaseTail lastDiag=$diagTail"
+    } else {
+        "HEARTBEAT utc=$utc lastPhase=$phaseTail lastVstest=$vstestTail lastDiag=$diagTail"
+    }
     try { Add-Content -Path $HeartbeatLogPath -Value $line -Encoding UTF8 } catch { }
     Write-Host $line
 }
@@ -65,10 +93,40 @@ function Stop-CiDeadmanProcessTargets {
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
         if ($protected.Contains($_.Id)) { return $false }
         $n = $_.ProcessName
-        return ($n -eq "dotnet") -or ($n -like "testhost*") -or ($n -like "GameClub*") -or ($n -like "*Guard*") -or ($n -like "Kiosk*")
+        return ($n -eq "dotnet") -or ($n -like "testhost*") -or ($n -like "GameClub*") -or ($n -like "*Guard*") -or ($n -like "Kiosk*") `
+            -or ($n -eq "powershell") -or ($n -eq "pwsh")
     } | ForEach-Object {
         & taskkill.exe /T /F /PID $_.Id 2>$null | Out-Null
     }
+}
+
+function Invoke-CiDeadmanFirewallRestoreBounded {
+    param(
+        [string]$RepoRoot,
+        [string]$LogDir,
+        [string]$FirewallLog,
+        [int]$TimeoutSec = 120
+    )
+    $restoreScript = Join-Path $PSScriptRoot "ci-firewall-restore.ps1"
+    $firewallConsole = Join-Path $RepoRoot "scripts/ci/WinHarnessFirewallConsole.ps1"
+    $job = Start-Job -ArgumentList $firewallConsole, $restoreScript, $LogDir, $FirewallLog -ScriptBlock {
+        param($consolePath, $restorePath, $innerLogDir, $innerFirewallLog)
+        $ErrorActionPreference = "Continue"
+        . $consolePath
+        . $restorePath
+        Save-CiFirewallInitialState -LogDir $innerLogDir | Out-Null
+        Invoke-CiFirewallRestore -LogDir $innerLogDir -FirewallLog $innerFirewallLog
+        Write-CiFirewallEvidence -Path $innerFirewallLog -Label "deadman"
+    }
+    $waited = Wait-Job -Job $job -Timeout $TimeoutSec
+    if (-not $waited) {
+        Write-SupervisorLog "deadman firewall restore timed out after ${TimeoutSec}s; stopping job"
+        Stop-Job -Job $job -Force -ErrorAction SilentlyContinue
+        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+        return
+    }
+    Receive-Job -Job $job -ErrorAction SilentlyContinue | ForEach-Object { Write-SupervisorLog $_ }
+    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
 }
 
 $deadlineUtc = [datetime]::Parse($DeadlineUtcIso, $null, [Globalization.DateTimeStyles]::RoundtripKind)
@@ -90,13 +148,11 @@ while ($true) {
         Write-SupervisorLog $markerMsg
         try { Add-Content -Path $MarkerPath -Value $markerMsg -Encoding UTF8 } catch { }
         try { Add-Content -Path $PhaseLogPath -Value $markerMsg -Encoding UTF8 } catch { }
+        Stop-CiDeadmanProcessTargets
         try {
-            Save-CiFirewallInitialState -LogDir $LogDir | Out-Null
-            Invoke-CiFirewallRestore -LogDir $LogDir -FirewallLog $firewallLog
-            Write-CiFirewallEvidence -Path $firewallLog -Label "deadman"
+            Invoke-CiDeadmanFirewallRestoreBounded -RepoRoot $deadmanRepoRoot -LogDir $LogDir -FirewallLog $firewallLog -TimeoutSec 120
             Write-CiEgressToLogs -FirewallLog $firewallLog -WritePhase { param($l) Add-Content -Path $PhaseLogPath -Value ("{0:u}  {1}" -f (Get-Date), $l) -Encoding UTF8 }
         } catch { }
-        Stop-CiDeadmanProcessTargets
         exit 124
     }
 

@@ -17,6 +17,13 @@ if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
 $logDir = Join-Path $artifactDir "kiosk-windows-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
+. (Join-Path $repoRoot "scripts/windows/ci-gameclub-testhost-stop.ps1")
+Stop-CiOrphanedGameClubTestHostProcesses -Reason "wpf-stability-pre-build"
+if ($env:GAMECLUB_SERVER_PID -match '^\d+$') {
+    Stop-CiGameClubTestHostProcessTree -processId ([int]$env:GAMECLUB_SERVER_PID)
+}
+Remove-Item Env:GAMECLUB_SERVER_PID -ErrorAction SilentlyContinue
+
 $runs = 20
 if ($env:WPF_STABILITY_RUNS -match '^\d+$') {
     $runs = [int]$env:WPF_STABILITY_RUNS

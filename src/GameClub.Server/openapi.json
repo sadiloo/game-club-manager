@@ -660,6 +660,50 @@
         "security": []
       }
     },
+    "/api/operator/auth/change-password": {
+      "post": {
+        "tags": [
+          "OperatorAuth"
+        ],
+        "summary": "POST /api/operator/auth/change-password",
+        "security": [{ "OperatorSession": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["currentPin", "newPin"],
+                "properties": {
+                  "currentPin": { "type": "string", "writeOnly": true },
+                  "newPin": { "type": "string", "writeOnly": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "Error codes: `current_pin_invalid`, `pin_*`, `pin_same_as_current`."
+          },
+          "401": {
+            "description": "Unauthenticated operator session (middleware may return plain text \"Operator login required.\"). Error codes: `auth`."
+          },
+          "403": {
+            "description": "Error codes: `forbidden`."
+          },
+          "409": {
+            "description": "Error codes: `password_change_conflict`."
+          },
+          "429": {
+            "description": "Error codes: `password_change_locked`."
+          }
+        }
+      }
+    },
     "/api/operator/setup/status": {
       "get": {
         "tags": [

@@ -23,6 +23,11 @@ public sealed class OperatorPrepaidService(
             throw new ApiException(StatusCodes.Status409Conflict, "prepaid_exists", "Session already has prepaid booking.");
         }
 
+        if (minutes <= 0)
+        {
+            throw new ApiException(StatusCodes.Status400BadRequest, "invalid_minutes", "Prepaid minutes must be positive.");
+        }
+
         var snapshot = await rates.LoadSnapshotAsync(session.RateCardSnapshotId, ct);
         var seg = session.Segments.OrderBy(s => s.StartUtc).First();
         var start = TimeMapping.ToTehran(session.StartedAtUtc);

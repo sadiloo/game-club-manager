@@ -150,6 +150,7 @@ function defaultHandler(loginUser, opts = {}) {
     if (req.method === "GET" && /\/invoices\/\d+$/.test(req.url)) {
       if (opts.failInvoice) return errRes(FG_FAIL_MSG);
       return jsonRes({
+        number: Number(req.url.split("/").pop()),
         timeGrossToman: 1000,
         buffetGrossToman: 0,
         servicesGrossToman: 0,

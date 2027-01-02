@@ -76,6 +76,24 @@ function Assert-CiPostgresHarnessPort {
     }
 }
 
+function Wait-CiHarnessPostgresPortReady {
+    param(
+        [int]$Port = 55432,
+        [int]$TimeoutSec = 300,
+        [int]$PollMs = 2000
+    )
+    if ($TimeoutSec -le 0) { return $false }
+    if ($PollMs -le 0) { $PollMs = 2000 }
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-CiPostgresPortListening -Port $Port) {
+            return $true
+        }
+        Start-Sleep -Milliseconds $PollMs
+    }
+    return $false
+}
+
 function Test-CiGameClubTestDatabasePolicy {
     param([string]$ConnectionString)
     if ([string]::IsNullOrWhiteSpace($ConnectionString)) {

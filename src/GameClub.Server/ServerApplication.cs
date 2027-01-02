@@ -182,6 +182,8 @@ public static class ServerApplication
         builder.Services.AddHostedService<PanelLoginIpLockSettingsBootstrap>();
         builder.Services.AddSingleton<OperatorSessionRevocationStore>();
         builder.Services.AddScoped<OperatorAuthService>();
+        builder.Services.AddScoped<OperatorChangePasswordService>();
+        builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<OperatorUserService>();
         builder.Services.AddScoped<OperatorUserAdminService>();
         builder.Services.AddScoped<OperatorStationAdminService>();

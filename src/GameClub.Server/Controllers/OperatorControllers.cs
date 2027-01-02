@@ -11,15 +11,19 @@ namespace GameClub.Server.Controllers;
 
 [ApiController]
 [Route("api/operator/auth")]
-public sealed class OperatorAuthController(OperatorAuthService auth) : ControllerBase
+public sealed class OperatorAuthController(
+    OperatorAuthService auth,
+    OperatorChangePasswordService changePassword) : ControllerBase
 {
     public sealed record LoginRequest(string Username, string Pin);
+
+    public sealed record ChangePasswordRequest(string CurrentPin, string NewPin);
 
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest body, CancellationToken ct)
     {
         var user = await auth.LoginAsync(body.Username, body.Pin, HttpContext.Connection.RemoteIpAddress, ct);
-        var issued = auth.IssueSession(user.Id);
+        var issued = auth.IssueSession(user.Id, user.AuthEpoch);
         Response.Cookies.Append(
             OperatorSessionMiddleware.CookieName,
             issued.Token,
@@ -31,6 +35,25 @@ public sealed class OperatorAuthController(OperatorAuthService auth) : Controlle
                 MaxAge = issued.Lifetime,
             });
         return Ok(new { user.Id, user.Username, role = user.Role.ToString() });
+    }
+
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest body, CancellationToken ct)
+    {
+        var issued = await changePassword.ChangeOwnPinAsync(body.CurrentPin, body.NewPin, ct);
+        Response.Headers.CacheControl = "no-store";
+
+        Response.Cookies.Append(
+            OperatorSessionMiddleware.CookieName,
+            issued.Token,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Lax,
+                Path = "/",
+                MaxAge = issued.Lifetime,
+            });
+        return NoContent();
     }
 
     [HttpPost("logout")]
@@ -484,12 +507,12 @@ public sealed class OperatorPanelController(
                 body.CategoryId,
                 body.Name,
                 body.Kind,
-                OperatorStrictMoneyJson.ParseMoney(body.UnitPriceToman),
+                OperatorCatalogService.ParseCatalogPrice(body.UnitPriceToman),
                 body.StockQuantity,
                 body.LowStockWarningThreshold,
                 body.Reactivate),
             ct);
-        return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
+        return Ok(new { item.Id, item.Name, kind = item.Kind.ToString(), unitPriceToman = item.Kind == CatalogProductKind.ServiceCustom ? (long?)null : item.UnitPriceToman, item.StockQuantity, item.LowStockWarningThreshold });
     }
 
     public sealed record PutCatalogItemRequest(

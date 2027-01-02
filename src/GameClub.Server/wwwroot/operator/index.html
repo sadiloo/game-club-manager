@@ -398,24 +398,77 @@
     #appHeader { display: flex; justify-content: space-between; align-items: center; padding: 16px 12px 8px; flex-wrap: nowrap; }
     #navMenu { display: flex; flex-direction: column; gap: 4px; }
     @media (min-width: 1024px) {
+      /* Desktop shell: #app is viewport-tall; sidebar column rows header / scrollable menu / footer band.
+         Main content scrolls in #appMainScroll (not the window). Footer band height follows #navSidebarFooter
+         (+ 48px margin below), not a fixed pixel reservation, so a taller footer in 065 still fits. */
+      #app:not(.hidden) {
+        height: 100dvh;
+        max-height: 100dvh;
+        overflow: hidden;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        align-items: stretch;
+        align-content: stretch;
+      }
       #app > #appHeader {
-        position: fixed;
-        top: 0;
-        right: 0;
+        position: static;
+        grid-column: 1;
+        grid-row: 1;
         width: 240px;
         box-sizing: border-box;
         z-index: 2;
         padding: 14px 12px 8px;
         background: var(--cp-sidebar);
       }
+      #navSidebarUser {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 216px;
+        height: 48px;
+        box-sizing: border-box;
+        padding: 0 4px;
+      }
+      #navSidebarUser .nav-sidebar-user-name {
+        flex: 1;
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--cp-text-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #changeMyPasswordBtn {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+        border: 1px solid var(--cp-border-strong);
+        border-radius: var(--cp-radius-md);
+        background: var(--cp-surface2);
+        color: inherit;
+        cursor: pointer;
+        padding: 0;
+        mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2a5 5 0 00-5 5v2H6a2 2 0 00-2 2v11a2 2 0 002 2h12a2 2 0 002-2V11a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm0 2a3 3 0 013 3v2H9V7a3 3 0 013-3zm0 7a2 2 0 011.732 1h-3.464A2 2 0 0112 11z'/%3E%3C/svg%3E");
+        mask-repeat: no-repeat;
+        mask-position: center;
+        mask-size: 20px 20px;
+        -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2a5 5 0 00-5 5v2H6a2 2 0 00-2 2v11a2 2 0 002 2h12a2 2 0 002-2V11a2 2 0 00-2-2h-1V7a5 5 0 00-5-5zm0 2a3 3 0 013 3v2H9V7a3 3 0 013-3zm0 7a2 2 0 011.732 1h-3.464A2 2 0 0112 11z'/%3E%3C/svg%3E");
+        -webkit-mask-repeat: no-repeat;
+        -webkit-mask-position: center;
+        -webkit-mask-size: 20px 20px;
+        background-color: currentColor;
+      }
+      #navSidebarFooter #logoutBtn { width: auto; min-width: 44px; flex: 1; }
       #app > #navMenu {
-        position: fixed;
-        top: 96px;
-        bottom: 72px;
-        right: 0;
+        position: static;
+        grid-column: 1;
+        grid-row: 2;
         width: 240px;
         box-sizing: border-box;
         z-index: 2;
+        align-self: stretch;
+        min-height: 0;
         overflow-y: auto;
         padding: 8px;
         display: flex;
@@ -427,28 +480,25 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
-        position: fixed;
-        bottom: 48px;
-        right: 0;
+        position: static;
+        grid-column: 1;
+        grid-row: 3;
         width: 240px;
         box-sizing: border-box;
         z-index: 2;
+        margin-bottom: 48px;
         padding: 8px 12px;
         background: var(--cp-sidebar);
         border-inline-start: 1px solid var(--cp-border);
       }
       #navSidebarFooter .cp-theme-toggle { width: 100%; }
-      #app > #serverStatusChip {
-        position: fixed;
-        bottom: 0;
-        right: 0;
-        width: 240px;
-        box-sizing: border-box;
-        z-index: 2;
-        padding: 8px 12px 12px;
-        margin: 0;
-        background: var(--cp-sidebar);
-        pointer-events: none;
+      #app > #appMainScroll {
+        grid-column: 2;
+        grid-row: 1 / -1;
+        overflow-y: auto;
+        min-height: 0;
+        max-height: 100%;
+        align-self: stretch;
       }
       #appHeader #logoutBtn { display: none !important; }
     }
@@ -671,7 +721,6 @@
     <nav id="navMenu" class="hidden" aria-label="بخش‌های پنل"></nav>
     <div id="navSidebarFooter">
       <button type="button" class="cp-theme-toggle" data-cp-theme-toggle aria-label="تغییر تم">تم</button>
-      <button id="logoutBtn" type="button" class="btn-secondary" aria-label="خروج از حساب">خروج</button>
     </div>
     <div id="appHeader">
       <div id="appHeaderBrand">
@@ -916,7 +965,7 @@
       <h2>جستجوی فاکتور</h2>
       <label>شماره <input id="invoiceNumber" type="number" /></label>
       <button id="loadInvoiceBtn" type="button">بارگذاری</button>
-      <button id="voidInvoiceBtn" type="button" class="hidden">باطل (مدیر)</button>
+      <button id="voidInvoiceBtn" disabled type="button" class="hidden">باطل (مدیر)</button>
       <div id="voidInvoiceClosedWarning" class="hidden" role="status">این فاکتور قابل ابطال نیست، چون شیفت آن بسته شده است. حساب‌های شیفت بسته‌شده باید بدون تغییر بمانند. راه جایگزین یا استثنایی برای ابطال این فاکتور وجود ندارد.</div>
       <pre id="invoiceDetail"></pre>
     </section>

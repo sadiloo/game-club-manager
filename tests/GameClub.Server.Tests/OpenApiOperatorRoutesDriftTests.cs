@@ -88,7 +88,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             AssertAllRefsResolve(root);
 
             var live = DiscoverLiveOperatorRoutes();
-            Assert.Equal(144, live.Count);
+            Assert.Equal(145, live.Count);
 
             foreach (var tomb in PackageTombstones)
             {
@@ -98,7 +98,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
             Assert.Equal(3, PackageTombstones.Length);
 
             var expected = live.Where(op => !TombstoneSet.Contains(op)).ToHashSet();
-            Assert.Equal(141, expected.Count);
+            Assert.Equal(142, expected.Count);
             Assert.Equal(live.Count, expected.Count + PackageTombstones.Length);
 
             var openapiOps = ExtractOperatorOps(pathsEl);
@@ -118,7 +118,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
                 Assert.DoesNotContain(tomb, openapiOps);
             }
 
-            Assert.Equal(141, openapiOps.Count);
+            Assert.Equal(142, openapiOps.Count);
 
             AssertSecurity(root, pathsEl);
             AssertNonOperatorSnapshot(root, pathsEl);
@@ -135,8 +135,8 @@ public sealed class OpenApiOperatorRoutesDriftTests
         // RED-8 / ADJ-3: identity lock — exclusion list length is part of the contract.
         Assert.Equal(3, PackageTombstones.Length);
         var live = DiscoverLiveOperatorRoutes();
-        Assert.Equal(144, live.Count);
-        Assert.Equal(141, live.Count - PackageTombstones.Length);
+        Assert.Equal(145, live.Count);
+        Assert.Equal(142, live.Count - PackageTombstones.Length);
     }
 
     /// <summary>B1: error responses must list live codes (not bare "Error"); login/correct/#404 coverage.</summary>
@@ -722,6 +722,7 @@ public sealed class OpenApiOperatorRoutesDriftTests
         Set("POST", "/api/operator/payments/{paymentLineId}/reject", "204");
         Set("POST", "/api/operator/catalog/items/{id}/stock-adjust", "204");
         Set("POST", "/api/operator/users/{id}/unlock", "204");
+        Set("POST", "/api/operator/auth/change-password", "204");
         Set("POST", "/api/operator/auth/logout", "204");
         Set("POST", "/api/operator/panel-login-lock/client-ips/unlock", "204");
         Set("DELETE", "/api/operator/game-titles/{id}", "204");

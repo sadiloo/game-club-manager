@@ -414,6 +414,9 @@ public sealed class OperatorUserEntity
     public UserRole Role { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Bumped on self-service PIN change; session tokens with lower epoch are rejected.</summary>
+    public int AuthEpoch { get; set; }
 }
 
 public sealed class RejectedCardToCardEntity

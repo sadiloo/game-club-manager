@@ -352,4 +352,46 @@ public static class ShellSeams
             defaultButton,
             MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
     }
+
+    public static Action<string>? ShellLogWrite { get; set; }
+
+    public static Action<string, string, ToolTipIcon>? BalloonShownForTests { get; set; }
+
+    internal static void WriteShellLog(string message)
+    {
+        var write = ShellLogWrite ?? ShellFileLog.Write;
+        write(message);
+    }
+
+    internal static void ShowAutostartRegistryFailureBalloon()
+    {
+        var text = ShellAutostartCopy.BalloonLine1
+                   + ShellAutostartCopy.BalloonLineSeparator
+                   + ShellAutostartCopy.BalloonLine2;
+        NotifyBalloonTip(5000, ShellAutostartCopy.BalloonTitle, text, ToolTipIcon.Warning);
+    }
+
+    internal static void NotifyBalloonTip(int timeoutMs, string title, string text, ToolTipIcon icon)
+    {
+        var prefixedTitle = "\u200f" + title;
+        var prefixedText = "\u200f" + text;
+        try
+        {
+            if (BalloonShownForTests is not null)
+            {
+                try
+                {
+                    BalloonShownForTests(prefixedTitle, prefixedText, icon);
+                }
+                catch
+                {
+                }
+            }
+
+            ShellTrayHost.CurrentNotifyIcon?.ShowBalloonTip(timeoutMs, prefixedTitle, prefixedText, icon);
+        }
+        catch
+        {
+        }
+    }
 }

@@ -517,7 +517,8 @@ function renderBuffetCategories() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "cat-item";
-      btn.textContent = `${item.name} — ${item.unitPriceToman || "دلخواه"}`;
+      btn.textContent = `${item.name} — ${item.kind === "ServiceCustom" ? "دلخواه" : item.unitPriceToman}`;
+      btn.disabled = item.kind !== "ServiceCustom" && !(item.unitPriceToman > 0);
       btn.onclick = async (ev) => {
         ev.stopPropagation();
         await addCatalogLine(item);
@@ -1198,6 +1199,7 @@ function stopOperatorSessionActivity() {
 }
 
 function showLoginAfterSessionEnd(showExpiryBanner) {
+  invalidateInvoice();
   stopOperatorSessionActivity();
   if (typeof navTeardown === "function") navTeardown();
   document.getElementById("app").classList.add("hidden");
@@ -1961,18 +1963,15 @@ async function onTileClick(t) {
   } else {
     renderCustomerChip(t.linkedCustomer);
   }
-  const groupKind = t.groupKind ?? "";
-  const isPcStation =
-    groupKind === "Pc" ||
-    groupKind === "1" ||
-    (t.groupId || "").startsWith("pc");
+  const isPcStation = t.groupKind === "Pc";
   const isPlayingPc = isPcStation && (t.status === "Playing" || t.status === "Open");
+  const consoleOnly = ss14IsConsoleTile(t);
   document.getElementById("pauseBtn").classList.toggle("hidden", !(!isPcStation && t.status === "Playing"));
   document.getElementById("resumeBtn").classList.toggle("hidden", !(!isPcStation && t.status === "Paused"));
-  document.getElementById("prepaidDurationBtn").classList.toggle("hidden", isPlayingPc || isPcStation);
-  document.getElementById("prepaidAmountBtn").classList.toggle("hidden", isPlayingPc || isPcStation);
-  document.getElementById("playerCountBtn").classList.toggle("hidden", isPcStation);
-  document.getElementById("playerCountSelect").parentElement.classList.toggle("hidden", isPcStation);
+  document.getElementById("prepaidDurationBtn").classList.toggle("hidden", !consoleOnly);
+  document.getElementById("prepaidAmountBtn").classList.toggle("hidden", !consoleOnly);
+  document.getElementById("playerCountBtn").classList.toggle("hidden", !consoleOnly);
+  document.getElementById("playerCountSelect").parentElement.classList.toggle("hidden", !consoleOnly);
   document.getElementById("forceLogoutBtn").classList.toggle("hidden", !isPlayingPc);
   document.getElementById("openBillBtn").classList.toggle("hidden", isPcStation);
   const transferVisible = t.status === "Playing" || t.status === "Paused";
@@ -1980,7 +1979,7 @@ async function onTileClick(t) {
   document.getElementById("transferFaultWrap").classList.toggle("hidden", !transferVisible);
   document.getElementById("transferFaultChk").checked = false;
   if (typeof ss14RefreshSessionGameUi === "function") {
-    ss14RefreshSessionGameUi(t, isPcStation);
+    ss14RefreshSessionGameUi(t);
   }
   if (typeof ss14FilterPlayerCountSelect === "function") {
     ss14FilterPlayerCountSelect(t);
@@ -2447,6 +2446,17 @@ document.getElementById("cancelBillBtn").onclick = async () => {
 };
 
 var voidInvoiceLoaded = null;
+let invoiceVersion = 0;
+let voidBusy = false;
+function invalidateInvoice() {
+  invoiceVersion++;
+  voidInvoiceLoaded = null;
+  document.getElementById("invoiceDetail").textContent = "";
+  refreshVoidInvoiceUi(null);
+}
+function invoiceInput() {
+  return document.getElementById("invoiceNumber").value.trim();
+}
 
 function refreshVoidInvoiceUi(inv) {
   const btn = document.getElementById("voidInvoiceBtn");
@@ -2459,21 +2469,30 @@ function refreshVoidInvoiceUi(inv) {
     btn.setAttribute("aria-describedby", "voidInvoiceClosedWarning");
   } else {
     warn.classList.add("hidden");
-    btn.disabled = false;
+    btn.disabled = voidBusy || !inv || inv.readOnly || inv.status === "void" ||
+      (currentRole !== "Manager" && currentRole !== "Owner");
     btn.removeAttribute("aria-describedby");
   }
 }
 
-document.getElementById("invoiceNumber")?.addEventListener("change", () => {
-  voidInvoiceLoaded = null;
-  refreshVoidInvoiceUi(null);
-  const warn = document.getElementById("voidInvoiceClosedWarning");
-  if (warn) warn.classList.add("hidden");
-});
+for (const event of ["input", "change"]) {
+  document.getElementById("invoiceNumber").addEventListener(event, invalidateInvoice);
+}
 
 document.getElementById("loadInvoiceBtn").onclick = async () => {
-  const n = document.getElementById("invoiceNumber").value;
-  const inv = await api(`/api/operator/invoices/${n}`);
+  invalidateInvoice();
+  const version = invoiceVersion;
+  const n = invoiceInput();
+  if (!/^[0-9]+$/.test(n)) return showError("شمارهٔ فاکتور را وارد کنید.");
+  let inv;
+  try {
+    inv = await api(`/api/operator/invoices/${n}`, { suppressError: true });
+  } catch (e) {
+    if (version === invoiceVersion) showError(String(e.message || e));
+    return;
+  }
+  if (version !== invoiceVersion || invoiceInput() !== n) return;
+  if (String(inv.number) !== n) return showError("شمارهٔ فاکتور مطابقت ندارد.");
   voidInvoiceLoaded = inv;
   refreshVoidInvoiceUi(inv);
   const writeOff = inv.writeOffToman ?? 0;
@@ -2485,23 +2504,21 @@ document.getElementById("loadInvoiceBtn").onclick = async () => {
 };
 
 document.getElementById("voidInvoiceBtn").onclick = async () => {
-  const n = String(document.getElementById("invoiceNumber").value ?? "").trim();
-  if (!n) {
-    showError("شمارهٔ فاکتور را وارد کنید.");
-    return;
-  }
-  let inv = voidInvoiceLoaded;
+  const inv = voidInvoiceLoaded;
+  if (!inv || voidBusy || document.getElementById("voidInvoiceBtn").disabled) return;
+  const n = String(inv.number);
+  if (n !== invoiceInput()) return invalidateInvoice();
+  voidBusy = true;
+  refreshVoidInvoiceUi(inv);
   try {
-    inv = await api(`/api/operator/invoices/${n}`, { suppressError: true });
-    voidInvoiceLoaded = inv;
-    refreshVoidInvoiceUi(inv);
-  } catch (e) {
-    showError(String(e.message || e));
-    return;
+    await confirmLoadedVoid(inv, n);
+  } finally {
+    voidBusy = false;
+    refreshVoidInvoiceUi(voidInvoiceLoaded);
   }
-  if (inv.closeRecordId != null) {
-    return;
-  }
+};
+
+async function confirmLoadedVoid(inv, n) {
   const fields = [
     {
       kind: "textarea",
@@ -2534,6 +2551,7 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
     fields,
     onSubmit: async (vals) => {
       if (voidSubmitted) return;
+      if (inv !== voidInvoiceLoaded || n !== invoiceInput()) throw new Error("فاکتور را دوباره بارگذاری کنید.");
       voidSubmitted = true;
       const reason = String(vals.reason ?? "").trim();
       const body = { reason };
@@ -2549,12 +2567,11 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
       } catch (e) {
         voidSubmitted = false;
         if (e.status === 409 && e.code === "invoice_in_closed_period") {
-          voidInvoiceLoaded = await api(`/api/operator/invoices/${n}`, { suppressError: true });
-          refreshVoidInvoiceUi(voidInvoiceLoaded);
+          const updated = await api(`/api/operator/invoices/${n}`, { suppressError: true });
+          if (inv === voidInvoiceLoaded) voidInvoiceLoaded = updated;
           closedPeriodMorph = true;
           return;
         }
-        showError(String(e.message || e));
         throw e;
       }
     },
@@ -2568,11 +2585,11 @@ document.getElementById("voidInvoiceBtn").onclick = async () => {
     });
     return;
   }
-  if (values == null) return;
+  if (values == null || inv !== voidInvoiceLoaded) return;
   document.getElementById("invoiceDetail").textContent = "باطل شد.";
   voidInvoiceLoaded = null;
   refreshVoidInvoiceUi(null);
-};
+}
 
 async function refreshPendingWalletTopups() {
   const ul = document.getElementById("pendingWalletList");
@@ -4470,8 +4487,7 @@ async function refreshCafeSettingsUi() {
 
 // --- SS-14 game tariff ---
 function ss14IsConsoleTile(t) {
-  const gk = t?.groupKind ?? "";
-  return !(gk === "Pc" || gk === "1" || String(t?.groupId || "").startsWith("pc"));
+  return t?.groupKind === "Console";
 }
 
 let ss14GamePickerEl = null;
@@ -4626,9 +4642,9 @@ async function ss14FilterPlayerCountSelect(tile) {
   }
 }
 
-function ss14RefreshSessionGameUi(tile, isPcStation) {
+function ss14RefreshSessionGameUi(tile) {
   const { btn, label } = ss14EnsureSessionGameControls();
-  const show = !isPcStation && (tile.status === "Playing" || tile.status === "Paused");
+  const show = ss14IsConsoleTile(tile) && (tile.status === "Playing" || tile.status === "Paused");
   btn.classList.toggle("hidden", !show);
   label.classList.toggle("hidden", !show);
   label.textContent = tile.currentGameTitleName
@@ -9028,25 +9044,25 @@ async function w2BuffetOpenForm(existing) {
         name: "kind",
         label: "نوع",
         items: [
-          { id: "Stocked", title: "موجودی‌دار" },
-          { id: "Service", title: "خدمت" },
+          { id: existing?.kind === "Unstocked" ? "Unstocked" : "Stocked", title: "کالا" },
+          { id: existing?.kind === "ServiceCustom" ? "ServiceCustom" : "ServiceFixed", title: "خدمت" },
         ],
         value: existing?.kind || "Stocked",
       },
-      { kind: "money", name: "unitPriceToman", label: "قیمت", value: existing?.unitPriceToman ?? "" },
-      { kind: "number", name: "stockQuantity", label: "موجودی", value: existing?.stockQuantity ?? "" },
-      { kind: "number", name: "lowStockWarningThreshold", label: "آستانه کمبود", value: existing?.lowStockWarningThreshold ?? "" },
+      { kind: "money", name: "unitPriceToman", label: "قیمت", positive: true, visibleWhen: v => v.kind !== "ServiceCustom", value: existing?.unitPriceToman ?? "" },
+      { kind: "number", name: "stockQuantity", label: "موجودی", min: 0, max: 2147483647, visibleWhen: v => v.kind === "Stocked", value: existing?.stockQuantity ?? "" },
+      { kind: "number", name: "lowStockWarningThreshold", label: "آستانه کمبود", min: 0, max: 2147483647, visibleWhen: v => v.kind === "Stocked", value: existing?.lowStockWarningThreshold ?? "" },
     ],
     onSubmit: async function (values) {
       var payload = {
         categoryId: values.categoryId,
         name: values.name,
         kind: values.kind,
-        unitPriceToman: Number(values.unitPriceToman || 0),
+        unitPriceToman: values.kind === "ServiceCustom" ? null : values.unitPriceToman,
       };
       if (values.kind === "Stocked") {
-        payload.stockQuantity = Number(values.stockQuantity || 0);
-        payload.lowStockWarningThreshold = Number(values.lowStockWarningThreshold || 0);
+        payload.stockQuantity = values.stockQuantity;
+        payload.lowStockWarningThreshold = values.lowStockWarningThreshold;
       }
       if (existing && existing.isActive === false) payload.reactivate = true;
       await api("/api/operator/catalog/items/" + encodeURIComponent(values.id), {
@@ -9117,7 +9133,7 @@ function w2RenderBuffetUi(host) {
     var title = document.createElement("span");
     title.textContent = it.name || it.id;
     row.appendChild(title);
-    if (it.kind === "ServiceFixed" || it.kind === "ServiceCustom" || it.kind === "Unstocked") {
+    if (it.kind === "ServiceFixed" || it.kind === "ServiceCustom") {
       var svc = document.createElement("span");
       svc.className = "w2-group-pill";
       svc.textContent = "خدمت";
@@ -9200,14 +9216,16 @@ async function w2OpenStartSession(tile) {
     else await api("/api/operator/stations/" + encodeURIComponent(tile.id) + "/start", { method: "POST" });
     return;
   }
-  var isPc = tile.groupKind === "Pc" || String(tile.groupId || "").indexOf("pc-") === 0;
+  var isPc = tile.groupKind === "Pc";
+  // Tables also use player count and mode for the initial tariff.
+  var hasStartRates = ss14IsConsoleTile(tile) || tile.groupKind === "TimedTable";
   var quoteGen = 0;
   var quoteEl = null;
   var startDisabled = false;
   var sheetApi = null;
   var fields = [];
   var consoleStartDefer = null;
-  if (!isPc) {
+  if (hasStartRates) {
     fields.push({
       kind: "radios",
       name: "playerCount",
@@ -9245,7 +9263,7 @@ async function w2OpenStartSession(tile) {
       stationDisplayName(tile) +
       " · " +
       (tile.groupDisplayName || tile.groupId || "") +
-      "\nایستگاه، تعداد دسته و حالت اتصال را انتخاب کنید.",
+      (hasStartRates ? "\nتعداد دسته و حالت اتصال را انتخاب کنید." : ""),
     confirmLabel: "شروع جلسه",
     cancelLabel: "انصراف",
     fields: fields,
@@ -9258,7 +9276,7 @@ async function w2OpenStartSession(tile) {
         quoteEl.setAttribute("data-start-quote", "");
         host.appendChild(quoteEl);
       }
-      if (!isPc && sheetApi?.getValues) {
+      if (hasStartRates && sheetApi?.getValues) {
         void (async function () {
           var values = sheetApi.getValues();
           var gen = ++quoteGen;
@@ -9290,7 +9308,7 @@ async function w2OpenStartSession(tile) {
       }
     },
     onValuesChange: async function (values) {
-      if (isPc) return;
+      if (!hasStartRates) return;
       var gen = ++quoteGen;
       var pc = values.playerCount || String(tile.defaultPlayerCount || 1);
       var mode = values.mode || tile.defaultPlayMode || "Offline";
@@ -9327,7 +9345,7 @@ async function w2OpenStartSession(tile) {
     onSubmit: async function (values) {
       if (startDisabled) throw new Error(W2_MISSING_TARIFF_MSG);
       var body = {};
-      if (!isPc) {
+      if (hasStartRates) {
         body.playerCount = Number(values.playerCount || 1);
         body.mode = values.mode || "Offline";
       }
@@ -9670,6 +9688,18 @@ async function navOpenMoreSheet(role) {
         });
         body.appendChild(btn);
       });
+      if (canShowChangeMyPasswordEntry(role)) {
+        var passwordBtn = document.createElement("button");
+        passwordBtn.type = "button";
+        passwordBtn.id = "changeMyPasswordMobileBtn";
+        passwordBtn.className = "cp-more-dest-row";
+        passwordBtn.textContent = "تغییر رمز من";
+        passwordBtn.addEventListener("click", function () {
+          pick = "change-password";
+          api.closeSuccess();
+        });
+        body.appendChild(passwordBtn);
+      }
       var themeBtn = document.createElement("button");
       themeBtn.type = "button";
       themeBtn.className = "cp-more-theme-row";
@@ -9709,6 +9739,10 @@ async function navOpenMoreSheet(role) {
       }
     },
   });
+  if (pick === "change-password") {
+    openChangeMyPasswordDialog(moreBtn);
+    return;
+  }
   if (pick === "logout") {
     await logoutUser();
     return;
@@ -9925,11 +9959,104 @@ function navWireAutoJump() {
   });
 }
 
+function canShowChangeMyPasswordEntry(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function renderNavSidebarUserCard(role) {
+  var footer = document.getElementById("navSidebarFooter");
+  if (!footer) return;
+  var prior = document.getElementById("navSidebarUser");
+  if (prior) prior.remove();
+  var card = document.createElement("div");
+  card.id = "navSidebarUser";
+  var nameEl = document.createElement("span");
+  nameEl.className = "nav-sidebar-user-name";
+  if (currentUsername) {
+    var bdi = document.createElement("bdi");
+    bdi.setAttribute("dir", "ltr");
+    bdi.textContent = currentUsername;
+    nameEl.appendChild(bdi);
+  }
+  card.appendChild(nameEl);
+  if (canShowChangeMyPasswordEntry(role)) {
+    var keyBtn = document.createElement("button");
+    keyBtn.type = "button";
+    keyBtn.id = "changeMyPasswordBtn";
+    keyBtn.setAttribute("aria-label", "تغییر رمز من");
+    keyBtn.addEventListener("click", function () {
+      openChangeMyPasswordDialog();
+    });
+    card.appendChild(keyBtn);
+  }
+  var logoutBtn = document.createElement("button");
+  logoutBtn.type = "button";
+  logoutBtn.id = "logoutBtn";
+  logoutBtn.className = "btn-secondary";
+  logoutBtn.setAttribute("aria-label", "خروج از حساب");
+  logoutBtn.textContent = "خروج";
+  logoutBtn.onclick = function () {
+    void logoutUser();
+  };
+  card.appendChild(logoutBtn);
+  footer.appendChild(card);
+  wireLogout();
+}
+
+const CHANGE_PIN_SUCCESS_TOAST = "رمز تغییر کرد. نشست‌های دیگر بسته شدند.";
+
+function openChangeMyPasswordDialog(trigger) {
+  if (!canShowChangeMyPasswordEntry(currentRole)) return;
+  if (typeof cpForm !== "function") return;
+  var opener = trigger || document.getElementById("changeMyPasswordBtn");
+  void cpForm({
+    title: "تغییر رمز من",
+    confirmLabel: "ذخیرهٔ رمز جدید",
+    cancelLabel: "انصراف",
+    fields: [
+      { kind: "password", name: "currentPin", label: "رمز فعلی" },
+      { kind: "password", name: "newPin", label: "رمز جدید" },
+      { kind: "password", name: "confirmNewPin", label: "تکرار رمز جدید" },
+    ],
+    validate: function (values) {
+      var errs = {};
+      if (!values.currentPin || !String(values.currentPin).trim()) errs.currentPin = "رمز فعلی را وارد کنید.";
+      if (!values.newPin || !String(values.newPin).trim()) errs.newPin = "رمز جدید را وارد کنید.";
+      if (!values.confirmNewPin || !String(values.confirmNewPin).trim()) errs.confirmNewPin = "رمز جدید را دوباره وارد کنید.";
+      if (!errs.confirmNewPin && values.newPin !== values.confirmNewPin) errs.confirmNewPin = "تکرار رمز با رمز جدید یکسان نیست.";
+      return Object.keys(errs).length ? errs : null;
+    },
+    onSubmit: async function (values) {
+      if (!canShowChangeMyPasswordEntry(currentRole)) {
+        throw new Error("اجازهٔ انجام این کار را ندارید.");
+      }
+      try {
+        await api("/api/operator/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ currentPin: values.currentPin, newPin: values.newPin }),
+          suppressError: true,
+        });
+      } catch (e) {
+        if (e && e.body && ["currentPin", "newPin"].includes(e.body.field)) {
+          e.cpField = e.body.field;
+          e.cpSilent = true;
+        }
+        throw e;
+      }
+      if (typeof cpToast === "function") {
+        cpToast({ text: CHANGE_PIN_SUCCESS_TOAST, tone: "success", durationMs: 6000 });
+      }
+      if (opener && typeof opener.focus === "function") opener.focus();
+    },
+  });
+}
+
 function navInit(role) {
   var app = document.getElementById("app");
   if (!app) return;
   navBuildMenu(role);
   navBuildBottomNav(role);
+  renderNavSidebarUserCard(role);
   navWireDrawer();
   wireLogout();
   cpThemeInit();
@@ -10012,6 +10139,9 @@ if (typeof window !== "undefined") {
   window.cpApplyTheme = cpApplyTheme;
   window.cpReadTheme = cpReadTheme;
   window.logoutUser = logoutUser;
+  window.canShowChangeMyPasswordEntry = canShowChangeMyPasswordEntry;
+  window.openChangeMyPasswordDialog = openChangeMyPasswordDialog;
+  window.renderNavSidebarUserCard = renderNavSidebarUserCard;
   window.PENDING_EMPTY_COPY = PENDING_EMPTY_COPY;
   window.appendPendingEmpty = appendPendingEmpty;
 }
