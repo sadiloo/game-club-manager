@@ -103,6 +103,8 @@ internal static class FakeShellSeams
         ShellSeams.PanelNavigationUrlOverride = null;
         ShellSeams.PanelOriginOverride = null;
         ShellSeams.HttpProbeUrlOverride = null;
+        ShellSeams.ShellLogWrite = null;
+        ShellSeams.BalloonShownForTests = null;
     }
 
     public static void ResetHarnessStatics()
