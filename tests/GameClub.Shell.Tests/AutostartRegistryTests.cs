@@ -3,6 +3,7 @@ using Xunit;
 
 namespace GameClub.Shell.Tests;
 
+[Collection(nameof(AutostartRegistryTestCollection))]
 public sealed class AutostartRegistryTests
 {
     [Fact]

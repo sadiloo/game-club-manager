@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>GameClub.Shell.Tests</RootNamespace>
     <DefineConstants>$(DefineConstants);SHELL_UNIT_TESTS</DefineConstants>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,6 +38,7 @@
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPaths.cs" Link="Shell\ShellPaths.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBranding.cs" Link="Shell\ShellBranding.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellFileLog.cs" Link="Shell\ShellFileLog.cs" />
+    <Compile Include="..\..\src\GameClub.Shell\Shell\ShellAutostartCopy.cs" Link="Shell\ShellAutostartCopy.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceDiagnostics.cs" Link="Shell\ShellBlankRaceDiagnostics.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellBlankRaceArtifactReporter.cs" Link="Shell\ShellBlankRaceArtifactReporter.cs" />
     <Compile Include="..\..\src\GameClub.Shell\Shell\ShellPanelLoadingHtml.cs" Link="Shell\ShellPanelLoadingHtml.cs" />

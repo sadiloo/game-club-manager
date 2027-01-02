@@ -125,6 +125,8 @@ public partial class MainWindow : Window
 
     public double CurrentZoomFactor => PanelWebView?.ZoomFactor ?? 1.0;
 
+    internal ShellTrayHost? TrayHostForTests => _tray;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -145,7 +147,7 @@ public partial class MainWindow : Window
         _flags = new FlagFileWatcher();
         _flags.FlagBalloon += (title, text) => ShellSeams.Notifications.ShowBalloon(title, text);
 
-        AutostartRegistry.EnsureDefaultOn();
+        AutostartRegistry.TryEnsureDefaultOn();
         await EnsureWebViewAsync();
     }
 
@@ -2140,7 +2142,7 @@ public partial class MainWindow : Window
 
     private void SavePlacement()
     {
-        WindowPlacementStore.Save(this, _trayHintShown);
+        WindowPlacementStore.TrySave(this, _trayHintShown);
     }
 
     protected override void OnClosed(EventArgs e)
