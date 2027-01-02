@@ -54,7 +54,8 @@ public sealed class RoundingSettingsService(
         DateTime frozenAtUtc,
         long unroundedPayableToman,
         bool? pcOvershootWriteOffEnabled = null,
-        long? pcOvershootWriteOffCapToman = null)
+        long? pcOvershootWriteOffCapToman = null,
+        Guid? customerId = null)
     {
         var utcFrozen = frozenAtUtc.Kind switch
         {
@@ -76,6 +77,7 @@ public sealed class RoundingSettingsService(
             "pcOvershootWriteOffCapToman=",
             (pcOvershootWriteOffCapToman ?? 0).ToString(CultureInfo.InvariantCulture),
             "\n",
+            customerId is Guid id ? $"customer={id:D}\n" : string.Empty,
             "billKind=", billKind, "\n",
             "billId=", billId.ToString("D").ToLowerInvariant(), "\n",
             "frozenAtUtc=", utcFrozen.ToString("O", CultureInfo.InvariantCulture), "\n",

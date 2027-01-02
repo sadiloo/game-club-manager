@@ -801,6 +801,20 @@ public sealed class SessionService(
                 _ = title;
             }
 
+            if (gameTitleId is null && station.Group.Kind != StationKind.Pc)
+            {
+                var card = rates.DeserializeSnapshot(rateSnapshot.Json).Card;
+                try
+                {
+                    _ = RateResolver.Resolve(card, SpecialDayCalendar.Empty, TimeMapping.ToTehran(startUtc),
+                        station.GroupId, mode, playerCount);
+                }
+                catch (BillingException ex) when (ex.Code == BillingErrors.TariffNotFound)
+                {
+                    throw new ApiException(StatusCodes.Status409Conflict, ex.Code, Operator.StationStartQuoteService.MissingTariffMessage);
+                }
+            }
+
             session.Segments.Add(firstSegment);
 
             db.Sessions.Add(session);

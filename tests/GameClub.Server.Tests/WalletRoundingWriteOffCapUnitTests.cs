@@ -71,6 +71,24 @@ public sealed class WalletRoundingWriteOffCapUnitTests
     }
 
     [Fact]
+    public void m02_preview_token_differs_by_customer_id()
+    {
+        var billId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        var frozen = new DateTime(2026, 6, 3, 10, 50, 0, DateTimeKind.Utc);
+        var customerA = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var customerB = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var withA = RoundingSettingsService.ComputePreviewToken(
+            RoundDto, "buffet", billId, frozen, 50_000, true, 0, customerA);
+        var withB = RoundingSettingsService.ComputePreviewToken(
+            RoundDto, "buffet", billId, frozen, 50_000, true, 0, customerB);
+        var withNull = RoundingSettingsService.ComputePreviewToken(
+            RoundDto, "buffet", billId, frozen, 50_000, true, 0, null);
+        Assert.NotEqual(withA, withB);
+        Assert.NotEqual(withA, withNull);
+        Assert.NotEqual(withB, withNull);
+    }
+
+    [Fact]
     public void m11_preview_token_includes_writeoff_cap_fields()
     {
         var billId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");

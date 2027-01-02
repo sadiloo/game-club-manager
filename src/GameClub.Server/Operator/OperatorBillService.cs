@@ -566,7 +566,7 @@ public sealed class OperatorBillService(
     {
         return await WithSessionBillLockAsync(sessionId, async (session, innerCt) =>
         {
-            if (session.Station!.Group!.Kind != StationKind.Console)
+            if (session.Station!.Group!.Kind is not (StationKind.Console or StationKind.TimedTable))
             {
                 throw new ApiException(StatusCodes.Status400BadRequest, "not_console", "Bill open applies to consoles.");
             }
@@ -732,7 +732,7 @@ public sealed class OperatorBillService(
             }
         }
 
-        if (session.Station!.Group!.Kind == StationKind.Console)
+        if (session.Station!.Group!.Kind is StationKind.Console or StationKind.TimedTable)
         {
             var frozenAt = endUtc;
             var revert = CaptureRevertState(session);
@@ -828,7 +828,7 @@ public sealed class OperatorBillService(
                 bill.FrozenAtUtc,
                 amounts.UnroundedPayableToman,
                 writeOffSettings.PcOvershootWriteOffEnabled,
-                writeOffSettings.PcOvershootWriteOffCapToman);
+                writeOffSettings.PcOvershootWriteOffCapToman, session.CustomerId);
             if (previewToken is not null
                 && !string.Equals(previewToken, currentToken, StringComparison.Ordinal))
             {
@@ -981,7 +981,7 @@ public sealed class OperatorBillService(
             bill.FrozenAtUtc,
             amounts.UnroundedPayableToman,
             writeOffSettings.PcOvershootWriteOffEnabled,
-            writeOffSettings.PcOvershootWriteOffCapToman);
+            writeOffSettings.PcOvershootWriteOffCapToman, session.CustomerId);
         var shortRemainderToman = WalletShortRemainderSupport.GetShortRemainderToman(amounts.Detail);
         var charge = await billing.BuildChargeAsync(session, bill.FrozenAtUtc, ct);
         var snapshot = session.RateCardSnapshotId != 0
