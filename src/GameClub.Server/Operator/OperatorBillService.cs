@@ -1616,7 +1616,7 @@ public sealed class OperatorInvoiceService(
         throw new ApiException(StatusCodes.Status403Forbidden, "forbidden", "Not allowed.");
     }
 
-    public async Task VoidAsync(long number, string? reason, CancellationToken ct)
+    public async Task VoidAsync(long number, string? reason, bool? restockBuffet, CancellationToken ct)
     {
         if (context.Role is not UserRole.Manager and not UserRole.Owner)
         {
@@ -1628,26 +1628,108 @@ public sealed class OperatorInvoiceService(
             throw new ApiException(StatusCodes.Status400BadRequest, "reason_required", "Void reason is required.");
         }
 
-        var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Number == number, ct)
-            ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Invoice not found.");
-        if (invoice.Status == "void")
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            return;
-        }
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlRawAsync(
+                """SELECT "Id" FROM invoices WHERE "Number" = {0} FOR UPDATE""",
+                number);
+            var invoice = await db.Invoices
+                .Include(i => i.CatalogLines)
+                .Include(i => i.PaymentLines)
+                .FirstOrDefaultAsync(i => i.Number == number, ct)
+                ?? throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Invoice not found.");
+            if (invoice.Status == "void")
+            {
+                await tx.CommitAsync(ct);
+                return;
+            }
 
-        var before = new { invoice.Status, invoice.CollectibleToman };
-        invoice.Status = "void";
-        invoice.VoidReason = reason.Trim();
-        await memberBilling.ReverseInvoiceEffectsAsync(invoice, ct);
-        await audit.AppendAsync("invoice.void", new { number, reason, before, after = new { invoice.Status } }, ct);
-        await db.SaveChangesAsync(ct);
+            var closeRecordId = await db.Invoices.AsNoTracking()
+                .Where(i => i.Id == invoice.Id)
+                .Select(i => i.CloseRecordId)
+                .SingleAsync(ct);
+            if (closeRecordId is not null)
+            {
+                throw new ApiException(
+                    StatusCodes.Status409Conflict,
+                    "invoice_in_closed_period",
+                    "Invoice belongs to a closed shift or working day.");
+            }
+
+            await db.Entry(invoice).Collection(i => i.CatalogLines).LoadAsync(ct);
+
+            var effectiveRestock = restockBuffet is null or true;
+            var before = new { invoice.Status, invoice.CollectibleToman, restockBuffet = effectiveRestock };
+            invoice.Status = "void";
+            invoice.VoidReason = reason.Trim();
+
+            foreach (var paymentLine in invoice.PaymentLines.OrderBy(p => p.Id))
+            {
+                await db.Database.ExecuteSqlRawAsync(
+                    """SELECT "Id" FROM payment_lines WHERE "Id" = {0} FOR UPDATE""",
+                    paymentLine.Id);
+            }
+
+            await memberBilling.ReverseInvoiceEffectsAsync(invoice, ct);
+
+            var stockAudit = new List<object>();
+            if (effectiveRestock && invoice.CatalogLines.Count > 0)
+            {
+                var catalogIds = invoice.CatalogLines.Select(l => l.CatalogItemId).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToList();
+                foreach (var catalogItemId in catalogIds)
+                {
+                    await db.Database.ExecuteSqlRawAsync(
+                        """SELECT "Id" FROM catalog_items WHERE "Id" = {0} FOR UPDATE""",
+                        catalogItemId);
+                }
+
+                foreach (var line in invoice.CatalogLines)
+                {
+                    var item = await db.CatalogItems.FirstOrDefaultAsync(i => i.Id == line.CatalogItemId, ct);
+                    if (item is null || item.Kind != CatalogProductKind.Stocked)
+                    {
+                        stockAudit.Add(new { catalogItemId = line.CatalogItemId, skipped = true, reason = item is null ? "missing" : "unstocked" });
+                        continue;
+                    }
+
+                    var beforeQty = item.StockQuantity ?? 0;
+                    item.StockQuantity = beforeQty + line.Quantity;
+                    stockAudit.Add(new
+                    {
+                        catalogItemId = line.CatalogItemId,
+                        quantity = line.Quantity,
+                        before = beforeQty,
+                        after = item.StockQuantity,
+                    });
+                }
+            }
+
+            audit.Stage(
+                "invoice.void",
+                new
+                {
+                    number,
+                    reason = reason.Trim(),
+                    restockBuffet = effectiveRestock,
+                    before,
+                    after = new { invoice.Status },
+                    stock = stockAudit,
+                });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
     }
 
     public async Task<IReadOnlyList<object>> ListPendingCardToCardAsync(CancellationToken ct)
     {
         var rows = await db.PaymentLines.AsNoTracking()
             .Include(p => p.Invoice)
-            .Where(p => p.Method == PaymentMethod.CardToCard && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
+            .Where(p => p.Method == PaymentMethod.CardToCard
+                        && p.ConfirmationStatus == PaymentConfirmationStatus.Pending
+                        && p.Invoice != null
+                        && p.Invoice.Status != "void")
             .OrderBy(p => p.Id)
             .Select(p => new PendingCardToCardRow(
                 p.Id,
@@ -1676,6 +1758,27 @@ public sealed class OperatorInvoiceService(
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var invoiceId = await db.PaymentLines.AsNoTracking()
+            .Where(p => p.Id == paymentLineId)
+            .Select(p => p.InvoiceId)
+            .FirstOrDefaultAsync(ct);
+        if (invoiceId == Guid.Empty)
+        {
+            throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Payment line not found.");
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "Id" FROM invoices WHERE "Id" = {0} FOR UPDATE""",
+            invoiceId);
+        var invoiceStatus = await db.Invoices.AsNoTracking()
+            .Where(i => i.Id == invoiceId)
+            .Select(i => i.Status)
+            .SingleAsync(ct);
+        if (invoiceStatus == "void")
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "invoice_voided", "Invoice is voided.");
+        }
+
         var updated = await db.PaymentLines
             .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
             .ExecuteUpdateAsync(
@@ -1704,6 +1807,27 @@ public sealed class OperatorInvoiceService(
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var invoiceId = await db.PaymentLines.AsNoTracking()
+            .Where(p => p.Id == paymentLineId)
+            .Select(p => p.InvoiceId)
+            .FirstOrDefaultAsync(ct);
+        if (invoiceId == Guid.Empty)
+        {
+            throw new ApiException(StatusCodes.Status404NotFound, "not_found", "Payment line not found.");
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            """SELECT "Id" FROM invoices WHERE "Id" = {0} FOR UPDATE""",
+            invoiceId);
+        var invoiceStatus = await db.Invoices.AsNoTracking()
+            .Where(i => i.Id == invoiceId)
+            .Select(i => i.Status)
+            .SingleAsync(ct);
+        if (invoiceStatus == "void")
+        {
+            throw new ApiException(StatusCodes.Status409Conflict, "invoice_voided", "Invoice is voided.");
+        }
+
         var updated = await db.PaymentLines
             .Where(p => p.Id == paymentLineId && p.ConfirmationStatus == PaymentConfirmationStatus.Pending)
             .ExecuteUpdateAsync(

@@ -11979,6 +11979,10 @@
           "reason": {
             "type": "string",
             "nullable": true
+          },
+          "restockBuffet": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false
