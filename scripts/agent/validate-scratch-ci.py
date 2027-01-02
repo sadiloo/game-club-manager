@@ -19,7 +19,7 @@ except ImportError:  # pragma: no cover - exercised via subprocess without yaml
     raise SystemExit(1) from None
 
 EXPECTED_PUSH_BRANCHES = ["agent/scratch/**"]
-EXPECTED_CI_PUSH_BRANCHES_IGNORE = ["agent/scratch/**"]
+EXPECTED_CI_PUSH_BRANCHES = ["main"]
 CI_FILTER_STEP_NAME = (
     "test every target framework except server and windows kiosk integration"
 )
@@ -383,16 +383,16 @@ def assert_ci_yml_absolute(ci: dict) -> None:
                 fail(f"ci.yml on.pull_request must not filter by {bad}")
     push = on.get("push")
     if not isinstance(push, dict):
-        fail("ci.yml on.push must be a mapping with branches-ignore")
-    if list(push.keys()) != ["branches-ignore"]:
+        fail("ci.yml on.push must be a mapping with branches")
+    if list(push.keys()) != ["branches"]:
         fail(
-            "ci.yml on.push must contain only branches-ignore, "
+            "ci.yml on.push must contain only branches, "
             f"got keys {list(push.keys())!r}"
         )
-    if push.get("branches-ignore") != EXPECTED_CI_PUSH_BRANCHES_IGNORE:
+    if push.get("branches") != EXPECTED_CI_PUSH_BRANCHES:
         fail(
-            "ci.yml on.push.branches-ignore must be "
-            f"{EXPECTED_CI_PUSH_BRANCHES_IGNORE!r}, got {push.get('branches-ignore')!r}"
+            "ci.yml on.push.branches must be "
+            f"{EXPECTED_CI_PUSH_BRANCHES!r}, got {push.get('branches')!r}"
         )
 
 

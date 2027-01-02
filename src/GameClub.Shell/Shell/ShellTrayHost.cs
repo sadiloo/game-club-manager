@@ -43,7 +43,7 @@ internal sealed class ShellTrayHost : IDisposable
         {
             CheckOnClick = true,
         };
-        _autostartItem.Checked = AutostartRegistry.IsEnabled;
+        _autostartItem.Checked = AutostartRegistry.TryGetEnabledState(out var autostartOn) && autostartOn;
 
         _menu.Items.Add(_statusLine);
         _menu.Items.Add(new ToolStripSeparator());
@@ -93,8 +93,16 @@ internal sealed class ShellTrayHost : IDisposable
 
     private void ToggleAutostart()
     {
-        AutostartRegistry.SetEnabled(_autostartItem.Checked);
+        var desired = _autostartItem.Checked;
+        if (!AutostartRegistry.TrySetEnabled(desired))
+        {
+            ShellSeams.ShowAutostartRegistryFailureBalloon();
+        }
+
+        _autostartItem.Checked = AutostartRegistry.TryGetEnabledState(out var actual) && actual;
     }
+
+    internal ToolStripMenuItem AutostartMenuItemForTests => _autostartItem;
 
     internal static void LaunchServerControl(string verb)
     {

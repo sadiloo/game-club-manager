@@ -4,6 +4,34 @@ if (-not (Get-Command -Name Get-CiHarnessPrMergeBaseCommit -ErrorAction Silently
     . (Join-Path $PSScriptRoot 'WinHarnessMergeBase.ps1')
 }
 
+$script:CiHarnessFinalNewlineSkipSuffixes = @(
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".dll", ".exe", ".trx",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot"
+)
+
+function Test-CiHarnessFinalNewlineSkipBinary {
+    param([byte[]] $Bytes)
+
+    if ($Bytes.Length -ge 4) {
+        $sig = [System.Text.Encoding]::ASCII.GetString($Bytes, 0, 4)
+        if ($sig -eq "wOF2" -or $sig -eq "wOFF" -or $sig -eq "OTTO") {
+            return $true
+        }
+
+        if ($Bytes[0] -eq 0 -and $Bytes[1] -eq 1 -and $Bytes[2] -eq 0 -and $Bytes[3] -eq 0) {
+            return $true
+        }
+    }
+
+    foreach ($b in $Bytes) {
+        if ($b -eq 0) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
 function Test-CiHarnessTextFileEndsWithNewline {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return $false }
@@ -53,6 +81,17 @@ function Test-CiHarnessPrDiffPathsEndWithNewline {
         # CI-059a-1: pinned brand SVGs are copied byte-for-byte and end at </svg> with no trailing LF.
         $relNorm = $rel -replace '\\', '/'
         if ($relNorm -like 'src/GameClub.Server/wwwroot/operator/brand/*.svg') { continue }
+        if ($relNorm -match '(?i)packages\.lock\.json$') { continue }
+        $skipExt = $false
+        foreach ($s in $script:CiHarnessFinalNewlineSkipSuffixes) {
+            if ($relNorm.EndsWith($s, [StringComparison]::OrdinalIgnoreCase)) {
+                $skipExt = $true
+                break
+            }
+        }
+        if ($skipExt) { continue }
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        if (Test-CiHarnessFinalNewlineSkipBinary -Bytes $bytes) { continue }
         if (-not (Test-CiHarnessTextFileEndsWithNewline -Path $full)) {
             throw "CI_FINAL_NEWLINE missing path=$rel"
         }
