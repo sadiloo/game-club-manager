@@ -9582,6 +9582,19 @@ async function navOpenMoreSheet(role) {
         });
         body.appendChild(btn);
       });
+      if (canShowChangeMyPasswordEntry(role)) {
+        var passwordBtn = document.createElement("button");
+        passwordBtn.type = "button";
+        passwordBtn.id = "changeMyPasswordMobileBtn";
+        passwordBtn.className = "cp-more-dest-row";
+        passwordBtn.textContent = "تغییر رمز من";
+        passwordBtn.setAttribute("aria-haspopup", "dialog");
+        passwordBtn.addEventListener("click", function () {
+          pick = "change-password";
+          api.closeSuccess();
+        });
+        body.appendChild(passwordBtn);
+      }
       var themeBtn = document.createElement("button");
       themeBtn.type = "button";
       themeBtn.className = "cp-more-theme-row";
@@ -9621,6 +9634,10 @@ async function navOpenMoreSheet(role) {
       }
     },
   });
+  if (pick === "change-password") {
+    openChangeMyPasswordDialog(moreBtn);
+    return;
+  }
   if (pick === "logout") {
     await logoutUser();
     return;
@@ -9837,11 +9854,251 @@ function navWireAutoJump() {
   });
 }
 
+function canShowChangeMyPasswordEntry(role) {
+  return role === "Manager" || role === "Owner";
+}
+
+function renderNavSidebarUserCard(role) {
+  var footer = document.getElementById("navSidebarFooter");
+  if (!footer) return;
+  var prior = document.getElementById("navSidebarUser");
+  if (prior) prior.remove();
+  var card = document.createElement("div");
+  card.id = "navSidebarUser";
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", "حساب کاربری");
+  card.setAttribute("dir", "rtl");
+  if (!canShowChangeMyPasswordEntry(role)) card.classList.add("nav-sidebar-user-operator");
+  var textWrap = document.createElement("div");
+  textWrap.className = "nav-sidebar-user-text";
+  var nameBdi = document.createElement("bdi");
+  nameBdi.className = "nav-sidebar-username";
+  nameBdi.setAttribute("dir", "ltr");
+  if (currentUsername) nameBdi.textContent = currentUsername;
+  textWrap.appendChild(nameBdi);
+  var roleSpan = document.createElement("span");
+  roleSpan.className = "nav-sidebar-user-role";
+  roleSpan.textContent = navRoleFa(role);
+  textWrap.appendChild(roleSpan);
+  card.appendChild(textWrap);
+  if (canShowChangeMyPasswordEntry(role)) {
+    var keyBtn = document.createElement("button");
+    keyBtn.type = "button";
+    keyBtn.id = "changeMyPasswordBtn";
+    keyBtn.setAttribute("aria-label", "تغییر رمز من");
+    keyBtn.setAttribute("aria-haspopup", "dialog");
+    keyBtn.innerHTML =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4"></circle><path d="m11 12 9-9m-4 4 3 3m-6 0 2 2"></path></svg>';
+    keyBtn.addEventListener("click", function () {
+      card.classList.remove("nav-sidebar-show-password-tip");
+      openChangeMyPasswordDialog(keyBtn);
+    });
+    card.appendChild(keyBtn);
+    var tip = document.createElement("span");
+    tip.className = "nav-sidebar-password-tip";
+    tip.setAttribute("aria-hidden", "true");
+    tip.textContent = "تغییر رمز من";
+    card.appendChild(tip);
+    var showTip = function () {
+      card.classList.add("nav-sidebar-show-password-tip");
+    };
+    var hideTip = function () {
+      card.classList.remove("nav-sidebar-show-password-tip");
+    };
+    keyBtn.addEventListener("mouseenter", showTip);
+    keyBtn.addEventListener("mouseleave", hideTip);
+    keyBtn.addEventListener("focus", showTip);
+    keyBtn.addEventListener("blur", hideTip);
+    tip.addEventListener("mouseenter", showTip);
+    tip.addEventListener("mouseleave", hideTip);
+  }
+  var logoutBtn = document.createElement("button");
+  logoutBtn.type = "button";
+  logoutBtn.id = "logoutBtn";
+  var logoutVisual = document.createElement("span");
+  logoutVisual.className = "nav-sidebar-logout-visual";
+  logoutVisual.textContent = "خروج";
+  logoutBtn.appendChild(logoutVisual);
+  logoutBtn.onclick = function () {
+    void logoutUser();
+  };
+  card.appendChild(logoutBtn);
+  footer.appendChild(card);
+  wireLogout();
+}
+
+const CHANGE_PIN_SUCCESS_TOAST = "رمز تغییر کرد. نشست‌های دیگر بسته شدند.";
+
+function changePasswordFormHasData(values) {
+  return ["currentPin", "newPin", "confirmNewPin"].some(function (k) {
+    var v = values[k];
+    return v != null && String(v) !== "";
+  });
+}
+
+function validateChangePasswordValues(values) {
+  var errs = {};
+  var current = values.currentPin == null ? "" : String(values.currentPin);
+  if (current === "") errs.currentPin = "رمز فعلی را وارد کنید.";
+  var newRaw = values.newPin == null ? "" : String(values.newPin);
+  if (newRaw === "") errs.newPin = "رمز جدید را وارد کنید.";
+  else if (typeof cpValidateChangePasswordNewPin === "function") {
+    var checked = cpValidateChangePasswordNewPin(newRaw, current);
+    if (!checked.ok) errs.newPin = checked.message;
+  }
+  var confirm = values.confirmNewPin == null ? "" : String(values.confirmNewPin);
+  if (confirm === "") errs.confirmNewPin = "رمز جدید را دوباره وارد کنید.";
+  else if (!errs.newPin && newRaw !== confirm) errs.confirmNewPin = "تکرار رمز با رمز جدید یکسان نیست.";
+  return Object.keys(errs).length ? errs : null;
+}
+
+function openChangeMyPasswordDialog(trigger) {
+  if (!canShowChangeMyPasswordEntry(currentRole)) return;
+  if (typeof cpForm !== "function") return;
+  var opener = trigger || document.getElementById("changeMyPasswordBtn");
+  var pinApi = null;
+  var formSubmitted = false;
+  var pinHelp =
+    typeof CHANGE_PIN_NEW_HELP === "string"
+      ? CHANGE_PIN_NEW_HELP
+      : "رمز جدید باید ۴ تا ۳۲ نویسه و فقط شامل حروف انگلیسی و اعداد باشد. تفاوت حروف بزرگ و کوچک مهم است. رمزهای ساده مثل ۱۲۳۴ یا تکرار یک نویسه پذیرفته نمی‌شوند.";
+  void cpForm({
+    title: "تغییر رمز من",
+    confirmLabel: "ذخیرهٔ رمز جدید",
+    cancelLabel: "انصراف",
+    submitBusyLabel: "در حال ذخیره…",
+    readonlyOnBusy: true,
+    focusPanelOnBusy: true,
+    panelClass: "cp-panel-change-password",
+    formNote: "این نشست باز می‌ماند و سایر نشست‌های حساب شما بسته می‌شوند.",
+    formNoteDescribedBy: true,
+    guardDiscard: changePasswordFormHasData,
+    mountBeforeFields: function (host) {
+      if (currentUsername) {
+        var line = document.createElement("p");
+        line.className = "cp-body change-pin-account";
+        line.appendChild(document.createTextNode("حساب شما: "));
+        var bdi = document.createElement("bdi");
+        bdi.setAttribute("dir", "ltr");
+        bdi.textContent = currentUsername;
+        line.appendChild(bdi);
+        line.appendChild(document.createTextNode(" (مدیر)"));
+        host.appendChild(line);
+      }
+      var req = document.createElement("p");
+      req.className = "cp-body change-pin-required";
+      req.textContent = "تکمیل هر سه فیلد الزامی است.";
+      host.appendChild(req);
+    },
+    fields: [
+      {
+        kind: "password",
+        name: "currentPin",
+        label: "رمز فعلی",
+        autocomplete: "current-password",
+        noTrim: true,
+        passwordToggle: true,
+        toggleLabel: "نمایش رمز فعلی",
+        blurValidate: true,
+        errorMessages: { empty: "رمز فعلی را وارد کنید." },
+        validateBlur: function (raw) {
+          if (!formSubmitted && (raw == null || String(raw) === "")) return null;
+          if (raw == null || String(raw) === "") return "رمز فعلی را وارد کنید.";
+          return null;
+        },
+      },
+      {
+        kind: "password",
+        name: "newPin",
+        label: "رمز جدید",
+        autocomplete: "new-password",
+        noTrim: true,
+        passwordToggle: true,
+        toggleLabel: "نمایش رمز جدید",
+        blurValidate: true,
+        helper: pinHelp,
+        keepHelpOnError: true,
+        errorMessages: { empty: "رمز جدید را وارد کنید." },
+        validateBlur: function (raw, ctl) {
+          if (!formSubmitted && (raw == null || String(raw) === "")) return null;
+          if (typeof cpValidateChangePasswordNewPin !== "function") return null;
+          var cur = ctl._valuesRef && ctl._valuesRef.currentPin != null ? String(ctl._valuesRef.currentPin) : "";
+          var checked = cpValidateChangePasswordNewPin(raw, cur);
+          return checked.ok ? null : checked.message;
+        },
+      },
+      {
+        kind: "password",
+        name: "confirmNewPin",
+        label: "تکرار رمز جدید",
+        autocomplete: "new-password",
+        noTrim: true,
+        passwordToggle: true,
+        toggleLabel: "نمایش تکرار رمز جدید",
+        blurValidate: true,
+        errorMessages: { empty: "رمز جدید را دوباره وارد کنید." },
+        validateBlur: function (raw, ctl) {
+          if (!formSubmitted && (raw == null || String(raw) === "")) return null;
+          if (raw == null || String(raw) === "") return "رمز جدید را دوباره وارد کنید.";
+          var vals = ctl._valuesRef || {};
+          if (vals.newPin != null && String(vals.newPin) !== String(raw)) return "تکرار رمز با رمز جدید یکسان نیست.";
+          return null;
+        },
+      },
+    ],
+    validate: validateChangePasswordValues,
+    onValidateFailed: function () {
+      formSubmitted = true;
+    },
+    attachApi: function (api) {
+      pinApi = api;
+    },
+    onFieldError: function (err, field) {
+      if (err && err.code === "current_pin_invalid" && pinApi) pinApi.setFieldValue("currentPin", "");
+    },
+    onSubmit: async function (values) {
+      formSubmitted = true;
+      if (!canShowChangeMyPasswordEntry(currentRole)) {
+        throw new Error("اجازهٔ انجام این کار را ندارید.");
+      }
+      var localErr = validateChangePasswordValues(values);
+      if (localErr) {
+        var blocked = new Error("validation");
+        blocked.cpSilent = true;
+        blocked.cpField = Object.keys(localErr)[0];
+        blocked.message = localErr[blocked.cpField];
+        throw blocked;
+      }
+      try {
+        var normNew =
+          typeof cpNormalizeOperatorPin === "function" ? cpNormalizeOperatorPin(values.newPin) : values.newPin;
+        await api("/api/operator/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({ currentPin: values.currentPin, newPin: normNew }),
+          suppressError: true,
+        });
+      } catch (e) {
+        if (e && e.body && ["currentPin", "newPin"].includes(e.body.field)) {
+          e.cpField = e.body.field;
+          e.cpSilent = true;
+          if (e.body.message) e.message = e.body.message;
+        }
+        throw e;
+      }
+      if (typeof cpToast === "function") {
+        cpToast({ text: CHANGE_PIN_SUCCESS_TOAST, tone: "success", durationMs: 6000 });
+      }
+      if (opener && typeof opener.focus === "function") opener.focus();
+    },
+  });
+}
+
 function navInit(role) {
   var app = document.getElementById("app");
   if (!app) return;
   navBuildMenu(role);
   navBuildBottomNav(role);
+  renderNavSidebarUserCard(role);
   navWireDrawer();
   wireLogout();
   cpThemeInit();
@@ -9924,6 +10181,9 @@ if (typeof window !== "undefined") {
   window.cpApplyTheme = cpApplyTheme;
   window.cpReadTheme = cpReadTheme;
   window.logoutUser = logoutUser;
+  window.canShowChangeMyPasswordEntry = canShowChangeMyPasswordEntry;
+  window.openChangeMyPasswordDialog = openChangeMyPasswordDialog;
+  window.renderNavSidebarUserCard = renderNavSidebarUserCard;
   window.PENDING_EMPTY_COPY = PENDING_EMPTY_COPY;
   window.appendPendingEmpty = appendPendingEmpty;
 }

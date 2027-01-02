@@ -229,7 +229,7 @@ function isDangerColor(value) {
   const btn = win.document.getElementById("logoutBtn");
   assert(btn, "M22 missing #logoutBtn");
   assert(btn.textContent.trim() === "خروج", "M22 logout label");
-  assert(btn.getAttribute("aria-label") === "خروج از حساب", "M22 aria-label");
+  assert(btn.getAttribute("aria-label") == null, "M22 no aria-label override");
   assert(!btn.classList.contains("cp-btn-danger"), "M23 danger class");
   const style = win.getComputedStyle(btn);
   assert(!isDangerColor(style.backgroundColor) && !isDangerColor(style.color), "M23 danger color");

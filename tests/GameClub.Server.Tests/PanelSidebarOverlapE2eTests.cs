@@ -90,10 +90,10 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
         }
         """;
 
-    private static readonly string[] ManagerRoutes =
+    internal static readonly string[] ManagerRoutes =
         ["hall", "customers", "pending", "shift", "reports", "settings", "security"];
 
-    private static readonly string[] OperatorRoutes =
+    internal static readonly string[] OperatorRoutes =
         ["hall", "customers", "pending", "shift", "reports"];
 
     private IPlaywright? _playwright;
@@ -128,7 +128,7 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
         return page;
     }
 
-    private static async Task AssertAllNavItemsReachableAsync(IPage page)
+    internal static async Task AssertAllNavItemsReachableAsync(IPage page)
     {
         var result = await page.EvaluateAsync<ReachResult?>(AssertAllNavItemsReachableScript);
         Assert.NotNull(result);
@@ -242,8 +242,8 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
     public async Task desktop_footer_and_logout_boxes_match_base_golden_at_1280x960()
     {
         var page = await LoginManagerAsync(1280, 960);
-        const double footerTop = 808, footerBottom = 912;
-        const double logoutTop = 864, logoutBottom = 904;
+        const double footerTop = 800, footerBottom = 912;
+        const double logoutTop = 858, logoutBottom = 902;
         var boxes = await page.EvaluateAsync<BoxReport>(
             """
             () => {
@@ -379,9 +379,9 @@ public sealed class PanelSidebarOverlapE2eTests(GameClubWebApplicationFactory fa
         Assert.True(report.ScrollerTop >= scrollPx - 2, $"expected scroller scroll >= {scrollPx}, got {report.ScrollerTop}");
         Assert.True(report.WindowScrollY < 2, "window must not scroll on desktop");
         Assert.InRange(report.HeaderTop, -1, 1);
-        Assert.InRange(report.FooterTop, 807, 809);
+        Assert.InRange(report.FooterTop, 799, 801);
         Assert.InRange(report.FooterBottom, 911, 913);
-        Assert.InRange(report.LogoutTop, 863, 865);
+        Assert.InRange(report.LogoutTop, 857, 859);
         await AssertAllNavItemsReachableAsync(page);
     }
 

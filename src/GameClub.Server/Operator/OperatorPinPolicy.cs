@@ -69,9 +69,21 @@ public static class OperatorPinPolicy
             return false;
         }
 
-        if (pin.Length < MinLength || pin.Length > MaxLength || !IsAllowedCharset(pin))
+        if (!IsAllowedCharset(pin))
         {
-            errorCode = "pin_length";
+            errorCode = "pin_invalid_chars";
+            return false;
+        }
+
+        if (pin.Length < MinLength)
+        {
+            errorCode = "pin_too_short";
+            return false;
+        }
+
+        if (pin.Length > MaxLength)
+        {
+            errorCode = "pin_too_long";
             return false;
         }
 

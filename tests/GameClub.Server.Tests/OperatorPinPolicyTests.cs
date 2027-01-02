@@ -35,10 +35,10 @@ public sealed class OperatorPinPolicyTests
     }
 
     [Theory]
-    [InlineData("abc", "pin_length")]
-    [InlineData("abcdefghijklmnopqrstuvwxyz1234567", "pin_length")]
-    [InlineData("ab 12", "pin_length")]
-    [InlineData("ab!2", "pin_length")]
+    [InlineData("abc", "pin_too_short")]
+    [InlineData("abcdefghijklmnopqrstuvwxyz1234567", "pin_too_long")]
+    [InlineData("ab 12", "pin_invalid_chars")]
+    [InlineData("ab!2", "pin_invalid_chars")]
     [InlineData("1234", "pin_weak")]
     public void try_validate_rejects_invalid_and_weak(string pin, string code)
     {

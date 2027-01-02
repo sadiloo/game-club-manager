@@ -167,7 +167,8 @@ public sealed class FirstRunSetupService(
             throw pinCode switch
             {
                 "pin_required" => FieldError(index, "pin", "pin_required", OperatorPinPolicy.PinRequiredMessage),
-                "pin_length" => FieldError(index, "pin", "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_too_short" or "pin_too_long" or "pin_invalid_chars" or "pin_length" =>
+                    FieldError(index, "pin", "pin_length", OperatorPinPolicy.PinLengthMessage),
                 "pin_weak" => FieldError(index, "pin", "pin_weak", OperatorPinPolicy.PinWeakMessage),
                 _ => FieldError(index, "pin", "pin_length", OperatorPinPolicy.PinLengthMessage),
             };

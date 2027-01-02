@@ -115,6 +115,11 @@ public sealed class OperatorUserAdminService(
     public async Task ChangePinAsync(Guid targetUserId, string? pin, CancellationToken ct)
     {
         RequireManager();
+        if (context.UserId == targetUserId)
+        {
+            throw new ApiException(StatusCodes.Status403Forbidden, "self_pin_change_forbidden", "Use change-password to update your own PIN.");
+        }
+
         if (string.IsNullOrWhiteSpace(pin))
         {
             throw new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage);
@@ -125,7 +130,8 @@ public sealed class OperatorUserAdminService(
         {
             throw pinCode switch
             {
-                "pin_length" => new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
+                "pin_too_short" or "pin_too_long" or "pin_invalid_chars" or "pin_length" =>
+                    new ApiException(StatusCodes.Status400BadRequest, "pin_length", OperatorPinPolicy.PinLengthMessage),
                 "pin_weak" => new ApiException(StatusCodes.Status400BadRequest, "pin_weak", OperatorPinPolicy.PinWeakMessage),
                 _ => new ApiException(StatusCodes.Status400BadRequest, "pin_required", OperatorPinPolicy.PinRequiredMessage),
             };
