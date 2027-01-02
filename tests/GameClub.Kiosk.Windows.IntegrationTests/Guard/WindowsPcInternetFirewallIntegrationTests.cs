@@ -391,7 +391,27 @@ public sealed class WindowsPcInternetFirewallIntegrationTests
             RedirectStandardOutput = true,
         };
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Guard cli failed to start.");
-        proc.WaitForExit(30_000);
+        var stderrTask = System.Threading.Tasks.Task.Run(() => proc.StandardError.ReadToEnd());
+        var stdoutTask = System.Threading.Tasks.Task.Run(() => proc.StandardOutput.ReadToEnd());
+        if (!proc.WaitForExit(30_000))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("taskkill", $"/PID {proc.Id} /T /F")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                })?.WaitForExit(10_000);
+            }
+            catch
+            {
+                // best effort
+            }
+
+            throw new TimeoutException($"Guard internet-configure timed out pid={proc.Id}");
+        }
+
+        System.Threading.Tasks.Task.WaitAll(new[] { stdoutTask, stderrTask }, 5_000);
         Assert.Equal(0, proc.ExitCode);
         Assert.True(File.Exists(InternetGuardPaths.ConfigPath));
     }

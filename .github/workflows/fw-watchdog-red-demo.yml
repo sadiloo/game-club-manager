@@ -1,0 +1,31 @@
+name: fw-watchdog-red-demo
+on:
+  push:
+    branches:
+      - cursor/ci-fw-watchdog-red-demo-0b38
+  workflow_dispatch:
+
+concurrency:
+  group: fw-watchdog-red-demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  red-demo:
+    name: firewall stall watchdog red demo
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: pin python3 PyYAML for harness workflow parse
+        run: pip3 install --user 'PyYAML>=6.0.1' -q
+      - name: run simulated hang stall demo (expect exit 124)
+        shell: pwsh
+        env:
+          CI_HARNESS_VSTEST_STALL_MS: "12000"
+          CI_HARNESS_STALL_GRACE_MS: "0"
+        run: |
+          ./scripts/ci/ci-fw-watchdog-red-demo.ps1
+          if ($LASTEXITCODE -ne 124) {
+            throw "RED demo expected exit 124 from stall watchdog, got $LASTEXITCODE"
+          }
+          Write-Host "CI_FW_WATCHDOG_RED_DEMO_PASS"

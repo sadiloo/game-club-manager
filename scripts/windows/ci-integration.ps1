@@ -17,6 +17,7 @@ Set-Location $repoRoot
 . (Join-Path $repoRoot "scripts/ci/WinHarnessDeadman.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessProcessTree.ps1")
 . (Join-Path $repoRoot "scripts/ci/WinHarnessProcessExit.ps1")
+. (Join-Path $repoRoot "scripts/ci/WinHarnessDotNetWatchdog.ps1")
 
 $artifactDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
 if ([string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
@@ -406,7 +407,9 @@ function Wait-CiServerPortFree([int]$Port, [int]$TimeoutSec) {
     throw "TCP port 127.0.0.1:${Port} still in use after ${TimeoutSec}s; orphaned GameClub.Server must be stopped before continuing."
 }
 
-function Stop-OrphanedGameClubTestHosts() {
+function Stop-OrphanedGameClubTestHosts([string]$Reason = "") {
+    . (Join-Path $PSScriptRoot "ci-gameclub-testhost-stop.ps1")
+    Stop-CiOrphanedGameClubTestHostProcesses -Reason $Reason
     foreach ($p in Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'GameClub\.Server\.TestHost' }) {
         Write-PhaseLog "STOP_ORPHAN_TESTHOST pid=$($p.ProcessId)"
         Stop-ProcessTree -rootProcId $p.ProcessId
@@ -493,6 +496,17 @@ function Stop-LeftoverCiProcesses() {
     }
 }
 
+function Stop-LeftoverCiFirewallPhaseProcesses([string]$Reason) {
+    Stop-CiManagedGameClubServerPids
+    Stop-OrphanedGameClubTestHosts -Reason $Reason
+    foreach ($name in @("GameClub.Kiosk.Guard", "GameClub.Kiosk", "testhost")) {
+        foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            Write-Host "CI_FW_ORPHAN_KILL reason=$Reason name=$name pid=$($p.Id)"
+            Stop-ProcessTree -rootProcId $p.Id
+        }
+    }
+}
+
 function Write-CiPhaseFirewallProbe([string]$label) {
     Test-CiGitHubRunnerReachable -label $label
     Write-PhaseLog "PHASE boundary $label"
@@ -531,6 +545,8 @@ function Assert-CiPipeAndProcessLeakFromLogs {
 }
 
 function Ensure-PcInternetFirewallBuildOutputs {
+    Stop-CiManagedGameClubServerPids
+    Stop-OrphanedGameClubTestHosts -Reason "fw-only-pre-build"
     $missing = New-Object System.Collections.Generic.List[string]
     $pairs = @(
         @{
@@ -562,15 +578,22 @@ function Ensure-PcInternetFirewallBuildOutputs {
                 "-c", "Release", "--nologo")
         }
     )
+    $fwBuildIdx = 0
     foreach ($pair in $pairs) {
         if (Test-Path $pair.Path) { continue }
+        $fwBuildIdx++
         $rel = $pair.Path.Substring($repoRoot.Length).TrimStart('\', '/')
         $missing.Add($rel)
         Write-Host "FW_ONLY_BUILD reason=missing_output path=$rel"
         Write-PhaseLog "FW_ONLY_BUILD reason=missing_output path=$rel"
-        & dotnet @($pair.Args)
-        if ($LASTEXITCODE -ne 0) {
-            throw "FW_ONLY_BUILD failed path=$rel"
+        $phaseName = "dotnet-build-fw-only-$fwBuildIdx"
+        $buildCapMs = 4 * 60 * 1000
+        $exit = Invoke-DotNetWithWatchdog -PhaseName $phaseName -ArgumentList $pair.Args -PhaseCapMs $buildCapMs
+        if ($exit -eq 124) {
+            throw "FW_ONLY_BUILD watchdog path=$rel"
+        }
+        if ($exit -ne 0) {
+            throw "FW_ONLY_BUILD failed path=$rel exit=$exit"
         }
     }
 
@@ -591,7 +614,20 @@ function Write-VstestPhaseList(
         "-c", "Release", "-f", $framework, "--no-build", "--nologo",
         "--list-tests", "--filter", $filterExpr
     )
-    $listOut = & dotnet @listArgs 2>&1
+    $listLog = Join-Path $logDir ("vstest-list-{0}.log" -f ($phaseName -replace '[^a-zA-Z0-9_-]', '_'))
+    $listCapMs = 3 * 60 * 1000
+    $listPhase = "vstest-list-$phaseName"
+    $listExit = Invoke-DotNetWithWatchdog -PhaseName $listPhase -ArgumentList $listArgs -PhaseCapMs $listCapMs -StdOutLog $listLog -StdErrLog ($listLog + ".err")
+    if ($listExit -eq 124) {
+        throw "VSTEST_LIST watchdog phase=$phaseName"
+    }
+    if ($listExit -ne 0) {
+        throw "VSTEST_LIST failed phase=$phaseName exit=$listExit"
+    }
+    $listOut = @()
+    if (Test-Path -LiteralPath $listLog) {
+        $listOut = @(Get-Content -LiteralPath $listLog -ErrorAction SilentlyContinue)
+    }
     $namePattern = if ($testProject -match 'Kiosk\.Core\.Tests') {
         '^\s+GameClub\.Kiosk\.Core\.Tests\.'
     } else {
@@ -706,13 +742,70 @@ function Invoke-DotNetWithWatchdog {
     }
     if (-not [string]::IsNullOrWhiteSpace($StdOutLog)) {
         $startParams["RedirectStandardOutput"] = $StdOutLog
+        if ([string]::IsNullOrWhiteSpace($StdErrLog)) {
+            $StdErrLog = $StdOutLog + ".err"
+        }
     }
     if (-not [string]::IsNullOrWhiteSpace($StdErrLog)) {
         $startParams["RedirectStandardError"] = $StdErrLog
     }
     $proc = Start-Process @startParams
     $null = $proc.Handle
-    $exited = $proc.WaitForExit($timeoutMs)
+    $waitDeadline = (Get-Date).AddMilliseconds([double]$timeoutMs)
+    $stallThresholdMs = Get-CiHarnessVstestConsoleStallMs -PhaseName $PhaseName
+    $phaseWaitStartUtc = (Get-Date).ToUniversalTime()
+    $logState = Get-CiHarnessStdoutLogState -LogPath $StdOutLog
+    $lastLogActivityUtc = if ($logState.LastWriteUtc) { $logState.LastWriteUtc } else { $phaseWaitStartUtc }
+    $previousLogLength = $logState.Length
+    $exited = $false
+    while (-not $proc.HasExited -and (Get-Date) -lt $waitDeadline) {
+        $sliceMs = [Math]::Min(30000, [int](($waitDeadline - (Get-Date)).TotalMilliseconds))
+        if ($sliceMs -le 0) { break }
+        $exited = $proc.WaitForExit($sliceMs)
+        if ($exited) { break }
+        if (-not [string]::IsNullOrWhiteSpace($StdOutLog) -and (Test-Path -LiteralPath $StdOutLog)) {
+            $progressLine = Get-Content -LiteralPath $StdOutLog -Tail 1 -ErrorAction SilentlyContinue
+            if ($progressLine) {
+                Write-Host "CI_PHASE_PROGRESS phase=$PhaseName $progressLine"
+                Write-PhaseLog "CI_PHASE_PROGRESS phase=$PhaseName $progressLine"
+            }
+        }
+        $logState = Get-CiHarnessStdoutLogState -LogPath $StdOutLog
+        if ($logState.Length -gt $previousLogLength) {
+            $lastLogActivityUtc = $logState.LastWriteUtc
+            if (-not $lastLogActivityUtc) { $lastLogActivityUtc = (Get-Date).ToUniversalTime() }
+            $previousLogLength = $logState.Length
+        }
+        elseif ($logState.LastWriteUtc -and $logState.LastWriteUtc -gt $lastLogActivityUtc) {
+            $lastLogActivityUtc = $logState.LastWriteUtc
+        }
+        if (Test-CiHarnessDotNetConsoleLogStalled -StdoutLogPath $StdOutLog -PhaseWaitStartUtc $phaseWaitStartUtc `
+                -LastLogActivityUtc $lastLogActivityUtc -StallThresholdMs $stallThresholdMs `
+                -PreviousLength $previousLogLength -CurrentLength $logState.Length) {
+            $stallSec = [int]($stallThresholdMs / 1000)
+            $msg = "CI_WATCHDOG_CONSOLE_STALL $PhaseName after ${stallSec}s without stdout growth (log=$StdOutLog)"
+            Write-TimeoutLine $msg
+            Write-PhaseLog $msg
+            Write-ProcessTree -rootProcId $proc.Id
+            Stop-ProcessTree -rootProcId $proc.Id
+            Stop-LeftoverCiProcesses
+            Write-PhaseLog "END $PhaseName exit=124"
+            $script:FinalExitCode = 124
+            return 124
+        }
+    }
+    $exited = $proc.HasExited
+    if (Test-CiHarnessDotNetRootExitedWithOrphanVstest -RootProcessId $proc.Id -RootHasExited $exited) {
+        $msg = "CI_WATCHDOG_ORPHAN_VSTEST $PhaseName root_exited=true but GameClub testhost/vstest still running"
+        Write-TimeoutLine $msg
+        Write-PhaseLog $msg
+        Write-ProcessTree -rootProcId $proc.Id
+        Stop-ProcessTree -rootProcId $proc.Id
+        Stop-LeftoverCiProcesses
+        Write-PhaseLog "END $PhaseName exit=124"
+        $script:FinalExitCode = 124
+        return 124
+    }
     if (-not $exited) {
         $elapsedSec = [int]($timeoutMs / 1000)
         $msg = "CI_WATCHDOG_TIMEOUT $PhaseName after ${elapsedSec}s"
@@ -917,13 +1010,14 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         "test", "tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj",
         "-c", "Release", "-f", "net48", "--no-build", "--nologo",
         "--filter", $fwFilter,
+        "--blame-hang", "--blame-hang-timeout", "5m", "--blame-hang-dump-type", "none",
         "--logger", "trx;LogFileName=kiosk-windows-pc-internet-firewall.trx",
         "--results-directory", $artifactDir,
         "--logger", "console;verbosity=detailed"
     )
     $fwTrxPath = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall.trx"
     $fwConsoleLog = Join-Path $artifactDir "kiosk-windows-pc-internet-firewall-console.log"
-    $fwPhaseCapMs = 18 * 60 * 1000
+    $fwPhaseCapMs = Get-CiHarnessPhaseCapMs -PhaseName "dotnet-test-pc-internet-firewall" -PhaseCapTable $script:CiPhaseCapTable -FallbackMs (18 * 60 * 1000)
     $fwEffectiveCapMs = Get-EffectiveTimeoutMs -phaseCapMs $fwPhaseCapMs
     $fwStepMin = (Get-CiHarnessStepSchedule -StepKey 'firewall').StepTimeoutMinutes
     Write-Host "FW_PHASE_BUDGET cap_ms=$fwPhaseCapMs effective_ms=$fwEffectiveCapMs basis_measured_ms=695000 step_timeout_min=$fwStepMin"
@@ -937,6 +1031,7 @@ function Invoke-PcInternetFirewallIntegrationPhase {
         Assert-FirewallPhaseTestsExecuted -TrxPath $fwTrxPath -DiscoveredCount $fwDiscoveredNames.Count
     }
     finally {
+        Stop-LeftoverCiFirewallPhaseProcesses -Reason "pc-internet-firewall-phase"
         Write-FirewallPartialTrxFromConsole -ConsoleLogPath $fwConsoleLog -TrxPath $fwTrxPath
         if ($fwTestExit -eq 124) {
             $watchdogRestoreLog = Join-Path $logDir "ci-firewall-watchdog-restore.log"

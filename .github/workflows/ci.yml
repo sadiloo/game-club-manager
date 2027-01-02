@@ -89,7 +89,7 @@ jobs:
           echo "SCRATCH_CI_UNITTEST_OK ran=${ran} min=${min}"
       - name: win harness pester self-tests
         shell: pwsh
-        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 182
+        run: ./scripts/ci/Assert-WinHarnessPesterSuite.ps1 -ExpectedTotal 187
       - name: ci integration entry smoke
         shell: pwsh
         run: ./scripts/ci/ps-entry-smoke.ps1
@@ -333,7 +333,7 @@ jobs:
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1
       - name: pc internet firewall integration
-        if: ${{ success() || failure() }}
+        if: always()
         timeout-minutes: 51
         shell: pwsh
         run: ./scripts/windows/ci-integration.ps1 -PcInternetFirewallOnly
