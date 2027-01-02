@@ -3,6 +3,7 @@ using System;
 using System.Net;
 using System.ServiceProcess;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using GameClub.Shell;
@@ -33,6 +34,47 @@ public sealed class ShellWebViewChromeTests
         {
             return false;
         }
+    }
+
+    private static async Task<string> EvaluateAwaitPromiseStringAsync(CoreWebView2 core, string expression)
+    {
+        var parametersJson = JsonSerializer.Serialize(new
+        {
+            expression,
+            awaitPromise = true,
+            returnByValue = true,
+        });
+        var responseJson = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parametersJson);
+        using var doc = JsonDocument.Parse(responseJson);
+        var root = doc.RootElement;
+        if (root.TryGetProperty("exceptionDetails", out var exceptionDetails)
+            && exceptionDetails.ValueKind == JsonValueKind.Object
+            && (exceptionDetails.TryGetProperty("exceptionId", out var exceptionId)
+                ? exceptionId.GetInt32() != 0
+                : exceptionDetails.EnumerateObject().Any()))
+        {
+            var description = exceptionDetails.TryGetProperty("text", out var textEl)
+                ? textEl.GetString()
+                : exceptionDetails.GetRawText();
+            throw new InvalidOperationException($"Runtime.evaluate failed: {description}");
+        }
+
+        if (!root.TryGetProperty("result", out var result))
+        {
+            throw new InvalidOperationException($"Runtime.evaluate missing result: {responseJson}");
+        }
+
+        if (!result.TryGetProperty("value", out var value))
+        {
+            throw new InvalidOperationException($"Runtime.evaluate missing result.value: {responseJson}");
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString() ?? string.Empty,
+            JsonValueKind.Null => string.Empty,
+            _ => value.GetRawText(),
+        };
     }
 
     /// <summary>
@@ -289,12 +331,14 @@ public sealed class ShellWebViewChromeTests
                         var requestsAfterSeed = server.CachedScriptRequestCount;
                         server.UpgradeScriptBody(v2);
                         var core = view.CoreWebView2;
-                        var fetched = await core.ExecuteScriptAsync(
-                            "(async () => {"
-                            + "const r = await fetch('" + server.CachedScriptUrl.Replace("'", "\\'") + "', { cache: 'default' });"
-                            + "return await r.text();"
-                            + "})()");
-                        Assert.False(string.IsNullOrWhiteSpace(fetched));
+                        var cachedScriptUrlLiteral = server.CachedScriptUrl
+                            .Replace("\\", "\\\\")
+                            .Replace("'", "\\'");
+                        var fetchExpression =
+                            "(async () => { const r = await fetch('"
+                            + cachedScriptUrlLiteral
+                            + "', { cache: 'default' }); return await r.text(); })()";
+                        var fetched = await EvaluateAwaitPromiseStringAsync(core, fetchExpression);
                         Assert.Contains("v2", fetched, StringComparison.Ordinal);
                         Assert.True(
                             server.CachedScriptRequestCount > requestsAfterSeed,
@@ -319,7 +363,11 @@ public sealed class ShellWebViewChromeTests
 
                         Assert.True(await themeNavigationDone.Task);
                         var themeJson = await core.ExecuteScriptAsync("document.body.textContent");
-                        Assert.Contains("dark", themeJson, StringComparison.Ordinal);
+                        using (var themeDoc = JsonDocument.Parse(themeJson))
+                        {
+                            Assert.Equal("dark", themeDoc.RootElement.GetString());
+                        }
+
                         placeholderReached.TrySetResult(true);
                     }
                     catch (Exception ex)
