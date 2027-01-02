@@ -732,7 +732,7 @@ public sealed class OperatorBillService(
             }
         }
 
-        if (session.Station!.Group!.Kind == StationKind.Console)
+        if (session.Station!.Group!.Kind is StationKind.Console or StationKind.TimedTable)
         {
             var frozenAt = endUtc;
             var revert = CaptureRevertState(session);
