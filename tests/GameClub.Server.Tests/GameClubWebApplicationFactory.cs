@@ -404,6 +404,8 @@ public class GameClubWebApplicationFactory : WebApplicationFactory<Program>
 
 internal static class S3TestHelpers
 {
+    internal static DateTimeOffset ResetUtc { get; } = TestTimes.T(2026, 6, 3, 14, 0).ToUniversalTime();
+
     public const string TruncateSql = """
         TRUNCATE wallet_topup_corrections, invoice_member_effects, loyalty_hour_ledger, wallet_ledger, pending_wallet_topups, customer_members, branch_member_settings, branch_cafe_settings, branch_rounding, close_records, shifts, invoice_catalog_lines, open_sale_lines, open_sales, catalog_items, catalog_categories RESTART IDENTITY CASCADE;
         TRUNCATE kiosk_free_uses, kiosk_heartbeats, kiosk_devices, kiosk_pairing_codes, kiosk_lease_signing_keys, customer_credentials, game_catalog_entries, game_catalog_categories, station_kiosk_profiles RESTART IDENTITY CASCADE;
@@ -442,7 +444,7 @@ internal static class S3TestHelpers
         await db.Database.ExecuteSqlRawAsync(TruncateSql);
         await DatabaseSeed.EnsureAsync(db, allowDefaultDevelopmentUsers: true);
         await LiveDatabaseReset.RestorePs5ConsoleTableRateLinesAsync(db);
-        factory.Clock.SetTehran(2026, 6, 3, 14, 0);
+        factory.Clock.SetUtc(ResetUtc);
         await EnsureCatalogCategoryTwoForTestsAsync(db);
         scope.ServiceProvider.GetRequiredService<LoginAttemptTracker>().ClearAllForTests();
         scope.ServiceProvider.GetRequiredService<PanelLoginClientIpPolicyState>().Apply(PanelLoginClientIpThresholds.FromDefaults());
