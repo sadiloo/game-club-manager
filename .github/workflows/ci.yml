@@ -2,9 +2,13 @@ name: ci
 
 on:
   push:
-    branches-ignore:
-      - 'agent/scratch/**'
+    branches:
+      - main
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -92,6 +96,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          dotnet restore GameClub.linux.slnf --locked-mode --nologo
+          end=$(date +%s)
+          echo "NUGET_RESTORE_SECONDS=$((end - start)) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -107,7 +123,7 @@ jobs:
           KIOSK_MARK="tests/GameClub.Kiosk.Windows.IntegrationTests/bin/Release/net10.0/LEFTOVER_GAMECLUB_TEST_DATABASES.precleanup.txt"
           rm -f "$SERVER_MARK" "$KIOSK_MARK"
           # Keep both: ShellBlankRaceCiMetadataProbe (shell-blank) and MutantRed (S51-k1 from main).
-          dotnet test GameClub.linux.slnf -c Release -f net10.0 --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
+          dotnet test GameClub.linux.slnf -c Release -f net10.0 --no-restore --nologo -m:1 --filter "Category!=LiveCheckpointServer&Category!=PcInternetFirewall&Category!=ShellBlankRaceCiMetadataProbe&Category!=MutantRed" 2>&1 | tee /tmp/linux-net10-test.log
           rc=${PIPESTATUS[0]}
           shell_line=$(grep -E 'GameClub\.Shell\.Tests\.dll' /tmp/linux-net10-test.log | grep -E 'Failed:|Passed!' | tail -1 || true)
           if [ -n "$shell_line" ]; then
@@ -148,14 +164,14 @@ jobs:
       - name: pc internet off verification unit tests
         run: |
           set -euo pipefail
-          dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo \
+          dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --no-restore --nologo \
             --filter "Category=PcInternetFirewall&Category!=MutantRed" \
             --logger "console;verbosity=normal"
       - name: drift capture pester gate exact count
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
+          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --no-restore --nologo `
             --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" `
             --logger "console;verbosity=normal" 2>&1)
           $text = $out -join [Environment]::NewLine
@@ -163,13 +179,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "drift capture pester gate failed" }
           if ($text -notmatch 'drift_pester_gate total=5') { throw "expected drift_pester_gate total=5 in output: $text" }
       - name: build GameClub.Server.TestHost for live kiosk tests
-        run: dotnet build tests/GameClub.Server.TestHost/GameClub.Server.TestHost.csproj -c Release --nologo
+        run: dotnet build tests/GameClub.Server.TestHost/GameClub.Server.TestHost.csproj -c Release --no-restore --nologo
       - name: kiosk owned-server G2 and re-pair oracle
         if: always()
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          dotnet build tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net10.0 --nologo
+          dotnet build tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net10.0 --no-restore --nologo
           G2_FILTER='FullyQualifiedName~live_server_two_outages_bill_matches_main_g2_oracle'
           G2_LISTED=$(dotnet test tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj \
             -c Release -f net10.0 --no-build --nologo --list-tests --filter "$G2_FILTER" | grep -c 'live_server_two_outages_bill_matches_main_g2_oracle' || true)
@@ -185,7 +201,7 @@ jobs:
       - name: pc special band live rate card oracle
         run: |
           set -euo pipefail
-          dotnet build tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net10.0 --nologo
+          dotnet build tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj -c Release -f net10.0 --no-restore --nologo
           dotnet test tests/GameClub.Kiosk.Windows.IntegrationTests/GameClub.Kiosk.Windows.IntegrationTests.csproj \
             -c Release -f net10.0 --no-build --nologo \
             --filter "FullyQualifiedName~PcSpecialBandLiveRateCardOracleTests" \
@@ -213,18 +229,31 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet restore GameClub.slnx --locked-mode --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          Write-Host "NUGET_RESTORE_SECONDS=$([int]$sw.Elapsed.TotalSeconds) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
       - name: build net48 kiosk and guard
-        run: dotnet build src/GameClub.Kiosk/GameClub.Kiosk.csproj -c Release -f net48 --nologo && dotnet build src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj -c Release -f net48 --nologo
+        run: dotnet build src/GameClub.Kiosk/GameClub.Kiosk.csproj -c Release -f net48 --no-restore --nologo && dotnet build src/GameClub.Kiosk.Guard/GameClub.Kiosk.Guard.csproj -c Release -f net48 --no-restore --nologo
       - name: shell windowshell exclusion inventory
         shell: pwsh
         run: ./scripts/windows/shell-windowshell-inventory.ps1 -Role Excluded
       - name: test every target framework except server and windows kiosk integration
-        run: dotnet test GameClub.slnx -c Release --nologo --filter "FullyQualifiedName!~GameClub.Server.Tests&FullyQualifiedName!~GameClub.Kiosk.Windows.IntegrationTests&FullyQualifiedName!~GameClub.Shell.Windows.IntegrationTests&Category!=MutantRed" --results-directory artifacts/windows-ci --logger "trx;LogFileName=windows-ci.trx" --blame-hang-timeout 5m
+        run: dotnet test GameClub.slnx -c Release --no-restore --nologo --filter "FullyQualifiedName!~GameClub.Server.Tests&FullyQualifiedName!~GameClub.Kiosk.Windows.IntegrationTests&FullyQualifiedName!~GameClub.Shell.Windows.IntegrationTests&Category!=MutantRed" --results-directory artifacts/windows-ci --logger "trx;LogFileName=windows-ci.trx" --blame-hang-timeout 5m
       - name: drift capture pester gate exact count
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --nologo `
+          $out = @(dotnet test tests/GameClub.Kiosk.Core.Tests/GameClub.Kiosk.Core.Tests.csproj -c Release -f net10.0 --no-restore --nologo `
             --filter "FullyQualifiedName~drift_capture_pester_executes_real_product_script" `
             --logger "console;verbosity=normal" 2>&1)
           $text = $out -join [Environment]::NewLine
@@ -264,6 +293,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet restore GameClub.slnx --locked-mode --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          Write-Host "NUGET_RESTORE_SECONDS=$([int]$sw.Elapsed.TotalSeconds) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
       - name: disable in-step wpf stability loop
         shell: pwsh
         run: echo "WPF_STABILITY_RUNS=0" >> $env:GITHUB_ENV
@@ -383,6 +425,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet restore GameClub.slnx --locked-mode --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          Write-Host "NUGET_RESTORE_SECONDS=$([int]$sw.Elapsed.TotalSeconds) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
       - name: pin Inno Setup 6.7.1
         shell: pwsh
         run: choco install innosetup --version=6.7.1 -y --no-progress --allow-downgrade
@@ -451,6 +506,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.403
+      - uses: actions/cache@v4
+        id: nuget-cache
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
+      - name: nuget restore (locked)
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          dotnet restore GameClub.slnx --locked-mode --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          Write-Host "NUGET_RESTORE_SECONDS=$([int]$sw.Elapsed.TotalSeconds) cache_hit=${{ steps.nuget-cache.outputs.cache-hit }}"
       - name: install and start postgresql
         shell: pwsh
         run: |
