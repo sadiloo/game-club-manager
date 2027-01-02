@@ -10081,6 +10081,7 @@ function openChangeMyPasswordDialog(trigger) {
         if (e && e.body && ["currentPin", "newPin"].includes(e.body.field)) {
           e.cpField = e.body.field;
           e.cpSilent = true;
+          if (e.body.message) e.message = e.body.message;
         }
         throw e;
       }

@@ -99,9 +99,24 @@ public sealed class OperatorChangePasswordService(
         }
 
         var normalized = OperatorPinPolicy.Normalize(newPin);
-        if (!OperatorPinPolicy.TryValidateNormalized(normalized, out var code))
+        if (!OperatorPinPolicy.IsAllowedCharset(normalized))
         {
-            throw MapPinCode(code ?? "pin_length", "newPin");
+            throw MapPinCode("pin_invalid_chars", "newPin");
+        }
+
+        if (normalized.Length > OperatorPinPolicy.MaxLength)
+        {
+            throw MapPinCode("pin_too_long", "newPin");
+        }
+
+        if (normalized.Length < OperatorPinPolicy.MinLength)
+        {
+            throw MapPinCode("pin_too_short", "newPin");
+        }
+
+        if (OperatorPinPolicy.IsWeakPin(normalized))
+        {
+            throw MapPinCode("pin_weak", "newPin");
         }
 
         var normalizedCurrent = OperatorPinPolicy.Normalize(currentPin ?? "");
@@ -200,6 +215,6 @@ public sealed class OperatorChangePasswordService(
                 code,
                 "رمز جدید فقط می‌تواند شامل حروف انگلیسی و اعداد باشد. حرف فارسی، فاصله و علامت‌ها مجاز نیستند."),
             "pin_weak" => FieldError(field, code, "این رمز ساده است و پذیرفته نمی‌شود."),
-            _ => FieldError(field, code, OperatorPinPolicy.PinLengthMessage),
+            _ => throw new InvalidOperationException($"Unexpected pin validation code: {code}"),
         };
 }

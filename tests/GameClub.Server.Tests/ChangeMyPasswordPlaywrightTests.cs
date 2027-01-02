@@ -67,8 +67,10 @@ public sealed class ChangeMyPasswordPlaywrightTests(GameClubWebApplicationFactor
         await page.GetByLabel("رمز فعلی", new() { Exact = true }).FillAsync("0000");
         await page.GetByLabel("رمز جدید", new() { Exact = true }).FillAsync("8590");
         await page.GetByLabel("تکرار رمز جدید", new() { Exact = true }).FillAsync("8590");
-        await page.ClickAsync("button[data-cp=\"primary\"]");
+        await page.GetByRole(AriaRole.Button, new() { Name = "ذخیرهٔ رمز جدید", Exact = true }).ClickAsync();
         await page.WaitForSelectorAsync(".cp-panel .cp-field-error");
+        Assert.Equal(0, await page.Locator(".cp-server-error").CountAsync());
+        Assert.Equal("", await page.GetByLabel("رمز فعلی", new() { Exact = true }).InputValueAsync());
         var err = await page.Locator(".cp-panel .cp-field-error").First.TextContentAsync();
         Assert.Contains("رمز فعلی درست نیست", err ?? "");
     }

@@ -100,6 +100,51 @@ public sealed class ChangeMyPasswordApiTests(GameClubWebApplicationFactory facto
     }
 
     [Fact]
+    public async Task T_API_5b2_invalid_chars_before_length_len3_returns_pin_invalid_chars_not_too_short()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await PostChangePasswordAsync(mgr, "1234", "1@3");
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pin_invalid_chars", body.GetProperty("code").GetString());
+        Assert.Equal("newPin", body.GetProperty("field").GetString());
+    }
+
+    [Fact]
+    public async Task T_API_5c_pin_too_short_len3_returns_pin_too_short_message()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await PostChangePasswordAsync(mgr, "1234", "859");
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pin_too_short", body.GetProperty("code").GetString());
+        Assert.Equal("newPin", body.GetProperty("field").GetString());
+        Assert.Equal("رمز جدید باید دست‌کم ۴ نویسه باشد.", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task T_API_5d_pin_len4_boundary_accepted()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var res = await PostChangePasswordAsync(mgr, "1234", "b7k9");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task T_API_5e_pin_len32_boundary_accepted()
+    {
+        await S3TestHelpers.ResetAsync(factory);
+        var mgr = await factory.CreateOperatorClientAsync("manager", "1234");
+        var pin32 = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6";
+        Assert.Equal(32, pin32.Length);
+        var res = await PostChangePasswordAsync(mgr, "1234", pin32);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+    }
+
+    [Fact]
     public async Task T_API_5_weak_new_pin_returns_400_with_new_pin_field()
     {
         await S3TestHelpers.ResetAsync(factory);
